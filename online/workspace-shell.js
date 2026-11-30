@@ -107,15 +107,23 @@
       right: 0; width: calc(100% - var(--sidew, 236px));
       height: calc(100dvh - var(--pa-nav-height)); border: 0; background: #fff;
     }
+    body.workspace-content { overflow: hidden; }
     body.workspace-content #shell > main { visibility: hidden; }
     @media (max-width: 960px) {
       #personal-assistant-entry { grid-template-columns: minmax(0, 1fr); min-height: auto; }
     }
     @media (max-width: 760px) {
-      #shell { --pa-nav-height: 52px; }
-      #shell > main { padding-top: calc(var(--pa-nav-height) + 14px); }
+      #shell { --pa-nav-height: 52px; --pa-bottom-height: calc(60px + env(safe-area-inset-bottom)); }
+      #shell > main { padding-top: calc(var(--pa-nav-height) + 14px); padding-bottom: calc(var(--pa-bottom-height) + 20px); }
       #content-workspace-tabs { left: 0; gap: 19px; padding: 0 16px; }
-      #content-workspace-frame { left: 0; width: 100%; height: calc(100dvh - var(--pa-nav-height) - 60px); }
+      #content-workspace-frame { left: 0; width: 100%; height: calc(100dvh - var(--pa-nav-height) - var(--pa-bottom-height)); }
+      #shell > aside { height: var(--pa-bottom-height); padding: 4px 8px env(safe-area-inset-bottom); }
+      #shell #nav { overflow-x: auto; align-items: center; gap: 4px; scrollbar-width: thin; }
+      #shell #nav .ng { display: none; }
+      #shell #nav button {
+        flex: none; width: auto; height: 43px; padding: 3px 10px; gap: 3px;
+        font-size: 11px; white-space: nowrap;
+      }
       #personal-assistant-entry { margin-bottom: 24px; border-radius: 18px; }
     }
   `;
@@ -157,7 +165,11 @@
   };
   const handleClick = event => {
     const view = event.target.closest('button[data-workspace-view]')?.dataset.workspaceView;
-    if (view) select(view);
+    if (!view) return;
+    select(view);
+    if (event.currentTarget === entry) {
+      navigation.querySelector('[aria-current="page"]')?.focus({preventScroll: true});
+    }
   };
   navigation.addEventListener('click', handleClick);
   entry.addEventListener('click', handleClick);
