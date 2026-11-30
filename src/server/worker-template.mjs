@@ -7,7 +7,10 @@ export default {async fetch(request,env){
     const old=await fetch('https://suishouji.duibiao-ads.workers.dev/');
     if(!old.ok)return new Response('旧随手记暂时不可用，请稍后重试',{status:502});
     const html=await old.text();if(!html.includes('</body>'))return new Response('旧随手记页面格式异常',{status:502});
-    return new Response(html.replace('</body>','<script src="https://solo-content-workspace.duibiao-ads.workers.dev/workspace-shell.js"></script></body>'),{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
+    const page = html
+      .replace(/<title>[^<]*<\/title>/i, '<title>个人助理</title>')
+      .replace('</body>', '<script src="https://solo-content-workspace.duibiao-ads.workers.dev/workspace-shell.js"></script></body>');
+    return new Response(page,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
   }
   if(!url.pathname.startsWith('/api/')){const asset=ASSETS[url.pathname==='/'?'/index.html':url.pathname];return asset?new Response(asset.body,{headers:{'content-type':asset.type,'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}}):new Response('Not found',{status:404});}
   if(url.pathname.startsWith('/api/v2/'))return response({error:'IDENTITY_NOT_CONFIGURED',message:'可信登录与实体存储尚未配置'},503);
