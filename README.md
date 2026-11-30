@@ -1,6 +1,6 @@
 # 个人助理
 
-正式体验入口：<https://suishouji.wang/>，保留旧随手记的白绿页面与左侧导航，顶部增加内容分发、抓取看板、内容生成、随手记录、代码仓库、Codex 对话记录。顶部随手记录返回旧随手记首页；嵌入的其他模块来自独立工作台。备用独立工作台：<https://solo-content-workspace.duibiao-ads.workers.dev/>；旧站备用入口：<https://suishouji.duibiao-ads.workers.dev/>。新旧工作区数据独立。
+正式体验入口：<https://suishouji.wang/>，沿用随手记的白绿配色。左侧主导航提供首页、内容分发、抓取看板、内容生成、随手记录、代码仓库、Codex 对话记录。随手记录保留原首页与页内生活工具；嵌入的其他模块来自独立工作台。备用独立工作台：<https://solo-content-workspace.duibiao-ads.workers.dev/>；旧站备用入口：<https://suishouji.duibiao-ads.workers.dev/>。新旧工作区数据独立。
 
 入口通过精确根路径 `suishouji.wang/` 的可撤销 Worker 路由接入，原随手记 Worker、自定义域名和数据绑定不变；旧站静态资源与 `/api/` 仍由原 Worker 处理。`www.suishouji.wang` 仍显示原站。根路由失败时可移除该路由恢复旧首页，详见 `docs/随手记入口集成与回滚.md`。
 
