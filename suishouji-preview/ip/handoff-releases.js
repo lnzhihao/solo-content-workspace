@@ -1,4 +1,19 @@
 const releasedHandoffs = [
+  {
+    id:'matrix-integration-20261201', projectId:'solo-workspace-project', updatedAt:'2026-12-01T01:11:00+08:00',
+    title:'爆款素材、原创样片与工作流接入六模块',
+    goal:'按平台与账号查找对标作品，把来源保存到作品资料并用于原创策划。',
+    solution:'抓取看板默认打开爆款素材，五个采样批次共82条观察记录、76条去重作品。每次先显示12条，可追加浏览。五个个人号方向放在素材页。内容生成可预览原创字幕样片和下载SRT，代码仓库可搜索、复制五项工作流。',
+    api:'沿用 GET / POST /api/workspace 保存和读取作品资料。GET /ip/pilot.mp4 支持分段读取，GET /ip/pilot.srt 下载字幕。没有新增付费接口调用，实时采集、模型生成和发布仍待配置。',
+    minutes:'用户要求爆款素材放在抓取看板首屏，按平台、账号、作品查看并可跳原作。六模块入口由另一会话统一发布。',
+    modules:'抓取看板、作品资料、内容生成、代码仓库与媒体构建。',
+    tests:'69 项自动测试通过。EgoLite 预览核对首屏12条、虾薯哩分页展开至20条、作品保存后刷新回读、14.625秒样片读取和工作流搜索复制。',
+    principles:'保留两类取样口径、来源和采样时间，未知指标不记为零，作品去重以平台和原作ID判断。',
+    openIssues:'素材封面未留存，小红书原作或主页可能需要平台访问参数。样片是无配音草样，尚未发布，销量与转化未核实。',
+    nextSteps:'统一发布后从正式域名验收三个更新模块。',
+    version:'codex/ip-matrix-integrated · 等待统一发布',
+    source:'Codex「打造粤语事件IP账号内容」与个人助手六模块发布协作',
+  },
   {id:'six-module-integration-20261201', projectId:'solo-workspace-project', updatedAt:new Date('2026-12-01T01:00:00+08:00').toISOString(), title:'六个板块统一集成',releaseUrl:'https://github.com/lnzhihao/solo-content-workspace/blob/codex/ip-workbench-prototype/docs/看板维护指南.md',modules:'见《看板维护指南》，覆盖首页、六板块、工作数据、构建、上线、回滚。', solution:'合并抓取看板、内容分发、内容生成、工作台笔记、代码仓库与交接标签。生活工具保留原数据入口。', api:'沿用 GET/POST /api/workspace 的浏览器工作区。未新增迁移或外部供应商调用。', minutes:'用户要求统一发布后从首页验收六板块与标签。生活记录单独保存，工作笔记使用工作区。',version:'a0f29b7 / 35f8553 / 87ab81c / dc58079 / b86cadd / 01bc9d7',nextSteps:'从正式域名核实各入口与实际切换时间。'},
   {
     id: 'release-20261201-sidebar', projectId: 'solo-workspace-project', updatedAt: '2026-12-01T01:00:00+08:00',

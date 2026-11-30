@@ -1,6 +1,31 @@
 const ASSETS = __ASSET_MAP__;
 const response = (value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
 const empty=()=>({accounts:[],drafts:[],jobs:[],resources:[],notes:[],projects:[],projectItems:[],handoffs:[],referencePosts:[]});
+function serveAsset(request,asset){
+  if(!asset)return new Response('Not found',{status:404});
+  const headers = new Headers({
+    'content-type':asset.type,'cache-control':'no-store',
+    'x-content-type-options':'nosniff','referrer-policy':'no-referrer',
+  });
+  if(asset.encoding!=='base64')return new Response(request.method==='HEAD'?null:asset.body,{headers});
+  const bytes = Uint8Array.from(atob(asset.body),char=>char.charCodeAt(0));
+  headers.set('accept-ranges','bytes');
+  headers.set('content-length',String(bytes.length));
+  if(request.method==='HEAD')return new Response(null,{headers});
+  const range=request.headers.get('range');
+  if(!range)return new Response(bytes,{headers});
+  const match=/^bytes=(\d*)-(\d*)$/.exec(range);
+  const start=match?.[1] ? Number(match[1]) : Math.max(0,bytes.length-Number(match?.[2]));
+  const end=match?.[1]&&match[2] ? Math.min(Number(match[2]),bytes.length-1) : bytes.length-1;
+  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start>end){
+    headers.delete('content-length');
+    headers.set('content-range',`bytes */${bytes.length}`);
+    return new Response(null,{status:416,headers});
+  }
+  headers.set('content-length',String(end-start+1));
+  headers.set('content-range',`bytes ${start}-${end}/${bytes.length}`);
+  return new Response(bytes.slice(start,end+1),{status:206,headers});
+}
 export default {async fetch(request,env){
   const url=new URL(request.url);
   if(request.method==='GET'&&url.hostname==='suishouji.wang'&&url.pathname==='/'){
@@ -12,7 +37,7 @@ export default {async fetch(request,env){
       .replace('</body>', '<script src="https://solo-content-workspace.duibiao-ads.workers.dev/workspace-shell.js"></script></body>');
     return new Response(page,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
   }
-  if(!url.pathname.startsWith('/api/')){const asset=ASSETS[url.pathname==='/'?'/index.html':url.pathname];return asset?new Response(asset.body,{headers:{'content-type':asset.type,'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}}):new Response('Not found',{status:404});}
+  if(!url.pathname.startsWith('/api/'))return serveAsset(request,ASSETS[url.pathname==='/'?'/index.html':url.pathname]);
   if(url.pathname.startsWith('/api/v2/'))return response({error:'IDENTITY_NOT_CONFIGURED',message:'可信登录与实体存储尚未配置'},503);
   if(!env.DB)return response({error:'STORAGE_NOT_CONFIGURED',message:'云端数据库尚未接入'},503);
   const workspace=request.headers.get('x-workspace-id')||'';

@@ -8,4 +8,6 @@ for (const [,name] of html.matchAll(/(?:src|href)="([a-z0-9-]+\.(?:css|js))"/g))
   const path = '/ip/' + name;
   if (!files[path]) files[path] = {body:await read('suishouji-preview/ip/' + name), type:(name.endsWith('.css') ? 'text/css' : 'text/javascript') + '; charset=utf-8'};
 }
+files['/ip/pilot.mp4'] = {body:(await readFile(new URL('../assets/pilot/aji-sample.mp4',import.meta.url))).toString('base64'),encoding:'base64',type:'video/mp4'};
+files['/ip/pilot.srt'] = {body:await read('assets/pilot/aji-sample.srt'),type:'application/x-subrip; charset=utf-8'};
 const worker=(await read('src/server/worker-template.mjs')).replace('__ASSET_MAP__',JSON.stringify(files));await mkdir(new URL('../build/',import.meta.url),{recursive:true});await writeFile(new URL('../build/online-worker.mjs',import.meta.url),worker);console.log('已构建在线体验 Worker');

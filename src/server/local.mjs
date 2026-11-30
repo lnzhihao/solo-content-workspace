@@ -17,6 +17,10 @@ const api=createApiHandler({repository,env:process.env,authenticate:async reques
 // The trusted identity provider is intentionally absent; v2 remains fail-closed.
 const entityApi=createEntityApi({migration:new EntityMigration(repository.db),workspace:new EntityWorkspace(repository.db)});
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.webmanifest':'application/manifest+json'};
+const pilotFiles={
+  '/ip/pilot.mp4':{path:resolve('assets/pilot/aji-sample.mp4'),type:'video/mp4'},
+  '/ip/pilot.srt':{path:resolve('assets/pilot/aji-sample.srt'),type:'application/x-subrip; charset=utf-8'},
+};
 createServer(async(req,res)=>{try{
   const url=new URL(req.url,origin);
   if(url.pathname.startsWith('/api/')){
@@ -26,6 +30,12 @@ createServer(async(req,res)=>{try{
     const response=await (url.pathname.startsWith('/api/v2/')?entityApi(request):api(request));res.writeHead(response.status,Object.fromEntries(response.headers));return res.end(Buffer.from(await response.arrayBuffer()));
   }
   if(req.method!=='GET'){res.writeHead(405);return res.end();}
+  if(Object.hasOwn(pilotFiles,url.pathname)){
+    const pilot=pilotFiles[url.pathname];
+    const body=await readFile(pilot.path);
+    res.writeHead(200,{'Content-Type':pilot.type,'Content-Length':body.length,'Cache-Control':'no-store'});
+    return res.end(body);
+  }
   const path=resolve(root,'.'+(url.pathname==='/'?'/index.html':decodeURIComponent(url.pathname))),rel=relative(root,path);
   if(rel.startsWith('..')||rel.includes(':')){res.writeHead(403);return res.end();}
   try{const data=await readFile(path);res.writeHead(200,{'Content-Type':mime[extname(path)]||'application/octet-stream','Cache-Control':'no-store'});res.end(data);}catch{res.writeHead(404);res.end('Not found');}

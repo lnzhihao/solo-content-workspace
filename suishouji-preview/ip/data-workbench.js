@@ -11,23 +11,30 @@
   const navigation = document.createElement('nav');
   navigation.className = 'data-tabs';
   navigation.setAttribute('aria-label', '抓取看板二级导航');
-  navigation.innerHTML = [['accounts','对标账号'],['posts','作品资料'],['sources','数据源']].map(([key,label]) => `<button type="button" class="data-tab" data-data-tab="${key}" aria-controls="data-${key}">${label}</button>`).join('');
+  navigation.innerHTML = [['materials','爆款素材'],['accounts','对标账号'],['posts','作品资料'],['sources','数据源']].map(([key,label]) => `<button type="button" class="data-tab" data-data-tab="${key}" aria-controls="data-${key}">${label}</button>`).join('');
+  const materialsPage = document.createElement('div');
+  materialsPage.id = 'data-materials';
   const accountsPage = document.createElement('div');
   accountsPage.id = 'data-accounts';
   accountsPage.innerHTML = `<div class="panel"><div class="panel-head"><div><h2>对标账号</h2><p>先保存真实主页，再积累作品。这里的账号与发布账号分开管理。</p></div><button class="primary" id="data-account-add">添加对标账号</button></div><div class="data-filters"><label>搜索账号<input id="data-account-search" type="search" placeholder="名称、平台或研究方向"></label><label>平台<select id="data-account-platform-filter"><option value="">全部平台</option><option>抖音</option><option>小红书</option><option>视频号</option><option>其他</option></select></label></div><div id="data-account-summary" role="status"></div><div id="data-account-list" class="list"></div></div>`;
   const postsPage = document.createElement('div'); postsPage.id = 'data-posts';
   const sourcesPage = document.createElement('div'); sourcesPage.id = 'data-sources';
   sourcesPage.innerHTML = `<div class="panel"><div class="panel-head"><div><h2>采集服务</h2><p>手动作品资料可直接使用；自动采集需完成服务配置与费用授权。</p></div><button class="secondary" id="data-status-refresh">检查接入状态</button></div><p id="data-service-status" role="status">尚未检查接入状态，不会自动调用采集接口。</p></div>`;
-  root.prepend(navigation, accountsPage, postsPage, sourcesPage);
+  root.prepend(navigation, materialsPage, accountsPage, postsPage, sourcesPage);
   postsPage.append(referencePanel);
   sourcesPage.append(collectionPanel, resourcePanel);
   $('#collect-form').addEventListener('submit', event => {event.preventDefault();event.stopImmediatePropagation();toast('采集待配置与费用授权');}, true);
   collectionPanel.querySelector('button[type="submit"]').disabled = true;
   collectionPanel.querySelector('button[type="submit"]').textContent = '采集待授权';
   $('#collect-result').textContent = '尚未执行采集。完成服务配置和调用费用授权后，再开放实际采集。';
-  const panels = {accounts:accountsPage,posts:postsPage,sources:sourcesPage};
+  const panels = {materials:materialsPage,accounts:accountsPage,posts:postsPage,sources:sourcesPage};
+  let materialsMounted = false;
   function selectTab(tab) {
-    if (!panels[tab]) tab = 'accounts';
+    if (!Object.hasOwn(panels,tab)) tab = 'materials';
+    if (tab === 'materials' && !materialsMounted && !root.hidden) {
+      MatrixBoard.mountMaterials(materialsPage);
+      materialsMounted = true;
+    }
     for (const [key,page] of Object.entries(panels)) page.hidden = key !== tab;
     navigation.querySelectorAll('button').forEach(button => {
       if (button.dataset.dataTab === tab) button.setAttribute('aria-current','page');
@@ -140,6 +147,12 @@
     } catch {$('#data-service-status').textContent = '无法确认接入状态，请稍后重试。手动作品资料仍可使用。';}
     finally {button.disabled = false;}
   };
-  document.querySelector('.nav[data-view="data"]').addEventListener('click',() => {renderAccounts();});
+  document.querySelector('.nav[data-view="data"]').addEventListener('click',() => {
+    if (!materialsMounted && !materialsPage.hidden) {
+      MatrixBoard.mountMaterials(materialsPage);
+      materialsMounted = true;
+    }
+    renderAccounts();
+  });
   renderAccounts();renderReferences();selectTab(new URLSearchParams(location.search).get('dataTab'));
 })();

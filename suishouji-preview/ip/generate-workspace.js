@@ -16,7 +16,7 @@
   const pane=document.createElement('section');pane.id=`generate-pane-${name}`;pane.setAttribute('role','tabpanel');pane.setAttribute('aria-labelledby',button.id);panes[name]=pane;
  }
  const form=$('#generate-form'),formPanel=form.closest('.panel'),outputPanel=$('#output').closest('.panel'),libraryPanel=$('#drafts').closest('.panel');
- panes.brief.append(formPanel);panes.editor.append(outputPanel);panes.library.append(libraryPanel);panes.models.append(modelPanel);
+ panes.brief.append(formPanel,MatrixBoard.createPilot());panes.editor.append(outputPanel);panes.library.append(libraryPanel);panes.models.append(modelPanel);
  root.querySelector('.split')?.remove();root.replaceChildren(tabs,notice,...Object.values(panes));
  function select(name,focus=false){active=name;for(const button of tabs.children){const selected=button.dataset.generateTab===name;button.setAttribute('aria-selected',String(selected));button.tabIndex=selected?0:-1;if(selected&&focus)button.focus();}for(const [key,pane] of Object.entries(panes))pane.hidden=key!==name;}
  tabs.addEventListener('click',e=>{const name=e.target.closest('[data-generate-tab]')?.dataset.generateTab;if(name)select(name);});
