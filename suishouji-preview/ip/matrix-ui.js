@@ -1,7 +1,7 @@
 globalThis.MatrixBoard = (() => {
   const initialCardCount = 12;
   const observations = MatrixSamples.flatMap(batch => batch.items.map(item => ({
-    ...item, platform:batch.platform, batchId:batch.id, observedAt:batch.observedAt,
+    ...item, platform:batch.platform, batchId:batch.id, observedAt:item.observedAt||batch.observedAt, sampleSource:batch.id.startsWith('xhs-assistant')?'小红书站内检索':'万有引擎样本',
   })));
   const batchNames = new Map(MatrixSamples.map(batch => [batch.id,batch.label]));
   const dates = new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'});
@@ -40,7 +40,7 @@ globalThis.MatrixBoard = (() => {
     panel.id = 'matrix-samples';
     const batches = MatrixSamples.map(batch => '<option value="' + esc(batch.id) + '">' + esc(batch.label) + '</option>').join('');
     panel.innerHTML = [
-      '<div class="panel-head"><div><h2>爆款素材</h2><p>万有引擎采样 · 2026-12-01</p></div></div>',
+      '<div class="panel-head"><div><h2>爆款素材</h2><p>账号页、关键词采样与小红书站内检索 · 2026-12-01</p></div></div>',
       '<div class="matrix-filters"><label>平台<select id="matrix-platform"><option value="all">全部平台</option><option>抖音</option><option>小红书</option></select></label>',
       '<label>样本批次<select id="matrix-batch"><option value="all">全部批次</option>' + batches + '</select></label>',
       '<label>搜索作品或账号<input id="matrix-query" type="search" placeholder="例如：虾薯哩"></label></div>',

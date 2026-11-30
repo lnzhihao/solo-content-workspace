@@ -1,6 +1,6 @@
-# 个人助手看板工作台
+# 个人助理工作台
 
-正式入口为 https://suishouji.wang/，发布分支为 `codex/ip-workbench-prototype`。先读 README 和「Codex 对话记录」最新记录。界面操作仅用 EgoLite，按电脑端验收。
+正式入口为 https://suishouji.wang/，发布分支为 `codex/ip-workbench-prototype`。先读 README 和「对话记录」最新记录。界面操作仅用 EgoLite，按电脑端验收。
 
 ## 每次更新都写交接
 

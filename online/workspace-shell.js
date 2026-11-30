@@ -33,20 +33,16 @@
     <span class="pa-nav-group">个人</span>
     ${destination(views[4])}
     <span class="pa-nav-group">项目资料</span>
-    ${views.slice(5).map(destination).join('')}<small class="pa-nav-group">v2026.12.01.2</small>`;
+    ${views.slice(5).map(destination).join('')}<small class="pa-nav-group">v2026.12.01.3</small>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
   entry.innerHTML = `
     <div class="pa-intro">
       <h1>个人助理</h1>
-      <p>从发现对标作品，到制作、分发和复盘。</p>
+      <p>记录一件事，或从左侧继续制作与分发。</p>
     </div>
-    <div class="pa-action-card">
-      <h2>内容工作台</h2>
-      <button type="button" class="pa-primary" data-workspace-view="data">打开抓取看板 <span aria-hidden="true">→</span></button>
-      <button type="button" class="pa-secondary" data-workspace-view="notes">写一条随手记</button>
-    </div>`;
+`;
 
   const frame = document.createElement('iframe');
   frame.id = 'content-workspace-frame';
@@ -105,16 +101,9 @@
     #pa-personal-tools button {
       padding: 5px 12px; margin: 6px 6px 0 0; border: 1px solid #d9e6db; border-radius: 8px; background: white; cursor: pointer;
     }
-    #personal-assistant-entry {
-      display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(240px, .75fr);
-      align-items: center; gap: clamp(24px, 5vw, 68px);
-      min-height: 180px; margin-bottom: 34px; padding: clamp(26px, 5vw, 66px);
-      border: 1px solid #dcebe0; border-radius: 24px;
-      background: radial-gradient(ellipse at 22% 100%, #d9eede 0, transparent 66%), #f5f9f6;
-      color: #153823;
-    }
+    #personal-assistant-entry { display:block; margin:0 0 16px; padding:10px 0 16px; border-bottom:1px solid #dae6dc; color:#153823; }
     #personal-assistant-entry h1 {
-      margin: 0; font-size: clamp(38px, 5vw, 64px); line-height: 1.16; font-weight: 800;
+      margin: 0; font-size: clamp(22px, 2.6vw, 36px); line-height: 1.16; font-weight: 800;
     }
     #personal-assistant-entry p {
       margin: 15px 0 0; color: #405d4a; font-size: clamp(14px, 1.5vw, 18px); line-height: 1.7;
@@ -155,7 +144,7 @@
       #content-workspace-navigation .pa-nav-group { display: none; }
       #content-workspace-navigation button { flex: none; font-size: 14px; }
       #content-workspace-frame { left: 0; width: 100%; height: calc(100dvh - 60px); }
-      #personal-assistant-entry { margin-bottom: 24px; border-radius: 18px; }
+      #personal-assistant-entry { margin-bottom: 12px; }
     }
   `;
   document.head.append(style);
