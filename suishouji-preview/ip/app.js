@@ -1,4 +1,5 @@
 const $ = s => document.querySelector(s);
+if(new URLSearchParams(location.search).get('shell')==='1')document.body.classList.add('light-workspace');
 const key = 'cantonese-ip-prototype-v1';
 let state;
 try { state = JSON.parse(localStorage.getItem(key)) || {}; } catch { state = {}; }

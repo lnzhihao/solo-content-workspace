@@ -24,5 +24,6 @@ jobs:
           node --check suishouji-preview/ip/notes.js
           node --check suishouji-preview/ip/knowledge.js
           node --check online/session.js
+          node --check online/workspace-shell.js
       - name: Run isolated tests
         run: node --test tests/*.test.mjs
