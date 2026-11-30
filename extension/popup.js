@@ -1,0 +1,13 @@
+'use strict';
+const byId=id=>document.getElementById(id);
+const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let current=null, records=[];
+const setStatus=text=>{byId('status').textContent=text;};
+async function persist(){await chrome.storage.local.set({records});}
+function render(){byId('list').innerHTML=records.length?records.map(r=>`<div class="row" data-id="${escapeHtml(r.id)}"><b>${escapeHtml(r.name)}</b><small>${escapeHtml(r.domain)}</small><div class="fields"><input type="date" aria-label="到期日" value="${escapeHtml(r.date)}"><input type="text" maxlength="40" aria-label="续费费用" placeholder="续费费用" value="${escapeHtml(r.cost)}"></div><button class="remove" type="button">删除</button></div>`).join(''):'<p>还没有记录</p>';}
+async function init(){const [tab]=await chrome.tabs.query({active:true,currentWindow:true});try{const u=new URL(tab.url);if(!['http:','https:'].includes(u.protocol))throw Error();current={name:(tab.title||u.hostname).slice(0,100),domain:u.origin};byId('current').textContent=current.name+' · '+current.domain;}catch{byId('current').textContent='当前页面无法记录，请打开一个网站。';byId('capture').disabled=true;}const data=await chrome.storage.local.get('records');records=Array.isArray(data.records)?data.records:[];render();}
+byId('capture').addEventListener('click',async()=>{if(!current)return;const existing=records.find(x=>x.domain===current.domain);if(existing){setStatus('这个网站已经记录过了');return;}records.unshift({id:crypto.randomUUID(),name:current.name,domain:current.domain,date:'',cost:''});await persist();render();setStatus('已记录，可补充续费日期和费用');});
+byId('list').addEventListener('change',async e=>{const row=e.target.closest('[data-id]'),record=records.find(r=>r.id===row?.dataset.id);if(!record)return;record.date=row.querySelector('[type=date]').value;record.cost=row.querySelector('[type=text]').value.trim();await persist();setStatus('已保存');});
+byId('list').addEventListener('click',async e=>{if(!e.target.matches('.remove'))return;records=records.filter(r=>r.id!==e.target.closest('[data-id]').dataset.id);await persist();render();});
+byId('export').addEventListener('click',()=>{const result=records.map(r=>({type:'网站',name:r.name,purpose:r.domain,status:'待接入',date:r.date,cycle:'未设置',cost:r.cost}));const blob=new Blob([JSON.stringify({format:'cantonese-ip-resources-v1',resources:result},null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='平台续费记录.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);setStatus('已导出，可导入工作台');});
+init().catch(()=>setStatus('读取失败，请重新打开插件'));

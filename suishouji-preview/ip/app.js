@@ -1,0 +1,53 @@
+const $ = s => document.querySelector(s);
+const key = 'cantonese-ip-prototype-v1';
+let state;
+try { state = JSON.parse(localStorage.getItem(key)) || {}; } catch { state = {}; }
+state.accounts = Array.isArray(state.accounts) ? state.accounts : [];
+state.drafts = Array.isArray(state.drafts) ? state.drafts : [];
+state.jobs = Array.isArray(state.jobs) ? state.jobs : [];
+const save = () => localStorage.setItem(key, JSON.stringify(state));
+const esc = value => String(value ?? '').replace(/[&<>"']/g, x => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
+const id = () => crypto.randomUUID();
+function toast(message) { const el = $('#toast'); el.textContent = message; el.style.display = 'block'; clearTimeout(toast.timer); toast.timer = setTimeout(() => el.style.display = 'none', 2500); }
+const titles = {distribution:['分发工作台','管理账号、安排内容，追踪每一次发布。'],data:['数据工作台','观察对标账号与作品，发现值得研究的内容。'],generate:['剧情生成','把日常冲突变成有角色、有对白的粤语短剧。']};
+document.querySelectorAll('.nav').forEach(btn => btn.addEventListener('click', () => { document.querySelectorAll('.nav').forEach(n => n.classList.toggle('active', n === btn)); document.querySelectorAll('.view').forEach(v => v.hidden = v.id !== btn.dataset.view); [$('#page-title').textContent,$('#page-subtitle').textContent] = titles[btn.dataset.view]; render(); }));
+function render() {
+ $('#account-count').textContent = state.accounts.length; $('#draft-count').textContent = state.drafts.length; $('#job-count').textContent = state.jobs.length;
+ $('#accounts').innerHTML = state.accounts.length ? state.accounts.map(a => `<div class="row"><div><div class="row-title">${esc(a.name)} <span class="muted">· ${esc(a.platform)}</span></div><small>${esc(a.persona || '暂无角色设定')}</small></div><div class="row-actions"><span class="badge">未授权</span><button class="secondary" data-remove-account="${esc(a.id)}">删除</button></div></div>`).join('') : '<div class="empty">还没有账号 <small>添加账号后可生成剧情并安排内容</small></div>';
+ const select = $('#gen-account'); const previous = select.value; select.innerHTML = state.accounts.length ? state.accounts.map(a => `<option value="${esc(a.id)}">${esc(a.name)} · ${esc(a.platform)}</option>`).join('') : '<option value="">请先添加账号</option>'; if (state.accounts.some(a => a.id === previous)) select.value = previous;
+ $('#drafts').innerHTML = state.drafts.length ? state.drafts.map(d => `<div class="row"><div><div class="row-title">${esc(d.topic)}</div><small>${esc(state.accounts.find(a=>a.id===d.accountId)?.name || '账号已删除')} · ${esc(d.scene)}</small></div><div class="row-actions"><button class="secondary" data-open-draft="${esc(d.id)}">查看</button><button class="secondary" data-schedule="${esc(d.id)}">安排排期</button></div></div>`).join('') : '<div class="empty">还没有剧情草稿 <small>生成并保存后显示在这里</small></div>';
+ $('#jobs').innerHTML = state.jobs.length ? state.jobs.map(j => `<div class="row"><div><div class="row-title">${esc(j.topic)}</div><small>${esc(j.account)} · ${esc(j.time.replace('T',' '))}</small></div><div class="row-actions"><span class="badge">待授权 · 不会自动发布</span><button class="secondary" data-remove-job="${esc(j.id)}">移除</button></div></div>`).join('') : '<div class="empty">暂无排期任务 <small>从生成页面的草稿库安排内容</small></div>';
+}
+$('#add-account').onclick = () => $('#account-dialog').showModal();
+$('#account-form').addEventListener('submit', e => { if (e.submitter.value !== 'save') return; e.preventDefault(); const name=$('#account-name').value.trim(); if(!name) return; state.accounts.push({id:id(),name,platform:$('#account-platform').value,persona:$('#account-persona').value.trim()}); save(); e.target.reset(); $('#account-dialog').close(); render(); toast('账号已保存'); });
+let currentDraft = null;
+$('#generate-form').addEventListener('submit', e => {e.preventDefault(); const account=state.accounts.find(a=>a.id===$('#gen-account').value),topic=$('#topic').value.trim(); if(!account || !topic){toast('请先添加账号并输入事件');return;} const persona=$('#persona').value.trim() || account.persona || '嘴硬心软的街坊猫'; const scene=$('#scene').value; const content=`【事件】${topic}\n【场景】${scene}\n【主角】${persona}\n\n【开场钩子】\n主角遇到「${topic}」，对方第一句话让气氛突然变得尴尬。\n\n【剧情推进】\n主角先忍住，试着讲道理；对方反而提出更离谱的要求。主角忍无可忍，决定用自己的方式解决。\n\n【粤语对白草稿】\n主角：唔係呀嘛？你讲多次我听下。\n对方：我都係照规矩做啫。\n主角：规矩係咁定，定係你自己话事？\n\n【结尾反转】\n对方拿出一件关键物品，主角发现自己漏看了事实。主角嘴上不认输，转身小声补救。\n\n【画面建议】\n冲突近景 → 对方回应 → 主角表情特写 → 关键物品 → 反转收尾。\n\n【发布标题】\n当街坊猫遇到「${topic}」……\n\n注：本地模板草稿，非对标作品分析；粤语需人工校对。`; currentDraft={id:id(),accountId:account.id,topic,scene,content}; showDraft(currentDraft); });
+function showDraft(d){$('#output').classList.remove('empty');$('#output').textContent=d.content;$('#output-actions').hidden=false;currentDraft=d;}
+$('#save-draft').onclick=()=>{if(!currentDraft)return;if(!state.drafts.some(d=>d.id===currentDraft.id))state.drafts.unshift(currentDraft);save();render();toast('草稿已保存');};
+$('#copy-draft').onclick=async()=>{try{await navigator.clipboard.writeText(currentDraft.content);toast('已复制');}catch{toast('复制失败，请手动选择文字');}};
+document.addEventListener('click', e => { const t=e.target; if(t.dataset.removeAccount){const a=state.accounts.find(x=>x.id===t.dataset.removeAccount);if(a&&confirm(`删除账号「${a.name}」？已有草稿会保留。`)){state.accounts=state.accounts.filter(x=>x.id!==a.id);save();render();}} if(t.dataset.openDraft){const d=state.drafts.find(x=>x.id===t.dataset.openDraft);if(d)showDraft(d);} if(t.dataset.removeJob){state.jobs=state.jobs.filter(x=>x.id!==t.dataset.removeJob);save();render();} if(t.dataset.schedule){const d=state.drafts.find(x=>x.id===t.dataset.schedule),a=state.accounts.find(x=>x.id===d?.accountId);if(!a){toast('对应账号不存在');return;}const time=prompt('请输入计划发布时间（例如 2026-12-01 19:00）');if(!time)return;const date=new Date(time.replace(' ','T'));if(Number.isNaN(date.getTime())){toast('时间格式不正确');return;}state.jobs.push({id:id(),topic:d.topic,account:a.name,time:time.trim()});save();render();toast('已加入本地排期，等待平台授权');}});
+render();
+const params = new URLSearchParams(location.search);
+if (params.get('embed') === '1') document.querySelector('aside').style.display = 'none';
+const targetView = params.get('view');
+if (['distribution','data','generate'].includes(targetView)) document.querySelector(`.nav[data-view="${targetView}"]`).click();
+
+state.resources = Array.isArray(state.resources) ? state.resources : [];
+const resourcePanel = document.createElement('div');
+resourcePanel.className = 'panel';
+resourcePanel.innerHTML = `<div class="panel-head"><div><h2>平台资源与续费</h2><p>管理 Token、API、域名、网站与订阅服务。只记录元信息，不填写密钥。</p></div><div class="row-actions"><button class="secondary" id="resource-import">导入插件记录</button><button class="primary" id="resource-add">＋ 添加记录</button></div></div><input id="resource-file" type="file" accept="application/json,.json" hidden><div class="notice">雏形只保存在本浏览器，不会发送到服务器；到期提示需打开页面查看，尚未接通自动提醒或自动续费。</div><div id="resource-list" class="list"></div>`;
+$('#data').append(resourcePanel);
+const resourceDialog = document.createElement('dialog');
+resourceDialog.innerHTML = `<form id="resource-form"><div class="dialog-head"><h2>添加资源记录</h2><button type="button" class="close" id="resource-close" aria-label="关闭">×</button></div><label>分类<select id="resource-type"><option>Token</option><option>API 接口</option><option>域名</option><option>网站</option><option>订阅服务</option></select></label><label>平台或服务名称<input id="resource-name" required maxlength="70" placeholder="例如：万有引擎 / 视频号"></label><label>用途<input id="resource-purpose" maxlength="100" placeholder="例如：采集抖音数据（不要输入密钥）"></label><label>状态<select id="resource-status"><option>待接入</option><option>使用中</option><option>待续费</option><option>停用</option></select></label><label>到期或下次续费日期<input id="resource-date" type="date"></label><label>续费周期<select id="resource-cycle"><option>未设置</option><option>按月</option><option>按年</option><option>其他</option></select></label><label>费用（可选）<input id="resource-cost" maxlength="40" placeholder="例如：100 元 / 年"></label><button class="primary wide" type="submit">保存记录</button></form>`;
+document.body.append(resourceDialog);
+function renderResources(){
+ const list=$('#resource-list');
+ list.innerHTML=state.resources.length?state.resources.map(r=>{let warning='';if(r.date){const days=Math.ceil((new Date(r.date+'T00:00:00')-new Date(new Date().toDateString()))/86400000);warning=days<0?`已过期 ${Math.abs(days)} 天`:days<=30?`${days} 天后到期`:'';}return `<div class="row"><div><div class="row-title">${esc(r.name)} <span class="muted">· ${esc(r.type)}</span></div><small>${esc([r.purpose,r.cycle!=='未设置'?r.cycle:'',r.cost,r.date?'到期 '+r.date:''].filter(Boolean).join(' · ') || '暂无补充信息')}</small></div><div class="row-actions"><span class="badge">${esc(warning || r.status)}</span><button class="secondary" data-delete-resource="${esc(r.id)}">删除</button></div></div>`;}).join(''):'<div class="empty">暂无资源记录 <small>添加需要跟踪的平台、Token、接口或续费服务</small></div>';
+}
+$('#resource-add').onclick=()=>resourceDialog.showModal();
+$('#resource-import').onclick=()=>$('#resource-file').click();
+$('#resource-file').addEventListener('change',async e=>{try{const file=e.target.files[0];if(!file)return;if(file.size>1000000)throw Error();const data=JSON.parse(await file.text());if(data.format!=='cantonese-ip-resources-v1'||!Array.isArray(data.resources)||data.resources.length>1000)throw Error();let added=0;for(const r of data.resources){if(typeof r.name!=='string'||typeof r.purpose!=='string')continue;let domain;try{const u=new URL(r.purpose);if(!['http:','https:'].includes(u.protocol))continue;domain=u.origin;}catch{continue}if(state.resources.some(x=>x.type==='网站'&&x.purpose===domain))continue;const date=typeof r.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)?r.date:'';state.resources.push({id:id(),type:'网站',name:r.name.slice(0,100),purpose:domain,status:'待接入',date,cycle:'未设置',cost:typeof r.cost==='string'?r.cost.slice(0,40):''});added++;}save();renderResources();toast(`已导入 ${added} 条记录`);}catch{toast('导入失败，请选择插件导出的记录文件');}finally{e.target.value='';}});
+$('#resource-close').onclick=()=>resourceDialog.close();
+$('#resource-form').addEventListener('submit',e=>{e.preventDefault();const name=$('#resource-name').value.trim();if(!name)return;state.resources.push({id:id(),type:$('#resource-type').value,name,purpose:$('#resource-purpose').value.trim(),status:$('#resource-status').value,date:$('#resource-date').value,cycle:$('#resource-cycle').value,cost:$('#resource-cost').value.trim()});save();renderResources();e.target.reset();resourceDialog.close();toast('资源记录已保存');});
+resourcePanel.addEventListener('click',e=>{const resourceId=e.target.dataset.deleteResource;if(resourceId){state.resources=state.resources.filter(r=>r.id!==resourceId);save();renderResources();toast('记录已删除');}});
+renderResources();

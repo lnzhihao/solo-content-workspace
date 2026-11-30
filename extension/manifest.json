@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "平台续费随手记",
+  "version": "0.1.0",
+  "description": "一键记录当前网页，整理平台续费信息。",
+  "permissions": ["activeTab", "storage"],
+  "action": {"default_title": "记录当前网页", "default_popup": "popup.html"}
+}
