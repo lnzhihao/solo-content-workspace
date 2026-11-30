@@ -21,3 +21,5 @@
 #generate-handoff input{background:#fff;color:#173723;border-color:#d9e6dc}
 @media(min-width:1100px){body:has(#generate:not([hidden])) main>header h1{font-size:38px}}
 @media(max-width:760px){.generate-workspace{padding:0 12px 12px}.generate-tabs{gap:24px;margin:0 -12px 16px;padding:0 12px}.generate-tabs button{font-size:15px}.generate-workspace .panel{padding:18px}.generate-workspace h2{font-size:21px}.generate-workspace .panel-head{flex-wrap:wrap}}
+
+@media(max-width:420px){.generate-tabs{margin-inline:0;padding-inline:0;gap:16px}.generate-tabs button{font-size:14px}}

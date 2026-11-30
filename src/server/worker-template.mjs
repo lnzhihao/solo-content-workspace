@@ -4,7 +4,7 @@ const empty=()=>({accounts:[],drafts:[],jobs:[],resources:[],notes:[],projects:[
 function serveAsset(request,asset){
   if(!asset)return new Response('Not found',{status:404});
   const headers = new Headers({
-    'content-type':asset.type,'cache-control':'no-store',
+    'content-type':asset.type,'cache-control':asset.type==='image/webp'?'public, max-age=600':'no-store',
     'x-content-type-options':'nosniff','referrer-policy':'no-referrer',
   });
   if(asset.encoding!=='base64')return new Response(request.method==='HEAD'?null:asset.body,{headers});

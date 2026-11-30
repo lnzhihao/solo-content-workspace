@@ -43,6 +43,7 @@
     try{await navigator.clipboard.writeText(task);get('skill-feedback').textContent='已复制「'+x.name+'」任务';}catch{get('skill-feedback').textContent=task;}
   });
   showSkills('library');renderSkills();
+  globalThis.NoteEdition??=[];globalThis.EditionCoverIds??=new Set();
   const preview=get('preview');
   preview.innerHTML='<div class="panel"><div class="panel-head"><div><h2>小红书笔记</h2><p id="preview-count" aria-live="polite"></p></div><button class="secondary" id="handoff-edition">本批交给分发</button></div><p role="status" id="handoff-feedback"></p><details class="matrix-method"><summary>素材导入</summary><p>选择笔记 JSON。每篇需含标题、正文、话题、方法来源及对标作品；相同编号和内容会跳过。导入稿仅保存在本浏览器。</p><input type="file" accept=".json,application/json" id="edition-import"><a href="/ip/notes-batch.json" download>下载本批稿件</a><p role="status" id="edition-import-status"></p></details><div class="matrix-filters"><label>搜索内容<input type="search" id="preview-search" placeholder="标题、正文、标签或对标作品"></label><label>派发进度<select id="preview-stage"><option value="">全部</option><option value="ready">待交接</option><option value="sent">已交分发</option></select></label></div><div id="edition-cards" class="edition-grid"></div><dialog id="edition-detail"><button class="secondary" id="edition-close">关闭</button><div id="edition-body"></div></dialog></div>';
   const copyText=n=>[n.title,n.body,n.tags.map(tag=>'#'+tag.replace(/^#/, '')).join(' ')].join('\n\n');
@@ -76,6 +77,26 @@
     try{if(file.size>2000000)throw Error('文件超过2MB');const r=EditionStore.ingest(JSON.parse(await file.text()));get('edition-import-status').textContent='导入 '+r.added+' 篇，重复 '+r.skipped+' 篇';renderPreview();}catch(err){get('edition-import-status').textContent='导入失败：'+err.message;}e.target.value='';
   };
   get('edition-close').onclick=()=>get('edition-detail').close();get('preview-search').oninput=renderPreview;get('preview-stage').onchange=renderPreview;
-  document.querySelector('.nav[data-view="preview"]').addEventListener('click',renderPreview);renderPreview();
-  const log=get('updates');log.innerHTML='<section class="panel"><h2>系统更新日志</h2><article><small>2026 年 12 月 1 日 · v2026.12.01.3</small><h3>对标笔记与派发交接</h3><p>每篇笔记有原创标题封面，可查对标作品与生财方法。稿件支持批次导入、去重、预览及交接。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.2</small><h3>个人助理与内容预览</h3><p>首页加入随手记。新增 Skill 蒸馏、我的画像和内容预览。素材支持原作缩略图，已核对的笔记可交给内容分发。</p></article><hr><article><small>2026 年 12 月 1 日 · 历史版本</small><h3>六模块统一入口</h3><p>接入对标作品、生成样片、工作笔记与项目交接。</p></article></section>';
+  let editionLoad;
+  async function openPreview(){
+    if(!editionLoad){
+      get('preview-count').textContent='正在载入本批笔记…';
+      get('edition-import').disabled=true;
+      get('handoff-edition').disabled=true;
+      editionLoad=new Promise((resolve,reject)=>{
+        const script=document.createElement('script');
+        script.onload=resolve;
+        script.onerror=()=>{script.remove();reject(Error('笔记批次加载失败'));};
+        script.src='note-edition.js';document.head.append(script);
+      });
+    }
+    try{
+      await editionLoad;get('edition-import').disabled=false;get('handoff-edition').disabled=false;renderPreview();
+    }catch{
+      editionLoad=null;get('preview-count').textContent='载入失败，请重新点开内容预览。';
+    }
+  }
+  document.querySelector('.nav[data-view="preview"]').addEventListener('click',openPreview);
+  if(!preview.hidden)openPreview();
+  const log=get('updates');log.innerHTML='<section class="panel"><h2>系统更新日志</h2><article><small>2026 年 12 月 1 日 · v2026.12.01.4</small><h3>窄屏筛选与预览图片加载</h3><p>素材筛选随可用宽度换列，内容生成分页在小屏内滚动。公开作品缩略图可短时缓存。仅在打开内容预览时载入整批笔记。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.3</small><h3>对标笔记与派发交接</h3><p>每篇笔记有原创标题封面，可查对标作品与生财方法。稿件支持批次导入、去重、预览及交接。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.2</small><h3>个人助理与内容预览</h3><p>首页加入随手记。新增 Skill 蒸馏、我的画像和内容预览。素材支持原作缩略图，已核对的笔记可交给内容分发。</p></article><hr><article><small>2026 年 12 月 1 日 · 历史版本</small><h3>六模块统一入口</h3><p>接入对标作品、生成样片、工作笔记与项目交接。</p></article></section>';
 })();

@@ -12,6 +12,7 @@ const frameDir=new URL('../assets/material-frames/',import.meta.url);
 const frameNames=(await readdir(frameDir)).filter(name=>/^[a-z0-9]+\.webp$/.test(name)).sort();
 files['/ip/frame-index.js']={body:'globalThis.MaterialFrameIds = new Set('+JSON.stringify(frameNames.map(name=>name.split('.')[0]))+');',type:'text/javascript; charset=utf-8'};
 for(const name of frameNames) files['/ip/frames/'+name]={body:(await readFile(new URL(name,frameDir))).toString('base64'),encoding:'base64',type:'image/webp'};
+files['/ip/note-edition.js']={body:await read('suishouji-preview/ip/note-edition.js'),type:'text/javascript; charset=utf-8'};
 const noteDir = new URL('../assets/note-edition/',import.meta.url);
 files['/ip/notes-batch.json']={body:await read('assets/note-edition/notes.json'),type:'application/json; charset=utf-8'};
 for(const name of (await readdir(noteDir)).filter(name=>/^\d+\.webp$/.test(name))) files['/ip/note-covers/'+name]={body:(await readFile(new URL(name,noteDir))).toString('base64'),encoding:'base64',type:'image/webp'};
