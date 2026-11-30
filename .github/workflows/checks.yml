@@ -23,6 +23,8 @@ jobs:
           node --check suishouji-preview/ip/note-utils.js
           node --check suishouji-preview/ip/notes.js
           node --check suishouji-preview/ip/knowledge.js
+          node --check suishouji-preview/ip/handoff-releases.js
+          node --check suishouji-preview/ip/handoff-ui.js
           node --check suishouji-preview/ip/references.js
           node --check online/session.js
           node --check online/workspace-shell.js
