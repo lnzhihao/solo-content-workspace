@@ -16,7 +16,7 @@
     ['generate', '内容生成'],
     ['notes', '随手记录'],
     ['projects', '代码仓库'],
-    ['handoffs', 'Coders 交接记录'],
+    ['handoffs', 'Codex 对话记录'],
   ];
   const navigation = document.createElement('div');
   navigation.id = 'content-workspace-tabs';

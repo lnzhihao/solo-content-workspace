@@ -15,7 +15,7 @@ async function flushWorkspace(){if(saving||!serverEnabled)return;saving=true;whi
 const esc = value => String(value ?? '').replace(/[&<>"']/g, x => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const id = () => crypto.randomUUID();
 function toast(message) { const el = $('#toast'); el.textContent = message; el.style.display = 'block'; clearTimeout(toast.timer); toast.timer = setTimeout(() => el.style.display = 'none', 2500); }
-const titles = {distribution:['分发工作台','管理账号、安排内容，追踪每一次发布。'],data:['数据工作台','观察对标账号与作品，发现值得研究的内容。'],generate:['剧情生成','把日常冲突变成有角色、有对白的粤语短剧。'],notes:['随手记录','收集灵感、工作与生活中的每一条记录。'],projects:['代码仓库','维护项目地址、架构与部署资料。'],handoffs:['Coders 交接记录','保存版本背景、验证与待办，支持结构化导出。']};
+const titles = {distribution:['分发工作台','管理账号、安排内容，追踪每一次发布。'],data:['数据工作台','观察对标账号与作品，发现值得研究的内容。'],generate:['剧情生成','把日常冲突变成有角色、有对白的粤语短剧。'],notes:['随手记录','收集灵感、工作与生活中的每一条记录。'],projects:['代码仓库','维护项目地址、架构与部署资料。'],handoffs:['Codex 对话记录','保存版本背景、验证与待办，支持结构化导出。']};
 document.querySelectorAll('.nav').forEach(btn => btn.addEventListener('click', () => { document.querySelectorAll('.nav').forEach(n => n.classList.toggle('active', n === btn)); document.querySelectorAll('.view').forEach(v => v.hidden = v.id !== btn.dataset.view); [$('#page-title').textContent,$('#page-subtitle').textContent] = titles[btn.dataset.view]; render(); window.scrollTo({top:0,behavior:'instant'}); }));
 function render() {
  $('#account-count').textContent = state.accounts.length; $('#draft-count').textContent = state.drafts.length; $('#job-count').textContent = state.jobs.length;
@@ -38,7 +38,7 @@ render();
 const params = new URLSearchParams(location.search);
 if (params.get('embed') === '1') document.querySelector('aside').style.display = 'none';
 const targetView = params.get('view');
-if (['distribution','data','generate'].includes(targetView)) document.querySelector(`.nav[data-view="${targetView}"]`).click();
+if (Object.hasOwn(titles,targetView)) document.querySelector(`.nav[data-view="${targetView}"]`).click();
 
 state.resources = Array.isArray(state.resources) ? state.resources : [];
 const resourcePanel = document.createElement('div');
@@ -80,4 +80,12 @@ aiBtn.addEventListener('click',async()=>{const account=state.accounts.find(a=>a.
 
 async function loadWorkspace(){try{const response=await fetch('/api/workspace',{signal:AbortSignal.timeout(4000)});if(!response.ok)return;const data=await response.json();if(data.notes===undefined)data.notes=[];for(const k of ['projects','projectItems','handoffs','referencePosts'])if(data[k]===undefined)data[k]=[];const names=['accounts','drafts','jobs','resources','notes','projects','projectItems','handoffs','referencePosts'];if(!Number.isSafeInteger(data.revision)||!names.every(k=>Array.isArray(data[k])))return;if(localStorage.getItem(unsyncedKey)){toast('存在尚未同步的本地修改，请先导出备份');return;}workspaceRevision=data.revision;serverEnabled=true;for(const k of names)state[k]=data[k];localStorage.setItem(key,JSON.stringify(state));render();renderResources();if(typeof renderNotes==='function')renderNotes();document.querySelectorAll('.aside-bottom small').forEach(x=>x.textContent='已连接本地数据库');}catch{ /* Keep browser-local fallback. */ }}
 document.body.inert=true;
-void loadWorkspace().finally(()=>{if(typeof initializeKnowledge==='function')initializeKnowledge();if(typeof renderReferences==='function')renderReferences();document.body.inert=false;});
+window.addEventListener('DOMContentLoaded',async()=>{
+  try {
+    await loadWorkspace();
+    if(typeof initializeKnowledge==='function')initializeKnowledge();
+    if(typeof renderReferences==='function')renderReferences();
+  } finally {
+    document.body.inert=false;
+  }
+},{once:true});
