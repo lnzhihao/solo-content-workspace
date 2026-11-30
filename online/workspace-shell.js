@@ -33,7 +33,7 @@
     <span class="pa-nav-group">个人</span>
     ${destination(views[4])}
     <span class="pa-nav-group">项目资料</span>
-    ${views.slice(5).map(destination).join('')}<small class="pa-nav-group">v2026.12.01.4</small>`;
+    ${views.slice(5).map(destination).join('')}<small class="pa-nav-group">v2026.12.01.5</small>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
