@@ -1,0 +1,18 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+
+test('database schema enforces unique source and safe publishing states',()=>{
+  const db=new DatabaseSync(':memory:');for(const file of ['0001_init.sql','0002_foundation.sql','0003_workspace.sql'])db.exec(readFileSync(new URL(`../migrations/${file}`,import.meta.url),'utf8'));
+  db.prepare('INSERT INTO accounts(id,platform,display_name) VALUES (?,?,?)').run('a','douyin','测试');
+  db.prepare('INSERT INTO drafts(id,account_id,title,content_json) VALUES (?,?,?,?)').run('d','a','草稿','{}');
+  const insert=db.prepare('INSERT INTO publish_jobs(id,draft_id,account_id,idempotency_key,status) VALUES (?,?,?,?,?)');
+  insert.run('j','d','a','unique-key','blocked');
+  assert.throws(()=>insert.run('j2','d','a','unique-key','scheduled'));
+  assert.throws(()=>insert.run('j3','d','a','key-3','pretend_published'));
+  const ref=db.prepare('INSERT INTO reference_posts(id,platform,platform_post_id,source_url) VALUES (?,?,?,?)');
+  ref.run('r','douyin','post-id','https://example.com');
+  assert.throws(()=>ref.run('r2','douyin','post-id','https://example.com'));
+  db.close();
+});
