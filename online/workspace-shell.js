@@ -113,17 +113,10 @@
       #personal-assistant-entry { grid-template-columns: minmax(0, 1fr); min-height: auto; }
     }
     @media (max-width: 760px) {
-      #shell { --pa-nav-height: 52px; --pa-bottom-height: calc(60px + env(safe-area-inset-bottom)); }
-      #shell > main { padding-top: calc(var(--pa-nav-height) + 14px); padding-bottom: calc(var(--pa-bottom-height) + 20px); }
+      #shell { --pa-nav-height: 52px; }
+      #shell > main { padding-top: calc(var(--pa-nav-height) + 14px); }
       #content-workspace-tabs { left: 0; gap: 19px; padding: 0 16px; }
-      #content-workspace-frame { left: 0; width: 100%; height: calc(100dvh - var(--pa-nav-height) - var(--pa-bottom-height)); }
-      #shell > aside { height: var(--pa-bottom-height); padding: 4px 8px env(safe-area-inset-bottom); }
-      #shell #nav { overflow-x: auto; align-items: center; gap: 4px; scrollbar-width: thin; }
-      #shell #nav .ng { display: none; }
-      #shell #nav button {
-        flex: none; width: auto; height: 43px; padding: 3px 10px; gap: 3px;
-        font-size: 11px; white-space: nowrap;
-      }
+      #content-workspace-frame { left: 0; width: 100%; height: calc(100dvh - var(--pa-nav-height) - 60px); }
       #personal-assistant-entry { margin-bottom: 24px; border-radius: 18px; }
     }
   `;
