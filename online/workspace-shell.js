@@ -37,11 +37,11 @@
   entry.innerHTML = `
     <div class="pa-intro">
       <h1>个人助理</h1>
-      <p>从选题、创作到发布，也把日常随手记下来。</p>
+      <p>从发现对标作品，到制作、分发和复盘。</p>
     </div>
     <div class="pa-action-card">
       <h2>内容工作台</h2>
-      <button type="button" class="pa-primary" data-workspace-view="data">进入工作台 <span aria-hidden="true">→</span></button>
+      <button type="button" class="pa-primary" data-workspace-view="data">打开抓取看板 <span aria-hidden="true">→</span></button>
       <button type="button" class="pa-secondary" data-workspace-view="notes">打开随手记录</button>
     </div>`;
 
@@ -82,6 +82,7 @@
     #shell { --pa-accent: #176334; }
     #shell > main { padding-top: 36px; }
     #shell #nav, #shell .sidefoot { display: none; }
+    #shell.pa-home > main > #home { display: none; }
     #content-workspace-navigation { display: grid; gap: 5px; overflow-y: auto; }
     #content-workspace-navigation .pa-nav-group { padding: 15px 12px 3px; font-size: 12px; color: #59695e; }
     #content-workspace-navigation button {
@@ -156,6 +157,7 @@
 
   let pendingView;
   let personalView = false;
+  shell.classList.add('pa-home');
   const highlight = view => {
     navigation.querySelectorAll('button').forEach(button => {
       if (button.dataset.workspaceView === view) button.setAttribute('aria-current', 'page');
@@ -165,6 +167,7 @@
   const showOriginal = view => {
     frame.hidden = true;
     document.body.classList.remove('workspace-content');
+    shell.classList.toggle('pa-home', view === 'home');
     entry.hidden = view !== 'home';
     personalTools.hidden = view !== 'notes';
     highlight(view);
@@ -180,6 +183,7 @@
     }
     highlight(view);
     pendingView = view;
+    shell.classList.remove('pa-home');
     document.body.classList.add('workspace-content');
     frame.hidden = false;
     if (!frame.hasAttribute('src')) {
@@ -206,6 +210,12 @@
   document.addEventListener('tabshow', event => {
     if (typeof event.detail !== 'string') return;
     showOriginal(event.detail === 'home' && !personalView ? 'home' : 'notes');
+  });
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented && event.key.toLowerCase() === 'n' && !entry.hidden && shell.classList.contains('pa-home')) {
+      select('notes');
+      document.getElementById('capText')?.focus();
+    }
   });
   document.addEventListener('tabshow', event => {
     if (event.detail !== 'home') return;
