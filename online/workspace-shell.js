@@ -11,8 +11,8 @@
     .forEach(label => { label.textContent = brand; });
 
   const views = [
-    ['distribution', '内容分发'],
     ['data', '抓取看板'],
+    ['distribution', '内容分发'],
     ['generate', '内容生成'],
     ['notes', '随手记录'],
     ['projects', '代码仓库'],
@@ -41,7 +41,7 @@
     </div>
     <div class="pa-action-card">
       <h2>内容工作台</h2>
-      <button type="button" class="pa-primary" data-workspace-view="distribution">进入工作台 <span aria-hidden="true">→</span></button>
+      <button type="button" class="pa-primary" data-workspace-view="data">进入工作台 <span aria-hidden="true">→</span></button>
       <button type="button" class="pa-secondary" data-workspace-view="notes">打开随手记录</button>
     </div>`;
 
