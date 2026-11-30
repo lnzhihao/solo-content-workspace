@@ -1,4 +1,22 @@
 import test from 'node:test';import assert from 'node:assert/strict';import '../suishouji-preview/ip/matrix-core.js';
+test('video coverage requires evidence and source handoff keeps provenance',()=>{
+ const source={id:'abc',platform:'小红书',url:'https://www.xiaohongshu.com/explore/abc',authorId:'one',batchId:'first',text:'已读后的结构摘要',sampleSource:'小红书站内检索',observedAt:'2026-12-01T00:00:00Z'};
+ const observations=[source,{...source,batchId:'second',observedAt:'2026-12-01T01:00:00Z'},{...source,id:'xyz',mediaType:'video'}, {id:'other',platform:'小红书',author:'同名',duration:30}];
+ assert.deepEqual(MatrixCore.coverage(observations),{works:3,accounts:1,videos:2,unverifiedMedia:1});
+ const records=[];
+ MatrixCore.saveReference(records,MatrixCore.dedupe(observations).find(row=>row.id==='abc'));
+ assert.deepEqual(records[0].sourceBatchIds,['first','second']);
+ assert.equal(records[0].sourceWorkId,'abc');
+ assert.equal(records[0].materialTextKind,'结构摘要');
+ assert.equal(records[0].materialText,source.text);
+ assert.equal(MatrixCore.saveReference(records,{...source,url:'https://example.com/alternate'}),false);
+ const beforeUpdate=[{id:'existing',sourceUrl:source.url,title:'手动改过的标题',likes:3}];
+ assert.equal(MatrixCore.saveReference(beforeUpdate,source),true);
+ assert.equal(beforeUpdate[0].sourceWorkId,'abc');
+ assert.equal(beforeUpdate[0].title,'手动改过的标题');
+ assert.equal(beforeUpdate[0].likes,3);
+ assert.equal(MatrixCore.saveReference(beforeUpdate,source),false);
+});
 test('filter keeps platform, batch and query boundaries',()=>{const rows=[{platform:'抖音',batchId:'a',title:'橘猫',author:'甲'},{platform:'小红书',batchId:'b',title:'橘猫',author:'乙'},{platform:'抖音',batchId:'c',title:'职场',author:'丙'}];assert.deepEqual(MatrixCore.filter(rows,{platform:'抖音',batch:'a',query:'甲'}),[rows[0]]);assert.deepEqual(MatrixCore.filter(rows,{platform:'小红书',batch:'all',query:'橘猫'}),[rows[1]]);assert.equal(MatrixCore.filter(rows,{platform:'all',batch:'all',query:'未知'}).length,0);});
 test('saving a sourced sample preserves unknown values and avoids duplicate links',()=>{const state=[];const row={id:'p',url:'https://www.douyin.com/video/p',title:'作品',platform:'抖音',author:'账号',likes:17,comments:null,shares:2,observedAt:'2026-12-01'};assert.equal(MatrixCore.saveReference(state,row),true);assert.equal(state[0].comments,null);assert.equal(state[0].source,'万有引擎样本');assert.equal(MatrixCore.saveReference(state,row),false);assert.equal(state.length,1);});
 test('account groups and cross-batch materials use distinct platform IDs, retaining newest metrics',()=>{const rows=[{id:'1',platform:'抖音',author:'甲',batchId:'a',likes:10,observedAt:'2026-12-01T00:01:00Z'},{id:'1',platform:'抖音',author:'甲',batchId:'b',likes:12,observedAt:'2026-12-01T00:02:00Z'},{id:'1',platform:'小红书',author:'乙',batchId:'c',likes:6,observedAt:'2026-12-01T00:02:00Z'}];const unique=MatrixCore.dedupe(rows);assert.equal(unique.length,2);assert.equal(unique.find(x=>x.platform==='抖音').likes,12);assert.deepEqual(new Set(unique.find(x=>x.platform==='抖音').batches),new Set(['a','b']));const groups=MatrixCore.accounts(unique);assert.equal(groups.length,2);assert.equal(groups.find(x=>x.name==='甲').count,1);});

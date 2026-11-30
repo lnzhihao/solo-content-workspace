@@ -18,7 +18,7 @@
     try{localStorage.setItem(profileKey,JSON.stringify(next));get('profile-status').textContent=versionText(next);}catch{get('profile-status').textContent='保存失败，请检查浏览器存储。';}
   };
   const skills=get('skills');
-  skills.innerHTML='<div class="data-tabs"><button class="data-tab" data-skill-pane="library">Skill 库</button><button class="data-tab" data-skill-pane="research">生财方法</button></div><section class="panel" id="skill-library"><div class="panel-head"><div><h2>已安装的 Skill</h2><p>找到合适的 Skill，复制任务后交给本机 Codex 执行。</p></div></div><label>搜索 Skill<input type="search" id="skill-search" placeholder="名称、用途或所需素材"></label><label><input id="use-profile" style="width:auto" type="checkbox"> 复制任务时附上我的画像</label><div class="assistant-grid" id="skill-results"></div><p id="skill-feedback" role="status"></p></section><div id="skill-research"></div>';
+  skills.innerHTML='<div class="data-tabs"><button class="data-tab" data-skill-pane="library">Skill 库</button><button class="data-tab" data-skill-pane="research">生财方法</button></div><section class="panel" id="skill-library"><div class="panel-head"><div><h2>Skill 库</h2><p>找到合适的 Skill，复制任务后交给本机 Codex 执行。</p></div></div><label>搜索 Skill<input type="search" id="skill-search" placeholder="名称、用途或所需素材"></label><label><input id="use-profile" style="width:auto" type="checkbox"> 复制任务时附上我的画像</label><div class="assistant-grid" id="skill-results"></div><p id="skill-feedback" role="status"></p></section><div id="skill-research"></div>';
   const library=get('skill-library'), research=get('skill-research'), methods=get('data-scys');
   function showSkills(pane){
     library.hidden=pane!=='library';research.hidden=pane!=='research';

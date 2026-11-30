@@ -122,6 +122,44 @@
     const rows = utils.filterPosts(state.referencePosts,currentFilter());
     const all = state.referencePosts;
     originalRender(rows);
+    const rowsById = new Map(rows.map(row=>[row.id,row]));
+    for (const article of $('#reference-list').querySelectorAll('article')) {
+      const work = rowsById.get(article.querySelector('[data-edit-reference]')?.dataset.editReference);
+      if (!work) continue;
+      const details = document.createElement('details');
+      details.className = 'reference-source';
+      const summary = document.createElement('summary');
+      summary.textContent = '采样依据与选题任务';
+      const meta = document.createElement('p');
+      meta.textContent = work.sourceWorkId ? '作品 ID '+work.sourceWorkId+' · 批次 '+(work.sourceBatchIds||[]).join('、') : '待补充原作品 ID 与采样批次';
+      const source = document.createElement('p');
+      source.textContent = work.materialText ? work.materialTextKind+' · '+work.materialText : '尚无文案或结构摘要，使用前请读原作。';
+      const task = document.createElement('textarea');
+      task.rows = 5;
+      task.readOnly = true;
+      task.hidden = true;
+      task.setAttribute('aria-label','给 Codex 的选题任务');
+      task.value = MatrixCore.topicTask(work);
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'secondary';
+      copy.textContent = '复制选题任务';
+      const status = document.createElement('span');
+      status.setAttribute('role','status');
+      copy.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(task.value);
+          status.textContent = '已复制 · 在 Codex 中生成待选题';
+        } catch {
+          task.hidden = false;
+          task.focus();
+          task.select();
+          status.textContent = '可手动复制选中的任务';
+        }
+      };
+      details.append(summary,meta,source,copy,status,task);
+      article.firstElementChild.append(details);
+    }
     if ($('#data-post-sort').value === 'likes') {
       const articles = [...$('#reference-list').children];const byId = new Map(articles.map(node => [node.querySelector('[data-edit-reference]')?.dataset.editReference,node]));
       for (const row of rows) if(byId.has(row.id)) $('#reference-list').append(byId.get(row.id));

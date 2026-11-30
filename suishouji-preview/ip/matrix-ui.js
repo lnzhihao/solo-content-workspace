@@ -39,8 +39,11 @@ globalThis.MatrixBoard = (() => {
     panel.className = 'panel';
     panel.id = 'matrix-samples';
     const batches = MatrixSamples.map(batch => '<option value="' + esc(batch.id) + '">' + esc(batch.label) + '</option>').join('');
+    const coverage = MatrixCore.coverage(observations);
     panel.innerHTML = [
       '<div class="panel-head"><div><h2>爆款素材</h2><p>账号页、关键词采样与小红书站内检索 · 2026-12-01</p></div></div>',
+      '<p id="matrix-coverage">已核对账号 ID ' + coverage.accounts + ' / 100 · 已确认视频 ' + coverage.videos + ' / 2,000</p>',
+      '<details class="matrix-method"><summary>查看统计口径</summary><p>共 ' + coverage.works + ' 条去重作品，其中 ' + coverage.unverifiedMedia + ' 条尚未核对媒体类型。账号按平台与账号 ID 统计；视频按平台与作品 ID 去重，以明确的视频类型或时长为准。</p></details>',
       '<div class="matrix-filters"><label>平台<select id="matrix-platform"><option value="all">全部平台</option><option>抖音</option><option>小红书</option></select></label>',
       '<label>样本批次<select id="matrix-batch"><option value="all">全部批次</option>' + batches + '</select></label>',
       '<label>搜索作品或账号<input id="matrix-query" type="search" placeholder="例如：虾薯哩"></label></div>',
@@ -97,12 +100,12 @@ globalThis.MatrixBoard = (() => {
         selected?.scrollIntoView({block:'nearest'});
         return;
       }
-      const item = observations.find(row => row.batchId + ':' + row.id === button.dataset.saveSample);
+      const item = results.find(row => row.batchId + ':' + row.id === button.dataset.saveSample);
       if (!item) return;
       if (!MatrixCore.saveReference(state.referencePosts,item)) return toast('作品资料中已有该来源');
       save();
       renderReferences();
-      toast('已添加到作品资料');
+      toast('作品资料已保存');
     });
     updateSelection();
     const strategyPanel=document.createElement('section');strategyPanel.className='panel';strategyPanel.innerHTML=`<div class="panel-head"><div><h2>首批五个个人账号方向</h2><p>这是运营假设，尚无账号实测或成交数据。</p></div></div><div class="matrix-strategies"><article><h3>01 粤语街坊猫</h3><p>抖音：街坊冲突、对白和反转；小红书：角色日常合集与人物设定。</p></article><article><h3>02 猫咪职场剧</h3><p>抖音：面试与上下级矛盾；小红书：系列职场情境和可收藏台词。</p></article><article><h3>03 多角色家庭故事</h3><p>抖音：代际误会与情绪反转；小红书：连续人物关系和故事合集。</p></article><article><h3>04 AI 萌宠创作手记</h3><p>抖音：短片制作前后对照；小红书：分镜、工具和可复用步骤。</p></article><article><h3>05 宠物好物情景号</h3><p>先选真实商品并核实授权与体验；抖音测试情景分享，小红书测试使用说明。尚无成交证据。</p></article></div>`;target.append(strategyPanel);

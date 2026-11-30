@@ -1,5 +1,16 @@
 globalThis.AssistantSkills = [
   {
+    "name": "生财网页设计规范",
+    "code": "scys-design",
+    "version": "0.27.2",
+    "summary": "检查宿主样式、组件状态、键盘操作、窄屏与亮暗主题。此规范已用于审核作品资料的来源展开和复制操作。",
+    "inputs": "实际页面、主要操作、宿主样式和测试视口",
+    "outputs": "问题位置、修订结果和浏览器验收证据",
+    "module": "界面审查",
+    "sourceUrl": "https://scys.com/skillhub/skills/skl_scys-design",
+    "prompt": "从生财 SkillHub 取得并阅读 $scys-design。沿用宿主现有基础变量和断点。实际用键盘进入操作、检查焦点与结果提示，核对亮暗主题和窄屏，附复现证据。"
+  },
+  {
     "name": "小红书笔记生成",
     "code": "xiaohongshu-note-generation",
     "version": "1.0.0",

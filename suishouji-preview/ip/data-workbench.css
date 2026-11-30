@@ -51,3 +51,22 @@ body:has(#data:not([hidden])) main > header h1 {font-size:40px}
 #data-account-dialog input,#data-account-dialog select,#data-account-dialog textarea {background:#fff;color:#193d28;border-color:#cfddd3}
 #data-account-dialog .primary {background:#176334;color:#fff;border-color:#176334}
 @media(max-width:760px){#data #reference-form{grid-template-columns:1fr}body:has(#data:not([hidden])) main > header h1{font-size:30px}}
+.reference-source {
+  margin-block: 8px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.reference-source summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.reference-source summary:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+.reference-source textarea {
+  width: 100%;
+}
+.reference-source [role="status"] {
+  margin-inline-start: 8px;
+}
