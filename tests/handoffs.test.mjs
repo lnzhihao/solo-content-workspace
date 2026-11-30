@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import '../suishouji-preview/ip/handoffs-utils.js';
+const {find,markdown}=globalThis.HandoffTools;
+const projects=[{id:'p',name:'测试项目'}];
+const rows=[{id:'a',projectId:'p',title:'旧记录',updatedAt:'2026-01-01',nextSteps:'验证预览'}, {id:'b',projectId:'p',title:'新记录',updatedAt:'2026-02-01',solution:'当前进度'}];
+test('project names searchable and latest first without mutating source',()=>{assert.deepEqual(find(rows,projects,{query:'测试项目'}).map(x=>x.id),['b','a']);assert.equal(rows[0].id,'a');});
+test('project filter and field search',()=>{assert.equal(find(rows,projects,{projectId:'missing'}).length,0);assert.equal(find(rows,projects,{query:'验证预览'})[0].id,'a');});
+test('markdown contains project name and real newlines, including missing next step',()=>{const result=markdown(rows[1],projects);assert.match(result,/项目: 测试项目/);assert.match(result,/## 下一步\n\n待补充/);assert.ok(!result.includes('\\n'));});
+test('mixed timezone timestamps sort by actual instant',()=>{const rows=[{id:'a',updatedAt:'2026-12-01T00:00:00+08:00'},{id:'b',updatedAt:'2026-11-30T16:43:00Z'}];assert.equal(find(rows,[])[0].id,'b');});

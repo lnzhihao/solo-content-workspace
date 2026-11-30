@@ -1,0 +1,21 @@
+body:has(#distribution:not([hidden])){color-scheme:light;--bg:#f6f8f7;--panel:#fff;--line:#e1e7e3;--text:#16231b;--muted:#66776d;--accent:#2fae4f;background:var(--bg);color:var(--text)}
+body:has(#distribution:not([hidden])) main{max-width:1600px;margin:auto;width:100%}
+body:has(#distribution:not([hidden])) h1{font-size:36px;letter-spacing:-1px}
+#distribution .panel{background:white;color:#16231b;border-color:#e1e7e3;min-height:240px}
+#distribution h2{font-size:23px}#distribution .panel-head p{font-size:14px}
+#distribution .notice{background:#edf7ef;color:#3c6246;border-color:#d3e8d9;margin-top:22px}
+#distribution .secondary{background:white;color:#334b3c;border-color:#d8e1da}
+#distribution .primary{background:#2fae4f;border-color:#2fae4f;color:white}
+#distribution .badge{background:#f1f5f2;color:#526858;font-size:12px}
+.distribution-tabs{display:flex;gap:32px;border-bottom:1px solid #dce5df;overflow-x:auto}
+.distribution-tabs button{font:inherit;font-size:18px;background:transparent;border:0;border-bottom:3px solid transparent;padding:14px 2px;color:#68776e;white-space:nowrap;cursor:pointer}
+.distribution-tabs button[aria-selected=true]{color:#218c40;border-bottom-color:#2fae4f;font-weight:700}
+.distribution-tabs button:focus-visible,#distribution button:focus-visible{outline:3px solid #79bd8a;outline-offset:3px}
+.distribution-preview{font-size:14px;line-height:1.7;color:#617267;white-space:pre-wrap;overflow-wrap:anywhere;max-width:700px;margin:10px 0}
+#distribution .row-title{font-size:17px}#distribution .row small{font-size:14px}#distribution .row-actions{flex-wrap:wrap}
+#distribution-dialog,#distribution-receipt-dialog{background:white;color:#16231b;border-color:#dce5df;width:min(540px,calc(100vw - 32px))}
+#distribution-dialog label,#distribution-receipt-dialog label{color:#42594b;font-size:14px}
+#distribution-dialog input,#distribution-dialog select,#distribution-receipt-dialog input,#distribution-receipt-dialog select,#distribution-receipt-dialog textarea{background:white;color:#16231b;border-color:#cad8ce}
+#distribution-error,#distribution-receipt-error{color:#b42318;font-size:14px}
+#distribution-receipts a.secondary{display:inline-flex;margin-top:10px}
+@media(max-width:760px){.distribution-tabs{gap:20px}.distribution-tabs button{font-size:16px}body:has(#distribution:not([hidden])) h1{font-size:28px}}

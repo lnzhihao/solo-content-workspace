@@ -15,7 +15,7 @@ async function flushWorkspace(){if(saving||!serverEnabled)return;saving=true;whi
 const esc = value => String(value ?? '').replace(/[&<>"']/g, x => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const id = () => crypto.randomUUID();
 function toast(message) { const el = $('#toast'); el.textContent = message; el.style.display = 'block'; clearTimeout(toast.timer); toast.timer = setTimeout(() => el.style.display = 'none', 2500); }
-const titles = {distribution:['分发工作台','管理账号、安排内容，追踪每一次发布。'],data:['数据工作台','观察对标账号与作品，发现值得研究的内容。'],generate:['剧情生成','把日常冲突变成有角色、有对白的粤语短剧。'],notes:['随手记录','收集灵感、工作与生活中的每一条记录。'],projects:['代码仓库','维护项目地址、架构与部署资料。'],handoffs:['Codex 对话记录','保存版本背景、验证与待办，支持结构化导出。']};
+const titles = {distribution:['内容分发','管理账号、安排内容，追踪每一次发布。'],data:['抓取看板','观察对标账号与作品，发现值得研究的内容。'],generate:['内容生成','把日常冲突变成有角色、有对白的粤语短剧。'],notes:['随手记录','收集灵感、工作与生活中的每一条记录。'],projects:['代码仓库','维护项目地址、架构与部署资料。'],handoffs:['Codex 对话记录','保存版本背景、验证与待办，支持结构化导出。']};
 document.querySelectorAll('.nav').forEach(btn => btn.addEventListener('click', () => { document.querySelectorAll('.nav').forEach(n => n.classList.toggle('active', n === btn)); document.querySelectorAll('.view').forEach(v => v.hidden = v.id !== btn.dataset.view); [$('#page-title').textContent,$('#page-subtitle').textContent] = titles[btn.dataset.view]; render(); window.scrollTo({top:0,behavior:'instant'}); }));
 function render() {
  $('#account-count').textContent = state.accounts.length; $('#draft-count').textContent = state.drafts.length; $('#job-count').textContent = state.jobs.length;
@@ -50,7 +50,8 @@ resourceDialog.innerHTML = `<form id="resource-form"><div class="dialog-head"><h
 document.body.append(resourceDialog);
 function renderResources(){
  const list=$('#resource-list');
- list.innerHTML=state.resources.length?state.resources.map(r=>{let warning='';if(r.date){const days=Math.ceil((new Date(r.date+'T00:00:00')-new Date(new Date().toDateString()))/86400000);warning=days<0?`已过期 ${Math.abs(days)} 天`:days<=30?`${days} 天后到期`:'';}return `<div class="row"><div><div class="row-title">${esc(r.name)} <span class="muted">· ${esc(r.type)}</span></div><small>${esc([r.purpose,r.cycle!=='未设置'?r.cycle:'',r.cost,r.date?'到期 '+r.date:''].filter(Boolean).join(' · ') || '暂无补充信息')}</small></div><div class="row-actions"><span class="badge">${esc(warning || r.status)}</span><button class="secondary" data-edit-resource="${esc(r.id)}">编辑</button><button class="secondary" data-delete-resource="${esc(r.id)}">删除</button></div></div>`;}).join(''):'<div class="empty">暂无资源记录 <small>添加需要跟踪的平台、Token、接口或续费服务</small></div>';
+ const resources=state.resources.filter(r=>r.type!=='对标账号');
+ list.innerHTML=resources.length?resources.map(r=>{let warning='';if(r.date){const days=Math.ceil((new Date(r.date+'T00:00:00')-new Date(new Date().toDateString()))/86400000);warning=days<0?`已过期 ${Math.abs(days)} 天`:days<=30?`${days} 天后到期`:'';}return `<div class="row"><div><div class="row-title">${esc(r.name)} <span class="muted">· ${esc(r.type)}</span></div><small>${esc([r.purpose,r.cycle!=='未设置'?r.cycle:'',r.cost,r.date?'到期 '+r.date:''].filter(Boolean).join(' · ') || '暂无补充信息')}</small></div><div class="row-actions"><span class="badge">${esc(warning || r.status)}</span><button class="secondary" data-edit-resource="${esc(r.id)}">编辑</button><button class="secondary" data-delete-resource="${esc(r.id)}">删除</button></div></div>`;}).join(''):'<div class="empty">暂无资源记录 <small>添加需要跟踪的平台、Token、接口或续费服务</small></div>';
 }
 let editingResource = null;
 $('#resource-add').onclick=()=>{editingResource=null;$('#resource-form').reset();resourceDialog.querySelector('h2').textContent='添加资源记录';resourceDialog.showModal();};

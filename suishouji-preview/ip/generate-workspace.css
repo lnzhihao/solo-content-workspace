@@ -1,0 +1,23 @@
+.generate-workspace{--accent:#176334;--panel:#fff;--line:#e0e8e2;--text:#173723;--muted:#67776c;color:var(--text);background:#f5f8f5;border-radius:16px;padding:0 24px 24px}
+.generate-tabs{display:flex;gap:30px;overflow:auto;margin:0 -24px 24px;padding:0 24px;background:#fff;border-bottom:1px solid var(--line)}
+.generate-tabs button{flex:none;position:relative;padding:20px 0 17px;border:0;background:transparent;font-family:inherit;font-size:17px;font-weight:600;line-height:1.5;color:#64746a;cursor:pointer}
+.generate-tabs button[aria-selected=true]{color:#176334;font-weight:700}
+.generate-tabs button[aria-selected=true]:after{position:absolute;content:'';height:3px;bottom:0;left:0;right:0;background:#176334;border-radius:2px}
+.generate-tabs button:focus-visible,.generate-workspace button:focus-visible{outline:2px solid #176334;outline-offset:3px}
+.generate-workspace .panel{padding:28px;box-shadow:0 3px 12px #244a2c05}
+.generate-workspace h2{font-size:23px;line-height:1.4;margin-bottom:7px}
+.generate-workspace .panel-head p{font-size:14px;line-height:1.7}
+.generate-workspace label,#generate-handoff label{font-size:14px;color:#435c4a}
+.generate-workspace input,.generate-workspace textarea,.generate-workspace select{font-size:15px;line-height:1.7}
+.generate-workspace #generate-form{max-width:760px}.generate-workspace .output:not(.empty){white-space:normal}
+.generate-workspace #draft-content{min-height:460px;line-height:1.9;background:#fcfdfb}
+.generate-workspace .primary,#generate-handoff .primary{background:#176334;color:white;border-color:#176334;min-height:44px}
+.generate-workspace .secondary{min-height:42px}.generate-workspace .actions{flex-wrap:wrap}
+.generate-help{display:block;color:#687d6e;font-size:13px;line-height:1.7;margin:8px 0 16px}
+.generate-invalid{color:#a73525}.generate-account-empty{padding:16px;background:#f0f7f1;border-radius:10px;margin-bottom:20px}
+.generate-account-empty button{margin-top:10px}.generate-workspace .row{align-items:flex-start}.generate-workspace .row-title{overflow-wrap:anywhere}
+.generate-workspace .row-actions{flex-wrap:wrap;flex-shrink:0}.generate-workspace button:disabled{opacity:.55;cursor:not-allowed}
+#generate-handoff{background:#fff;color:#173723;border-color:#d9e6dc}#generate-handoff p{line-height:1.7;margin-bottom:18px}
+#generate-handoff input{background:#fff;color:#173723;border-color:#d9e6dc}
+@media(min-width:1100px){body:has(#generate:not([hidden])) main>header h1{font-size:38px}}
+@media(max-width:760px){.generate-workspace{padding:0 12px 12px}.generate-tabs{gap:24px;margin:0 -12px 16px;padding:0 12px}.generate-tabs button{font-size:15px}.generate-workspace .panel{padding:18px}.generate-workspace h2{font-size:21px}.generate-workspace .panel-head{flex-wrap:wrap}}
