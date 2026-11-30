@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFile} from 'node:fs/promises';
+const source=(await readFile(new URL('../src/server/worker-template.mjs',import.meta.url),'utf8')).replace('__ASSET_MAP__','{}');
+const worker=(await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)).default;
+test('root shell uses the fixed original Worker and retains original html',async()=>{const old=globalThis.fetch;let target;globalThis.fetch=async url=>{target=String(url);return new Response('<html><body><main>原站</main></body></html>',{headers:{'content-type':'text/html'}})};try{const r=await worker.fetch(new Request('https://suishouji.wang/'),{}),html=await r.text();assert.equal(target,'https://suishouji.duibiao-ads.workers.dev/');assert.match(html,/原站/);assert.match(html,/workspace-shell.js/);assert.equal(r.status,200);}finally{globalThis.fetch=old;}});
