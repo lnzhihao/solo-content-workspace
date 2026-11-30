@@ -1,5 +1,17 @@
 # 生财内容蒸馏：本地增量交接
 
+后续更新见[第 03 批](scys-batch-20261201-03.md)。项目 Skill 已落在 [.agents/skills/dashboard-distillation](../.agents/skills/dashboard-distillation/SKILL.md)，版本 v2。下文保留对应批次交付时的状态。
+
+## 当前状态：第二批真实研究已完成取样
+
+2026-12-01 主流程在 Windows 完成 OAuth，当前官方工具已刷新。本会话已实际调用四次 searchTopic 和五次 topicDetail。第二批编号 SCYS-20261201-02，32 条返回、26 篇去重、5 篇选读；详细参数、出处和落地映射见 scys-batch-20261201-02.md。下方早期授权阻塞和重试记录仅为历史，不代表当前认证状态。没有再开 OAuth，没有处理苹果连接。
+
+最终挂载顺序：scys-data.js → data-workbench.js → scys-batches.js → scys-actions.js → scys-workbench.js。独立 CSS 为 scys-workbench.css。scys-batches.js 仅有五条自写方法及必要出处，不含会员全文。
+
+方法卡支持转工作待办/复制实施任务。转待办使用已有 state.notes/save/renderNotes，沿用 GET/POST /api/workspace，不新增 API；只有来源笔记编辑状态使用独立 localStorage，不包含在工作区云备份。待办用稳定 ID 去重，保留来源和验收条件。新增来源数据/动作待主流程做最终 UI 验收；基础深链接和筛选已验。
+
+早期 Python 命令入口是 WindowsApps 占位程序，未实际应用替换，后改用有断言的 Node 文件编辑并检查产物；最终字段与回调脚本已实际存在。OAuth 等待修订没有再次运行；本会话专用进程均已退出，主流程后续授权成功。本页仍保留历史记录供追踪。
+
 ## 挂载与整合
 
 - 独立副本：D:/Applications/PersonalAssistantModules/scys；不部署。
