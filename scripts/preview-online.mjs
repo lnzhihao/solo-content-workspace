@@ -1,0 +1,10 @@
+import {createServer} from 'node:http';
+import {mkdir} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import worker from '../build/online-worker.mjs';
+await mkdir(resolve('data'),{recursive:true});
+const db=new DatabaseSync(resolve('data/online-preview.sqlite'));
+const DB={prepare(sql){let values=[];return {bind(...args){values=args;return this;},async first(){return db.prepare(sql).get(...values)||null;},async run(){const result=db.prepare(sql).run(...values);return {meta:{changes:result.changes}};}}}};
+const origin='http://127.0.0.1:8768';
+createServer(async(req,res)=>{try{const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>2000000){res.writeHead(413);return res.end();}chunks.push(chunk);}const request=new Request(new URL(req.url,origin),{method:req.method,headers:req.headers,...(['GET','HEAD'].includes(req.method)?{}:{body:Buffer.concat(chunks)})});const response=await worker.fetch(request,{DB});res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));}catch{res.writeHead(500);res.end('Preview error');}}).listen(8768,'127.0.0.1',()=>console.log('Online worker local preview:',origin));

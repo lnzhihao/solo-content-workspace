@@ -1,0 +1,29 @@
+const ASSETS = __ASSET_MAP__;
+const response = (value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
+const empty=()=>({accounts:[],drafts:[],jobs:[],resources:[],notes:[]});
+export default {async fetch(request,env){
+  const url=new URL(request.url);
+  if(!url.pathname.startsWith('/api/')){const asset=ASSETS[url.pathname==='/'?'/index.html':url.pathname];return asset?new Response(asset.body,{headers:{'content-type':asset.type,'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}}):new Response('Not found',{status:404});}
+  if(!env.DB)return response({error:'STORAGE_NOT_CONFIGURED',message:'云端数据库尚未接入'},503);
+  const workspace=request.headers.get('x-workspace-id')||'';
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspace))return response({error:'UNAUTHORIZED',message:'当前浏览器工作区未初始化'},401);
+  if(request.method==='POST'&&request.headers.get('origin')!==url.origin)return response({error:'UNAUTHORIZED',message:'请求来源不匹配'},401);
+  if(url.pathname==='/api/status'&&request.method==='GET')return response({everyinfra:false,bailian:false,storage:true});
+  if(['/api/collect/user-posts','/api/generate'].includes(url.pathname))return response({error:'NOT_CONFIGURED',message:url.pathname.includes('generate')?'模型服务尚未配置':'万有引擎服务尚未配置'},503);
+  if(url.pathname!=='/api/workspace')return response({error:'NOT_FOUND'},404);
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS prototype_workspaces (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, state_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
+  if(request.method==='GET'){const row=await env.DB.prepare('SELECT revision,state_json FROM prototype_workspaces WHERE id=?').bind(workspace).first();return response(row?{revision:row.revision,...empty(),...JSON.parse(row.state_json)}:{revision:0,...empty()});}
+  if(request.method!=='POST')return response({error:'METHOD_NOT_ALLOWED'},405);
+  if(!(request.headers.get('content-type')||'').toLowerCase().startsWith('application/json'))return response({error:'INVALID_CONTENT_TYPE'},415);
+  const contentLength=Number(request.headers.get('content-length')||0);if(contentLength>2000000)return response({error:'PAYLOAD_TOO_LARGE'},413);
+  const text=await request.text();if(text.length>2000000)return response({error:'PAYLOAD_TOO_LARGE'},413);
+  let payload;try{payload=JSON.parse(text);}catch{return response({error:'INVALID_JSON'},400);}
+  const fields=['accounts','drafts','jobs','resources','notes'];
+  if(!Number.isSafeInteger(payload?.revision)||payload.revision<0||!payload.state||fields.some(k=>!Array.isArray(payload.state[k])||payload.state[k].length>5000))return response({error:'INVALID_WORKSPACE',message:'工作区数据格式错误'},400);
+  const state=Object.fromEntries(fields.map(k=>[k,payload.state[k]]));
+  if(fields.some(k=>state[k].some(x=>!x||typeof x!=='object'||typeof x.id!=='string'||x.id.length>100)))return response({error:'INVALID_WORKSPACE'},400);
+  const encoded=JSON.stringify(state);
+  if(payload.revision===0){const insert=await env.DB.prepare('INSERT OR IGNORE INTO prototype_workspaces(id,revision,state_json) VALUES(?,1,?)').bind(workspace,encoded).run();if(insert.meta.changes===1)return response({revision:1});}
+  else {const update=await env.DB.prepare('UPDATE prototype_workspaces SET revision=revision+1,state_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND revision=?').bind(encoded,workspace,payload.revision).run();if(update.meta.changes===1)return response({revision:payload.revision+1});}
+  return response({error:'REVISION_CONFLICT',message:'数据已在其他页面变更，请先导出备份再刷新'},409);
+}};

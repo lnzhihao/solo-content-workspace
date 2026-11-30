@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 
 test('database schema enforces unique source and safe publishing states',()=>{
-  const db=new DatabaseSync(':memory:');for(const file of ['0001_init.sql','0002_foundation.sql','0003_workspace.sql'])db.exec(readFileSync(new URL(`../migrations/${file}`,import.meta.url),'utf8'));
+  const db=new DatabaseSync(':memory:');for(const file of ['0001_init.sql','0002_foundation.sql','0003_workspace.sql','0004_cost_device_crm.sql','0005_notes.sql','0006_tenancy_design.sql'])db.exec(readFileSync(new URL(`../migrations/${file}`,import.meta.url),'utf8'));
   db.prepare('INSERT INTO accounts(id,platform,display_name) VALUES (?,?,?)').run('a','douyin','测试');
   db.prepare('INSERT INTO drafts(id,account_id,title,content_json) VALUES (?,?,?,?)').run('d','a','草稿','{}');
   const insert=db.prepare('INSERT INTO publish_jobs(id,draft_id,account_id,idempotency_key,status) VALUES (?,?,?,?,?)');
