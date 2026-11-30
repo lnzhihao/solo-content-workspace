@@ -8,7 +8,7 @@ import {readFileSync} from 'node:fs';
 
 function setup(){
   const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');
-  for(const f of ['0006_tenancy_design.sql','0007_entity_foundation.sql'])db.exec(readFileSync(new URL(`../migrations/${f}`,import.meta.url),'utf8'));
+  for(const f of ['0006_tenancy_design.sql','0007_entity_foundation.sql','0009_entity_project_handoffs.sql'])db.exec(readFileSync(new URL(`../migrations/${f}`,import.meta.url),'utf8'));
   db.exec('CREATE TABLE prototype_workspaces(id TEXT PRIMARY KEY, revision INTEGER NOT NULL, state_json TEXT NOT NULL)');
   db.prepare('INSERT INTO organizations(id,name) VALUES(?,?)').run('org','个人');
   db.prepare('INSERT INTO workspaces(id,organization_id,name) VALUES(?,?,?)').run('work','org','我的工作区');
@@ -22,13 +22,19 @@ const put=(db,data=snapshot,rev=4)=>db.prepare('INSERT INTO prototype_workspaces
 
 test('preview is read-only; import preserves source and exact backup; repeat is idempotent',()=>{
   const db=setup();put(db);const svc=new EntityMigration(db),preview=svc.preview({principalId:'admin',workspaceId:'work',sourceId:source});
-  assert.equal(preview.revision,4);assert.deepEqual(preview.counts,{accounts:1,drafts:1,jobs:1,resources:1,notes:1});assert.equal(JSON.stringify(preview).includes('粤语对白'),false);
+  assert.equal(preview.revision,4);assert.deepEqual(preview.counts,{accounts:1,drafts:1,jobs:1,resources:1,notes:1,projects:0,projectItems:0,handoffs:0});assert.equal(JSON.stringify(preview).includes('粤语对白'),false);
   assert.equal(db.prepare('SELECT count(*) AS n FROM entity_accounts').get().n,0);
   const input={principalId:'admin',workspaceId:'work',sourceId:source,revision:preview.revision,digest:preview.digest};
   assert.equal(svc.commit(input).status,'imported');assert.equal(svc.commit(input).status,'already_imported');
   assert.equal(db.prepare('SELECT count(*) AS n FROM entity_drafts').get().n,1);
   assert.equal(db.prepare('SELECT state_json FROM prototype_workspaces WHERE id=?').get(source).state_json,JSON.stringify(snapshot));
   assert.equal(db.prepare('SELECT snapshot_json FROM entity_imports').get().snapshot_json,JSON.stringify(snapshot));db.close();
+});
+test('project handoffs migrate with links, reject orphans and survive rollback checks',()=>{
+  const db=setup(),data={...snapshot,projects:[{id:'p',name:'项目'}],projectItems:[{id:'i',projectId:'p',label:'仓库',value:'地址'}],handoffs:[{id:'h',projectId:'p',title:'交接'}]};put(db,data);const svc=new EntityMigration(db),p=svc.preview({principalId:'admin',workspaceId:'work',sourceId:source});assert.equal(p.counts.handoffs,1);
+  svc.commit({principalId:'admin',workspaceId:'work',sourceId:source,revision:p.revision,digest:p.digest});assert.equal(db.prepare('SELECT count(*) AS n FROM entity_handoffs').get().n,1);
+  svc.rollback({principalId:'admin',workspaceId:'work',digest:p.digest});assert.equal(db.prepare('SELECT count(*) AS n FROM entity_projects').get().n,0);db.close();
+  const bad=setup();put(bad,{...data,handoffs:[{id:'h',projectId:'missing',title:'交接'}]});assert.throws(()=>new EntityMigration(bad).preview({principalId:'admin',workspaceId:'work',sourceId:source}),/INVALID_SNAPSHOT/);bad.close();
 });
 test('stale source and orphan associations cause rejection without partial writes',()=>{
   const db=setup();put(db);const svc=new EntityMigration(db),p=svc.preview({principalId:'admin',workspaceId:'work',sourceId:source});

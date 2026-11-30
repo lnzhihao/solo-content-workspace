@@ -17,5 +17,12 @@ jobs:
         run: node scripts/build-online.mjs
       - name: Check worker syntax
         run: node --check build/online-worker.mjs
+      - name: Check browser scripts
+        run: |
+          node --check suishouji-preview/ip/app.js
+          node --check suishouji-preview/ip/note-utils.js
+          node --check suishouji-preview/ip/notes.js
+          node --check suishouji-preview/ip/knowledge.js
+          node --check online/session.js
       - name: Run isolated tests
         run: node --test tests/*.test.mjs
