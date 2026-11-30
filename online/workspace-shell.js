@@ -47,24 +47,25 @@
 
   const style = document.createElement('style');
   style.textContent = `
-    #shell { --pa-nav-height: 64px; --pa-accent: #176334; }
+    #shell { --pa-nav-height: 76px; --pa-accent: #176334; }
     #shell > main { padding-top: calc(var(--pa-nav-height) + 28px); }
     #content-workspace-tabs {
       position: fixed; z-index: 15; top: 0; left: var(--sidew, 236px); right: 0;
-      height: var(--pa-nav-height); display: flex; align-items: stretch; gap: 24px;
+      height: var(--pa-nav-height); display: flex; align-items: center; gap: 12px;
       padding: 0 30px; overflow-x: auto; background: #fff; border-bottom: 1px solid #e8ebe8;
       scrollbar-width: thin;
     }
     #content-workspace-tabs button {
-      position: relative; flex: none; font-size: 14px; white-space: nowrap;
-      padding: 0; border: 0; background: transparent; color: #4e5d53; cursor: pointer;
+      position: relative; flex: none; min-height: 48px; font-size: 18px; font-weight: 650;
+      white-space: nowrap; padding: 0 14px; border: 0; border-radius: 10px;
+      background: transparent; color: #35453b; cursor: pointer;
     }
     #content-workspace-tabs button:hover, #content-workspace-tabs button[aria-current] {
-      color: var(--pa-accent);
+      background: #edf6ef; color: var(--pa-accent);
     }
     #content-workspace-tabs button[aria-current] { font-weight: 700; }
     #content-workspace-tabs button[aria-current]::after {
-      content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 2px;
+      content: ''; position: absolute; bottom: 0; left: 14px; right: 14px; height: 2px;
       border-radius: 2px; background: var(--pa-accent);
     }
     #content-workspace-tabs button[data-workspace-view="projects"] { margin-left: auto; }
@@ -116,6 +117,7 @@
       #shell { --pa-nav-height: 52px; }
       #shell > main { padding-top: calc(var(--pa-nav-height) + 14px); }
       #content-workspace-tabs { left: 0; gap: 19px; padding: 0 16px; }
+      #content-workspace-tabs button { min-height: 44px; font-size: 14px; padding: 0 4px; }
       #content-workspace-frame { left: 0; width: 100%; height: calc(100dvh - var(--pa-nav-height) - 60px); }
       #personal-assistant-entry { margin-bottom: 24px; border-radius: 18px; }
     }
