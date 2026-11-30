@@ -7,7 +7,7 @@ export class LocalRepository {
   constructor(filename=':memory:') { this.db=new DatabaseSync(filename);this.db.exec('PRAGMA foreign_keys = ON'); }
   migrate() {
     this.db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
-    for(const name of ['0001_init.sql','0002_foundation.sql','0003_workspace.sql','0004_cost_device_crm.sql','0005_notes.sql','0006_tenancy_design.sql','0007_entity_foundation.sql','0008_project_handoffs.sql','0009_entity_project_handoffs.sql']) {
+    for(const name of ['0001_init.sql','0002_foundation.sql','0003_workspace.sql','0004_cost_device_crm.sql','0005_notes.sql','0006_tenancy_design.sql','0007_entity_foundation.sql','0008_project_handoffs.sql','0009_entity_project_handoffs.sql','0010_manual_references.sql']) {
       if(this.db.prepare('SELECT 1 FROM schema_migrations WHERE name=?').get(name))continue;
       const sql=readFileSync(new URL(`../../migrations/${name}`,import.meta.url),'utf8');
       this.db.exec('BEGIN');try{this.db.exec(sql);this.db.prepare('INSERT INTO schema_migrations(name) VALUES (?)').run(name);this.db.exec('COMMIT');}catch(error){this.db.exec('ROLLBACK');throw error;}
@@ -39,10 +39,10 @@ export class LocalRepository {
       notes:db.prepare('SELECT record_json FROM workspace_notes ORDER BY updated_at DESC').all().map(r=>JSON.parse(r.record_json)),
       projects:db.prepare('SELECT record_json FROM workspace_projects ORDER BY updated_at DESC').all().map(r=>JSON.parse(r.record_json)),
       projectItems:db.prepare('SELECT record_json FROM workspace_project_items ORDER BY updated_at DESC').all().map(r=>JSON.parse(r.record_json)),
-      handoffs:db.prepare('SELECT record_json FROM workspace_handoffs ORDER BY updated_at DESC').all().map(r=>JSON.parse(r.record_json))};
+      handoffs:db.prepare('SELECT record_json FROM workspace_handoffs ORDER BY updated_at DESC').all().map(r=>JSON.parse(r.record_json)),referencePosts:db.prepare('SELECT record_json FROM workspace_reference_posts ORDER BY updated_at DESC').all().map(r=>JSON.parse(r.record_json))};
   }
   saveWorkspace(data, expectedRevision) {
-    const names=['accounts','drafts','jobs','resources','notes','projects','projectItems','handoffs'];
+    const names=['accounts','drafts','jobs','resources','notes','projects','projectItems','handoffs','referencePosts'];
     if(!Number.isSafeInteger(expectedRevision)||names.some(k=>!Array.isArray(data?.[k])||data[k].length>5000))throw new Error('INVALID_WORKSPACE');
     const validId=x=>typeof x==='string'&&x.length>0&&x.length<=100;
     const short=x=>typeof x==='string'&&x.length<=12000;
@@ -50,6 +50,7 @@ export class LocalRepository {
     for(const k of names)if(new Set(data[k].map(x=>x.id)).size!==data[k].length)throw new Error('INVALID_WORKSPACE');
     const projectIds=new Set(data.projects.map(x=>x.id));
     if(data.projects.some(x=>!validId(x?.id)||!short(x.name)||!x.name.trim())||data.projectItems.some(x=>!validId(x?.id)||!projectIds.has(x.projectId)||!short(x.label)||!short(x.value))||data.handoffs.some(x=>!validId(x?.id)||!projectIds.has(x.projectId)||!short(x.title)))throw new Error('INVALID_WORKSPACE');
+    if(data.referencePosts.some(x=>!validId(x?.id)||!short(x.title)||!x.title.trim()||!short(x.sourceUrl)||!/^https?:\/\//i.test(x.sourceUrl)||['likes','comments','shares'].some(k=>x[k]!==null&&(!Number.isSafeInteger(x[k])||x[k]<0))))throw new Error('INVALID_WORKSPACE');
     const inputAccounts=new Set(data.accounts.map(x=>x.id)),inputDrafts=new Set(data.drafts.map(x=>x.id));
     if(data.jobs.some(j=>!inputAccounts.has(j.accountId)||!inputDrafts.has(j.draftId)))throw new Error('INVALID_WORKSPACE');
     const db=this.db;db.exec('BEGIN');try{
@@ -62,6 +63,8 @@ export class LocalRepository {
       for(const id of wanted('workspace_resources',resourceIds))db.prepare('DELETE FROM workspace_resources WHERE id=?').run(id);
       for(const id of wanted('workspace_notes',noteIds))db.prepare('DELETE FROM workspace_notes WHERE id=?').run(id);
       for(const [table,group] of [['workspace_project_items','projectItems'],['workspace_handoffs','handoffs'],['workspace_projects','projects']])for(const id of wanted(table,new Set(data[group].map(x=>x.id))))db.prepare(`DELETE FROM ${table} WHERE id=?`).run(id);
+      for(const id of wanted('workspace_reference_posts',new Set(data.referencePosts.map(x=>x.id))))db.prepare('DELETE FROM workspace_reference_posts WHERE id=?').run(id);
+      const ref=db.prepare('INSERT INTO workspace_reference_posts(id,record_json) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET record_json=excluded.record_json,updated_at=CURRENT_TIMESTAMP');for(const x of data.referencePosts)ref.run(x.id,JSON.stringify(x));
       const acct=db.prepare("INSERT INTO accounts(id,platform,display_name,ip_profile) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET platform=excluded.platform,display_name=excluded.display_name,ip_profile=excluded.ip_profile");
       for(const a of data.accounts)acct.run(a.id,a.platform,a.name,JSON.stringify({persona:a.persona||''}));
       const draft=db.prepare("INSERT INTO drafts(id,account_id,title,content_json) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET account_id=excluded.account_id,title=excluded.title,content_json=excluded.content_json,updated_at=CURRENT_TIMESTAMP");
