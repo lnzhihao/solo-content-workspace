@@ -56,3 +56,24 @@ body.light-workspace{color-scheme:light;--bg:#fff;--panel:#fff;--line:#e1e4e8;--
 .matrix-more, .matrix-method { margin-top: 16px; }
 .matrix-method summary { cursor: pointer; }
 .matrix-method p { color: var(--muted); }
+
+.matrix-thumb {display:block;position:relative;aspect-ratio:16/9;overflow:hidden;background:#e9efec}
+.matrix-thumb img {width:100%;height:100%;object-fit:cover}
+.matrix-thumb span {position:absolute;bottom:6px;left:8px;color:white;background:#172b20d9;padding:2px 7px;border-radius:4px;font-size:11px}
+.matrix-card {display:flex;flex-direction:column;background:white}
+.matrix-card-body {padding:15px;align-content:start}
+.matrix-source {font-weight:650;color:#28633d}
+.assistant-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:14px;margin-top:16px}
+.assistant-grid article {padding:16px;border:1px solid var(--line);border-radius:12px}
+.assistant-grid h3 {margin:5px 0 10px}.assistant-grid p{line-height:1.6}
+.assistant-grid small,.assistant-meta{color:var(--muted)}
+.assistant-note{margin:12px 0;border-bottom:1px solid var(--line);padding:10px 0;white-space:pre-line}
+.assistant-note summary {font-weight:650;cursor:pointer}
+.assistant-section textarea{width:100%;min-height:70px}
+
+.edition-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(175px,100%),1fr));gap:16px;margin-top:20px}
+.edition-card{display:grid;text-align:left;border:1px solid #d9e4dc;border-radius:15px;overflow:hidden;padding:0;background:white;color:#1f3829;cursor:pointer}
+.edition-paper{padding:18px;display:flex;flex-direction:column;justify-content:space-between;aspect-ratio:4/4.4;background:#e5efe1}
+.edition-card:nth-child(3n+2) .edition-paper{background:#f5e6dd}.edition-card:nth-child(3n) .edition-paper{background:#e0eaf2}
+.edition-paper strong{font-size:clamp(21px,2vw,31px);line-height:1.3}.edition-card>small{padding:10px 14px}
+#edition-detail{max-width:min(620px,92vw);max-height:84vh;overflow:auto;padding:24px}#edition-detail::backdrop{background:#10201870}.edition-text{white-space:pre-line;line-height:1.8}#edition-close{float:right}

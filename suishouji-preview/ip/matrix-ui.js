@@ -21,9 +21,9 @@ globalThis.MatrixBoard = (() => {
     const dates = esc('发布 ' + formatDate(row.postedAt) + ' · 采样 ' + formatDate(row.observedAt));
     const profileLink = profile ? '<a class="secondary" href="' + esc(profile) + '" target="_blank" rel="noopener noreferrer">账号主页</a>' : '';
     return [
-      '<article class="matrix-card"><div class="matrix-cover">封面未留存</div><div class="matrix-card-body">',
+      '<article class="matrix-card">'+(MaterialFrameIds.has(row.id)?'<a class="matrix-thumb" href="'+esc(row.url)+'" target="_blank" rel="noopener noreferrer"><img loading="lazy" decoding="async" src="/ip/frames/'+encodeURIComponent(row.id)+'.webp" alt="'+esc(row.title)+'"><span>'+(row.platform==='小红书'?'原作封面':'原作截帧')+'</span></a>':'')+'<div class="matrix-card-body"><small class="matrix-source">'+authorship+(MaterialFrameIds.has(row.id)?'':' · 封面待补')+'</small>',
       '<h4 class="row-title">' + esc(row.title || row.text || '未命名作品') + '</h4>',
-      '<small>' + authorship + '</small><small>' + dates + '</small>',
+      '<small>' + dates + '</small>',
       '<small>' + esc(row.batches.map(id => batchNames.get(id) || id).join(' · ')) + '</small>',
       '<div class="matrix-metrics">' +
         [ ['赞',row.likes],['评',row.comments],['分享',row.shares],['藏',row.favorites] ]
@@ -44,7 +44,7 @@ globalThis.MatrixBoard = (() => {
       '<div class="matrix-filters"><label>平台<select id="matrix-platform"><option value="all">全部平台</option><option>抖音</option><option>小红书</option></select></label>',
       '<label>样本批次<select id="matrix-batch"><option value="all">全部批次</option>' + batches + '</select></label>',
       '<label>搜索作品或账号<input id="matrix-query" type="search" placeholder="例如：虾薯哩"></label></div>',
-      '<h3>账号</h3><div id="matrix-accounts" class="matrix-accounts"></div>',
+      '<details class="matrix-method"><summary>按账号筛选</summary><div id="matrix-accounts" class="matrix-accounts"></div></details>',
       '<h3>作品素材</h3><p id="matrix-count" aria-live="polite"></p>',
       '<div id="matrix-results" class="matrix-cards"></div>',
       '<button type="button" class="secondary matrix-more" id="matrix-more" hidden>查看更多作品</button>',

@@ -48,7 +48,7 @@ test('reference accounts use existing resource snapshot and retain platform and 
 test('built data page serves all module dependencies and keeps site branding',async()=>{
  const worker=(await import('../build/online-worker.mjs?data-assets')).default;
  const html=await (await worker.fetch(new Request('https://preview.example/ip/index.html'),{})).text();
- assert.ok(html.includes('<title>个人助手看板</title>'));
+ assert.ok(html.includes('<title>个人助理</title>'));
  for(const asset of ['data-utils.js','data-workbench.js','data-workbench.css']) {
   assert.ok(html.includes(asset));
   const response=await worker.fetch(new Request('https://preview.example/ip/'+asset),{});

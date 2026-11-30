@@ -1,4 +1,4 @@
-import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,readdir} from 'node:fs/promises';
 const read=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
 const html=(await read('suishouji-preview/ip/index.html')).replaceAll('粤语 IP','一人公司').replaceAll('粤语剧情 IP','内容工作台').replaceAll('数据保存在此浏览器','云端体验版 · 按浏览器隔离').replaceAll('仅本地记录','云端保存，待接入发布').replaceAll('排期仅保存在本机','排期保存在云端体验工作区').replaceAll('内容只保存在当前浏览器','内容保存在此浏览器对应的云端工作区').replace('<main><header>','<main><div class="notice">体验版按当前浏览器隔离，尚不支持多人权限；请勿输入密钥或敏感公司数据，更换浏览器前请先导出备份。</div><header>');
 const script=(await read('suishouji-preview/ip/app.js')).replaceAll('雏形只保存在本浏览器，不会发送到服务器；到期提示需打开页面查看，尚未接通自动提醒或自动续费。','体验版按浏览器隔离保存在云端；更换浏览器前请导出备份。到期提示需打开页面查看，尚未接通自动提醒或自动续费。').replaceAll('已连接本地数据库','已连接云端体验数据库').replaceAll('已加入本地排期，等待平台授权','已加入排期，等待平台授权');
@@ -8,6 +8,10 @@ for (const [,name] of html.matchAll(/(?:src|href)="([a-z0-9-]+\.(?:css|js))"/g))
   const path = '/ip/' + name;
   if (!files[path]) files[path] = {body:await read('suishouji-preview/ip/' + name), type:(name.endsWith('.css') ? 'text/css' : 'text/javascript') + '; charset=utf-8'};
 }
+const frameDir=new URL('../assets/material-frames/',import.meta.url);
+const frameNames=(await readdir(frameDir)).filter(name=>/^[a-z0-9]+\.webp$/.test(name)).sort();
+files['/ip/frame-index.js']={body:'globalThis.MaterialFrameIds = new Set('+JSON.stringify(frameNames.map(name=>name.split('.')[0]))+');',type:'text/javascript; charset=utf-8'};
+for(const name of frameNames) files['/ip/frames/'+name]={body:(await readFile(new URL(name,frameDir))).toString('base64'),encoding:'base64',type:'image/webp'};
 files['/ip/pilot.mp4'] = {body:(await readFile(new URL('../assets/pilot/aji-sample.mp4',import.meta.url))).toString('base64'),encoding:'base64',type:'video/mp4'};
 files['/ip/pilot.srt'] = {body:await read('assets/pilot/aji-sample.srt'),type:'application/x-subrip; charset=utf-8'};
 const worker=(await read('src/server/worker-template.mjs')).replace('__ASSET_MAP__',JSON.stringify(files));await mkdir(new URL('../build/',import.meta.url),{recursive:true});await writeFile(new URL('../build/online-worker.mjs',import.meta.url),worker);console.log('已构建在线体验 Worker');

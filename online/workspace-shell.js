@@ -5,7 +5,7 @@
   const oldHome = main?.querySelector('#home');
   if (!main || !oldNav || !oldHome) return;
 
-  const brand = '个人助手看板';
+  const brand = '个人助理';
   document.title = brand;
   document.querySelectorAll('#shell .brand span, #login .brand span')
     .forEach(label => { label.textContent = brand; });
@@ -14,46 +14,49 @@
     ['data', '抓取看板'],
     ['distribution', '内容分发'],
     ['generate', '内容生成'],
-    ['notes', '随手记录'],
+    ['preview','内容预览'],
+    ['skills','Skill 蒸馏'],
     ['projects', '代码仓库'],
-    ['handoffs', 'Codex 对话记录'],
+    ['handoffs', '对话记录'],
+    ['profile','我的画像'],
+    ['updates','系统更新日志'],
   ];
   const navigation = document.createElement('div');
   navigation.id = 'content-workspace-navigation';
   navigation.setAttribute('role', 'navigation');
-  navigation.setAttribute('aria-label', '个人助手看板');
+  navigation.setAttribute('aria-label', '个人助理');
   const destination = ([view,title]) => `<button type="button" data-workspace-view="${view}">${title}</button>`;
   navigation.innerHTML = `
     <button type="button" data-workspace-view="home" aria-current="page">首页</button>
     <span class="pa-nav-group">内容工作台</span>
-    ${views.slice(0,3).map(destination).join('')}
+    ${views.slice(0,4).map(destination).join('')}
     <span class="pa-nav-group">个人</span>
-    ${destination(views[3])}
+    ${destination(views[4])}
     <span class="pa-nav-group">项目资料</span>
-    ${views.slice(4).map(destination).join('')}`;
+    ${views.slice(5).map(destination).join('')}<small class="pa-nav-group">v2026.12.01.2</small>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
   entry.innerHTML = `
     <div class="pa-intro">
-      <h1>个人助手看板</h1>
+      <h1>个人助理</h1>
       <p>从发现对标作品，到制作、分发和复盘。</p>
     </div>
     <div class="pa-action-card">
       <h2>内容工作台</h2>
       <button type="button" class="pa-primary" data-workspace-view="data">打开抓取看板 <span aria-hidden="true">→</span></button>
-      <button type="button" class="pa-secondary" data-workspace-view="notes">打开随手记录</button>
+      <button type="button" class="pa-secondary" data-workspace-view="notes">写一条随手记</button>
     </div>`;
 
   const frame = document.createElement('iframe');
   frame.id = 'content-workspace-frame';
-  frame.title = '个人助手看板工作台';
+  frame.title = '个人助理工作台';
   frame.hidden = true;
   const origin = new URL(document.currentScript.src).origin;
 
   const personalTools = document.createElement('details');
   personalTools.id = 'pa-personal-tools';
-  personalTools.hidden = true;
+  personalTools.hidden = false;
   const toolsLabel = document.createElement('summary');
   toolsLabel.textContent = '生活工具';
   personalTools.append(toolsLabel);
@@ -88,7 +91,7 @@
     #shell { --pa-accent: #176334; }
     #shell > main { padding-top: 36px; }
     #shell #nav, #shell .sidefoot { display: none; }
-    #shell.pa-home > main > #home { display: none; }
+    #personal-assistant-entry[hidden] { display: none; }
     #content-workspace-navigation { display: grid; gap: 5px; overflow-y: auto; }
     #content-workspace-navigation .pa-nav-group { padding: 15px 12px 3px; font-size: 12px; color: #59695e; }
     #content-workspace-navigation button {
@@ -105,7 +108,7 @@
     #personal-assistant-entry {
       display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(240px, .75fr);
       align-items: center; gap: clamp(24px, 5vw, 68px);
-      min-height: 330px; margin-bottom: 34px; padding: clamp(26px, 5vw, 66px);
+      min-height: 180px; margin-bottom: 34px; padding: clamp(26px, 5vw, 66px);
       border: 1px solid #dcebe0; border-radius: 24px;
       background: radial-gradient(ellipse at 22% 100%, #d9eede 0, transparent 66%), #f5f9f6;
       color: #153823;
@@ -156,8 +159,7 @@
     }
   `;
   document.head.append(style);
-  oldHome.before(personalTools);
-  oldHome.before(entry);
+  oldHome.before(entry, personalTools);
   oldNav.before(navigation);
   shell.append(frame);
 
@@ -175,19 +177,19 @@
     document.body.classList.remove('workspace-content');
     shell.classList.toggle('pa-home', view === 'home');
     entry.hidden = view !== 'home';
-    personalTools.hidden = view !== 'notes';
-    highlight(view);
+    personalTools.hidden = false;
+    highlight(view === 'notes' ? 'home' : view);
   };
   const select = view => {
     if (view === 'home' || view === 'notes') {
-      personalView = view === 'notes';
+      personalView = false;
       personalTools.open = false;
       oldNav.querySelector('[data-tab="home"]')?.click();
-      showOriginal(view);
-      window.scrollTo(0, 0);
+      showOriginal('home');
+      if(view === 'notes'){document.getElementById('capText')?.focus();}else window.scrollTo(0,0);
       return;
     }
-    highlight(view==='workspace-notes'?'notes':view);
+    highlight(view==='workspace-notes'?'home':view);
     if(view==='workspace-notes')view='notes';
     pendingView = view;
     shell.classList.remove('pa-home');
