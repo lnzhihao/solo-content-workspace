@@ -1,0 +1,9 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {EntityWorkspace} from '../src/data/entity-workspace.mjs';
+
+function dbFixture(){const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');for(const f of ['0006_tenancy_design.sql','0007_entity_foundation.sql'])db.exec(readFileSync(new URL(`../migrations/${f}`,import.meta.url),'utf8'));db.exec("INSERT INTO organizations(id,name) VALUES('o','org'); INSERT INTO workspaces(id,organization_id,name) VALUES('w','o','w'),('w2','o','w2'); INSERT INTO principals(id,identity_provider,external_subject) VALUES('u','test','1'),('v','test','2'); INSERT INTO workspace_memberships(workspace_id,principal_id,role,status) VALUES('w','u','owner','active'),('w','v','viewer','active'); INSERT INTO entity_notes(workspace_id,id,record_json) VALUES('w','n','{\"id\":\"n\",\"text\":\"原文\",\"kind\":\"工作\"}');");return db;}
+test('entity reads are workspace scoped; viewers cannot write',()=>{const db=dbFixture(),svc=new EntityWorkspace(db);assert.equal(svc.listNotes({workspaceId:'w',principalId:'v'})[0].text,'原文');assert.throws(()=>svc.listNotes({workspaceId:'w2',principalId:'u'}),/FORBIDDEN/);assert.throws(()=>svc.updateNote({workspaceId:'w',principalId:'v',noteId:'n',version:1,text:'改动'}),/FORBIDDEN/);db.close();});
+test('note update uses optimistic version and preserves original on stale write',()=>{const db=dbFixture(),svc=new EntityWorkspace(db),args={workspaceId:'w',principalId:'u',noteId:'n',version:1,text:'更新'};assert.equal(svc.updateNote(args).version,2);assert.throws(()=>svc.updateNote({...args,text:'旧版本'}),/VERSION_CONFLICT/);assert.equal(svc.listNotes(args)[0].text,'更新');assert.equal(db.prepare('SELECT count(*) AS n FROM workspace_audit_events').get().n,1);db.close();});

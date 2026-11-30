@@ -4,6 +4,7 @@ const empty=()=>({accounts:[],drafts:[],jobs:[],resources:[],notes:[]});
 export default {async fetch(request,env){
   const url=new URL(request.url);
   if(!url.pathname.startsWith('/api/')){const asset=ASSETS[url.pathname==='/'?'/index.html':url.pathname];return asset?new Response(asset.body,{headers:{'content-type':asset.type,'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}}):new Response('Not found',{status:404});}
+  if(url.pathname.startsWith('/api/v2/'))return response({error:'IDENTITY_NOT_CONFIGURED',message:'可信登录与实体存储尚未配置'},503);
   if(!env.DB)return response({error:'STORAGE_NOT_CONFIGURED',message:'云端数据库尚未接入'},503);
   const workspace=request.headers.get('x-workspace-id')||'';
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspace))return response({error:'UNAUTHORIZED',message:'当前浏览器工作区未初始化'},401);

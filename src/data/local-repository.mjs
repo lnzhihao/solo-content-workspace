@@ -7,7 +7,7 @@ export class LocalRepository {
   constructor(filename=':memory:') { this.db=new DatabaseSync(filename);this.db.exec('PRAGMA foreign_keys = ON'); }
   migrate() {
     this.db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
-    for(const name of ['0001_init.sql','0002_foundation.sql','0003_workspace.sql','0004_cost_device_crm.sql','0005_notes.sql','0006_tenancy_design.sql']) {
+    for(const name of ['0001_init.sql','0002_foundation.sql','0003_workspace.sql','0004_cost_device_crm.sql','0005_notes.sql','0006_tenancy_design.sql','0007_entity_foundation.sql']) {
       if(this.db.prepare('SELECT 1 FROM schema_migrations WHERE name=?').get(name))continue;
       const sql=readFileSync(new URL(`../../migrations/${name}`,import.meta.url),'utf8');
       this.db.exec('BEGIN');try{this.db.exec(sql);this.db.prepare('INSERT INTO schema_migrations(name) VALUES (?)').run(name);this.db.exec('COMMIT');}catch(error){this.db.exec('ROLLBACK');throw error;}

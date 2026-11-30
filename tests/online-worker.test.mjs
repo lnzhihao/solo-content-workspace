@@ -17,3 +17,7 @@ test('online workspace is isolated, optimistic and does not expose model provide
   assert.equal((await (await worker.fetch(get(),env)).json()).revision,1);
   const unavailable=await worker.fetch(new Request('https://preview.example/api/generate',{method:'POST',headers:{'x-workspace-id':id,origin:'https://preview.example'}}),env);assert.equal(unavailable.status,503);
 });
+test('future trusted identity endpoint states that provider is not configured',async()=>{
+  const response=await worker.fetch(new Request('https://preview.example/api/v2/identity'),{DB:fakeDB()});
+  assert.equal(response.status,503);assert.equal((await response.json()).error,'IDENTITY_NOT_CONFIGURED');
+});
