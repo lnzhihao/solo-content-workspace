@@ -1,5 +1,14 @@
 const releasedHandoffs = [
   {
+    id: 'release-20261201-sidebar', projectId: 'solo-workspace-project', updatedAt: '2026-12-01T01:00:00+08:00',
+    title: '把主导航移到左侧',
+    solution: '将原来的七个顶部入口整合进左侧，右侧直接显示当前模块。随手记录页内可打开生活工具。',
+    api: '本次调整页面外壳及 iframe 的导航方式。旧随手记录 API 和工作区接口无变更。',
+    minutes: '用户在两张截图中标注去掉旧侧栏，随后明确顶部导航移到侧边栏。保持电脑端白绿风格，以及工作和生活记录的边界。',
+    modules: '首页、随手记录、工作台导航，以及发布和回滚说明。',
+    version: '发布分支 codex/ip-workbench-prototype',
+  },
+  {
     id: 'release-20261201-handoff', projectId: 'solo-workspace-project', updatedAt: '2026-12-01T00:42:00+08:00',
     title: '把交接记录做成跨电脑可接手的项目档案',
     goal: '打开交接入口先读现状，换电脑也能找到更新内容、接口和重要决策。',
