@@ -1,4 +1,5 @@
 const releasedHandoffs = [
+  {id:'six-module-integration-20261201', projectId:'solo-workspace-project', updatedAt:new Date('2026-12-01T01:00:00+08:00').toISOString(), title:'六个板块统一集成',releaseUrl:'https://github.com/lnzhihao/solo-content-workspace/blob/codex/ip-workbench-prototype/docs/看板维护指南.md',modules:'见《看板维护指南》，覆盖首页、六板块、工作数据、构建、上线、回滚。', solution:'合并抓取看板、内容分发、内容生成、工作台笔记、代码仓库与交接标签。生活工具保留原数据入口。', api:'沿用 GET/POST /api/workspace 的浏览器工作区。未新增迁移或外部供应商调用。', minutes:'用户要求统一发布后从首页验收六板块与标签。生活记录单独保存，工作笔记使用工作区。',version:'a0f29b7 / 35f8553 / 87ab81c / dc58079 / b86cadd / 01bc9d7',nextSteps:'从正式域名核实各入口与实际切换时间。'},
   {
     id: 'release-20261201-sidebar', projectId: 'solo-workspace-project', updatedAt: '2026-12-01T01:00:00+08:00',
     title: '把主导航移到左侧',

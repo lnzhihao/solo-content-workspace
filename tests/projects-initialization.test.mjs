@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 const source=await readFile(new URL('../suishouji-preview/ip/knowledge.js',import.meta.url),'utf8');
 function initialize(state){
  const nodes=new Map();let writes=0;
- const context=vm.createContext({state,save:()=>writes++,esc:v=>String(v??''),$:key=>{if(!nodes.has(key))nodes.set(key,{value:'',innerHTML:''});return nodes.get(key);},document:{addEventListener(){}},console});
+ const context=vm.createContext({state,save:()=>writes++,esc:v=>String(v??''),$:key=>{if(!nodes.has(key))nodes.set(key,{value:'',innerHTML:'',prepend(){}});return nodes.get(key);},renderHandoffs(){},document:{createElement(){return {}},addEventListener(){}},console});
  vm.runInContext(source,context);vm.runInContext('initializeKnowledge()',context);
  return {writes,state,nodes};
 }

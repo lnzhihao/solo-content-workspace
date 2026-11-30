@@ -5,7 +5,7 @@ $('#projects').innerHTML=`<div class="notice">这是体验工作区，浏览器�
 const repoAddress = 'https://github.com/lnzhihao/solo-content-workspace';
 const reference = document.createElement('div');
 reference.className = 'panel';
-reference.innerHTML = `<h2>跨电脑接手</h2>
+reference.innerHTML = `<h2>跨电脑接手</h2><p><a class="secondary" href="https://github.com/lnzhihao/solo-content-workspace/blob/codex/ip-workbench-prototype/docs/看板维护指南.md" target="_blank" rel="noopener noreferrer">看板维护指南 · 源码、构建与回滚 ↗</a></p>
   <div class="list">
     <div class="row"><div><div class="row-title">个人助理的 GitHub 仓库</div><small>发布分支 codex/ip-workbench-prototype</small></div><a class="secondary" href="${repoAddress}" target="_blank" rel="noopener noreferrer">打开代码仓库</a></div>
     <div class="row"><div><div class="row-title">架构与发布规则</div><small>README、接口说明和每次发版的交接要求</small></div><a class="secondary" href="${repoAddress}/blob/codex/ip-workbench-prototype/AGENTS.md" target="_blank" rel="noopener noreferrer">查看 AGENTS.md</a></div>
@@ -16,7 +16,6 @@ let editingItem=null;
 function unsafeKnowledge(value){return /(?:api[_ -]?key|access[_ -]?token|secret|password|密码|密钥)\s*[:=：]\s*\S+/i.test(value)||/\bsk-[A-Za-z0-9_-]{16,}/.test(value)||/[?&](?:token|secret|api[_-]?key|password)=/i.test(value)||/https?:\/\/[^\s/@]+:[^\s/@]+@/i.test(value);}
 function downloadKnowledge(name,body,type){const url=URL.createObjectURL(new Blob([body],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function initializeKnowledge(){
- if(!state.projects.length&&!state.projectItems.length&&!state.handoffs.length){const projectId='solo-workspace-project';state.projects.push({id:projectId,name:'一人公司内容工作台',createdAt:'2026-12-01T00:00:00+08:00'});const seed=[['仓库','GitHub 代码仓库','https://github.com/lnzhihao/solo-content-workspace'],['线上 / 预览','已上线体验站','https://solo-content-workspace.duibiao-ads.workers.dev/'],['分支 / 版本','开发分支与基础提交','发布分支 codex/ip-workbench-prototype；PR #1 合并提交 f307001bed4e2c055bf28750f239ab6ae28d6438'],['部署 / 数据库','Cloudflare 资源','Worker: solo-content-workspace；D1: solo-content-workspace-data。现有线上版本以工作区 JSON 快照保存，非正式实体库。'],['API 接口','接口状态','/api/workspace：体验快照；/api/status：状态；/api/generate 和 /api/collect/user-posts：未配置；/api/v2/identity：可信身份未配置。'],['架构','初始与目标架构','初始：浏览器标识隔离的云端工作区快照。目标：可信单管理员、工作区归属的实体数据、迁移备份和云端任务。'],['文档','项目文档','README.md；docs/公司工作台技术与上线方案.md；docs/预览与迁移发布流程.md'],['文档','开源项目复用评估','docs/2026-12-01-GitHub复用评估.md；固定版本、许可与适配边界，当前仅评估未集成。']];state.projectItems.push(...seed.map(([kind,label,value],i)=>({id:`seed-info-${i}`,projectId,kind,label,value,updatedAt:'2026-12-01T00:00:00+08:00'})));save();}
  renderKnowledge();
 }
 function renderKnowledge(){

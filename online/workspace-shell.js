@@ -57,6 +57,12 @@
   const toolsLabel = document.createElement('summary');
   toolsLabel.textContent = '生活工具';
   personalTools.append(toolsLabel);
+  const workspaceNotes=document.createElement('button');
+  workspaceNotes.type='button';workspaceNotes.textContent='工作台笔记（独立保存）';
+  workspaceNotes.onclick=()=>select('workspace-notes'); personalTools.append(workspaceNotes);
+  const maintenance=document.createElement('a');
+  maintenance.href='https://github.com/lnzhihao/solo-content-workspace/blob/codex/ip-workbench-prototype/docs/看板维护指南.md'; maintenance.target='_blank'; maintenance.rel='noopener noreferrer'; maintenance.textContent='看板维护指南 ↗';
+  personalTools.append(maintenance);
   for (const original of oldNav.querySelectorAll('button[data-tab]')) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -181,7 +187,8 @@
       window.scrollTo(0, 0);
       return;
     }
-    highlight(view);
+    highlight(view==='workspace-notes'?'notes':view);
+    if(view==='workspace-notes')view='notes';
     pendingView = view;
     shell.classList.remove('pa-home');
     document.body.classList.add('workspace-content');
