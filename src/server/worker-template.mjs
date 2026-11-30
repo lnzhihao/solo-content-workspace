@@ -8,7 +8,7 @@ export default {async fetch(request,env){
     if(!old.ok)return new Response('旧随手记暂时不可用，请稍后重试',{status:502});
     const html=await old.text();if(!html.includes('</body>'))return new Response('旧随手记页面格式异常',{status:502});
     const page = html
-      .replace(/<title>[^<]*<\/title>/i, '<title>个人助理</title>')
+      .replace(/<title>[^<]*<\/title>/i, '<title>个人助手看板</title>')
       .replace('</body>', '<script src="https://solo-content-workspace.duibiao-ads.workers.dev/workspace-shell.js"></script></body>');
     return new Response(page,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
   }

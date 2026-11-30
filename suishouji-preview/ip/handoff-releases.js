@@ -26,8 +26,8 @@ const releasedHandoffs = [
   },
   {
     id: 'release-20261201-desktop', projectId: 'solo-workspace-project', updatedAt: '2026-12-01T00:38:00+08:00',
-    title: '个人助理桌面首页与放大的顶部入口',
-    solution: '首页与侧栏品牌改为个人助理。新增双栏首页，七个顶部按钮统一放大为 18px 和 48px 高。',
+    title: '个人助手看板桌面首页与放大的顶部入口',
+    solution: '首页与侧栏品牌改为个人助手看板。新增双栏首页，七个顶部按钮统一放大为 18px 和 48px 高。',
     api: '保留旧站 /api/me、/api/entries 和旧侧栏。新工作台继续使用独立 Worker 的 /api/workspace。',
     minutes: '用户选用视频号助手的入口结构，保留旧随手记白绿配色，验收只看电脑端。红框内的入口全部放大。',
     tests: '39 项自动测试通过。EgoLite 在线核对标题、七入口、工作台与原随手记录。',

@@ -5,7 +5,7 @@
   const oldHome = main?.querySelector('#home');
   if (!main || !oldNav || !oldHome) return;
 
-  const brand = '个人助理';
+  const brand = '个人助手看板';
   document.title = brand;
   document.querySelectorAll('#shell .brand span, #login .brand span')
     .forEach(label => { label.textContent = brand; });
@@ -21,7 +21,7 @@
   const navigation = document.createElement('div');
   navigation.id = 'content-workspace-navigation';
   navigation.setAttribute('role', 'navigation');
-  navigation.setAttribute('aria-label', '个人助理');
+  navigation.setAttribute('aria-label', '个人助手看板');
   const destination = ([view,title]) => `<button type="button" data-workspace-view="${view}">${title}</button>`;
   navigation.innerHTML = `
     <button type="button" data-workspace-view="home" aria-current="page">首页</button>
@@ -36,7 +36,7 @@
   entry.id = 'personal-assistant-entry';
   entry.innerHTML = `
     <div class="pa-intro">
-      <h1>个人助理</h1>
+      <h1>个人助手看板</h1>
       <p>从发现对标作品，到制作、分发和复盘。</p>
     </div>
     <div class="pa-action-card">
@@ -47,7 +47,7 @@
 
   const frame = document.createElement('iframe');
   frame.id = 'content-workspace-frame';
-  frame.title = '个人助理工作台';
+  frame.title = '个人助手看板工作台';
   frame.hidden = true;
   const origin = new URL(document.currentScript.src).origin;
 

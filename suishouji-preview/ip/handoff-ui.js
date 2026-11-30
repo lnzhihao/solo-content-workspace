@@ -1,6 +1,6 @@
 const handoffEditorFields = [...knowledgeFields, 'api', 'minutes', 'source'];
 Object.assign(knowledgeLabels, {api:'代码与 API 接口', minutes:'会议纪要与关键决定', source:'来源或 Codex 对话 ID'});
-const archiveProject = {id:'solo-workspace-project', name:'个人助理', createdAt:'2026-12-01'};
+const archiveProject = {id:'solo-workspace-project', name:'个人助手看板', createdAt:'2026-12-01'};
 const projectName = record => state.projects.find(project => project.id === record.projectId)?.name ?? archiveProject.name;
 const allHandoffs = () => [...releasedHandoffs, ...state.handoffs].sort((a,b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
 const handoffDateFormat = new Intl.DateTimeFormat('sv-SE', {

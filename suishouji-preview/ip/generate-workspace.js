@@ -75,7 +75,7 @@
  aiBtn.disabled=true;aiBtn.textContent='AI 生成 · 待接入授权';aiBtn.title='当前请使用模板初稿；接入模型并授权后再开启服务调用。';
  const pricing=modelPanel.querySelector('.notice');if(pricing)pricing.textContent='文本、图像、配音与视频模型均待接入。费用、可用模型和音色请在服务商官方文档核实；本页不会发起付费调用。';
  modelPanel.querySelector('h2').textContent='模型接入';modelPanel.querySelector('.panel-head p').textContent='接入后再逐项验证剧情、图像、粤语配音和视频效果。';
- function brand(){document.body.classList.add('light-workspace');document.title='个人助理';$('#page-title').textContent='内容生成';$('#page-subtitle').textContent='围绕角色写剧情，校对粤语，再交给分发。';}
+ function brand(){document.body.classList.add('light-workspace');document.title='个人助手看板';$('#page-title').textContent='内容生成';$('#page-subtitle').textContent='围绕角色写剧情，校对粤语，再交给分发。';}
  document.querySelector('.nav[data-view="generate"]').addEventListener('click',brand);
  if(!root.hidden)brand();
  select('brief');updateStatus();

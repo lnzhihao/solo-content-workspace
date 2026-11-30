@@ -7,7 +7,7 @@ const reference = document.createElement('div');
 reference.className = 'panel';
 reference.innerHTML = `<h2>跨电脑接手</h2><p><a class="secondary" href="https://github.com/lnzhihao/solo-content-workspace/blob/codex/ip-workbench-prototype/docs/看板维护指南.md" target="_blank" rel="noopener noreferrer">看板维护指南 · 源码、构建与回滚 ↗</a></p>
   <div class="list">
-    <div class="row"><div><div class="row-title">个人助理的 GitHub 仓库</div><small>发布分支 codex/ip-workbench-prototype</small></div><a class="secondary" href="${repoAddress}" target="_blank" rel="noopener noreferrer">打开代码仓库</a></div>
+    <div class="row"><div><div class="row-title">个人助手看板的 GitHub 仓库</div><small>发布分支 codex/ip-workbench-prototype</small></div><a class="secondary" href="${repoAddress}" target="_blank" rel="noopener noreferrer">打开代码仓库</a></div>
     <div class="row"><div><div class="row-title">架构与发布规则</div><small>README、接口说明和每次发版的交接要求</small></div><a class="secondary" href="${repoAddress}/blob/codex/ip-workbench-prototype/AGENTS.md" target="_blank" rel="noopener noreferrer">查看 AGENTS.md</a></div>
     <div class="row"><div><div class="row-title">万有引擎数据接口</div><small>POST https://api.everyinfra.com/api/v1/social · 供应商接口。工作台自动采集尚未接通。</small></div><a class="secondary" href="https://everyinfra.com/douyin-api" target="_blank" rel="noopener noreferrer">查看官方接口</a></div>
   </div>`;

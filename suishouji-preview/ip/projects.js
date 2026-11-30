@@ -33,5 +33,5 @@
  $('#export-context').onclick=exportContext;
  draw();
  if(new URLSearchParams(location.search).get('view')==='projects')document.querySelector('.nav[data-view="projects"]').click();
- document.title='个人助理';
+ document.title='个人助手看板';
 })();

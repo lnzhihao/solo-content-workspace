@@ -1,4 +1,4 @@
-# 个人助理
+# 个人助手看板
 
 正式体验入口：<https://suishouji.wang/>，沿用随手记的白绿配色。左侧主导航提供首页、内容分发、抓取看板、内容生成、随手记录、代码仓库、Codex 对话记录。随手记录保留原首页与页内生活工具；嵌入的其他模块来自独立工作台。备用独立工作台：<https://solo-content-workspace.duibiao-ads.workers.dev/>；旧站备用入口：<https://suishouji.duibiao-ads.workers.dev/>。新旧工作区数据独立。
 
