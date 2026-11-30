@@ -1,4 +1,5 @@
 const releasedHandoffs = [
+ {id:'dashboard-distillation-preview',projectId:'solo-workspace-project',updatedAt:'2026-12-01T01:23:00+08:00',title:'对标素材、点击样片与蒸馏 Skill 预览',solution:'5 批次的 82 条观察去重为 76 条，首屏分批显示。内容生成提供 14.6 秒原创样片，抓取看板增加四主题蒸馏批次，工作流与 Skill 随代码维护。',api:'基于已采样快照和现有工作区；正式看板不持有生财 MCP 登录凭据。',source:'模块 9fda806、65e579e 与主对话集成验收。',nextSteps:'核对来源和发布日期，将已验证的方法回写看板与项目 Skill。'},
   {
     id:'matrix-integration-20261201', projectId:'solo-workspace-project', updatedAt:'2026-12-01T01:11:00+08:00',
     title:'爆款素材、原创样片与工作流接入六模块',
@@ -14,6 +15,7 @@ const releasedHandoffs = [
     version:'codex/ip-matrix-integrated · 等待统一发布',
     source:'Codex「打造粤语事件IP账号内容」与个人助手六模块发布协作',
   },
+  {id:'scys-distillation-20261201',projectId:'solo-workspace-project',updatedAt:'2026-12-01T02:00:00+08:00',title:'生财内容蒸馏：本地标签与授权阻塞记录',modules:'抓取看板新增生财内容蒸馏标签；四主题待检索计划、批次/主题/状态筛选、自写来源笔记及实施状态、当前结果导出。',solution:'每条笔记记录原文标题、链接、日期、实际检索日期、覆盖范围、目标模块、Skill 条目版本、证据状态、改进与验证结果。优先闭环为抓取账号/作品和个人 IP 草稿；二者为本地验收设计。',api:'未新增或修改 API。笔记只存专用 localStorage，不进入 GET/POST /api/workspace，也不进入云端备份。无生财 API 调用。',minutes:'本轮 Codex 任务要求新增可追溯蒸馏标签并真实使用官方 MCP，研究须落实看板与 Skill 改进；本轮无会议。认证实测 scys-mcp enabled=true、not_logged_in，无检索工具，未取得生财文章。',tests:'现有 64 项测试通过；EgoLite 验证深链接、主题/状态筛选及空结果。新增字段及笔记写入尚待恢复浏览器控制后验收。',openIssues:'官方 OAuth 尚未完成，检索未执行、结果数未知。旧授权流程退出；重新交接页时等待进程也退出，用户需回复继续授权后在同一任务页生成有效链接。不得把本地经验写成生财研究结论。',nextSteps:'完成官方 OAuth 并刷新工具；按窗口检索四主题，逐条记录真实来源；主流程统一集成及创建对应 Skill。',version:'codex/scys-distillation 本地增量，未部署'},
   {id:'six-module-integration-20261201', projectId:'solo-workspace-project', updatedAt:new Date('2026-12-01T01:00:00+08:00').toISOString(), title:'六个板块统一集成',releaseUrl:'https://github.com/lnzhihao/solo-content-workspace/blob/codex/ip-workbench-prototype/docs/看板维护指南.md',modules:'见《看板维护指南》，覆盖首页、六板块、工作数据、构建、上线、回滚。', solution:'合并抓取看板、内容分发、内容生成、工作台笔记、代码仓库与交接标签。生活工具保留原数据入口。', api:'沿用 GET/POST /api/workspace 的浏览器工作区。未新增迁移或外部供应商调用。', minutes:'用户要求统一发布后从首页验收六板块与标签。生活记录单独保存，工作笔记使用工作区。',version:'a0f29b7 / 35f8553 / 87ab81c / dc58079 / b86cadd / 01bc9d7',nextSteps:'从正式域名核实各入口与实际切换时间。'},
   {
     id: 'release-20261201-sidebar', projectId: 'solo-workspace-project', updatedAt: '2026-12-01T01:00:00+08:00',
