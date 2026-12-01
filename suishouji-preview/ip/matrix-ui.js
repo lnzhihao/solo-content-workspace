@@ -30,7 +30,7 @@ globalThis.MatrixBoard = (() => {
           .map(([label,value]) => '<span>' + label + ' ' + formatMetric(value) + '</span>').join('') + '</div>',
       '<div class="row-actions"><a class="secondary" href="' + esc(row.url) + '" target="_blank" rel="noopener noreferrer">原作</a>',
       profileLink, '<button type="button" class="secondary" data-save-sample="' + esc(row.batchId+':'+row.id) + '">保存到作品资料</button>',
-      '</div></div></article>',
+      '<button type="button" class="secondary" data-use-sample="'+esc(row.batchId+':'+row.id)+'">用作选题</button></div></div></article>',
     ].join('');
   }
 
@@ -97,6 +97,11 @@ globalThis.MatrixBoard = (() => {
         const selected = [...$('#matrix-accounts').children].find(item => item.dataset.matrixAccount === account);
         selected?.focus({preventScroll:true});
         selected?.scrollIntoView({block:'nearest'});
+        return;
+      }
+      if (button.dataset.useSample) {
+        const row=results.find(r=>r.batchId+':'+r.id===button.dataset.useSample);
+        if(row) document.dispatchEvent(new CustomEvent('compose-with-source',{detail:{sourceUrl:row.url,sourceTitle:row.title||row.text||'对标作品',sourcePlatform:row.platform}}));
         return;
       }
       const item = results.find(row => row.batchId + ':' + row.id === button.dataset.saveSample);
