@@ -28,6 +28,7 @@ function serveAsset(request,asset){
 }
 export default {async fetch(request,env){
   const url=new URL(request.url);
+  if (url.pathname === "/mcp") return serveAssistant(request);
   if (url.hostname === 'suishouji.wang' && url.pathname.startsWith(DOUYIN_PREFIX + '/callback')) {
     if (url.pathname !== DOUYIN_PREFIX + '/callback') {
       url.hostname = 'suishouji.duibiao-ads.workers.dev';
@@ -311,4 +312,31 @@ async function handleDouyin(request,env,workspace) {
     if(route==='/publish') return await dyPublish(request,env,workspace);
     return response({error:'NOT_FOUND'},404);
   } catch {return dyError('抖音服务暂时不可用，请刷新发布记录确认状态。',503);}
+}
+
+async function serveAssistant(request) {
+  const origin = request.headers.get('origin');
+  if (origin && origin !== new URL(request.url).origin && origin !== 'https://suishouji.wang') return new Response('Forbidden',{status:403});
+  if (request.method !== 'POST') return new Response(null,{status:405,headers:{Allow:'POST'}});
+  if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') return new Response(null,{status:415});
+  const version = request.headers.get('MCP-Protocol-Version');
+  if (version && !['2025-11-25','2025-06-18','2025-03-26','2024-11-05'].includes(version)) return new Response('Unsupported protocol version',{status:400});
+  const reader = request.body?.getReader();
+  let bytes = 0, input = '';
+  const decoder = new TextDecoder();
+  if (reader) {
+    while (true) {
+      const {value,done} = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > 65536) { await reader.cancel(); return new Response(null,{status:413}); }
+      input += decoder.decode(value,{stream:true});
+    }
+    input += decoder.decode();
+  }
+  let message;
+  try { message = JSON.parse(input); }
+  catch { return Response.json({jsonrpc:'2.0',id:null,error:{code:-32700,message:'Parse error'}},{status:400}); }
+  const reply = respondAssistant(message);
+  return reply ? Response.json(reply,{headers:{'cache-control':'no-store'}}) : new Response(null,{status:202});
 }

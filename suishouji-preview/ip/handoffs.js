@@ -3,7 +3,7 @@
  const root=$('#handoffs'), originalList=$('#handoff-list').closest('.panel');
  originalList.hidden=true;
  const board=document.createElement('div'); board.className='handoffs-board';
- board.innerHTML=`<div class="panel-head"><button class="primary" id="handoffs-new">新增交接</button></div><nav class="handoffs-tabs" aria-label="交接工作页"><button type="button" data-handoffs-tab="overview" aria-current="page">交接概览</button><button type="button" data-handoffs-tab="next">下一步</button><button type="button" data-handoffs-tab="history">历史查找</button></nav><div class="panel handoffs-filters"><label>所属项目<select id="handoffs-filter"></select></label><label>查找交接<input id="handoffs-query" type="search" placeholder="项目名、标题、版本或内容"></label></div><p id="handoffs-count" role="status"></p><div id="handoffs-results"></div>`;
+ board.innerHTML=`<nav class="handoffs-tabs" aria-label="交接工作页"><button type="button" data-handoffs-tab="overview" aria-current="page">交接概览</button><button type="button" data-handoffs-tab="next">下一步</button><button type="button" data-handoffs-tab="history">历史查找</button></nav><div class="panel-head"><button class="primary" id="handoffs-new">新增交接</button></div><div class="panel handoffs-filters"><label>所属项目<select id="handoffs-filter"></select></label><label>查找交接<input id="handoffs-query" type="search" placeholder="项目名、标题、版本或内容"></label></div><p id="handoffs-count" role="status"></p><div id="handoffs-results"></div>`;
  root.prepend(board);
  const filters=board.querySelector('.handoffs-filters');
  let tab='overview';

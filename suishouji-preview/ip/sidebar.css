@@ -133,3 +133,17 @@ aside:has(> nav .pa-nav-section) { overflow-y: auto; }
 #content-workspace-navigation .pa-nav-title { padding-block:6px; }
 #content-workspace-navigation .pa-nav-section { border-radius:15px; }
 #shell.pa-home #home :is(.capture,.card) { border-radius:18px; }
+
+#shell #content-workspace-navigation .pa-nav-footer {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  padding:12px 8px; border-top:1px solid #dce5df; font-size:12px; line-height:1.5;
+}
+#shell #content-workspace-navigation .pa-nav-footer small { display:inline; padding:0; font-size:inherit; }
+.pa-nav-footer a { color:#176334; text-underline-offset:3px; }
+@media(min-width:901px) {
+  #shell > aside:has(#content-workspace-navigation) { display:flex; flex-direction:column; height:100dvh; box-sizing:border-box; }
+  #shell #content-workspace-navigation { display:flex; flex-direction:column; flex:1; min-height:0; overflow:hidden; }
+  #shell .pa-nav-links { display:grid; align-content:start; gap:8px; flex:1; min-height:0; overflow:auto; scrollbar-width:thin; }
+  #shell .pa-nav-footer { flex:none; }
+}
+@media(max-width:900px) { #shell .pa-nav-links { display:grid; gap:8px; } }
