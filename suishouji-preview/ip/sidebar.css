@@ -61,3 +61,6 @@ aside:has(> nav .pa-nav-section) { overflow-y: auto; }
   #shell .capture .capmeta { flex:1 0 100%; }
   #shell #homeStats { display:grid;grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+.pa-nav-title button[data-view="workbench"],.pa-nav-title button[data-workspace-view="workbench"] {display:block;width:100%;color:inherit;background:transparent;border:0;font:inherit;text-align:left;padding:2px 0;cursor:pointer;}
+.pa-nav-title button:focus-visible {outline:2px solid #26713d;outline-offset:2px;}
+.pa-nav-title button:hover,.pa-nav-title button[aria-current="page"],.pa-nav-title button.active {color:#176535;text-decoration:underline;}

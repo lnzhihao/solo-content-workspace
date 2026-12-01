@@ -26,6 +26,29 @@
  form.querySelector('[type=submit]').textContent='生成模板初稿 →';
  $('#persona').maxLength=2000;
  const personaNote=document.createElement('small');personaNote.className='generate-help';personaNote.textContent='默认带入账号人设；本次修改只用于当前草稿。';$('#persona').after(personaNote);
+ let briefContext={};
+ const contextBox=document.createElement('div');contextBox.className='desk-context';form.prepend(contextBox);
+ function renderContext(){
+   contextBox.replaceChildren();
+   for(const [kind,title] of [['source','参考作品'],['product','关联产品']]){
+     const item=briefContext[kind];if(!item)continue;
+     const line=document.createElement('div'),a=document.createElement('a'),clear=document.createElement('button');
+     a.textContent=title+' · '+item.title;a.href=item.url;a.target='_blank';a.rel='noopener noreferrer';
+     clear.type='button';clear.className='secondary';clear.textContent='移除';clear.setAttribute('aria-label','移除'+title);
+     clear.onclick=()=>{delete briefContext[kind];renderContext();};line.append(a,clear);contextBox.append(line);
+   }
+ }
+ document.addEventListener('compose-with-source',e=>{
+   const d=e.detail,product=!!d.productUrl,title=product?d.productName:d.sourceTitle;
+   const raw=product?d.productUrl:d.sourceUrl;
+   let url;try{url=new URL(raw);}catch{return;}
+   if(!['https:','http:'].includes(url.protocol)||url.username||url.password)return;
+   const kind=product?'product':'source';
+   const topic=$('#topic');
+   if(!topic.value.trim()||topic.value===briefContext[kind]?.title.slice(0,80))topic.value=title.slice(0,80);
+   briefContext[kind]={title,url:url.href};renderContext();
+   document.querySelector('.nav[data-view="generate"]').click();select('brief');topic.focus();
+ });
  function syncPersona(){const account=state.accounts.find(a=>a.id===$('#gen-account').value);$('#persona').value=account?.persona||'';}
  $('#gen-account').addEventListener('change',syncPersona);syncPersona();
  const missing=document.createElement('div');missing.className='generate-account-empty';missing.innerHTML='<p>先建立一个发布账号，之后可带入人设并交给分发。</p><button type="button" class="secondary">去添加账号</button>';formPanel.prepend(missing);
@@ -40,6 +63,12 @@
   currentDraft=DraftEditing.clone(d);savedSignature=state.drafts.some(x=>x.id===d.id)?signature(d):'';
   const output=$('#output');output.classList.remove('empty');output.replaceChildren();
   const context=document.createElement('p');context.className='generate-help';context.textContent=`${state.accounts.find(a=>a.id===d.accountId)?.name||'账号已删除'} · ${d.scene||'未设置场景'}`;
+  for (const [label,link] of [[d.sourceTitle||'参考作品',d.sourceUrl],[d.productName||'关联产品',d.productUrl]]) {
+    if(!link)continue;
+    let url;try{url=new URL(link);}catch{continue;}
+    if(!['http:','https:'].includes(url.protocol)||url.username||url.password)continue;
+    const a=document.createElement('a');a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';a.textContent=label;context.append(' · ',a);
+  }
   const topicLabel=document.createElement('label');topicLabel.textContent='草稿主题';const topic=document.createElement('input');topic.id='generate-draft-topic';topic.maxLength=80;topic.value=d.topic;topicLabel.append(topic);
   const contentLabel=document.createElement('label');contentLabel.textContent='正文 · 粤语对白、普通话释义与分镜';const area=document.createElement('textarea');area.id='draft-content';area.rows=20;area.value=d.content;contentLabel.append(area);
   const count=document.createElement('small');count.className='generate-help';
@@ -54,7 +83,7 @@
   const account=state.accounts.find(a=>a.id===$('#gen-account').value),topic=$('#topic').value.trim();if(!account||!topic){toast('请先选择账号并填写主题');return;}
   const scene=$('#scene').value,persona=$('#persona').value.trim()||account.persona||'嘴硬心软的街坊猫';
   // showDraft handles replacement confirmation above; reset only after approval.
-  changed=false;showDraft({id:id(),accountId:account.id,topic,scene,persona,content:GenerateWorkspace.template({topic,scene,persona})});
+  changed=false;showDraft({id:id(),accountId:account.id,topic,scene,persona,...(briefContext.source?{sourceTitle:briefContext.source.title,sourceUrl:briefContext.source.url}:{}),...(briefContext.product?{productName:briefContext.product.title,productUrl:briefContext.product.url}:{}),content:GenerateWorkspace.template({topic,scene,persona})});
  },true);
  const toDistribution=document.createElement('button');toDistribution.type='button';toDistribution.className='secondary';toDistribution.textContent='保存并交给分发';$('#output-actions').append(toDistribution);
  const search=document.createElement('label');search.textContent='查找草稿';const query=document.createElement('input');query.type='search';query.id='generate-draft-search';query.placeholder='搜索主题、正文或账号';search.append(query);libraryPanel.querySelector('.panel-head').after(search);
