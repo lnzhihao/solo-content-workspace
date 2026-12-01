@@ -2,7 +2,7 @@ globalThis.AssistantSkills = [
   {
     "name": "小红书 AI 博主定位与主页包装",
     "code": "shengcai-positioning-interview",
-    "contentType": "通用工具",
+    "contentType": "调研与运营",
     "version": "0.3.3",
     "summary": "梳理目标读者、账号方向和主页信息。",
     "inputs": "账号方向、制作条件、对标观察",
@@ -20,7 +20,7 @@ globalThis.AssistantSkills = [
   {
     "name": "小红书爆款采集与选题工作台搭建",
     "code": "ai-media-library",
-    "contentType": "通用工具",
+    "contentType": "调研与运营",
     "version": "0.2.1",
     "summary": "记录素材批次和来源，把对标素材整理为选题。",
     "inputs": "真实作品链接、采集范围、合法配置",
@@ -148,6 +148,7 @@ globalThis.AssistantSkills = [
  globalThis.AssistantAgents = [
     {
       "code": "sample",
+      "contentType": "调研与运营",
       "name": "对标账号采样",
       "category": "素材调研",
       "summary": "把一批对标作品整理成可核对的数据表，方便比较同类账号。",
@@ -168,6 +169,7 @@ globalThis.AssistantSkills = [
     },
     {
       "code": "plan",
+      "contentType": "视频",
       "name": "原创粤语剧情策划",
       "category": "内容策划与制作",
       "summary": "从生活冲突出发，为原创角色写出三个可供选择的粤语短剧方案。",
@@ -188,6 +190,7 @@ globalThis.AssistantSkills = [
     },
     {
       "code": "short",
+      "contentType": "视频",
       "name": "单条短片制作清单",
       "category": "内容策划与制作",
       "summary": "将已选定的原创剧本拆为可交付的镜头、配音、字幕和质检事项。",
@@ -208,6 +211,7 @@ globalThis.AssistantSkills = [
     },
     {
       "code": "dispatch",
+      "contentType": "调研与运营",
       "name": "账号矩阵与分发准备",
       "category": "运营与交接",
       "summary": "为多个账号安排内容版本和发布顺序，梳理授权、排期和回填事项。",
@@ -232,6 +236,7 @@ globalThis.AssistantSkills = [
     },
     {
       "code": "handoff",
+      "contentType": "通用工具",
       "name": "版本交接记录",
       "category": "运营与交接",
       "summary": "把一次开发或发布整理成交接记录，让下一位协作者知道做到哪里。",
