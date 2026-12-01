@@ -17,7 +17,7 @@
   const destination = ([view,title]) => `<button type="button" data-workspace-view="${view}">${title}</button>`;
   const group = (id, label, entries) => `
     <div class="pa-nav-section" role="group" aria-labelledby="nav-title-${id}">
-      <h2 class="pa-nav-title" id="nav-title-${id}">${label}</h2>
+      <h2 class="pa-nav-title" id="nav-title-${id}">${id === 'content' ? destination(['workbench',label]) : label}</h2>
       <div class="pa-nav-items">${entries.map(destination).join('')}</div>
     </div>`;
   navigation.innerHTML = `
@@ -32,7 +32,7 @@
     ${group('system', '系统记录', [
       ['updates', '系统日志'], ['profile', '我的画像'], ['handoffs', '对话记录']
     ])}
-    <small class="pa-nav-group">v2026.12.01.13</small>`;
+    <small class="pa-nav-group">v2026.12.01.14</small>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
@@ -278,6 +278,12 @@
     if (pendingView) frame.contentWindow?.postMessage({type:'workspace:navigate',view:pendingView},origin);
   });
   window.addEventListener('message',event => {
+    if (event.origin === origin && event.source === frame.contentWindow && !frame.hidden && event.data?.type === 'workspace:view-changed') {
+      const target = event.data.view === 'overview' ? 'home' : event.data.view;
+      if ([...navigation.querySelectorAll('[data-workspace-view]')].some(b=>b.dataset.workspaceView===target)) {
+        highlight(target);pendingView=event.data.view;
+      }
+    }
     if (event.origin === origin && event.source === frame.contentWindow &&
         !frame.hidden && event.data?.type === 'workspace:open-schedule') showDate();
   });

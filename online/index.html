@@ -28,7 +28,7 @@
   <aside><span class="brand">个人助理</span>
     <nav aria-label="工作台入口"><button aria-current="page" data-view="overview">首页</button>
 <div class="pa-nav-section" role="group" aria-labelledby="nav-title-content">
-  <h2 class="pa-nav-title" id="nav-title-content">内容工作台</h2>
+  <h2 class="pa-nav-title" id="nav-title-content"><button data-view="workbench">内容工作台</button></h2>
   <div class="pa-nav-items">
     <button data-view="data">抓取看板</button>
     <button data-view="generate">内容生成</button>
@@ -62,6 +62,10 @@
   <script>
     const frame=document.getElementById('workspace');
     const buttons=document.querySelectorAll('button[data-view]');
+    window.addEventListener('message',e=>{
+      if(e.origin!==location.origin||e.source!==frame.contentWindow||e.data?.type!=='workspace:view-changed')return;
+      for(const b of buttons){if(b.dataset.view===e.data.view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}
+    });
     for(const button of buttons)button.onclick=()=>{
       for(const item of buttons)item.removeAttribute('aria-current');
       button.setAttribute('aria-current','page');
