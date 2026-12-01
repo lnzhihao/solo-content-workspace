@@ -4,8 +4,8 @@
  const accountPanel=$('#accounts').closest('.panel'),jobPanel=$('#jobs').closest('.panel');
  accountPanel.dataset.distributionPage='accounts';jobPanel.dataset.distributionPage='schedule';
  root.querySelector('.stats').hidden=true;
- root.querySelector('.notice').textContent='发布平台尚未授权；这里只保存排期与人工回传，不会自动发布。时间统一为北京时间（UTC+8）。';
- const tabs=document.createElement('div');tabs.className='distribution-tabs';tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','内容分发工作页');
+ root.querySelector('.notice').textContent='仅记录排期和人工回传。排期使用北京时间。';
+ const tabs=document.createElement('div');tabs.className='distribution-tabs';tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','平台分发工作页');
  const pages=[['accounts','账号与人设'],['drafts','草稿分配'],['schedule','发布排期'],['receipts','回传状态']];
  tabs.innerHTML=pages.map(([key,name])=>`<button type="button" role="tab" id="distribution-tab-${key}" aria-controls="distribution-page-${key}" data-distribution-tab="${key}">${name}</button>`).join('');
  root.prepend(tabs);

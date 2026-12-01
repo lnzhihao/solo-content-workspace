@@ -1,1 +1,57 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>个人助理</title><style>*{box-sizing:border-box}body{margin:0;background:#09090c;color:#eee;font:14px 'Microsoft YaHei',system-ui,sans-serif}.top{height:64px;background:#09090c;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:0 5%}.brand{font-size:19px;white-space:nowrap}.brand span{color:#d6fa68;font-size:23px;margin-right:6px}nav{display:flex;align-items:center;height:100%;gap:30px;overflow-x:auto;min-width:0}button,a{font:inherit;color:#aaa;background:none;border:0;text-decoration:none;cursor:pointer;white-space:nowrap}button{height:100%;position:relative;padding:0}button.active{color:#fff}button.active:after{content:'';position:absolute;bottom:14px;left:0;right:0;height:1px;background:#ddd}a:hover,button:hover{color:#fff}iframe{border:0;width:100%;height:calc(100vh - 64px);display:block;background:#101114}@media(max-width:640px){.top{padding:0 12px;gap:12px}.brand{font-size:14px}nav{gap:12px}button,a{font-size:12px}}@media(max-width:380px){.brand{font-size:0}.brand span{font-size:18px}}</style></head><body><header class="top"><div class="brand"><span>✳</span>个人助理</div><nav aria-label="工作台入口"><button data-view="distribution" class="active">内容分发</button><button data-view="data">抓取看板</button><button data-view="generate">内容生成</button><button data-view="skills">Skill 蒸馏</button><button data-view="profile">我的画像</button><button data-view="preview">内容预览</button><button data-view="notes">随手记录</button><button data-view="projects">代码仓库</button><button data-view="handoffs">对话记录</button></nav></header><iframe id="workspace" title="内容工作台" src="/ip/index.html?view=distribution&amp;embed=1"></iframe><script>const frame=document.getElementById('workspace');document.querySelectorAll('button[data-view]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('button[data-view]').forEach(x=>x.classList.toggle('active',x===b));frame.contentWindow.postMessage({type:'workspace:navigate',view:b.dataset.view},location.origin)}));</script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>个人助理</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; display: grid; grid-template-columns: clamp(180px,17vw,220px) minmax(0,1fr); height: 100dvh; color: #193226; font: 15px/1.5 system-ui,sans-serif; }
+    aside { min-width: 0; padding: 22px 14px; overflow: auto; border-right: 1px solid #dce6df; }
+    .brand { display: block; margin: 0 10px 22px; font-size: 21px; font-weight: 720; }
+    .brand::before { content: ''; display: inline-block; width: 9px; height: 16px; background: #37945a; border-radius: 5px; margin-right: 9px; }
+    nav { display: grid; gap: 3px; }
+    nav small { color: #647269; padding: 12px 12px 3px; }
+    nav button,nav a { text-align: left; padding: 8px 12px; border: 0; background: transparent; color: inherit; border-radius: 9px; font: inherit; text-decoration: none; cursor: pointer; }
+    nav button:hover,nav a:hover { background: #f1f6f2; }
+    nav button[aria-current] { background: #edf5ef; color: #176334; font-weight: 650; box-shadow: inset 3px 0 #287344; }
+    iframe { width: 100%; height: 100%; min-width: 0; border: 0; }
+    @media(max-width:760px) {
+      body { grid-template-columns: 100%; grid-template-rows: auto minmax(0,1fr); }
+      aside { padding: 8px; border: 0; border-bottom: 1px solid #dce6df; }
+      .brand { margin: 0 8px 4px; font-size: 16px; }
+      nav { display: flex; overflow-x: auto; white-space: nowrap; }
+      nav small { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <aside><span class="brand">个人助理</span>
+    <nav aria-label="工作台入口"><a href="https://suishouji.wang/">首页</a>
+<small class="nav-group">内容工作台</small>
+<button aria-current="page" data-view="data">抓取看板</button>
+<button data-view="generate">内容生成</button>
+<button data-view="preview">批量预览</button>
+
+<small class="nav-group">技能中心</small>
+<button data-view="skills">Skill 合集</button>
+<button data-view="projects">代码仓库</button>
+<button data-view="apis">API 接口</button>
+<button data-view="agents">Agent 合集</button>
+<small class="nav-group">系统</small>
+<button data-view="updates">系统日志</button>
+<button data-view="profile">我的画像</button>
+<button data-view="handoffs">对话记录</button>
+<button data-view="notes">工作台笔记</button><small class="nav-group">分发与产品</small><button data-view="distribution">平台分发</button><button data-view="materials">素材数据</button><button data-view="products">我的产品</button></nav>
+  </aside>
+  <iframe id="workspace" title="内容工作台" src="/ip/index.html?view=data&amp;embed=1&amp;shell=1"></iframe>
+  <script>
+    const frame=document.getElementById('workspace');
+    const buttons=document.querySelectorAll('button[data-view]');
+    for(const button of buttons)button.onclick=()=>{
+      for(const item of buttons)item.removeAttribute('aria-current');
+      button.setAttribute('aria-current','page');
+      frame.contentWindow.postMessage({type:'workspace:navigate',view:button.dataset.view},location.origin);
+    };
+  </script>
+</body>
+</html>
