@@ -20,7 +20,8 @@
       <h2 class="pa-nav-title" id="nav-title-${id}">${id === 'content' ? destination(['workbench',label]) : label}</h2>
       <div class="pa-nav-items">${entries.map(destination).join('')}</div>
     </div>`;
-  navigation.innerHTML = `
+  const origin = new URL(document.currentScript.src).origin;
+  navigation.innerHTML = `<div class="pa-nav-links">
     <button type="button" data-workspace-view="home" aria-current="page">首页</button>
     ${group('content', '内容工作台', [
       ['data', '抓取看板'], ['generate', '内容生成'], ['preview', '批量预览'],
@@ -32,7 +33,7 @@
     ${group('system', '系统记录', [
       ['updates', '系统日志'], ['profile', '我的画像'], ['handoffs', '对话记录']
     ])}
-    <small class="pa-nav-group">v2026.12.01.19</small>`;
+    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.01.20</small><a href="${origin}/connect" target="_blank" rel="noopener">连接 MCP ↗</a></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
@@ -41,7 +42,6 @@
     <span aria-current="page">日期安排</span></div>`;
   const frame = document.createElement('iframe');
   frame.id = 'content-workspace-frame';
-  const origin = new URL(document.currentScript.src).origin;
   frame.allow = 'clipboard-write ' + origin + '; web-share ' + origin;
   frame.title = '个人助理工作台';
   frame.hidden = true;
