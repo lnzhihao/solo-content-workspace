@@ -43,12 +43,20 @@ export default {async fetch(request,env){
     return new Response(null,{status:302,headers:{location:callback.href,'cache-control':'no-store','referrer-policy':'no-referrer'}});
   }
   if(request.method==='GET'&&url.hostname==='suishouji.wang'&&url.pathname==='/'){
-    const old=await fetch('https://suishouji.duibiao-ads.workers.dev/');
-    if(!old.ok)return new Response('旧随手记暂时不可用，请稍后重试',{status:502});
-    const html=await old.text();if(!html.includes('</body>'))return new Response('旧随手记页面格式异常',{status:502});
+    let html;
+    try {
+      const old = await fetch('https://suishouji.duibiao-ads.workers.dev/', {signal: AbortSignal.timeout(8000)});
+      if (old.ok) html = await old.text();
+    } catch { /* The standalone site can open independently of the legacy homepage. */ }
+    if (!html?.includes('</body>')) {
+      return new Response(null,{status:302,headers:{location:'https://work.suishouji.wang/','cache-control':'no-store'}});
+    }
+    const styles = ASSETS['/ip/sidebar.css'].body;
+    const script = ASSETS['/workspace-shell.js'].body.replace(/<\/script/gi, '<\\/script');
     const page = html
       .replace(/<title>[^<]*<\/title>/i, '<title>个人助理</title>')
-      .replace('</body>', '<script src="https://solo-content-workspace.duibiao-ads.workers.dev/workspace-shell.js"></script></body>');
+      .replace('</head>', () => '<style id="workspace-sidebar-style">'+styles+'</style></head>')
+      .replace('</body>', () => '<script data-workspace-origin="'+DOUYIN_WORKER_ORIGIN+'">'+script+'</script></body>');
     return new Response(page,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
   }
   if(!url.pathname.startsWith('/api/'))return serveAsset(request,ASSETS[url.pathname==='/'?'/index.html':url.pathname]);
