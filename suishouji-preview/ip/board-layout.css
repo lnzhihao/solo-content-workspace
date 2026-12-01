@@ -292,3 +292,9 @@ body .view[id] .workspace-tabs button:is([aria-current="page"],[aria-selected="t
 }
 body .view[id] .workspace-tabs button::after {content:none}
 body .view[id] .workspace-tabs button:focus-visible {outline:2px solid #257644;outline-offset:-3px}
+
+@media (min-width:651px) {
+  #skill-library .catalog-filters { grid-template-columns:minmax(12em,2fr) repeat(2,minmax(8em,1fr)); }
+}
+#skill-results .skill-entry button { display:flex; align-items:center; justify-content:space-between; gap:12px; text-align:left; }
+#skill-results .skill-entry small { flex:none; margin:0; font-size:12px; font-weight:450; color:var(--muted); }
