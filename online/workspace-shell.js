@@ -15,17 +15,24 @@
   navigation.setAttribute('role', 'navigation');
   navigation.setAttribute('aria-label', '个人助理');
   const destination = ([view,title]) => `<button type="button" data-workspace-view="${view}">${title}</button>`;
+  const group = (id, label, entries) => `
+    <div class="pa-nav-section" role="group" aria-labelledby="nav-title-${id}">
+      <h2 class="pa-nav-title" id="nav-title-${id}">${label}</h2>
+      <div class="pa-nav-items">${entries.map(destination).join('')}</div>
+    </div>`;
   navigation.innerHTML = `
     <button type="button" data-workspace-view="home" aria-current="page">首页</button>
-    <span class="pa-nav-group">内容工作台</span>
-    ${[['data', '抓取看板'],['generate', '内容生成'],['preview', '批量预览']].map(destination).join('')}
-    <span class="pa-nav-group">技能中心</span>
-    ${[['skills', 'Skill 合集'],['projects', '代码仓库'],['apis', 'API 接口'],['agents', 'Agent 合集']].map(destination).join('')}
-    <span class="pa-nav-group">系统</span>
-    ${[['updates', '系统日志'],['profile', '我的画像'],['handoffs', '对话记录']].map(destination).join('')}
-    <span class="pa-nav-group">分发与产品</span>
-    ${[['distribution','平台分发'],['materials','素材数据'],['products','我的产品']].map(destination).join('')}
-    <small class="pa-nav-group">v2026.12.01.6</small>`;
+    ${group('content', '内容工作台', [
+      ['data', '抓取看板'], ['generate', '内容生成'], ['preview', '批量预览'],
+      ['distribution', '平台分发'], ['materials', '素材数据'], ['products', '我的产品']
+    ])}
+    ${group('skills', '技能中心', [
+      ['skills', 'Skill 合集'], ['projects', '代码仓库'], ['apis', 'API 接口'], ['agents', 'Agent 合集']
+    ])}
+    ${group('system', '系统记录', [
+      ['updates', '系统日志'], ['profile', '我的画像'], ['handoffs', '对话记录']
+    ])}
+    <small class="pa-nav-group">v2026.12.01.7</small>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
@@ -173,7 +180,10 @@
       }
     }
   `;
-  document.head.append(style);
+  const sidebarStyle = document.createElement('link');
+  sidebarStyle.rel = 'stylesheet';
+  sidebarStyle.href = new URL('/ip/sidebar.css', origin).href;
+  document.head.append(style, sidebarStyle);
   oldHome.before(entry, personalTools);
   oldNav.before(navigation);
   shell.append(frame);
