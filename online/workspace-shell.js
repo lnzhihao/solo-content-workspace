@@ -33,11 +33,11 @@
     ${group('system', '系统记录', [
       ['updates', '系统日志'], ['profile', '我的画像'], ['handoffs', '对话记录']
     ])}
-    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.01.20</small><a href="${origin}/connect" target="_blank" rel="noopener">连接 MCP ↗</a></div>`;
+    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.01.21</small><a href="${origin}/connect" target="_blank" rel="noopener">连接 MCP ↗</a></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
-  entry.innerHTML = `<h1>系统日志</h1><div class="schedule-tabs">
+  entry.innerHTML = `<button type="button" class="workspace-back" aria-label="返回上一页">‹ 返回</button><h1>系统日志</h1><div class="schedule-tabs">
     <button type="button" data-workspace-view="updates">更新记录</button>
     <span aria-current="page">日期安排</span></div>`;
   const frame = document.createElement('iframe');
@@ -54,7 +54,7 @@
   personalTools.append(toolsLabel);
   const workspaceNotes=document.createElement('button');
   workspaceNotes.type='button';workspaceNotes.textContent='工作台笔记（独立保存）';
-  workspaceNotes.onclick=()=>select('workspace-notes'); personalTools.append(workspaceNotes);
+  workspaceNotes.onclick=()=>select('notes'); personalTools.append(workspaceNotes);
   const maintenance=document.createElement('a');
   maintenance.href='https://github.com/lnzhihao/solo-content-workspace/blob/codex/ip-workbench-prototype/docs/看板维护指南.md'; maintenance.target='_blank'; maintenance.rel='noopener noreferrer'; maintenance.textContent='看板维护指南 ↗';
   personalTools.append(maintenance);
@@ -65,7 +65,7 @@
     button.textContent = original.querySelector('span')?.textContent || original.textContent.trim();
     button.onclick = () => {
       personalTools.open = false;
-      original.click();
+      select(original.dataset.tab);
     };
     personalTools.append(button);
   }
@@ -215,8 +215,8 @@
     if (!menuToggle.parentElement.contains(event.target)) closeMenu();
   });
   window.addEventListener('blur',closeMenu);
-  let pendingView;
-  let datePlan = false;
+
+
   function highlight(view) {
     const active = navigation.querySelector('[data-workspace-view="'+view+'"]');
     menuToggle.textContent = (active?.textContent || '首页') + ' · 导航';
@@ -226,8 +226,8 @@
     }
   }
   function showDate(tab = 'home') {
-    datePlan = true;
-    pendingView = null;
+
+
     frame.hidden = true;
     main.inert = false;
     main.removeAttribute('aria-hidden');
@@ -239,19 +239,12 @@
     highlight('updates');
     const original = [...oldNav.querySelectorAll('[data-tab]')].find(button => button.dataset.tab === tab);
     original?.click();
-    if (tab === 'home') history.replaceState(null,'','#schedule');
+
     window.scrollTo(0,0);
   }
-  function syncViewHash(target) {
-    const hash = target === 'distribution' ? '#distribution' : '';
-    if (location.hash !== hash) history.replaceState(null,'',location.pathname+location.search+hash);
-  }
-  function select(view) {
-    datePlan = false;
-    const target = view === 'home' ? 'overview' : view === 'workspace-notes' ? 'notes' : view;
-    highlight(view === 'workspace-notes' ? 'updates' : view);
-    syncViewHash(target);
-    pendingView = target;
+  function display(target) {
+
+    highlight(target === 'overview' ? 'home' : target === 'notes' ? 'updates' : target);
     personalTools.open = false;
     entry.hidden = true;
     personalTools.hidden = true;
@@ -260,44 +253,22 @@
     shell.classList.remove('pa-home');
     document.body.classList.add('workspace-content');
     frame.hidden = false;
-    if (!frame.hasAttribute('src')) {
-      const url = new URL('/ip/index.html',origin);
-      url.search = new URLSearchParams({view:target,embed:'1',shell:'1',host:'assistant'});
-      frame.src = url.href;
-    } else {
-      frame.contentWindow?.postMessage({type:'workspace:navigate',view:target},origin);
-    }
   }
+  const views = new Set([...navigation.querySelectorAll('[data-workspace-view]')].map(b=>b.dataset.workspaceView));
+  views.delete('home'); views.add('overview'); views.add('notes');
+  const dateViews = new Set([...oldNav.querySelectorAll('button[data-tab]')].map(b=>b.dataset.tab));
+  const {open:select,back} = createWorkspaceNavigation({frame,origin,views,display,
+    legacy:view=>view==='schedule'||dateViews.has(view),
+    displayLegacy:view=>showDate(view==='schedule'?'home':view)});
+  entry.addEventListener('click',event=>{if(event.target.closest('.workspace-back'))back();});
   const handleClick = event => {
     const view = event.target.closest('[data-workspace-view]')?.dataset.workspaceView;
     if (view) {
       const returnFocus = narrowNav.matches && shell.classList.contains('workspace-menu-open');
-      closeMenu(); select(view);
+      closeMenu(); select(view === 'home' ? 'overview' : view);
       if (returnFocus) menuToggle.focus();
     }
   };
   navigation.addEventListener('click',handleClick);
   entry.addEventListener('click',handleClick);
-  frame.addEventListener('load',() => {
-    if (pendingView) frame.contentWindow?.postMessage({type:'workspace:navigate',view:pendingView},origin);
-  });
-  window.addEventListener('message',event => {
-    if (event.origin === origin && event.source === frame.contentWindow && !frame.hidden && event.data?.type === 'workspace:view-changed') {
-      const target = event.data.view === 'overview' ? 'home' : event.data.view;
-      if ([...navigation.querySelectorAll('[data-workspace-view]')].some(b=>b.dataset.workspaceView===target)) {
-        highlight(target);pendingView=event.data.view;syncViewHash(target);
-      }
-    }
-    if (event.origin === origin && event.source === frame.contentWindow &&
-        !frame.hidden && event.data?.type === 'workspace:open-schedule') showDate();
-  });
-  function openLocation() {
-    const tab = location.hash.slice(1);
-    if (tab === 'distribution') select('distribution');
-    else if (tab === 'schedule') showDate();
-    else if (tab && tab !== 'home' && [...oldNav.querySelectorAll('[data-tab]')].some(b=>b.dataset.tab===tab)) showDate(tab);
-    else select('home');
-  }
-  window.addEventListener('hashchange', openLocation);
-  openLocation();
 })();

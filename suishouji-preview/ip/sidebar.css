@@ -147,3 +147,12 @@ aside:has(> nav .pa-nav-section) { overflow-y: auto; }
   #shell .pa-nav-footer { flex:none; }
 }
 @media(max-width:900px) { #shell .pa-nav-links { display:grid; gap:8px; } }
+
+.workspace-back, #personal-assistant-entry button.workspace-back {
+  display:inline-flex; align-items:center; min-height:38px; width:auto; padding:4px 10px;
+  margin:0 0 8px -10px; border:0; border-radius:8px; background:transparent;
+  color:#375b44; font-family:inherit; font-weight:600; font-size:14px; line-height:1.4; cursor:pointer;
+}
+.workspace-back[hidden] {display:none}
+.workspace-back:hover, #personal-assistant-entry button.workspace-back:hover {background:#e9f3ec}
+.workspace-back:focus-visible {outline:2px solid #247040}

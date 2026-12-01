@@ -84,8 +84,8 @@ function mountAgentLibrary(container, openSkill) {
     const button = event.target.closest('[data-agent]');
     if (!button) return;
     show(agents.find(agent => agent.code === button.dataset.agent));
+    library.classList.add('reading-skill');
     if (matchMedia('(max-width:650px)').matches) {
-      library.classList.add('reading-skill');
       detail.focus({preventScroll:true});
       window.scrollTo(0, 0);
     }

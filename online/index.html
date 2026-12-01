@@ -22,11 +22,24 @@
       nav { display: flex; overflow-x: auto; white-space: nowrap; }
       nav small { display: none; }
     }
+    #menu-toggle {display:none}
+    @media(max-width:900px) {
+      body {grid-template-columns:100%;grid-template-rows:54px minmax(0,1fr)}
+      aside {display:flex;align-items:center;justify-content:space-between;padding:0 14px;border-right:0;border-bottom:1px solid #dce6df}
+      .brand {margin:0;font-size:17px}
+      #menu-toggle {display:block;border:1px solid #cfddd3;border-radius:9px;padding:7px 12px;background:#f1f7f2;color:#215b35;font:inherit}
+      #site-nav {display:none}
+      #menu-toggle[aria-expanded="true"] + #site-nav {display:grid;position:absolute;z-index:2;right:8px;top:54px;max-height:calc(100dvh - 66px);width:min(22rem,calc(100vw - 16px));overflow:auto;align-items:stretch;padding:10px;border:1px solid #d9e5dc;border-radius:12px;background:white;box-shadow:0 8px 24px #132e1c18}
+      #site-nav .pa-nav-section {display:block}
+      #site-nav .pa-nav-items {display:grid;justify-items:stretch}
+      #site-nav .pa-nav-items button {width:100%}
+    }
   </style>
 <link rel="stylesheet" href="/ip/sidebar.css"></head>
 <body>
   <aside><span class="brand">个人助理</span>
-    <nav aria-label="工作台入口"><button aria-current="page" data-view="overview">首页</button>
+    <button type="button" id="menu-toggle" aria-expanded="false" aria-controls="site-nav">导航</button>
+    <nav id="site-nav" aria-label="工作台入口"><button aria-current="page" data-view="overview">首页</button>
 <div class="pa-nav-section" role="group" aria-labelledby="nav-title-content">
   <h2 class="pa-nav-title" id="nav-title-content"><button data-view="workbench">内容工作台</button></h2>
   <div class="pa-nav-items">
@@ -59,18 +72,22 @@
 </nav>
   </aside>
   <iframe id="workspace" title="内容工作台" src="/ip/index.html?view=overview&amp;embed=1&amp;shell=1"></iframe>
+  <script src="/ip/route-host.js"></script>
   <script>
     const frame=document.getElementById('workspace');
-    const buttons=document.querySelectorAll('button[data-view]');
-    window.addEventListener('message',e=>{
-      if(e.origin!==location.origin||e.source!==frame.contentWindow||e.data?.type!=='workspace:view-changed')return;
-      for(const b of buttons){if(b.dataset.view===e.data.view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}
+    const menu=document.getElementById('menu-toggle');
+    const closeMenu=()=>menu.setAttribute('aria-expanded','false');
+    menu.onclick=()=>menu.setAttribute('aria-expanded',String(menu.getAttribute('aria-expanded')!=='true'));
+    document.addEventListener('keydown',event=>{if(event.key==='Escape' && menu.getAttribute('aria-expanded')==='true'){closeMenu();menu.focus();}});
+    window.addEventListener('blur',closeMenu);
+    const buttons=[...document.querySelectorAll('button[data-view]')];
+    const {open:openPage}=createWorkspaceNavigation({frame, origin:location.origin, views:new Set(buttons.map(b=>b.dataset.view)),
+      display(view) {
+        menu.textContent=(buttons.find(b=>b.dataset.view===view)?.textContent || '首页')+' · 导航';
+        for(const b of buttons) {if(b.dataset.view===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}
+      }
     });
-    for(const button of buttons)button.onclick=()=>{
-      for(const item of buttons)item.removeAttribute('aria-current');
-      button.setAttribute('aria-current','page');
-      frame.contentWindow.postMessage({type:'workspace:navigate',view:button.dataset.view},location.origin);
-    };
+    for(const button of buttons) button.onclick=()=>{const wasOpen=menu.getAttribute('aria-expanded')==='true';closeMenu();openPage(button.dataset.view);if(wasOpen)menu.focus();};
   </script>
 </body>
 </html>
