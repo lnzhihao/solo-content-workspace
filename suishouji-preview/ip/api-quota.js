@@ -59,7 +59,7 @@
       if (rows.length > 1) {
         const select = document.createElement('select');
         select.setAttribute('aria-label',provider+' 核账历史');
-        rows.forEach((row,i)=>select.add(new Option(stamp(row.asOf)+' · '+row.period,i)));
+        rows.forEach((row,i)=>select.add(new Option(stamp(row.asOf)+' · '+currencyOf(row)+' · '+row.period,i)));
         section.append(select);
         select.onchange = () => { body.innerHTML = content(rows[select.selectedIndex]); };
       }
@@ -82,11 +82,12 @@
       const existing = new Set(state.resources.map(x=>x.id));
       const additions = [];
       for (const row of batch.records) {
-        const id = 'quota/'+row.provider+'/'+new Date(row.asOf).toISOString();
+        const currency = currencyOf(row);
+        const bucket = row.provider === 'DeepSeek' ? row.provider+'/'+currency : row.provider;
+        const id = 'quota/'+bucket+'/'+new Date(row.asOf).toISOString();
         if (existing.has(id)) continue;
         const {provider,asOf,period,source,balance,spent,calls} = row;
         const details = row.details.map(({label,value})=>({label,value}));
-        const currency = currencyOf(row);
         const models = (row.models || []).map(({name,input,output,cacheHit,cacheMiss,cost})=>({name,input,output,cacheHit,cacheMiss,cost}));
         const endpoints = row.endpoints.map(({name,calls,items,cost})=>({name,calls,items,cost}));
         additions.push({id,type:recordType,name:provider,updatedAt:asOf,report:{provider,asOf,period,source,balance,spent,calls,details,endpoints,currency,models}});
