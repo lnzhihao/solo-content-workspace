@@ -4,23 +4,38 @@
 <link rel="stylesheet" href="distribution.css">
 <link rel="stylesheet" href="generate-workspace.css">
 <link rel="stylesheet" href="projects.css">
-<link rel="stylesheet" href="handoffs.css"><link rel="stylesheet" href="board-layout.css"></head>
+<link rel="stylesheet" href="handoffs.css"><link rel="stylesheet" href="board-layout.css"><link rel="stylesheet" href="sidebar.css"></head>
 <body><div class="shell"><aside><div class="brand"><span class="brand-icon">✳</span><span>个人助理 </span></div><nav>
-<small class="nav-group">内容工作台</small>
-<button class="nav" data-view="data">抓取看板</button>
-<button class="nav" data-view="generate">内容生成</button>
-<button class="nav" data-view="preview">批量预览</button>
-
-<small class="nav-group">技能中心</small>
-<button class="nav" data-view="skills">Skill 合集</button>
-<button class="nav" data-view="projects">代码仓库</button>
-<button class="nav" data-view="apis">API 接口</button>
-<button class="nav" data-view="agents">Agent 合集</button>
-<small class="nav-group">系统</small>
-<button class="nav" data-view="updates">系统日志</button>
-<button class="nav" data-view="profile">我的画像</button>
-<button class="nav" data-view="handoffs">对话记录</button>
-<button class="nav" data-view="notes">工作台笔记</button><small class="nav-group">分发与产品</small><button class="nav active" data-view="distribution">平台分发</button><button class="nav" data-view="materials">素材数据</button><button class="nav" data-view="products">我的产品</button></nav><div class="aside-bottom"><div class="status-dot"></div><div><small>数据保存在此浏览器</small></div></div></aside>
+<div class="pa-nav-section" role="group" aria-labelledby="nav-title-content">
+  <h2 class="pa-nav-title" id="nav-title-content">内容工作台</h2>
+  <div class="pa-nav-items">
+    <button class="nav" data-view="data">抓取看板</button>
+    <button class="nav" data-view="generate">内容生成</button>
+    <button class="nav" data-view="preview">批量预览</button>
+    <button class="nav active" data-view="distribution">平台分发</button>
+    <button class="nav" data-view="materials">素材数据</button>
+    <button class="nav" data-view="products">我的产品</button>
+  </div>
+</div>
+<div class="pa-nav-section" role="group" aria-labelledby="nav-title-skills">
+  <h2 class="pa-nav-title" id="nav-title-skills">技能中心</h2>
+  <div class="pa-nav-items">
+    <button class="nav" data-view="skills">Skill 合集</button>
+    <button class="nav" data-view="projects">代码仓库</button>
+    <button class="nav" data-view="apis">API 接口</button>
+    <button class="nav" data-view="agents">Agent 合集</button>
+  </div>
+</div>
+<div class="pa-nav-section" role="group" aria-labelledby="nav-title-system">
+  <h2 class="pa-nav-title" id="nav-title-system">系统记录</h2>
+  <div class="pa-nav-items">
+    <button class="nav" data-view="updates">系统日志</button>
+    <button class="nav" data-view="profile">我的画像</button>
+    <button class="nav" data-view="handoffs">对话记录</button>
+    <button class="nav" data-view="notes">工作台笔记</button>
+  </div>
+</div>
+</nav><div class="aside-bottom"><div class="status-dot"></div><div><small>数据保存在此浏览器</small></div></div></aside>
 <main><header><div><h1 id="page-title">分发工作台</h1><p id="page-subtitle" hidden>管理账号、安排内容，追踪每一次发布。</p></div></header>
 <section id="distribution" class="view"><div class="notice">当前为雏形：发布平台尚未授权，排期仅保存在本机，不会自动发布。</div><div class="stats"><div class="stat"><span>管理账号</span><strong id="account-count">0</strong><small>目标 5–10 个账号</small></div><div class="stat"><span>内容草稿</span><strong id="draft-count">0</strong><small>待安排的剧情内容</small></div><div class="stat"><span>排期任务</span><strong id="job-count">0</strong><small>仅本地记录</small></div><div class="stat"><span>已连接平台</span><strong>0</strong><small>等待授权接入</small></div></div>
 <div class="panel"><div class="panel-head"><div><h2>发布账号</h2><p></p></div><button class="primary" id="add-account">＋ 添加账号</button></div><div id="accounts" class="list"></div></div><div class="panel"><div class="panel-head"><div><h2>分发排期</h2><p>将生成的草稿分配给账号，记录计划发布时间。</p></div></div><div id="jobs" class="list"></div></div></section>

@@ -1,0 +1,28 @@
+/* Group headings label their links. Only destinations have a selected state. */
+.pa-nav-section { min-width: 0; margin: 8px 0 0; }
+.pa-nav-section > .pa-nav-title {
+  display: block; padding: 0 10px; margin: 0 0 5px;
+  color: inherit; font: 700 15px/1.5 system-ui, sans-serif;
+}
+.pa-nav-section > .pa-nav-items {
+  display: grid; gap: 2px; margin-left: 15px; padding-left: 7px;
+  border-left: 1px solid #bdcdc2;
+}
+.pa-nav-items > button,
+#content-workspace-navigation .pa-nav-items > button {
+  min-height: 34px; padding: 6px 10px; border-radius: 8px;
+  font-size: 14px; font-weight: 450; line-height: 1.5; text-align: left;
+}
+.pa-nav-items > button:is([aria-current="page"],.active),
+#content-workspace-navigation .pa-nav-items > button[aria-current="page"] { font-weight: 650; }
+aside:has(> nav .pa-nav-section) { overflow-y: auto; }
+@media (max-width: 760px) {
+  nav:has(.pa-nav-section), #content-workspace-navigation { align-items: center; }
+  .pa-nav-section { display: flex; flex: none; align-items: center; gap: 3px; margin: 0; }
+  .pa-nav-section > .pa-nav-title {
+    flex: none; padding: 0 5px 0 8px; margin: 0; border-left: 1px solid #bdcdc2;
+    font-size: 13px; white-space: nowrap;
+  }
+  .pa-nav-section > .pa-nav-items { display: flex; margin: 0; padding: 0; border: 0; }
+  .pa-nav-items > button { flex: none; white-space: nowrap; }
+}
