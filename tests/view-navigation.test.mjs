@@ -16,7 +16,7 @@ function fixture(hash='') {
   frame.hasAttribute=()=>true;
   frame.contentWindow={postMessage(message){commands.push(message);}};
   const create=runInNewContext(script+'\ncreateWorkspaceNavigation',{window,location,history,URL,URLSearchParams});
-  const nav=create({frame,origin:'https://worker.example',views:new Set(['overview','distribution','workbench']),display(){},
+  const nav=create({frame,origin:'https://worker.example',views:new Set(['overview','distribution','workbench','skills']),display(){},
     legacy:view=>view==='schedule',displayLegacy(){history.replaceState(null,'','#home');}});
   const report=(view,tab,revision)=>window.dispatchEvent(Object.assign(new Event('message'),{source:frame.contentWindow,origin:'https://worker.example',data:{type:'workspace:view-changed',view,tab,revision}}));
   return {nav,location,records,commands,report,history};
@@ -37,4 +37,13 @@ test('direct-link back falls back to the section and then its workspace',()=>{
 test('the legacy date page retains the caller in browser history',()=>{
   const f=fixture('#workbench');f.nav.open('schedule');assert.equal(f.location.hash,'#schedule');
   assert.equal(f.history.state.workspacePrevious,'#workbench');f.nav.back();assert.equal(f.records.at(-1),'back');
+});
+
+test('old agent links open the matching entry in the unified catalog', () => {
+  for (const [old, tab] of [['#agents','workflows'], ['#agents/item-dispatch','workflow-dispatch'], ['#skills/item-scys-design','item-scys-design']]) {
+    const f = fixture(old);
+    assert.equal(f.location.hash, '#skills/'+tab);
+    assert.equal(f.commands.at(-1).tab, tab);
+    assert.deepEqual(f.records, []);
+  }
 });
