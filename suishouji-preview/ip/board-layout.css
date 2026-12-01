@@ -126,3 +126,4 @@ body .view .row > div { min-width: 0; overflow-wrap: anywhere; }
 #open-date-plan {text-decoration:none}
 @media(max-width:850px){.overview-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.overview-panels{grid-template-columns:minmax(0,1fr)}}
+body.light-workspace .shell > main { width:100%; max-width:none; margin:0; padding-inline:clamp(14px,2.2vw,46px); }
