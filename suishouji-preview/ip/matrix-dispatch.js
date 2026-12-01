@@ -1,192 +1,204 @@
 (() => {
-  const link = MatrixConnection;
+  const api = DouyinPublish;
   const root = document.getElementById('distribution-page-matrix');
-  const platforms = {douyin:'抖音',xhs:'小红书',wechat:'视频号',kuaishou:'快手',bilibili:'B站',x:'X',facebook:'Facebook',instagram:'Instagram',youtube:'YouTube'};
-  const statusNames = {ready:'已绑定',checking:'检测中',action_required:'待绑定或检测',missing:'工具未安装'};
-  const receipts = {draft:'待准备',unverified:'待核对',submitted:'已提交平台',ready:'待确认提交',queued:'等待处理',sending:'提交中',checking:'检测中',skipped:'已跳过',failed:'失败',unknown:'待核对',pending:'待提交'};
-  const uuid = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
-  let accounts = null, results = new Map(), generation = 0, sending = false, refreshing = false;
-  let receiptError = '';
-  root.innerHTML = `<div class="panel-head"><div><h2>多端派发</h2><p>在这台 Mac 打开天体矩阵，连接已绑定的平台账号。</p></div><div class="matrix-controls"><button type="button" id="matrix-connect" class="primary">连接本机</button><button type="button" id="matrix-refresh" class="secondary" hidden>刷新状态</button><button type="button" id="matrix-disconnect" class="secondary" hidden>断开</button></div></div>
-    <p id="matrix-connection-status" role="status"></p>
-    <section id="matrix-accounts" hidden><div class="matrix-heading"><h3>本机平台账号</h3><a class="secondary" href="${link.origin}/?view=authorization" target="_blank" rel="noopener noreferrer">管理授权</a></div><ul id="matrix-platforms"></ul></section>
-    <section><h3>交接草稿</h3><form id="matrix-draft-form"><label>内容草稿<select id="matrix-draft" required></select></label><label>目标平台<select id="matrix-platform"><option value="">到天体矩阵选择</option></select></label><button class="primary" type="submit">送入天体矩阵</button></form>
-    <p id="matrix-send-message" role="status"></p><p class="matrix-help">交接标题和正文后，在天体矩阵添加素材、核对账号并确认发布。</p></section>
-    <section><h3>本机派发记录</h3><div id="matrix-receipts" class="list"></div></section>`;
-  const picker = $('#matrix-draft'), target = $('#matrix-platform'), form = $('#matrix-draft-form');
-  const send = form.querySelector('button');
-  for (const [value,label] of Object.entries(platforms)) target.add(new Option(label,value));
-  const personal = $('#account-platform');
-  for (const label of Object.values(platforms)) if (![...personal.options].some(x=>x.text===label)) personal.add(new Option(label,label));
-  const connectionStatus = $('#matrix-connection-status');
-  const resultMessage = $('#matrix-send-message');
-  const byPlatform = text => Object.keys(platforms).find(key => platforms[key] === text || key === String(text||'').toLowerCase()) || '';
-
-  function publicUrl(value) {
-    try {const url = new URL(value); return url.protocol === 'https:' && !url.username && !url.password ? url.href : ''; } catch { return ''; }
+  if (!root) return;
+  root.innerHTML = `<div class="panel-head publish-header"><div><h2>抖音视频发布</h2><p id="publish-account" role="status">正在读取账号状态…</p></div>
+    <div class="publish-actions"><button class="secondary" type="button" id="publish-bind" hidden>绑定抖音账号</button><button class="secondary" type="button" id="publish-refresh">刷新状态</button></div></div>
+    <form id="publish-form"><fieldset id="publish-fields">
+      <div class="publish-inputs"><label>视频文件<input id="publish-file" type="file" accept="video/mp4,.mp4"></label>
+      <label>从草稿导入<select id="publish-draft"><option value="">直接填写</option></select></label></div>
+      <video id="publish-preview" controls playsinline preload="metadata" aria-label="所选视频预览" hidden></video>
+      <label>标题<input id="publish-title" type="text" placeholder="填写视频标题"></label>
+      <label>正文<textarea id="publish-description" rows="3" placeholder="添加视频说明（选填）"></textarea></label>
+      <label>话题<input id="publish-tags" type="text" placeholder="#话题一 #话题二"></label>
+      <p class="publish-hint" id="publish-hint"></p>
+      <div class="publish-actions"><button class="primary" id="publish-submit" type="submit" hidden>发布到抖音</button>
+        <a href="${api.creator}" class="secondary" id="publish-creator" target="_blank" rel="noopener noreferrer">去抖音创作者中心发布</a>
+        <button class="secondary" id="publish-copy" type="button">复制文案</button><button class="secondary" id="publish-share" type="button" hidden>分享视频</button></div>
+    </fieldset></form><p id="publish-result" role="status" aria-live="polite"></p>
+    <section class="publish-history"><div class="publish-history-head"><h3>抖音提交记录</h3><button id="publish-unbind" class="secondary" type="button" hidden>解除绑定</button></div>
+      <div id="publish-receipts"></div></section>`;
+  const field = id => root.querySelector('#publish-' + id);
+  const fileInput = field('file'), title = field('title'), description = field('description'), topics = field('tags'), picker = field('draft');
+  const result = field('result'), form = field('form'), submit = field('submit');
+  const labels = {submitting:'提交中', submitted:'已提交抖音', failed:'提交失败', unknown:'结果待核实'};
+  let status = null, fetchError = '', busy = false, refreshing = false, authWindow = null, binding = false, lastRecord = null;
+  let currentAttempt = null, latestStatusRequest = 0, previewURL = null;
+  const currentFile = () => fileInput.files?.[0];
+  const caption = () => api.caption(title.value, description.value, topics.value);
+  function attemptSignature() {
+    const file = currentFile();
+    return JSON.stringify([file?.name, file?.size, file?.lastModified, title.value.trim(), description.value.trim(), api.tags(topics.value)]);
   }
-
-  function projectAnchor(projectId, title = '打开项目') {
-    if (typeof projectId !== 'string' || !/^[a-z\d_-]{1,100}$/i.test(projectId)) return '';
-    const url = new URL('/', link.origin);
-    url.search = new URLSearchParams({view:'publish',project:projectId});
-    return '<a class="secondary" target="_blank" rel="noopener noreferrer" href="'+esc(url.href)+'">'+title+'</a>';
+  function canShare(file) {
+    try { return !!file && !!navigator.canShare?.({files:[file]}); } catch { return false; }
   }
-
-  function renderPicker() {
-    const before = picker.value;
-    picker.replaceChildren(new Option(state.drafts.length ? '请选择已保存的草稿' : '请先在内容生成中保存草稿',''));
-    for (const draft of state.drafts) picker.add(new Option(draft.topic || '未命名草稿',draft.id));
-    if (state.drafts.some(d=>d.id===before)) picker.value = before;
+  function controls() {
+    const bound = status?.configured && status.bound;
+    const file = currentFile(), error = api.videoError(file, status?.maxBytes || api.maxBytes);
+    const same = currentAttempt?.signature === attemptSignature();
+    const resolved = same && currentAttempt.finished;
+    field('account').textContent = fetchError || (!status ? '正在读取账号状态…' : !status.configured ? '网站尚未开通抖音直发，可使用创作者中心投稿。' : bound ? '已绑定抖音账号' : '绑定抖音账号后即可在这里提交视频。');
+    field('bind').hidden = !status?.configured || !!bound;
+    field('bind').disabled = busy || binding;
+    field('unbind').hidden = !bound;
+    field('unbind').disabled = busy || binding;
+    field('refresh').disabled = refreshing || busy;
+    field('fields').disabled = busy;
+    submit.hidden = !bound;
+    submit.disabled = busy || !bound || !!error || !title.value.trim() || resolved;
+    submit.textContent = busy ? '正在提交…' : resolved ? (currentAttempt.status === 'submitted' ? '已提交抖音' : '等待核对结果') : '发布到抖音';
+    const creator = field('creator');
+    creator.className = bound ? 'secondary' : 'primary';
+    field('copy').disabled = !caption();
+    field('share').hidden = !canShare(file);
+    const previous = !!file && title.value.trim() && status?.records?.some(r => r.title === title.value.trim() && ['submitted','submitting','unknown'].includes(r.status));
+    field('hint').textContent = file && error ? error : previous ? '已有同标题的提交记录，请先在下方核对，以免重复发布。' : bound ? ('网站直发支持单个 MP4，最大 ' + ((status.maxBytes || api.maxBytes) / 1024 / 1024) + ' MB。') : '前往创作者中心时，请在抖音页面选择视频并粘贴文案。';
   }
-
-  function buttons() {
-    $('#matrix-connect').hidden = link.phase === 'online';
-    $('#matrix-connect').textContent = link.phase === 'waiting' ? '查看连接窗口' : '连接本机';
-    $('#matrix-disconnect').hidden = link.phase === 'offline';
-    $('#matrix-refresh').hidden = link.phase !== 'online';
-    $('#matrix-refresh').disabled = refreshing;
-    send.disabled = sending || !picker.value || link.phase !== 'online';
-    send.textContent = sending ? '正在交接…' : '送入天体矩阵';
+  function receipts() {
+    const wrap = field('receipts'), rows = Array.isArray(status?.records) ? [...status.records] : [];
+    if (lastRecord && !rows.some(r => r.id === lastRecord.id)) rows.unshift(lastRecord);
+    wrap.replaceChildren();
+    if (!rows.length) {
+      wrap.textContent = fetchError ? '暂时无法读取提交记录。' : status ? '暂无网站提交记录。' : '正在读取记录…';
+      return;
+    }
+    const list = document.createElement('ul');
+    for (const row of rows) {
+      const line = document.createElement('li'), heading = document.createElement('strong'), detail = document.createElement('small');
+      heading.textContent = row.title || '抖音视频';
+      const date = new Date(row.createdAt || 0);
+      detail.textContent = [labels[row.status] || '结果待核实', row.createdAt && !isNaN(date) ? date.toLocaleString('zh-CN', {hour12:false}) : '', row.itemId ? '作品编号 ' + row.itemId : '', row.message || ''].filter(Boolean).join(' · ');
+      line.append(heading, detail); list.append(line);
+    }
+    wrap.append(list);
   }
-
-  function renderReceipts() {
-    const out = $('#matrix-receipts');
-    if (link.phase !== 'online') { out.textContent = '连接本机后可查看已交接草稿的提交结果。'; return; }
-    if (receiptError) { out.textContent = receiptError; return; }
-    const rows = state.drafts.filter(d => results.has(d.matrixDispatchId));
-    if (!rows.length) { out.textContent = refreshing ? '正在读取本机记录…' : '这台 Mac 尚无当前工作区的交接记录。'; return; }
-    out.innerHTML = rows.map(draft => {
-      const item = results.get(draft.matrixDispatchId);
-      const statuses = item.targets.map(row => {
-        const url = publicUrl(row.url);
-        return '<li>'+esc(platforms[row.platform] || row.platform)+' · '+esc(receipts[row.status] || '待核对')+
-          (url?' <a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">查看作品</a>':'')+'</li>';
-      }).join('');
-      return '<div class="row"><div><div class="row-title">'+esc(draft.topic)+'</div>'+
-        (statuses?'<ul>'+statuses+'</ul>':'<small>草稿已交接，暂无平台提交回执</small>')+'</div>'+projectAnchor(item.projectId)+'</div>';
-    }).join('');
-  }
-
-  function renderAccounts() {
-    $('#matrix-accounts').hidden = link.phase !== 'online';
-    $('#matrix-platforms').innerHTML = accounts ? accounts.map(row=>'<li><span>'+esc(platforms[row.key] || row.name)+'</span><small data-ready="'+(row.connection==='ready')+'">'+esc(statusNames[row.connection] || '待核对')+'</small></li>').join('') : '';
-    document.dispatchEvent(new Event('matrix-status'));
-  }
-
   async function refresh() {
-    const run = ++generation;
-    refreshing = true;
-    buttons();
-    let accountsVerified = false;
+    const requestNumber = ++latestStatusRequest;
+    refreshing = true; controls();
     try {
-      const data = await link.request('status');
-      if (run !== generation) return;
-      if (!Array.isArray(data?.platforms)) throw Error('未取得平台账号状态，请刷新重试。');
-      const reported = data.platforms.filter(row => row && Object.hasOwn(platforms,row.key));
-      if (new Set(reported.map(row=>row.key)).size !== Object.keys(platforms).length || reported.length !== Object.keys(platforms).length) throw Error('平台状态不完整，请刷新重试。');
-      accounts = reported;
-      accountsVerified = true;
-      connectionStatus.textContent = '已连接本机天体矩阵。';
-      renderAccounts();
-      const ids = [...new Set(state.drafts.map(d=>d.matrixDispatchId).filter(id=>uuid.test(id)))];
-      const found = new Map();
-      for (let i=0; i<ids.length; i+=100) {
-        const requested = ids.slice(i,i+100);
-        const response = await link.request('receipts',{draftIds:requested});
-        if (run !== generation) return;
-        if (!Array.isArray(response?.items)) throw Error('未取得草稿回执，请刷新重试。');
-        for (const item of response.items) if (requested.includes(item?.draftId) && Array.isArray(item.targets)) found.set(item.draftId,item);
-      }
-      receiptError = '';
-      results = found;
+      const data = await api.request('status');
+      if (requestNumber !== latestStatusRequest) return;
+      if (typeof data.configured !== 'boolean' || typeof data.bound !== 'boolean') throw Error('暂时无法读取抖音授权状态。');
+      status = data; fetchError = '';
     } catch (error) {
-      if (run !== generation) return;
-      connectionStatus.textContent = error.message;
-      if (!accountsVerified) accounts = null;
-      results.clear();
-      receiptError = '本机记录暂不可用，请刷新重试。';
-      renderAccounts();
+      if (requestNumber !== latestStatusRequest) return;
+      status = null; fetchError = error.message || '无法读取抖音授权状态。';
     } finally {
-      if (run === generation) { refreshing = false; buttons(); renderReceipts(); }
+      if (requestNumber === latestStatusRequest) {
+        refreshing = false; controls(); receipts(); document.dispatchEvent(new Event('matrix-status'));
+      }
     }
   }
-
-  document.addEventListener('matrix-connection', () => {
-    ++generation;
-    accounts = null;
-    results.clear();
-    refreshing=false;
-    receiptError='';
-    resultMessage.replaceChildren();
-    connectionStatus.textContent = link.message || (link.phase==='online' ? '正在读取本机状态…' : '本机尚未连接。');
-    renderAccounts(); renderReceipts(); buttons();
-    if (link.phase==='online') void refresh();
-  });
-
-  function sourceId(draft) {
-    const assign = () => {
-      const stored = JSON.parse(localStorage.getItem(key) || '{}').drafts?.find(d=>d.id===draft.id);
-      if (!uuid.test(draft.matrixDispatchId)) draft.matrixDispatchId = uuid.test(stored?.matrixDispatchId) ? stored.matrixDispatchId : crypto.randomUUID();
-      if (stored?.matrixDispatchId !== draft.matrixDispatchId) save();
-      const verified = JSON.parse(localStorage.getItem(key) || '{}').drafts?.find(d=>d.id===draft.id);
-      if (verified?.matrixDispatchId !== draft.matrixDispatchId) throw Error('草稿交接编号未能保存，请检查浏览器存储后再试。');
-      return draft.matrixDispatchId;
-    };
-    return navigator.locks ? navigator.locks.request('matrix-dispatch-'+draft.id,assign) : assign();
+  function loadDrafts() {
+    const selected = picker.value;
+    picker.replaceChildren(new Option('直接填写', ''));
+    for (const draft of state.drafts) picker.add(new Option(draft.topic || '无标题草稿', draft.id));
+    if (state.drafts.some(d => d.id === selected)) picker.value = selected;
   }
-
-  form.addEventListener('submit',async event => {
-    event.preventDefault();
-    if (sending || link.phase!=='online') return;
-    const draft = state.drafts.find(d=>d.id===picker.value);
+  function fillDraft(draft) {
     if (!draft) return;
-    const platform = target.value;
-    sending = true; buttons(); resultMessage.textContent = '正在将草稿交给本机…';
-    try {
-      const source = await sourceId(draft);
-      const data = await link.request('draft',{draft:{id:source,title:draft.topic,description:String(draft.content||''),...(platform?{platform}:{})}});
-      const anchor = projectAnchor(data?.projectId,'打开项目核对');
-      if (!anchor) throw Error('交接结果待核对，请刷新本机记录。');
-      resultMessage.innerHTML = (data.truncated ? '已交接，文案已按长度限制截短。 ' : '已交接。 ') + anchor;
-      await refresh();
-    } catch (error) { resultMessage.textContent = error.message; }
-    finally { sending=false; buttons(); }
-  });
-
-  function selectDraft(draftId, platform, account) {
-    document.querySelector('.nav[data-view="distribution"]').click();
-    $('#distribution-tab-matrix').click();
-    renderPicker();
-    picker.value = draftId || '';
-    target.value = byPlatform(platform);
-    resultMessage.textContent = account ? '排期账号为「'+account+'」，请在天体矩阵核对实际发布账号。' : '';
-    buttons();
+    title.value = draft.topic || ''; description.value = draft.content || '';
+    topics.value = Array.isArray(draft.tags) ? api.tags(draft.tags.join(' ')) : (typeof draft.tags === 'string' ? api.tags(draft.tags) : '');
+    result.textContent = ''; controls();
   }
-
-  root.parentElement.addEventListener('click',event=>{
-    const button=event.target.closest('[data-matrix-draft],[data-matrix-job]');
+  function open(draft, job) {
+    document.querySelector('.nav[data-view="distribution"]').click();
+    document.getElementById('distribution-tab-matrix').click();
+    if (draft || job) { picker.value = draft?.id || ''; fillDraft(draft || job); }
+  }
+  root.parentElement.addEventListener('click', e => {
+    const button = e.target.closest('[data-matrix-draft],[data-matrix-job]');
     if (!button) return;
-    if (button.hasAttribute('data-matrix-job')) {
-      const job=state.jobs.find(j=>j.id===button.dataset.matrixJob);
-      if(job) selectDraft(job.draftId,job.platform,job.account);
-    } else {
-      const draft=state.drafts.find(d=>d.id===button.dataset.matrixDraft);
-      if(draft) selectDraft(draft.id,state.accounts.find(a=>a.id===draft.accountId)?.platform);
-    }
+    const job = state.jobs.find(row => row.id === button.dataset.matrixJob);
+    open(state.drafts.find(row => row.id === (job?.draftId || button.dataset.matrixDraft)), job);
   });
-  $('#matrix-connect').onclick = link.connect;
-  $('#matrix-disconnect').onclick = () => link.disconnect();
-  $('#matrix-refresh').onclick = () => void refresh();
-  picker.onchange = () => { resultMessage.replaceChildren(); buttons(); };
-  const updateDrafts = () => { renderPicker(); renderReceipts(); buttons(); };
-  document.addEventListener('workspace-loaded',updateDrafts);
-  $('#distribution-tab-matrix').addEventListener('click',updateDrafts);
-  document.querySelector('.nav[data-view="distribution"]').addEventListener('click',updateDrafts);
-  window.MatrixDispatch = {
-    open:() => selectDraft(''),
-    count:() => accounts ? accounts.filter(row=>row.connection==='ready').length : null
+  field('bind').onclick = async () => {
+    if (binding || busy) return;
+    if (authWindow && !authWindow.closed) { authWindow.focus(); return; }
+    authWindow = window.open('about:blank', '_blank', 'popup,width=620,height=720');
+    if (!authWindow) {result.textContent = '请允许此网站弹出抖音授权窗口，再点绑定。'; return;}
+    binding = true; controls();
+    try {
+      const {url} = await api.request('authorize', {method:'POST'});
+      authWindow.location.replace(api.officialAuthorization(url));
+      result.textContent = '请在抖音官方窗口确认授权。';
+    } catch (error) { authWindow?.close(); authWindow = null; result.textContent = error.message; }
+    finally { binding = false; controls(); }
   };
-  connectionStatus.textContent='本机尚未连接。';
-  updateDrafts();
+  window.addEventListener('message', async e => {
+    const receipt = api.callbackReceipt(e, authWindow, location.origin);
+    if (!receipt) return;
+    const popup = authWindow;
+    authWindow = null; binding = true; controls();
+    try {
+      await api.request('confirm', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({receipt})});
+      result.textContent = '抖音账号已绑定。';
+    } catch (error) { result.textContent = error.message; }
+    finally { popup?.close(); binding = false; await refresh(); }
+  });
+  field('unbind').onclick = async () => {
+    if (busy || binding || !window.confirm('解除此工作区的抖音账号绑定？')) return;
+    binding = true; controls();
+    try {
+      await api.request('disconnect', {method:'POST'}); currentAttempt = null;
+      result.textContent = '已解除抖音账号绑定。';
+    } catch (error) { result.textContent = error.message; }
+    finally { binding = false; await refresh(); }
+  };
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (submit.hidden || submit.disabled || busy) return;
+    const signature = attemptSignature();
+    if (currentAttempt?.signature !== signature) currentAttempt = {signature, key:crypto.randomUUID(), finished:false};
+    const attempt = currentAttempt;
+    const body = new FormData();
+    body.set('video', currentFile()); body.set('title', title.value.trim());
+    body.set('description', description.value.trim()); body.set('tags', api.tags(topics.value));
+    busy = true; result.textContent = '正在上传视频，请保持页面打开。'; controls();
+    try {
+      const {record} = await api.request('publish', {method:'POST', headers:{'X-Idempotency-Key':attempt.key}, body});
+      if (!record?.id) throw Error('未取得提交回执，请刷新记录核对。');
+      lastRecord = record;
+      attempt.status = record.status; attempt.finished = record.status !== 'failed';
+      if (record.status === 'failed') currentAttempt = null;
+      result.textContent = [labels[record.status] || '结果待核实', record.message].filter(Boolean).join(' · ');
+    } catch (error) { result.textContent = error.message || '上传中断，请刷新记录核对后再试。'; }
+    finally { busy = false; await refresh(); }
+  });
+  field('copy').onclick = async () => {
+    const text = caption();
+    try { await navigator.clipboard.writeText(text); result.textContent = '文案已复制。'; }
+    catch {
+      const copy = document.createElement('textarea'); copy.value = text;
+      copy.setAttribute('aria-label','选择并复制文案'); result.replaceChildren(document.createTextNode('请复制下方文案。'), copy);
+      copy.focus(); copy.select();
+    }
+  };
+  field('share').onclick = async () => {
+    const file = currentFile();
+    if (!canShare(file)) return;
+    try {
+      await navigator.share({files:[file],title:title.value.trim(),text:caption()});
+      result.textContent = '已交给所选应用，请在应用内确认发布。';
+    } catch (error) { result.textContent = error.name === 'AbortError' ? '已取消分享。' : '当前设备无法分享此视频，请打开创作者中心。'; }
+  };
+  picker.onchange = () => fillDraft(state.drafts.find(d => d.id === picker.value));
+  form.addEventListener('input', controls);
+  function updatePreview() {
+    const preview = field('preview'), file = currentFile();
+    if (previewURL) { preview.removeAttribute('src'); preview.load(); URL.revokeObjectURL(previewURL); previewURL = null; }
+    preview.hidden = !file;
+    if (file) { previewURL = URL.createObjectURL(file); preview.src = previewURL; }
+    controls();
+  }
+  fileInput.onchange = updatePreview;
+  window.addEventListener('pagehide', event => {
+    if (!event.persisted && previewURL) { URL.revokeObjectURL(previewURL); previewURL = null; }
+  });
+  field('refresh').onclick = refresh;
+  document.addEventListener('workspace-loaded', loadDrafts);
+  document.getElementById('distribution-tab-matrix').addEventListener('click', loadDrafts);
+  window.MatrixDispatch = {open:() => open(), count:() => status ? Number(status.bound) : null};
+  loadDrafts(); refresh();
 })();
