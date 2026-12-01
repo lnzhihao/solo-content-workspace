@@ -45,15 +45,16 @@
     field('unbind').disabled = busy || binding;
     field('refresh').disabled = refreshing || busy;
     field('fields').disabled = busy;
+    const captionLength = Array.from(caption()).length;
     submit.hidden = !bound;
-    submit.disabled = busy || !bound || !!error || !title.value.trim() || resolved;
+    submit.disabled = busy || !bound || !!error || !title.value.trim() || captionLength > 1000 || resolved;
     submit.textContent = busy ? '正在提交…' : resolved ? (currentAttempt.status === 'submitted' ? '已提交抖音' : '等待核对结果') : '发布到抖音';
     const creator = field('creator');
     creator.className = bound ? 'secondary' : 'primary';
     field('copy').disabled = !caption();
     field('share').hidden = !canShare(file);
     const previous = !!file && title.value.trim() && status?.records?.some(r => r.title === title.value.trim() && ['submitted','submitting','unknown'].includes(r.status));
-    field('hint').textContent = file && error ? error : previous ? '已有同标题的提交记录，请先在下方核对，以免重复发布。' : bound ? ('网站直发支持单个 MP4，最大 ' + ((status.maxBytes || api.maxBytes) / 1024 / 1024) + ' MB。') : '前往创作者中心时，请在抖音页面选择视频并粘贴文案。';
+    field('hint').textContent = captionLength > 1000 ? '直发文案合计最多 1000 字，当前 ' + captionLength + ' 字。' : file && error ? error : previous ? '已有同标题的提交记录，请先在下方核对，以免重复发布。' : bound ? ('网站直发支持单个 MP4，最大 ' + ((status.maxBytes || api.maxBytes) / 1024 / 1024) + ' MB。') : '前往创作者中心时，请在抖音页面选择视频并粘贴文案。';
   }
   function receipts() {
     const wrap = field('receipts'), rows = Array.isArray(status?.records) ? [...status.records] : [];
