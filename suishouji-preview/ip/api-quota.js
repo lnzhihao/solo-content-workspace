@@ -12,6 +12,7 @@
   ledger.className = 'panel quota-panel';
   ledger.innerHTML = '<header class="quota-head"><h2>余额与消耗</h2><div class="quota-actions"><button class="primary" id="quota-new">登记账单</button><button class="secondary" id="quota-import">导入核账记录</button></div></header><input hidden type="file" id="quota-file" accept="application/json,.json"><div id="quota-entry" hidden></div><div id="quota-summary"></div><div id="quota-models"></div><div id="quota-providers"></div><p id="quota-message" role="status"></p>';
   root.prepend(ledger);
+  const accessLink = setupQuotaAccess(ledger);
   const money = (value, currency) => value === null ? '待核实' : new Intl.NumberFormat('en-US', {style: 'currency', currency, currencyDisplay: 'narrowSymbol', minimumFractionDigits: 2, maximumFractionDigits: 8}).format(value);
   const count = value => value === null ? '待核实' : value.toLocaleString('zh-CN');
   const short = (v, size) => typeof v === 'string' && v.trim().length > 0 && v.length <= size;
@@ -60,13 +61,13 @@
     for (const name of names) {
       const rows = reports.filter(r=>r.provider===name);
       const buckets = new Set(rows.map(currencyOf));
-      if (!rows.length) summaries.push('<tr><th scope="row">'+esc(name)+'</th><td>待核账</td><td>待核账</td><td>—</td><td>—</td></tr>');
+      if (!rows.length) summaries.push('<tr><th scope="row">'+esc(name)+accessLink(name)+'</th><td>待核账</td><td>待核账</td><td>—</td><td>—</td></tr>');
       for (const currency of buckets) {
         const group = rows.filter(r=>currencyOf(r)===currency);
         const balance = group.find(r=>r.balance!==null);
         const expense = group.find(r=>r.spent!==null);
         const dated = (r,value) => r ? '<strong>'+money(value,currency)+'</strong><small>'+esc(stamp(r.asOf))+'</small>' : '待核账';
-        summaries.push('<tr><th scope="row">'+esc(name)+'</th><td>'+dated(balance,balance?.balance)+'</td><td>'+dated(expense,expense?.spent)+'</td><td>'+currency+'</td><td>'+esc(expense?.period ?? '—')+'</td></tr>');
+        summaries.push('<tr><th scope="row">'+esc(name)+accessLink(name)+'</th><td>'+dated(balance,balance?.balance)+'</td><td>'+dated(expense,expense?.spent)+'</td><td>'+currency+'</td><td>'+esc(expense?.period ?? '—')+'</td></tr>');
         const latestModels = new Map();
         for (const snapshot of group) {
           for (const m of snapshot.models || []) {

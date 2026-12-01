@@ -28,12 +28,12 @@
       ['distribution', '平台分发'], ['materials', '素材数据'], ['products', '我的产品']
     ])}
     ${group('skills', '技能中心', [
-      ['skills', 'Skill 合集'], ['projects', '代码仓库'], ['apis', 'API 接口'], ['agents', 'Agent 合集']
+      ['skills', '技能与工作流'], ['projects', '代码仓库'], ['apis', 'API 接口']
     ])}
     ${group('system', '系统记录', [
       ['updates', '系统日志'], ['profile', '我的画像'], ['handoffs', '对话记录']
     ])}
-    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.01.23</small><a href="${origin}/connect" target="_blank" rel="noopener">连接 MCP ↗</a></div>`;
+    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.01.25</small><a href="${origin}/connect" target="_blank" rel="noopener">连接 MCP ↗</a></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
