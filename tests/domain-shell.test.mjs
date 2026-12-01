@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFile} from 'node:fs/promises';
-const source=(await readFile(new URL('../src/server/worker-template.mjs',import.meta.url),'utf8')).replace('__ASSET_MAP__','{}');
+const source=(await readFile(new URL('../src/server/worker-template.mjs',import.meta.url),'utf8')).replace('__ASSET_MAP__',()=>JSON.stringify({'/ip/sidebar.css':{body:'/* sidebar */'},'/workspace-shell.js':{body:'/* shell $& */'}}));
 const worker=(await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)).default;
-test('root shell uses the fixed original Worker and retains original html',async()=>{const old=globalThis.fetch;let target;globalThis.fetch=async url=>{target=String(url);return new Response('<html><head><title>随手记</title></head><body><main>原站</main></body></html>',{headers:{'content-type':'text/html'}})};try{const r=await worker.fetch(new Request('https://suishouji.wang/'),{}),html=await r.text();assert.equal(target,'https://suishouji.duibiao-ads.workers.dev/');assert.match(html,/<title>个人助理<\/title>/);assert.match(html,/原站/);assert.match(html,/workspace-shell.js/);assert.equal(r.status,200);}finally{globalThis.fetch=old;}});
+test('root shell uses the fixed original Worker and retains original html',async()=>{const old=globalThis.fetch;let target;globalThis.fetch=async url=>{target=String(url);return new Response('<html><head><title>随手记</title></head><body><main>原站</main></body></html>',{headers:{'content-type':'text/html'}})};try{const r=await worker.fetch(new Request('https://suishouji.wang/'),{}),html=await r.text();assert.equal(target,'https://suishouji.duibiao-ads.workers.dev/');assert.match(html,/<title>个人助理<\/title>/);assert.match(html,/原站/);assert.match(html,/data-workspace-origin=/);assert.ok(html.includes("/* shell $& */"));assert.ok(html.includes("/* sidebar */"));assert.equal(r.status,200);}finally{globalThis.fetch=old;}});
 
 test('official shell opens the distribution URL on load and handles schedule and home hash changes',async()=>{
   const {runInNewContext}=await import('node:vm');
@@ -9,7 +9,8 @@ test('official shell opens the distribution URL on load and handles schedule and
   const script=routes+'\n'+await readFile(new URL('../online/workspace-shell.js',import.meta.url),'utf8');
   const location=new URL('https://suishouji.wang/?campaign=one#distribution');
   const window=new EventTarget();
-  window.scrollTo=()=>{};
+  let timeout;
+  window.scrollTo=()=>{};window.setTimeout=fn=>{timeout=fn;return 1;};window.clearTimeout=()=>{timeout=undefined;};
   const messages=[];
   const surfaces=new Map();
   class Element extends EventTarget {
@@ -29,8 +30,9 @@ test('official shell opens the distribution URL on load and handles schedule and
   document.getElementById=(name)=>name==='shell'?shell:null;
   for (const selector of ['main','#nav','#home']) surfaces.set(selector,new Element());
   let frame;
+  const created=[];
   document.createElement=tag=>{
-    const node=new Element();
+    const node=new Element();created.push(node);
     if(tag==='iframe'){
       frame=node;
       node.contentWindow={postMessage(value){messages.push(value.view);}};
@@ -42,6 +44,17 @@ test('official shell opens the distribution URL on load and handles schedule and
   assert.equal(new URL(frame.src).searchParams.get('view'),'distribution');
   assert.ok(frame.allow.includes('web-share https://solo-content-workspace.duibiao-ads.workers.dev'));
   assert.equal(location.hash,'#distribution');
+  const recovery=created.find(node=>node.id==='workspace-connection');
+  assert.equal(recovery.hidden,true);
+  timeout();
+  assert.equal(recovery.hidden,false);
+  const event=(source,origin)=>Object.assign(new Event('message'),{source,origin,data:{type:'workspace:view-changed',revision:1,view:'distribution',tab:'',restored:true}});
+  window.dispatchEvent(event({},'https://solo-content-workspace.duibiao-ads.workers.dev'));
+  assert.equal(recovery.hidden,false);
+  window.dispatchEvent(event(frame.contentWindow,'https://solo-content-workspace.duibiao-ads.workers.dev'));
+  assert.equal(recovery.hidden,true);
+  assert.equal(timeout,undefined);
+
   function changeHash(hash){location.hash=hash;window.dispatchEvent(new Event('hashchange'));}
   changeHash('#schedule');
   assert.ok(frame.hidden);
@@ -51,4 +64,16 @@ test('official shell opens the distribution URL on load and handles schedule and
   changeHash('');
   assert.equal(messages.at(-1),'overview');
   assert.equal(location.search,'?campaign=one');
+});
+
+test('an unavailable legacy homepage leads to the standalone workbench', async () => {
+  const original = globalThis.fetch;
+  try {
+    for (const get of [async()=>new Response('unavailable',{status:502}),async()=>new Response('invalid'),async()=>{throw new Error('offline');}]) {
+      globalThis.fetch=get;
+      const result=await worker.fetch(new Request('https://suishouji.wang/'),{});
+      assert.equal(result.status,302);
+      assert.equal(result.headers.get('location'),'https://work.suishouji.wang/');
+    }
+  } finally { globalThis.fetch=original; }
 });
