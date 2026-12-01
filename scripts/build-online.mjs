@@ -1,3 +1,4 @@
+import {runInNewContext} from 'node:vm';
 import {readFile,writeFile,mkdir,readdir} from 'node:fs/promises';
 const read=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
 const html=(await read('suishouji-preview/ip/index.html')).replaceAll('粤语 IP','一人公司').replaceAll('粤语剧情 IP','内容工作台').replaceAll('数据保存在此浏览器','云端体验版 · 按浏览器隔离').replaceAll('仅本地记录','云端保存，待接入发布').replaceAll('排期仅保存在本机','排期保存在云端体验工作区').replaceAll('内容只保存在当前浏览器','内容保存在此浏览器对应的云端工作区').replace('</header>', '<details class="storage-info"><summary>存储说明</summary><p>工作区按浏览器隔离。换浏览器前请导出备份。请勿保存密钥或敏感数据。</p></details></header>');
@@ -18,4 +19,15 @@ files['/ip/notes-batch.json']={body:await read('assets/note-edition/notes.json')
 for(const name of (await readdir(noteDir)).filter(name=>/^\d+\.webp$/.test(name))) files['/ip/note-covers/'+name]={body:(await readFile(new URL(name,noteDir))).toString('base64'),encoding:'base64',type:'image/webp'};
 files['/ip/pilot.mp4'] = {body:(await readFile(new URL('../assets/pilot/aji-sample.mp4',import.meta.url))).toString('base64'),encoding:'base64',type:'video/mp4'};
 files['/ip/pilot.srt'] = {body:await read('assets/pilot/aji-sample.srt'),type:'application/x-subrip; charset=utf-8'};
-const worker=(await read('src/server/worker-template.mjs')).replace('__ASSET_MAP__',()=>JSON.stringify(files));await mkdir(new URL('../build/',import.meta.url),{recursive:true});await writeFile(new URL('../build/online-worker.mjs',import.meta.url),worker);console.log('已构建在线体验 Worker');
+const catalogue = {};
+runInNewContext(await read('suishouji-preview/ip/installed-skills.js'), catalogue);
+const protocol = await read('src/server/assistant-mcp.mjs') + '\nconst respondAssistant = assistantProtocol(' +
+  JSON.stringify(catalogue.AssistantSkills) + ',' + JSON.stringify(catalogue.AssistantAgents) + ');\n';
+const portable = protocol + await read('scripts/assistant-stdio.mjs');
+files['/personal-assistant.mjs'] = {body:portable,type:'text/javascript; charset=utf-8'};
+files['/connect'] = {body:await read('online/connect.html'),type:'text/html; charset=utf-8'};
+const worker = protocol + (await read('src/server/worker-template.mjs')).replace('__ASSET_MAP__', () => JSON.stringify(files));
+await mkdir(new URL('../build/',import.meta.url),{recursive:true});
+await writeFile(new URL('../build/online-worker.mjs',import.meta.url),worker);
+await writeFile(new URL('../build/personal-assistant.mjs',import.meta.url),portable);
+console.log('已构建工作台与个人助理 MCP');
