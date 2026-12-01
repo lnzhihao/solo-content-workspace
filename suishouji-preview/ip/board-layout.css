@@ -112,3 +112,17 @@ body .view .row > div { min-width: 0; overflow-wrap: anywhere; }
 }
 
 .workflow-prompt summary { width:fit-content; margin-top:6px; color:var(--muted); cursor:pointer; }
+
+.overview-metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:12px}
+.overview-metric {padding:clamp(15px,2vw,25px);border:1px solid var(--line);border-radius:16px;background:var(--panel)}
+#overview h2 {margin:0;font-size:17px}
+.overview-metric strong {display:block;margin:12px 0 6px;font-size:clamp(26px,3vw,42px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;line-height:1.2}
+.overview-metric small,.overview-assets small,.overview-status {color:var(--muted)}
+.overview-panels {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:18px}
+.overview-panels dl {margin:16px 0 0}
+.overview-panels dl div {display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--line);padding:12px 0}
+.overview-panels dd {margin:0;font-size:20px;font-weight:650;font-variant-numeric:tabular-nums}
+.overview-assets small {margin-left:10px}
+#open-date-plan {text-decoration:none}
+@media(max-width:850px){.overview-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.overview-panels{grid-template-columns:minmax(0,1fr)}}

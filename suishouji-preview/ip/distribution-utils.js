@@ -12,11 +12,28 @@ globalThis.DistributionUtils = {
   if(state.jobs.some(j=>j.id!==input.id&&j.draftId===draft.id&&j.accountId===account.id&&!['published','cancelled'].includes(j.receipt?.status)))throw Error('这份草稿已安排给该账号，请编辑已有排期');
   return {draftId:draft.id,accountId:account.id,topic:draft.topic,account:account.name,platform:account.platform,time:input.time,scheduledAt:input.time+':00+08:00'};
  },
+ publishedWorks(jobs) {
+  const byUrl = new Map();
+  for (const job of jobs) {
+    const receipt = job.receipt;
+    if (receipt?.status !== 'published' || !receipt.url) continue;
+    let link;
+    try {link = new URL(receipt.url); link.hash = '';} catch {continue;}
+    const previous = byUrl.get(link.href);
+    if (!previous || (receipt.updatedAt || '') >= (previous.updatedAt || '')) byUrl.set(link.href,receipt);
+  }
+  return [...byUrl.values()];
+ },
  validateReceipt(input) {
   if(!['pending','published','failed','cancelled'].includes(input.status))throw Error('请选择有效状态');
   const url=(input.url||'').trim();
   if(url){let parsed;try{parsed=new URL(url);}catch{throw Error('请输入完整作品链接');}if(!['http:','https:'].includes(parsed.protocol)||parsed.username||parsed.password)throw Error('作品链接仅支持 HTTP / HTTPS');}
   if(input.status==='published'&&!url)throw Error('记录已发布时请填写作品链接');
-  return {status:input.status,url,note:(input.note||'').trim().slice(0,1000),source:'manual',updatedAt:new Date().toISOString()};
+  const kind = input.kind || '';
+  if (kind && !['video','note'].includes(kind)) throw Error('请选择有效的作品类型');
+  const raw = String(input.reads ?? '').trim();
+  const reads = raw === '' ? null : Number(raw);
+  if (reads !== null && (!/^\d+$/.test(raw) || !Number.isSafeInteger(reads))) throw Error('阅读数须为非负整数');
+  return {status:input.status,url,kind,reads,note:(input.note||'').trim().slice(0,1000),source:'manual',updatedAt:new Date().toISOString()};
  }
 };
