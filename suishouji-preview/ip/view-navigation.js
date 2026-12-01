@@ -6,7 +6,7 @@
   const selected = button => button.matches('[aria-current="page"],[aria-pressed="true"],[aria-selected="true"]');
   const origin = new URLSearchParams(location.search).get('host') === 'assistant' && !['127.0.0.1','localhost'].includes(location.hostname)
     ? 'https://suishouji.wang' : location.origin;
-  const catalogs = {skills:'skill',agents:'agent'};
+  const catalogs = {skills:'skill'};
   let revision, previous, restoring = false;
   let returningToList = false;
   document.addEventListener('click', event => {
@@ -33,8 +33,9 @@
     const catalog = catalogs[view];
     if (!tab && catalog && document.getElementById(catalog+'-library').classList.contains('reading-skill')) {
       const item = document.querySelector('#'+catalog+'-results [aria-pressed="true"]');
-      if (item) tab = 'item-'+item.getAttribute('data-'+catalog);
+      if (item) tab = item.dataset.agent ? 'workflow-'+item.dataset.agent : 'item-'+item.dataset.skill;
     }
+    if (!tab && catalog) tab = {agent:'workflows',skill:'skills-only'}[document.getElementById('catalog-kind').value] || '';
     const toList = returningToList;
     returningToList = false;
     const key = JSON.stringify([view,tab]);
@@ -54,6 +55,10 @@
     }
   }
   function open(view,tab,restoreScroll = false) {
+    if (view === 'agents') {
+      view = 'skills';
+      tab = tab?.startsWith('item-') ? 'workflow-'+tab.slice(5) : 'workflows';
+    }
     const dest = nav.find(button => button.dataset.view === view);
     if (!dest) return;
     restoring = true;
@@ -64,13 +69,19 @@
     const catalog = catalogs[view];
     if (catalog) {
       const library = document.getElementById(catalog+'-library');
-      const code = tab?.startsWith('item-') ? tab.slice(5) : '';
-      const known = (catalog === 'skill' ? globalThis.AssistantSkills : globalThis.AssistantAgents).some(entry=>entry.code===code);
+      const workflow = tab?.startsWith('workflow-');
+      const code = workflow ? tab.slice(9) : tab?.startsWith('item-') ? tab.slice(5) : '';
+      const known = (workflow ? AssistantAgents : AssistantSkills).some(entry => entry.code === code);
       if (known) {
-        const selector = '[data-'+catalog+'="'+CSS.escape(code)+'"]';
-        if (!library.querySelector(selector)) document.getElementById(catalog+'-reset').click();
+        const selector = '[data-'+(workflow ? 'agent' : 'skill')+'="'+CSS.escape(code)+'"]';
+        if (!library.querySelector(selector)) document.getElementById('skill-reset').click();
         library.querySelector(selector)?.click();
-      } else library.classList.remove('reading-skill');
+      } else {
+        library.classList.remove('reading-skill');
+        const filter = document.getElementById('catalog-kind');
+        const kind = tab === 'workflows' ? 'agent' : tab === 'skills-only' ? 'skill' : '';
+        if (kind !== filter.value) { filter.value = kind; filter.onchange(); }
+      }
     }
     report(true);
     if (restoreScroll) window.scrollTo(0, offsets.get(previous) || 0);
