@@ -19,12 +19,13 @@
   };
   get('agents').append(MatrixBoard.createWorkflows());
   const products=get('products');
-  products.innerHTML='<section class="panel"><div class="list" id="product-list"></div><details class="product-add"><summary>添加产品</summary><form id="product-form"><label>产品名称<input name="name" maxlength="100" required></label><label>产品链接<input type="url" name="url" maxlength="1000" required placeholder="https://"></label><button class="primary">保存产品</button><p role="status" id="product-feedback"></p></form></details></section>';
+  products.innerHTML='<section class="panel"><details class="product-add"><summary>添加产品</summary><form id="product-form"><label>产品名称<input name="name" maxlength="100" required></label><label>产品链接<input type="url" name="url" maxlength="1000" required placeholder="https://"></label><button class="primary">保存产品</button><p role="status" id="product-feedback"></p></form></details><div class="list" id="product-list"></div></section>';
   function productLink(value){
     try {const u=new URL(value);return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password ? u.href : '';} catch {return '';}
   }
   function renderProducts(){
     const rows=state.resources.filter(r=>r.type==='产品');
+    if (!rows.length) products.querySelector('.product-add').open = true;
     get('product-list').innerHTML=rows.map(r=>{
       const url=productLink(r.purpose);
       return '<div class="row"><strong>'+esc(r.name)+'</strong>'+(url?'<a class="secondary" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">打开产品 ↗</a>':'')+'</div>';
@@ -50,32 +51,109 @@
   ];
   get('apis').innerHTML='<div class="panel"><table class="api-table"><thead><tr><th>方法</th><th>路径</th><th>用途</th></tr></thead><tbody>'+
     endpoints.map(([method,path,purpose])=>'<tr><td>'+method+'</td><td><code>'+path+'</code></td><td>'+purpose+'</td></tr>').join('')+'</tbody></table></div>';
-  const skills=get('skills');
-  skills.innerHTML='<div class="data-tabs"><button class="data-tab" data-skill-pane="library">Skill 库</button><button class="data-tab" data-skill-pane="research">生财方法</button></div><section class="panel" id="skill-library"><div class="panel-head"><div><h2>Skill 库</h2><p>复制任务后，在本机 Codex 执行。</p></div></div><label>搜索 Skill<input type="search" id="skill-search" placeholder="名称、用途或所需素材"></label><label><input id="use-profile" style="width:auto" type="checkbox"> 复制任务时附上我的画像</label><div class="assistant-grid" id="skill-results"></div><p id="skill-feedback" role="status"></p></section><div id="skill-research"></div>';
-  const library=get('skill-library'), research=get('skill-research'), methods=get('data-scys');
-  function showSkills(pane){
-    library.hidden=pane!=='library';research.hidden=pane!=='research';
-    for(const b of skills.querySelectorAll('[data-skill-pane]')){if(b.dataset.skillPane===pane)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}
-    if(pane==='research'){research.append(methods);methods.hidden=false;}
+  const skills = get('skills');
+  const categories = [...new Set(AssistantSkills.map(skill => skill.module))];
+  skills.innerHTML = `
+    <div class="data-tabs"><button class="data-tab" data-skill-pane="library">技能目录</button><button class="data-tab" data-skill-pane="research">生财方法</button></div>
+    <section class="panel" id="skill-library">
+      <div class="catalog-filters">
+        <label>搜索技能<input type="search" id="skill-search" placeholder="名称、用途或所需材料"></label>
+        <label>用途<select id="skill-category"><option value="">全部用途</option>${categories.map(name => '<option>'+esc(name)+'</option>').join('')}</select></label>
+      </div>
+      <div class="filter-summary"><span id="skill-count" role="status"></span><button class="secondary" id="skill-reset" hidden>清除筛选</button></div>
+      <div class="skill-browser"><div id="skill-results" aria-label="技能列表" role="group"></div><article id="skill-detail" aria-label="技能详情"></article></div>
+    </section><div id="skill-research"></div>`;
+  const library = get('skill-library'), research = get('skill-research'), methods = get('data-scys');
+  function showSkills(pane) {
+    library.hidden = pane !== 'library';
+    research.hidden = pane !== 'research';
+    for (const button of skills.querySelectorAll('[data-skill-pane]')) {
+      if (button.dataset.skillPane === pane) button.setAttribute('aria-current','page');
+      else button.removeAttribute('aria-current');
+    }
+    if (pane === 'research') { research.append(methods); methods.hidden = false; }
   }
-  for(const b of skills.querySelectorAll('[data-skill-pane]'))b.onclick=()=>showSkills(b.dataset.skillPane);
-  document.querySelector('.nav[data-view="skills"]').addEventListener('click',()=>showSkills(research.hidden?'library':'research'));
-  function renderSkills(){
-    const q=get('skill-search').value.trim().toLowerCase();
-    const rows=AssistantSkills.filter(x=>[x.name,x.code,x.summary,x.inputs,x.outputs,x.module].join(' ').toLowerCase().includes(q));
-    get('skill-results').innerHTML=rows.map(x=>'<article><small>'+esc(x.module)+' · v'+esc(x.version)+'</small><h3>'+esc(x.name)+'</h3><p>'+esc(x.summary)+'</p><p>输入 · '+esc(x.inputs)+'<br>输出 · '+esc(x.outputs)+'</p><div class="actions"><a href="'+esc(x.sourceUrl)+'" target="_blank" rel="noopener noreferrer">来源</a><button class="secondary" data-copy-skill="'+esc(x.code)+'">复制任务</button></div></article>').join('')||'<p>没有匹配的 Skill</p>';
+  for (const button of skills.querySelectorAll('[data-skill-pane]')) button.onclick = () => showSkills(button.dataset.skillPane);
+  document.querySelector('.nav[data-view="skills"]').addEventListener('click', () => showSkills(research.hidden ? 'library' : 'research'));
+  let activeSkill;
+  let attachProfile = false;
+  function skillTask(skill) {
+    const profile = readProfile();
+    if (!attachProfile || !profile.version) return skill.prompt;
+    return skill.prompt + '\n\n我的画像 v' + profile.version + '\n' + Object.entries(fields)
+      .filter(([key]) => profile[key]).map(([key,label]) => label+'：'+profile[key]).join('\n');
   }
-  get('skill-search').oninput=renderSkills;
-  skills.addEventListener('click',async e=>{
-    const x=AssistantSkills.find(s=>s.code===e.target.dataset.copySkill);if(!x)return;
-    const p=readProfile();let task=x.prompt;
-    if(get('use-profile').checked&&p.version){task+='\n\n我的画像 v'+p.version+'\n'+Object.entries(fields).filter(([k])=>p[k]).map(([k,label])=>label+'：'+p[k]).join('\n');}
-    try{await navigator.clipboard.writeText(task);get('skill-feedback').textContent='已复制「'+x.name+'」任务';}catch{get('skill-feedback').textContent=task;}
-  });
-  showSkills(window.ScysResearch?.openInitially?'research':'library');renderSkills();
+  function showSkill(skill) {
+    activeSkill = skill;
+    const detail = get('skill-detail');
+    detail.hidden = !skill;
+    for (const button of get('skill-results').querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', String(button.dataset.skill === skill?.code));
+    }
+    if (!skill) { detail.replaceChildren(); return; }
+    detail.innerHTML = `
+      <div class="skill-meta">${esc(skill.module)} · v${esc(skill.version)}</div>
+      <h2>${esc(skill.name)}</h2><p>${esc(skill.summary)}</p>
+      <dl><dt>所需材料</dt><dd>${esc(skill.inputs)}</dd><dt>产出</dt><dd>${esc(skill.outputs)}</dd></dl>
+      <details class="skill-prompt"><summary>任务文本</summary><pre></pre></details>
+      <label class="profile-option" ${readProfile().version ? '' : 'hidden'}><input type="checkbox" id="use-profile" ${attachProfile ? 'checked' : ''}>附上我的画像</label>
+      <div class="actions"><button class="primary" id="copy-active-skill">复制任务</button><a href="${esc(skill.sourceUrl)}" target="_blank" rel="noopener noreferrer">查看来源 ↗</a></div>
+      <p role="status" id="skill-feedback"></p>`;
+    const prompt = detail.querySelector('pre');
+    prompt.textContent = skillTask(skill);
+    get('use-profile').onchange = e => {
+      attachProfile = e.target.checked;
+      prompt.textContent = skillTask(skill);
+      get('skill-feedback').textContent = '';
+    };
+    get('copy-active-skill').onclick = async () => {
+      const feedback = get('skill-feedback');
+      prompt.textContent = skillTask(skill);
+      try {
+        await navigator.clipboard.writeText(prompt.textContent);
+        feedback.textContent = '已复制，可粘贴到 Codex';
+      } catch {
+        detail.querySelector('details').open = true;
+        const range = document.createRange();
+        range.selectNodeContents(prompt);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        feedback.textContent = '已选中任务文本，请使用系统复制';
+      }
+    };
+  }
+  function renderSkills() {
+    const words = get('skill-search').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const category = get('skill-category').value;
+    const rows = AssistantSkills.filter(skill => {
+      const text = [skill.name,skill.code,skill.summary,skill.inputs,skill.outputs,skill.module].join(' ').toLowerCase();
+      return (!category || skill.module === category) && words.every(word => text.includes(word));
+    });
+    get('skill-reset').hidden = !words.length && !category;
+    get('skill-count').textContent = rows.length === AssistantSkills.length ? '共 '+rows.length+' 项技能' : '显示 '+rows.length+' / '+AssistantSkills.length+' 项技能';
+    get('skill-results').innerHTML = rows.map(skill => `
+      <button type="button" data-skill="${esc(skill.code)}" aria-controls="skill-detail">
+        <strong>${esc(skill.name)}</strong><small>${esc(skill.module)}</small>
+      </button>`).join('') || '<p class="empty">没有匹配的技能</p>';
+    showSkill(rows.find(skill => skill.code === activeSkill?.code) || rows[0]);
+  }
+  get('skill-results').onclick = e => {
+    const button = e.target.closest('[data-skill]');
+    if (button) showSkill(AssistantSkills.find(skill => skill.code === button.dataset.skill));
+  };
+  get('skill-search').oninput = renderSkills;
+  get('skill-category').onchange = renderSkills;
+  get('skill-reset').onclick = () => {
+    get('skill-search').value = ''; get('skill-category').value = '';
+    renderSkills(); get('skill-search').focus();
+  };
+  document.querySelector('.nav[data-view="skills"]').addEventListener('click', renderSkills);
+  showSkills(window.ScysResearch?.openInitially ? 'research' : 'library');
+  renderSkills();
   globalThis.NoteEdition??=[];globalThis.EditionCoverIds??=new Set();
   const preview=get('preview');
-  preview.innerHTML='<div class="panel"><div class="panel-head"><div><h2>小红书笔记</h2><p id="preview-count" aria-live="polite"></p></div><button class="secondary" id="handoff-edition" disabled>交接全部待交接稿</button></div><p role="status" id="handoff-feedback"></p><details class="matrix-method"><summary>素材导入</summary><p>选择笔记 JSON。每篇需含标题、正文、话题、方法来源及对标作品；相同编号和内容会跳过。导入稿仅保存在本浏览器。</p><input type="file" accept=".json,application/json" id="edition-import"><a href="/ip/notes-batch.json" download>下载本批稿件</a><p role="status" id="edition-import-status"></p></details><div class="matrix-filters"><label>搜索内容<input type="search" id="preview-search" placeholder="编号、标题、正文或标签"></label><label>派发进度<select id="preview-stage"><option value="">全部</option><option value="ready">待交接</option><option value="sent">已交分发</option></select></label></div><table class="edition-table"><thead><tr><th scope="col">稿件</th><th scope="col">话题</th><th scope="col">分发状态</th></tr></thead><tbody id="edition-cards"></tbody></table><dialog id="edition-detail" aria-labelledby="edition-dialog-title"><button class="secondary" id="edition-close">关闭</button><div id="edition-body"></div></dialog></div>';
+  preview.innerHTML='<div class="panel"><div class="panel-head"><div><h2>小红书笔记</h2><p id="preview-count" aria-live="polite"></p></div><button class="secondary" id="handoff-edition" disabled>交接全部待交接稿</button></div><p role="status" id="handoff-feedback"></p><details class="matrix-method"><summary>素材导入</summary><p>选择笔记 JSON。每篇需含标题、正文、话题、方法来源及对标作品；相同编号和内容会跳过。导入稿仅保存在本浏览器。</p><input type="file" accept=".json,application/json" id="edition-import"><a href="/ip/notes-batch.json" download>下载本批稿件</a><p role="status" id="edition-import-status"></p></details><div class="matrix-filters"><label>搜索内容<input type="search" id="preview-search" placeholder="编号、标题、正文或标签"></label><label>派发进度<select id="preview-stage"><option value="">全部</option><option value="ready">待交接</option><option value="sent">已交分发</option></select></label></div><div class="filter-summary preview-filter-actions"><button class="secondary" id="preview-reset" hidden>清除筛选</button></div><table class="edition-table"><thead><tr><th scope="col">稿件</th><th scope="col">话题</th><th scope="col">分发状态</th></tr></thead><tbody id="edition-cards"></tbody></table><dialog id="edition-detail" aria-labelledby="edition-dialog-title"><button class="secondary" id="edition-close">关闭</button><div id="edition-body"></div></dialog></div>';
   const copyText=n=>[n.title,n.body,n.tags.map(tag=>'#'+tag.replace(/^#/, '')).join(' ')].join('\n\n');
   const draftId=n=>'xhs-edition-20261201-'+n.id;
   const handed=n=>state.drafts.some(d=>d.id===draftId(n));
@@ -93,6 +171,7 @@
   function renderPreview(){
     if(!editionReady)return;
     const rows=visibleNotes();
+    get('preview-reset').hidden = !get('preview-search').value && !get('preview-stage').value;
     const waiting=rows.filter(n=>!handed(n)).length;
     const handoff=get('handoff-edition');
     handoff.disabled=waiting===0;
@@ -136,20 +215,33 @@
     try{if(file.size>2000000)throw Error('文件超过2MB');const r=EditionStore.ingest(JSON.parse(await file.text()));get('edition-import-status').textContent='导入 '+r.added+' 篇，重复 '+r.skipped+' 篇';renderPreview();}catch(err){get('edition-import-status').textContent='导入失败：'+err.message;}e.target.value='';
   };
   get('edition-close').onclick=()=>get('edition-detail').close();const filterChanged=()=>{get('handoff-feedback').textContent='';renderPreview();};get('preview-search').oninput=filterChanged;get('preview-stage').onchange=filterChanged;
+  get('preview-reset').onclick = () => {
+    get('preview-search').value = ''; get('preview-stage').value = ''; filterChanged(); get('preview-search').focus();
+  };
   const materials=get('materials');
-  materials.innerHTML='<div class="panel"><p id="material-count" role="status">正在读取稿件…</p><table class="api-table material-table"><thead><tr><th>稿件</th><th>交接</th><th>排期记录</th><th>人工回传</th></tr></thead><tbody id="material-rows"></tbody></table></div>';
+  materials.innerHTML='<div class="panel"><div class="catalog-filters"><label>搜索稿件<input id="material-search" type="search" placeholder="编号或标题"></label><label>交接状态<select id="material-stage"><option value="">全部状态</option><option value="ready">待交接</option><option value="sent">已交分发</option></select></label></div><div class="filter-summary"><span id="material-count" role="status">正在读取稿件…</span><button id="material-reset" class="secondary" hidden>清除筛选</button></div><table class="api-table material-table"><thead><tr><th>稿件</th><th>交接</th><th>排期记录</th><th>人工回传</th></tr></thead><tbody id="material-rows"></tbody></table></div>';
   function renderMaterials(){
     if(!editionReady||materials.hidden)return;
     const notes=EditionStore.all();
     const receipts={pending:'待发布',published:'已发布',failed:'失败',cancelled:'已取消'};
-    get('material-count').textContent='共 '+notes.length+' 篇 · 已交分发 '+notes.filter(handed).length+' 篇';
-    get('material-rows').innerHTML=notes.map(n=>{
+    const query = get('material-search').value.trim().toLowerCase();
+    const stage = get('material-stage').value;
+    const rows = notes.filter(note => (!stage || (stage==='sent') === handed(note)) &&
+      (String(note.id).padStart(3,'0')+' '+note.title).toLowerCase().includes(query));
+    get('material-reset').hidden = !query && !stage;
+    get('material-count').textContent = query || stage ? '显示 '+rows.length+' / '+notes.length+' 篇' : '共 '+notes.length+' 篇 · 已交分发 '+notes.filter(handed).length+' 篇';
+    get('material-rows').innerHTML=rows.map(n=>{
       const jobs=state.jobs.filter(j=>j.draftId===draftId(n));
       const statuses=jobs.map(j=>receipts[j.receipt?.status]||'未回传');
       return '<tr><td>'+esc(String(n.id).padStart(3,'0')+' · '+n.title)+'</td><td>'+(handed(n)?'已交分发':'待交接')+
-        '</td><td>'+jobs.length+'</td><td>'+esc(statuses.join('、')||'未回传')+'</td></tr>';
-    }).join('');
+        '</td><td>'+jobs.length+'</td><td>'+esc(statuses.join('、')||'—')+'</td></tr>';
+    }).join('') || '<tr><td colspan="4" class="empty">没有符合条件的稿件</td></tr>';
   }
+  get('material-search').oninput = renderMaterials;
+  get('material-stage').onchange = renderMaterials;
+  get('material-reset').onclick = () => {
+    get('material-search').value = ''; get('material-stage').value = ''; renderMaterials(); get('material-search').focus();
+  };
   document.addEventListener('workspace-loaded',renderMaterials);
   let editionLoad;
   async function openPreview(){
@@ -173,5 +265,5 @@
   document.querySelector('.nav[data-view="preview"]').addEventListener('click',openPreview);
   document.querySelector('.nav[data-view="materials"]').addEventListener('click',openPreview);
   if(!preview.hidden||!materials.hidden)openPreview();
-  const log=get('updates');log.innerHTML='<section class="panel"><article><small>2026 年 12 月 1 日 · v2026.12.01.7</small><h3>内容工作台合并分组</h3><p>六个入口归入内容工作台。侧栏用组标题和缩进区分两级，系统分组更名为系统记录。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.6</small><h3>内容看板整理</h3><p>笔记列表可按编号查找，交接范围跟随筛选。技能中心集中管理工具。平台分发、素材数据和我的产品依次排在侧栏底部。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.5</small><h3>稿件交接与对标出处</h3><p>批量交接包含导入稿，按当前待交接总数显示。作品资料保留采样依据，可复制 Codex 选题任务。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.4</small><h3>窄屏筛选与预览图片加载</h3><p>素材筛选随可用宽度换列，内容生成分页在小屏内滚动。公开作品缩略图可短时缓存。仅在打开内容预览时载入整批笔记。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.3</small><h3>对标笔记与派发交接</h3><p>每篇笔记有原创标题封面，可查对标作品与生财方法。稿件支持批次导入、去重、预览及交接。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.2</small><h3>个人助理与内容预览</h3><p>首页加入随手记。新增 Skill 蒸馏、我的画像和内容预览。素材支持原作缩略图，已核对的笔记可交给内容分发。</p></article><hr><article><small>2026 年 12 月 1 日 · 历史版本</small><h3>六模块统一入口</h3><p>接入对标作品、生成样片、工作笔记与项目交接。</p></article></section>';
+  const log=get('updates');log.innerHTML='<section class="panel"><article><small>2026 年 12 月 1 日 · v2026.12.01.8</small><h3>技能目录与稿件筛选</h3><p>按用途查找技能，核对任务后复制。素材数据支持按编号、标题和交接状态筛选。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.7</small><h3>内容工作台合并分组</h3><p>六个入口归入内容工作台。侧栏用组标题和缩进区分两级，系统分组更名为系统记录。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.6</small><h3>内容看板整理</h3><p>笔记列表可按编号查找，交接范围跟随筛选。技能中心集中管理工具。平台分发、素材数据和我的产品依次排在侧栏底部。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.5</small><h3>稿件交接与对标出处</h3><p>批量交接包含导入稿，按当前待交接总数显示。作品资料保留采样依据，可复制 Codex 选题任务。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.4</small><h3>窄屏筛选与预览图片加载</h3><p>素材筛选随可用宽度换列，内容生成分页在小屏内滚动。公开作品缩略图可短时缓存。仅在打开内容预览时载入整批笔记。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.3</small><h3>对标笔记与派发交接</h3><p>每篇笔记有原创标题封面，可查对标作品与生财方法。稿件支持批次导入、去重、预览及交接。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.2</small><h3>个人助理与内容预览</h3><p>首页加入随手记。新增 Skill 蒸馏、我的画像和内容预览。素材支持原作缩略图，已核对的笔记可交给内容分发。</p></article><hr><article><small>2026 年 12 月 1 日 · 历史版本</small><h3>六模块统一入口</h3><p>接入对标作品、生成样片、工作笔记与项目交接。</p></article></section>';
 })();

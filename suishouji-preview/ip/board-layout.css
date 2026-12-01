@@ -65,3 +65,37 @@ body .view .row > div { min-width: 0; overflow-wrap: anywhere; }
 .product-add form { max-width:34em; padding:12px 0; }
 .material-table th:first-child { width:50%; }
 @media(max-width:600px){.material-table th:first-child {width:41%;} .material-table th:nth-child(2) {width:20%;} }
+
+.catalog-filters { display:grid; grid-template-columns:minmax(0,2fr) minmax(9em,1fr); gap:14px; }
+.catalog-filters label { margin:0; }
+.filter-summary { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:42px; color:var(--muted); }
+.filter-summary .secondary { padding:4px 10px; font-size:13px; }
+.preview-filter-actions { min-height:0; justify-content:flex-end; }
+.preview-filter-actions:has(button:not([hidden])) { margin-bottom:10px; }
+.skill-browser { display:grid; grid-template-columns:minmax(185px,0.8fr) minmax(0,1.6fr); gap:clamp(16px,3vw,36px); align-items:start; }
+#skill-results { display:grid; gap:3px; }
+#skill-results button { display:block; text-align:left; width:100%; padding:8px 12px; font:inherit; color:var(--text); border:1px solid transparent; border-radius:10px; cursor:pointer; background:transparent; }
+#skill-results small { display:block; color:var(--muted); }
+#skill-results button:hover,#skill-results [aria-pressed=true] { background:var(--soft); }
+#skill-results [aria-pressed=true] { border-color:var(--accent); }
+#skill-detail { min-width:0; border:1px solid var(--line); border-radius:14px; padding:clamp(16px,2vw,26px); }
+#skill-detail h2 { margin:5px 0 8px; }
+#skill-detail dl { display:grid; grid-template-columns:auto 1fr; gap:8px 16px; margin:20px 0; }
+#skill-detail dd { margin:0; }
+.skill-meta,#skill-detail dt { color:var(--muted); }
+.skill-meta { font-size:13px; }
+.skill-prompt { padding:10px 0; border-block:1px solid var(--line); margin:0 0 14px; }
+.skill-prompt summary { cursor:pointer; font-weight:600; }
+.skill-prompt pre { font:inherit; line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere; }
+#skill-detail .profile-option { display:flex; align-items:center; gap:8px; }
+#skill-detail .profile-option[hidden] { display:none; }
+#skill-detail input[type=checkbox] { width:auto; margin:0; }
+#skill-feedback:empty { display:none; }
+#skill-feedback { margin:10px 0 0; }
+.product-add { margin:0 0 14px; }
+@media (max-width:650px) {
+  .skill-browser,.catalog-filters { grid-template-columns:minmax(0,1fr); }
+  #skill-results { max-height:12rem; overflow:auto; }
+}
+
+.workflow-prompt summary { width:fit-content; margin-top:6px; color:var(--muted); cursor:pointer; }
