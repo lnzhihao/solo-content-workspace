@@ -1,37 +1,106 @@
-/* Group headings label their links. Only destinations have a selected state. */
-.pa-nav-section { min-width: 0; margin: 8px 0 0; }
+/* The same numbered groups are used by the host and both standalone menus. */
+:is(#content-workspace-navigation, nav:has(> .pa-nav-section)) {
+  counter-reset: nav-group;
+  align-content: start;
+  row-gap: 8px;
+}
+.pa-nav-section {
+  min-width: 0;
+  counter-increment: nav-group;
+  counter-reset: nav-item;
+  padding: 4px;
+  border: 1px solid #dce5df;
+  border-radius: 13px;
+  background: #fff;
+}
 .pa-nav-section > .pa-nav-title {
-  display: block; padding: 0 10px; margin: 0 0 5px;
-  color: inherit; font: 700 15px/1.5 system-ui, sans-serif;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 7px;
+  color: #35483d;
+  font: 700 14px/1.5 system-ui, sans-serif;
 }
-.pa-nav-section > .pa-nav-items {
-  display: grid; gap: 2px; margin-left: 15px; padding-left: 7px;
-  border-left: 1px solid #bdcdc2;
+.pa-nav-title::before {
+  content: counter(nav-group) / "";
+  display: grid;
+  flex: 0 0 22px;
+  height: 22px;
+  place-items: center;
+  border-radius: 6px;
+  color: #51665a;
+  background: #edf2ef;
+  font: 650 12px/1 system-ui, sans-serif;
 }
-.pa-nav-items > button,
-#content-workspace-navigation .pa-nav-items > button {
-  min-height: 34px; padding: 6px 10px; border-radius: 8px;
-  font-size: 14px; font-weight: 450; line-height: 1.5; text-align: left;
+.pa-nav-section:has(:is([aria-current="page"],.active)) > .pa-nav-title::before {
+  color: #176334;
+  background: #deeee2;
 }
-.pa-nav-items > button:is([aria-current="page"],.active),
-#content-workspace-navigation .pa-nav-items > button[aria-current="page"] { font-weight: 650; }
+.pa-nav-items { display: grid; gap: 1px; }
+:is(#content-workspace-navigation, nav) .pa-nav-items > button {
+  counter-increment: nav-item;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #46594d;
+  background: transparent;
+  font: 500 14px/1.4 system-ui, sans-serif;
+  text-align: left;
+}
+.pa-nav-items > button::before {
+  content: counter(nav-group) "." counter(nav-item) / "";
+  flex: 0 0 23px;
+  color: #66786c;
+  font: 500 11px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+:is(#content-workspace-navigation, nav) .pa-nav-title > button {
+  flex: 1;
+  min-height: 30px;
+  padding: 3px 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+:is(#content-workspace-navigation, nav) .pa-nav-items > button:hover { background: #f3f7f4; }
+:is(#content-workspace-navigation, nav) .pa-nav-items > button:is([aria-current="page"],.active) {
+  border-color: #bddbc6;
+  color: #165f32;
+  background: #e9f5ed;
+  box-shadow: none;
+  font-weight: 700;
+}
+.pa-nav-items > button:is([aria-current="page"],.active)::before { color: #276b40; }
+:is(#content-workspace-navigation, nav) .pa-nav-title > button:is(:hover,[aria-current="page"],.active) {
+  color: #165f32;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  box-shadow: none;
+}
+.pa-nav-section button:focus-visible { outline: 2px solid #26713d; outline-offset: -2px; }
 aside:has(> nav .pa-nav-section) { overflow-y: auto; }
 @media (max-width: 760px) {
-  nav:has(.pa-nav-section), #content-workspace-navigation { align-items: center; }
-  .pa-nav-section { display: flex; flex: none; align-items: center; gap: 3px; margin: 0; }
-  .pa-nav-section > .pa-nav-title {
-    flex: none; padding: 0 5px 0 8px; margin: 0; border-left: 1px solid #bdcdc2;
-    font-size: 13px; white-space: nowrap;
-  }
-  .pa-nav-section > .pa-nav-items { display: flex; margin: 0; padding: 0; border: 0; }
-  .pa-nav-items > button { flex: none; white-space: nowrap; }
+  nav:has(.pa-nav-section) { align-items: center; }
+  nav .pa-nav-section, nav .pa-nav-items { display: flex; flex: none; align-items: center; }
+  nav .pa-nav-section { padding: 2px; }
+  nav .pa-nav-section button, nav .pa-nav-title { flex: none; width: auto; white-space: nowrap; }
 }
 
 /* The host page and its embedded workspace share the same usable width. */
 #workspace-menu-toggle { display:none; }
 #shell > main { max-width:none; min-width:0; }
 @media(min-width:901px) {
-  #shell { --sidew:clamp(174px,14vw,226px); }
+  #shell { --sidew:clamp(192px,15vw,226px); }
   #shell > aside { width:var(--sidew); }
   #shell.pa-home > main { padding-inline:clamp(20px,2.5vw,52px); }
   #shell #content-workspace-navigation { scrollbar-width:thin; }
@@ -47,10 +116,6 @@ aside:has(> nav .pa-nav-section) { overflow-y: auto; }
   #shell.workspace-menu-open #content-workspace-navigation { display:grid; align-items:stretch; position:absolute; top:100%; right:8px;
     width:min(22rem,calc(100vw - 16px)); max-height:calc(100dvh - var(--pa-mobile-head) - 12px); overflow:auto;
     padding:10px; border:1px solid #d9e5dc; border-radius:12px; box-shadow:0 8px 24px #132e1c18; background:white; }
-  #content-workspace-navigation .pa-nav-section { display:block; margin:8px 0 0; }
-  #content-workspace-navigation .pa-nav-title { margin:0 0 4px; padding:0 10px; border:0; font-size:14px; }
-  #content-workspace-navigation .pa-nav-items { display:grid; margin-left:14px; padding-left:8px; border-left:1px solid #bdcdc2; }
-  #shell #content-workspace-navigation button { min-height:38px; text-align:left; }
   #shell #content-workspace-frame { top:var(--pa-mobile-head); left:0; width:100%; height:calc(100dvh - var(--pa-mobile-head)); }
   #shell > main, #shell.pa-home > main { width:100%; padding:calc(var(--pa-mobile-head) + 16px) clamp(12px,3vw,24px) 30px; }
   #shell.pa-home #home > .g-21 { grid-template-columns:minmax(0,1fr); }
@@ -61,6 +126,3 @@ aside:has(> nav .pa-nav-section) { overflow-y: auto; }
   #shell .capture .capmeta { flex:1 0 100%; }
   #shell #homeStats { display:grid;grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
-.pa-nav-title button[data-view="workbench"],.pa-nav-title button[data-workspace-view="workbench"] {display:block;width:100%;color:inherit;background:transparent;border:0;font:inherit;text-align:left;padding:2px 0;cursor:pointer;}
-.pa-nav-title button:focus-visible {outline:2px solid #26713d;outline-offset:2px;}
-.pa-nav-title button:hover,.pa-nav-title button[aria-current="page"],.pa-nav-title button.active {color:#176535;text-decoration:underline;}
