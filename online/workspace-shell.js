@@ -41,10 +41,10 @@
     <span aria-current="page">日期安排</span></div>`;
   const frame = document.createElement('iframe');
   frame.id = 'content-workspace-frame';
-  frame.allow = 'clipboard-write '+new URL(document.currentScript.src).origin;
+  const origin = new URL(document.currentScript.src).origin;
+  frame.allow = 'clipboard-write ' + origin + '; web-share ' + origin;
   frame.title = '个人助理工作台';
   frame.hidden = true;
-  const origin = new URL(document.currentScript.src).origin;
 
   const personalTools = document.createElement('details');
   personalTools.id = 'pa-personal-tools';
