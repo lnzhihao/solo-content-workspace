@@ -9,6 +9,8 @@ for (const [,name] of html.matchAll(/(?:src|href)="([a-z0-9-]+\.(?:css|js))"/g))
   const path = '/ip/' + name;
   if (!files[path]) files[path] = {body:await read('suishouji-preview/ip/' + name), type:(name.endsWith('.css') ? 'text/css' : 'text/javascript') + '; charset=utf-8'};
 }
+files['/ip/route-host.js']={body:await read('suishouji-preview/ip/route-host.js'),type:'text/javascript; charset=utf-8'};
+files['/workspace-shell.js'].body=files['/ip/route-host.js'].body+'\n'+files['/workspace-shell.js'].body;
 const frameDir=new URL('../assets/material-frames/',import.meta.url);
 const frameNames=(await readdir(frameDir)).filter(name=>/^[a-z0-9]+\.webp$/.test(name)).sort();
 files['/ip/frame-index.js']={body:'globalThis.MaterialFrameIds = new Set('+JSON.stringify(frameNames.map(name=>name.split('.')[0]))+');',type:'text/javascript; charset=utf-8'};
