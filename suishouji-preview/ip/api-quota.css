@@ -34,3 +34,14 @@
 #quota-entry .quota-scope {margin:.8rem 0;}
 .quota-scroll th {overflow-wrap:anywhere;}
 @media(max-width:720px){#quota-summary table {min-width:39rem;}#quota-models table {min-width:43rem;}}
+.quota-access-link { display:block; width:fit-content; margin-top:.3rem; padding:.2rem 0; border:0; background:transparent; color:var(--accent); font:inherit; font-size:.83rem; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+#apis dialog.quota-access { width:min(38rem,calc(100% - 2rem)); max-height:85vh; overflow:auto; border:1px solid var(--line); border-radius:18px; padding:clamp(18px,3vw,30px); background:var(--panel); color:var(--text); }
+.quota-access header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.quota-access h2,.quota-access h3 { margin:0; }
+.quota-access section { margin-top:20px; border-top:1px solid var(--line); padding-top:18px; }
+.quota-access h3 { font-size:16px; margin-bottom:10px; }
+.quota-access p { color:var(--muted); font-size:14px; line-height:1.6; margin:10px 0; }
+.quota-access [hidden],.quota-access [role=status]:empty { display:none!important; }
+.quota-access pre { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--soft); border-radius:10px; padding:12px; font-size:13px; }
+.quota-access .quota-actions { align-items:center; }
+.quota-access a { color:var(--accent); font-size:14px; }
