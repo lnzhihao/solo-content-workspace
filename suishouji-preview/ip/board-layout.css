@@ -141,3 +141,14 @@ body.light-workspace .shell > main { width:100%; max-width:none; margin:0; paddi
 #workbench small {font-size:.85rem;}
 .desk-context:not(:empty) {margin-bottom:1rem;}
 #skill-starred[aria-pressed="true"] {background:#e1f2e7;color:#12572f;}
+
+#skill-results { gap: 16px; }
+.skill-group h3 { display:flex; align-items:center; gap:8px; margin:0 0 4px; padding:4px 10px; font-size:14px; }
+.skill-group h3 span { color:var(--muted); font-size:12px; font-weight:500; }
+#skill-detail .skill-guide h3, #skill-detail .skill-example h3 { margin:0 0 8px; font-size:16px; }
+.skill-guide ol { margin:0 0 18px; padding-inline-start:1.5em; }
+.skill-guide li + li { margin-top:6px; }
+.skill-example { padding:14px 18px; border-radius:12px; background:var(--soft); }
+.skill-example p { margin:0; }
+.skill-launch { color:var(--muted); font-size:14px; }
+#skill-detail:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
