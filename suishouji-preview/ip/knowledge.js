@@ -3,13 +3,17 @@ const knowledgeFields=['goal','solution','openIssues','principles','tradeoffs','
 const knowledgeLabels={goal:'目标与原问题',solution:'解决方案',openIssues:'未解决',principles:'决策依据',tradeoffs:'实现取舍',modules:'改动模块',version:'提交 / PR / 部署版本',tests:'测试证据',nextSteps:'后续步骤与阻碍'};
 $('#projects').innerHTML=`<div class="notice">这是体验工作区，浏览器标识不等于正式登录。普通网址和配置说明可以记录；请勿填写密码、API 密钥或 Token。</div><div class="panel"><div class="panel-head"><div><h2>项目资料中心</h2><p>记录仓库、架构、数据库、接口及部署说明。</p></div><button class="secondary" id="export-context">导出项目上下文 JSON</button></div><form id="project-form"><label>项目名称<input id="project-name" maxlength="200" required></label><button class="primary" type="submit">添加项目</button></form><div id="project-list" class="list"></div></div><div class="panel"><h2>添加或编辑资料</h2><form id="item-form"><label>所属项目<select id="item-project" required></select></label><label>类型<select id="item-kind"><option>仓库</option><option>分支 / 版本</option><option>线上 / 预览</option><option>API 接口</option><option>架构</option><option>部署 / 数据库</option><option>文档</option><option>其他</option></select></label><label>资料标题<input id="item-label" maxlength="200" required></label><label>地址或说明<textarea id="item-value" rows="4" maxlength="10000" required></textarea></label><button class="primary" type="submit">保存资料</button><button class="secondary" id="item-cancel" type="button">取消编辑</button></form><div id="item-list" class="list"></div></div>`;
 const repoAddress = 'https://github.com/lnzhihao/solo-content-workspace';
-const reference = document.createElement('div');
-reference.className = 'panel';
-reference.innerHTML = `<h2>跨电脑接手</h2><p><a class="secondary" href="https://github.com/lnzhihao/solo-content-workspace/blob/codex/ip-workbench-prototype/docs/看板维护指南.md" target="_blank" rel="noopener noreferrer">看板维护指南 · 源码、构建与回滚 ↗</a></p>
-  <div class="list">
-    <div class="row"><div><div class="row-title">个人助理的 GitHub 仓库</div><small>发布分支 codex/ip-workbench-prototype</small></div><a class="secondary" href="${repoAddress}" target="_blank" rel="noopener noreferrer">打开代码仓库</a></div>
-    <div class="row"><div><div class="row-title">架构与发布规则</div><small>README、接口说明和每次发版的交接要求</small></div><a class="secondary" href="${repoAddress}/blob/codex/ip-workbench-prototype/AGENTS.md" target="_blank" rel="noopener noreferrer">查看 AGENTS.md</a></div>
-    <div class="row"><div><div class="row-title">万有引擎数据接口</div><small>POST https://api.everyinfra.com/api/v1/social · 供应商接口。工作台自动采集尚未接通。</small></div><a class="secondary" href="https://everyinfra.com/douyin-api" target="_blank" rel="noopener noreferrer">查看官方接口</a></div>
+const reference = document.createElement('details');
+reference.className = 'panel projects-tools';
+reference.innerHTML = `<summary>导出与维护</summary>
+  <div class="projects-tool-list">
+    <div><h3>项目上下文</h3><p>将全部项目、资料、交接和待办导出为 JSON。</p><button class="secondary" id="export-project-file" type="button">导出 JSON</button></div>
+    <div><h3>跨电脑接手</h3><ul>
+      <li><a href="${repoAddress}/blob/codex/ip-workbench-prototype/docs/看板维护指南.md" target="_blank" rel="noopener noreferrer">看板维护指南 ↗</a><small>源码、构建与回滚</small></li>
+      <li><a href="${repoAddress}" target="_blank" rel="noopener noreferrer">个人助理的 GitHub 仓库 ↗</a><small>发布分支 codex/ip-workbench-prototype</small></li>
+      <li><a href="${repoAddress}/blob/codex/ip-workbench-prototype/AGENTS.md" target="_blank" rel="noopener noreferrer">架构与发布规则 ↗</a></li>
+      <li><a href="https://everyinfra.com/douyin-api" target="_blank" rel="noopener noreferrer">万有引擎接口文档 ↗</a><small>POST https://api.everyinfra.com/api/v1/social · 自动采集待接入</small></li>
+    </ul></div>
   </div>`;
 $('#projects').prepend(reference);
 let editingItem=null;
