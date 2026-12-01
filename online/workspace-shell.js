@@ -32,7 +32,7 @@
     ${group('system', '系统记录', [
       ['updates', '系统日志'], ['profile', '我的画像'], ['handoffs', '对话记录']
     ])}
-    <small class="pa-nav-group">v2026.12.01.14</small>`;
+    <small class="pa-nav-group">v2026.12.01.15</small>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
@@ -242,11 +242,15 @@
     if (tab === 'home') history.replaceState(null,'','#schedule');
     window.scrollTo(0,0);
   }
+  function syncViewHash(target) {
+    const hash = target === 'distribution' ? '#distribution' : '';
+    if (location.hash !== hash) history.replaceState(null,'',location.pathname+location.search+hash);
+  }
   function select(view) {
     datePlan = false;
     const target = view === 'home' ? 'overview' : view === 'workspace-notes' ? 'notes' : view;
     highlight(view === 'workspace-notes' ? 'updates' : view);
-    if (location.hash) history.replaceState(null,'',location.pathname+location.search);
+    syncViewHash(target);
     pendingView = target;
     personalTools.open = false;
     entry.hidden = true;
@@ -281,17 +285,19 @@
     if (event.origin === origin && event.source === frame.contentWindow && !frame.hidden && event.data?.type === 'workspace:view-changed') {
       const target = event.data.view === 'overview' ? 'home' : event.data.view;
       if ([...navigation.querySelectorAll('[data-workspace-view]')].some(b=>b.dataset.workspaceView===target)) {
-        highlight(target);pendingView=event.data.view;
+        highlight(target);pendingView=event.data.view;syncViewHash(target);
       }
     }
     if (event.origin === origin && event.source === frame.contentWindow &&
         !frame.hidden && event.data?.type === 'workspace:open-schedule') showDate();
   });
-  window.addEventListener('hashchange',() => {
-    if (location.hash === '#schedule') showDate();
-  });
-  const initialTab = location.hash.slice(1);
-  if (initialTab === 'schedule') showDate();
-  else if (initialTab && initialTab !== 'home' && [...oldNav.querySelectorAll('[data-tab]')].some(b=>b.dataset.tab===initialTab)) showDate(initialTab);
-  else select('home');
+  function openLocation() {
+    const tab = location.hash.slice(1);
+    if (tab === 'distribution') select('distribution');
+    else if (tab === 'schedule') showDate();
+    else if (tab && tab !== 'home' && [...oldNav.querySelectorAll('[data-tab]')].some(b=>b.dataset.tab===tab)) showDate(tab);
+    else select('home');
+  }
+  window.addEventListener('hashchange', openLocation);
+  openLocation();
 })();
