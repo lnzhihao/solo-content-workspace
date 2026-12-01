@@ -2,6 +2,7 @@ globalThis.AssistantSkills = [
   {
     "name": "小红书 AI 博主定位与主页包装",
     "code": "shengcai-positioning-interview",
+    "contentType": "通用工具",
     "version": "0.3.3",
     "summary": "梳理目标读者、账号方向和主页信息。",
     "inputs": "账号方向、制作条件、对标观察",
@@ -19,6 +20,7 @@ globalThis.AssistantSkills = [
   {
     "name": "小红书爆款采集与选题工作台搭建",
     "code": "ai-media-library",
+    "contentType": "通用工具",
     "version": "0.2.1",
     "summary": "记录素材批次和来源，把对标素材整理为选题。",
     "inputs": "真实作品链接、采集范围、合法配置",
@@ -36,6 +38,7 @@ globalThis.AssistantSkills = [
   {
     "name": "小红书笔记生成",
     "code": "xiaohongshu-note-generation",
+    "contentType": "文案",
     "version": "1.0.0",
     "summary": "按已有商品与评论，为候选人群整理标题、正文和话题。",
     "inputs": "商品信息、价格、测品卡、竞品及评论导出",
@@ -53,6 +56,7 @@ globalThis.AssistantSkills = [
   {
     "name": "小红书 AI 博主互动笔记生成",
     "code": "ai-media-interaction",
+    "contentType": "文案",
     "version": "0.1.2",
     "summary": "围绕具体话题起草能引发讨论的笔记。",
     "inputs": "账号方向，选填已发内容",
@@ -70,6 +74,7 @@ globalThis.AssistantSkills = [
   {
     "name": "视频复刻一锅出",
     "code": "jimeng-remake-storyboard",
+    "contentType": "视频",
     "version": "1.0.0",
     "summary": "从参考视频拆出主体、镜头与可执行分镜。",
     "inputs": "可读取的原片、音频字幕、指定范围",
@@ -87,6 +92,7 @@ globalThis.AssistantSkills = [
   {
     "name": "花叔长文转 X 内容",
     "code": "huashu-article-to-x",
+    "contentType": "文案",
     "version": "1.0.0",
     "summary": "把长文整理成适合 X 阅读的多条内容。",
     "inputs": "已完成的长文",
@@ -104,6 +110,7 @@ globalThis.AssistantSkills = [
   {
     "name": "页面Logo",
     "code": "anxiaosheng-page-logo",
+    "contentType": "图片",
     "version": "1.1.1",
     "summary": "为应用或网页设计原创标识，检查小尺寸效果。",
     "inputs": "品牌名、用途、交付格式",
@@ -121,6 +128,7 @@ globalThis.AssistantSkills = [
   {
     "name": "生财网页设计规范",
     "code": "scys-design",
+    "contentType": "通用工具",
     "version": "0.27.2",
     "summary": "检查宿主样式、组件状态、键盘操作、窄屏与亮暗主题。此规范已用于审核作品资料的来源展开和复制操作。",
     "inputs": "实际页面、主要操作、宿主样式和测试视口",
