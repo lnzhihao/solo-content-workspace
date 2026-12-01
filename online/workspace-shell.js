@@ -32,17 +32,13 @@
     ${group('system', '系统记录', [
       ['updates', '系统日志'], ['profile', '我的画像'], ['handoffs', '对话记录']
     ])}
-    <small class="pa-nav-group">v2026.12.01.9</small>`;
+    <small class="pa-nav-group">v2026.12.01.10</small>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
-  entry.innerHTML = `
-    <div class="pa-intro">
-      <h1>个人助理</h1>
-      <p>记录一件事，或从左侧继续制作与分发。</p>
-    </div>
-`;
-
+  entry.innerHTML = `<h1>系统日志</h1><div class="schedule-tabs">
+    <button type="button" data-workspace-view="updates">更新记录</button>
+    <span aria-current="page">日期安排</span></div>`;
   const frame = document.createElement('iframe');
   frame.id = 'content-workspace-frame';
   frame.allow = 'clipboard-write '+new URL(document.currentScript.src).origin;
@@ -158,10 +154,6 @@
         box-shadow: inset 3px 0 var(--pa-accent);
       }
       #shell.pa-home > main { padding-top: 24px; }
-      #shell.pa-home #personal-assistant-entry {
-        position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-        overflow: hidden; clip-path: inset(50%); border: 0;
-      }
       #shell.pa-home #pa-personal-tools { float: right; margin: 0 0 8px 12px; }
       #shell.pa-home #pa-personal-tools[open] { float: none; margin: 0 0 12px; }
       #shell.pa-home #pa-personal-tools summary {
@@ -181,6 +173,13 @@
       }
     }
   `;
+  style.textContent += `
+    #personal-assistant-entry { padding:0; margin:0 0 18px; border:0; }
+    #personal-assistant-entry h1 { font-size:clamp(24px,2.4vw,32px); }
+    .schedule-tabs { display:flex; gap:22px; margin-top:12px; border-bottom:1px solid #dce6df; }
+    #personal-assistant-entry .schedule-tabs > * { width:auto; padding:9px 2px; min-height:38px; border:0; background:none; border-radius:0; font:inherit; }
+    #personal-assistant-entry .schedule-tabs [aria-current] { border-bottom:3px solid #237342; color:#176334; font-weight:650; }
+  `;
   const sidebarStyle = document.createElement('link');
   sidebarStyle.rel = 'stylesheet';
   sidebarStyle.href = new URL('/ip/sidebar.css', origin).href;
@@ -190,74 +189,70 @@
   shell.append(frame);
 
   let pendingView;
-  let personalView = false;
-  shell.classList.add('pa-home');
-  const highlight = view => {
-    navigation.querySelectorAll('button').forEach(button => {
-      if (button.dataset.workspaceView === view) button.setAttribute('aria-current', 'page');
+  let datePlan = false;
+  function highlight(view) {
+    for (const button of navigation.querySelectorAll('button')) {
+      if (button.dataset.workspaceView === view) button.setAttribute('aria-current','page');
       else button.removeAttribute('aria-current');
-    });
-  };
-  const showOriginal = view => {
-    frame.hidden = true;
-    document.body.classList.remove('workspace-content');
-    shell.classList.toggle('pa-home', view === 'home');
-    entry.hidden = view !== 'home';
-    personalTools.hidden = false;
-    highlight(view === 'notes' ? 'home' : view);
-  };
-  const select = view => {
-    if (view === 'home' || view === 'notes') {
-      personalView = false;
-      personalTools.open = false;
-      oldNav.querySelector('[data-tab="home"]')?.click();
-      showOriginal('home');
-      if(view === 'notes'){document.getElementById('capText')?.focus();}else window.scrollTo(0,0);
-      return;
     }
-    highlight(view==='workspace-notes'?'home':view);
-    if(view==='workspace-notes')view='notes';
-    pendingView = view;
+  }
+  function showDate(tab = 'home') {
+    datePlan = true;
+    pendingView = null;
+    frame.hidden = true;
+    main.inert = false;
+    main.removeAttribute('aria-hidden');
+    entry.hidden = false;
+    personalTools.hidden = false;
+    personalTools.open = false;
+    document.body.classList.remove('workspace-content');
+    shell.classList.add('pa-home');
+    highlight('updates');
+    const original = [...oldNav.querySelectorAll('[data-tab]')].find(button => button.dataset.tab === tab);
+    original?.click();
+    if (tab === 'home') history.replaceState(null,'','#schedule');
+    window.scrollTo(0,0);
+  }
+  function select(view) {
+    datePlan = false;
+    const target = view === 'home' ? 'overview' : view === 'workspace-notes' ? 'notes' : view;
+    highlight(view === 'workspace-notes' ? 'updates' : view);
+    if (location.hash) history.replaceState(null,'',location.pathname+location.search);
+    pendingView = target;
+    personalTools.open = false;
+    entry.hidden = true;
+    personalTools.hidden = true;
+    main.inert = true;
+    main.setAttribute('aria-hidden','true');
     shell.classList.remove('pa-home');
     document.body.classList.add('workspace-content');
     frame.hidden = false;
     if (!frame.hasAttribute('src')) {
-      const url = new URL('/ip/index.html', origin);
-      url.search = new URLSearchParams({view, embed: '1', shell: '1'});
+      const url = new URL('/ip/index.html',origin);
+      url.search = new URLSearchParams({view:target,embed:'1',shell:'1',host:'assistant'});
       frame.src = url.href;
     } else {
-      frame.contentWindow?.postMessage({type: 'workspace:navigate', view}, origin);
+      frame.contentWindow?.postMessage({type:'workspace:navigate',view:target},origin);
     }
-  };
+  }
   const handleClick = event => {
-    const view = event.target.closest('button[data-workspace-view]')?.dataset.workspaceView;
-    if (!view) return;
-    select(view);
-    if (event.currentTarget === entry) {
-      navigation.querySelector('[aria-current="page"]')?.focus({preventScroll: true});
-    }
+    const view = event.target.closest('[data-workspace-view]')?.dataset.workspaceView;
+    if (view) select(view);
   };
-  navigation.addEventListener('click', handleClick);
-  entry.addEventListener('click', handleClick);
-  frame.addEventListener('load', () => {
-    if (pendingView) frame.contentWindow?.postMessage({type: 'workspace:navigate', view: pendingView}, origin);
+  navigation.addEventListener('click',handleClick);
+  entry.addEventListener('click',handleClick);
+  frame.addEventListener('load',() => {
+    if (pendingView) frame.contentWindow?.postMessage({type:'workspace:navigate',view:pendingView},origin);
   });
-  document.addEventListener('tabshow', event => {
-    if (typeof event.detail !== 'string') return;
-    showOriginal(event.detail === 'home' && !personalView ? 'home' : 'notes');
+  window.addEventListener('message',event => {
+    if (event.origin === origin && event.source === frame.contentWindow &&
+        !frame.hidden && event.data?.type === 'workspace:open-schedule') showDate();
   });
-  document.addEventListener('keydown', event => {
-    if (event.defaultPrevented && event.key.toLowerCase() === 'n' && !entry.hidden && shell.classList.contains('pa-home')) {
-      select('notes');
-      document.getElementById('capText')?.focus();
-    }
+  window.addEventListener('hashchange',() => {
+    if (location.hash === '#schedule') showDate();
   });
-  document.addEventListener('tabshow', event => {
-    if (event.detail !== 'home') return;
-    requestAnimationFrame(() => {
-      if (entry.hidden || document.body.classList.contains('workspace-content')) return;
-      if (document.activeElement?.id === 'capText') document.activeElement.blur();
-      window.scrollTo(0, 0);
-    });
-  }, {once: true});
+  const initialTab = location.hash.slice(1);
+  if (initialTab === 'schedule') showDate();
+  else if (initialTab && initialTab !== 'home' && [...oldNav.querySelectorAll('[data-tab]')].some(b=>b.dataset.tab===initialTab)) showDate(initialTab);
+  else select('home');
 })();

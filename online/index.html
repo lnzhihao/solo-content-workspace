@@ -26,11 +26,11 @@
 <link rel="stylesheet" href="/ip/sidebar.css"></head>
 <body>
   <aside><span class="brand">个人助理</span>
-    <nav aria-label="工作台入口"><a href="https://suishouji.wang/">首页</a>
+    <nav aria-label="工作台入口"><button aria-current="page" data-view="overview">首页</button>
 <div class="pa-nav-section" role="group" aria-labelledby="nav-title-content">
   <h2 class="pa-nav-title" id="nav-title-content">内容工作台</h2>
   <div class="pa-nav-items">
-    <button aria-current="page" data-view="data">抓取看板</button>
+    <button data-view="data">抓取看板</button>
     <button data-view="generate">内容生成</button>
     <button data-view="preview">批量预览</button>
     <button data-view="distribution">平台分发</button>
@@ -58,7 +58,7 @@
 </div>
 </nav>
   </aside>
-  <iframe id="workspace" title="内容工作台" src="/ip/index.html?view=data&amp;embed=1&amp;shell=1"></iframe>
+  <iframe id="workspace" title="内容工作台" src="/ip/index.html?view=overview&amp;embed=1&amp;shell=1"></iframe>
   <script>
     const frame=document.getElementById('workspace');
     const buttons=document.querySelectorAll('button[data-view]');
