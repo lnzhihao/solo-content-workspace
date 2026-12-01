@@ -188,9 +188,38 @@
   oldNav.before(navigation);
   shell.append(frame);
 
+  const menuToggle = document.createElement('button');
+  menuToggle.id = 'workspace-menu-toggle';
+  menuToggle.type = 'button';
+  menuToggle.setAttribute('aria-controls',navigation.id);
+  menuToggle.setAttribute('aria-expanded','false');
+  menuToggle.textContent = '导航';
+  navigation.before(menuToggle);
+  const narrowNav = matchMedia('(max-width: 900px)');
+  function closeMenu() {
+    shell.classList.remove('workspace-menu-open');
+    menuToggle.setAttribute('aria-expanded','false');
+  }
+  menuToggle.onclick = () => {
+    const open = shell.classList.toggle('workspace-menu-open');
+    menuToggle.setAttribute('aria-expanded',String(open));
+    if (open) navigation.querySelector('[aria-current]')?.focus();
+  };
+  narrowNav.addEventListener('change',closeMenu);
+  document.addEventListener('keydown',event => {
+    if (event.key === 'Escape' && shell.classList.contains('workspace-menu-open')) {
+      closeMenu(); menuToggle.focus();
+    }
+  });
+  document.addEventListener('pointerdown',event => {
+    if (!menuToggle.parentElement.contains(event.target)) closeMenu();
+  });
+  window.addEventListener('blur',closeMenu);
   let pendingView;
   let datePlan = false;
   function highlight(view) {
+    const active = navigation.querySelector('[data-workspace-view="'+view+'"]');
+    menuToggle.textContent = (active?.textContent || '首页') + ' · 导航';
     for (const button of navigation.querySelectorAll('button')) {
       if (button.dataset.workspaceView === view) button.setAttribute('aria-current','page');
       else button.removeAttribute('aria-current');
@@ -237,7 +266,11 @@
   }
   const handleClick = event => {
     const view = event.target.closest('[data-workspace-view]')?.dataset.workspaceView;
-    if (view) select(view);
+    if (view) {
+      const returnFocus = narrowNav.matches && shell.classList.contains('workspace-menu-open');
+      closeMenu(); select(view);
+      if (returnFocus) menuToggle.focus();
+    }
   };
   navigation.addEventListener('click',handleClick);
   entry.addEventListener('click',handleClick);
