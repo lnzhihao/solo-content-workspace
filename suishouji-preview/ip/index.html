@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="projects.css">
 <link rel="stylesheet" href="handoffs.css"><link rel="stylesheet" href="board-layout.css"><link rel="stylesheet" href="sidebar.css"></head>
 <body><div class="shell"><aside><div class="brand"><span class="brand-icon">✳</span><span>个人助理 </span></div><nav>
+<button class="nav" data-view="overview">首页</button>
 <div class="pa-nav-section" role="group" aria-labelledby="nav-title-content">
   <h2 class="pa-nav-title" id="nav-title-content">内容工作台</h2>
   <div class="pa-nav-items">
@@ -37,6 +38,7 @@
 </div>
 </nav><div class="aside-bottom"><div class="status-dot"></div><div><small>数据保存在此浏览器</small></div></div></aside>
 <main><header><div><h1 id="page-title">分发工作台</h1><p id="page-subtitle" hidden>管理账号、安排内容，追踪每一次发布。</p></div></header>
+<section id="overview" class="view" hidden><p role="status">正在读取工作区…</p></section>
 <section id="distribution" class="view"><div class="notice">当前为雏形：发布平台尚未授权，排期仅保存在本机，不会自动发布。</div><div class="stats"><div class="stat"><span>管理账号</span><strong id="account-count">0</strong><small>目标 5–10 个账号</small></div><div class="stat"><span>内容草稿</span><strong id="draft-count">0</strong><small>待安排的剧情内容</small></div><div class="stat"><span>排期任务</span><strong id="job-count">0</strong><small>仅本地记录</small></div><div class="stat"><span>已连接平台</span><strong>0</strong><small>等待授权接入</small></div></div>
 <div class="panel"><div class="panel-head"><div><h2>发布账号</h2><p></p></div><button class="primary" id="add-account">＋ 添加账号</button></div><div id="accounts" class="list"></div></div><div class="panel"><div class="panel-head"><div><h2>分发排期</h2><p>将生成的草稿分配给账号，记录计划发布时间。</p></div></div><div id="jobs" class="list"></div></div></section>
 <section id="data" class="view" hidden></section>
@@ -61,4 +63,4 @@
 <script src="distribution.js"></script>
 <script src="draft-utils.js"></script>
 <script src="generate-utils.js"></script>
-<script src="generate-workspace.js"></script></body></html>
+<script src="generate-workspace.js"></script><script src="overview.js"></script></body></html>

@@ -26,3 +26,38 @@ aside:has(> nav .pa-nav-section) { overflow-y: auto; }
   .pa-nav-section > .pa-nav-items { display: flex; margin: 0; padding: 0; border: 0; }
   .pa-nav-items > button { flex: none; white-space: nowrap; }
 }
+
+/* The host page and its embedded workspace share the same usable width. */
+#workspace-menu-toggle { display:none; }
+#shell > main { max-width:none; min-width:0; }
+@media(min-width:901px) {
+  #shell { --sidew:clamp(174px,14vw,226px); }
+  #shell > aside { width:var(--sidew); }
+  #shell.pa-home > main { padding-inline:clamp(20px,2.5vw,52px); }
+  #shell #content-workspace-navigation { scrollbar-width:thin; }
+}
+@media(max-width:900px) {
+  #shell { --pa-mobile-head:54px; flex-direction:column; }
+  #shell > aside { position:fixed; inset:0 0 auto; z-index:30; display:flex; flex-flow:row nowrap;
+    align-items:center; justify-content:space-between; width:100%; height:var(--pa-mobile-head);
+    padding:0 14px; border:0; border-bottom:1px solid #dce6df; background:white; }
+  #shell > aside > .brand { display:flex; margin:0; padding:0; font-size:17px; }
+  #workspace-menu-toggle { display:block; padding:7px 12px; border:1px solid #cfddd3; border-radius:9px; background:#f1f7f2; color:#215b35; font:inherit; cursor:pointer; }
+  #shell #content-workspace-navigation { display:none; }
+  #shell.workspace-menu-open #content-workspace-navigation { display:grid; align-items:stretch; position:absolute; top:100%; right:8px;
+    width:min(22rem,calc(100vw - 16px)); max-height:calc(100dvh - var(--pa-mobile-head) - 12px); overflow:auto;
+    padding:10px; border:1px solid #d9e5dc; border-radius:12px; box-shadow:0 8px 24px #132e1c18; background:white; }
+  #content-workspace-navigation .pa-nav-section { display:block; margin:8px 0 0; }
+  #content-workspace-navigation .pa-nav-title { margin:0 0 4px; padding:0 10px; border:0; font-size:14px; }
+  #content-workspace-navigation .pa-nav-items { display:grid; margin-left:14px; padding-left:8px; border-left:1px solid #bdcdc2; }
+  #shell #content-workspace-navigation button { min-height:38px; text-align:left; }
+  #shell #content-workspace-frame { top:var(--pa-mobile-head); left:0; width:100%; height:calc(100dvh - var(--pa-mobile-head)); }
+  #shell > main, #shell.pa-home > main { width:100%; padding:calc(var(--pa-mobile-head) + 16px) clamp(12px,3vw,24px) 30px; }
+  #shell.pa-home #home > .g-21 { grid-template-columns:minmax(0,1fr); }
+  #shell.pa-home #pa-personal-tools { float:none; margin:0 0 10px; }
+  #shell.pa-home #pa-personal-tools summary { margin-left:0; }
+}
+@media(max-width:540px) {
+  #shell .capture .capmeta { flex:1 0 100%; }
+  #shell #homeStats { display:grid;grid-template-columns:repeat(2,minmax(0,1fr)); }
+}

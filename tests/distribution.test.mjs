@@ -26,3 +26,24 @@ test('manual receipts require valid public links for published status',()=>{
  assert.equal(validateReceipt({status:'published',url:'https://example.com/work',note:'人工核对'}).source,'manual');
  assert.throws(()=>validateReceipt({status:'unknown'}));
 });
+
+test('manual readership distinguishes zero from unknown and rejects invalid counts',()=>{
+ const published={status:'published',url:'https://example.com/post'};
+ assert.equal(validateReceipt(published).reads,null);
+ assert.equal(validateReceipt({...published,reads:'0',kind:'video'}).reads,0);
+ for(const reads of ['-1','1.5','9007199254740992'])assert.throws(()=>validateReceipt({...published,reads}));
+ assert.throws(()=>validateReceipt({...published,kind:'invalid'}));
+});
+
+test('overview counts the latest confirmed receipt per work and retains older unclassified work',()=>{
+ const url='https://example.com/post';
+ const rows=context.DistributionUtils.publishedWorks([
+   {receipt:{status:'published',url,updatedAt:'2026-11-01',kind:'video',reads:12}},
+   {receipt:{status:'published',url:url+'#share',updatedAt:'2026-12-01',kind:'video',reads:87}},
+   {receipt:{status:'published',url:url+'2'}},
+   {receipt:{status:'pending',url:url+'3'}},{}
+ ]);
+ assert.equal(rows.length,2);
+ assert.equal(rows[0].reads,87);
+ assert.equal(rows[1].kind,undefined);
+});
