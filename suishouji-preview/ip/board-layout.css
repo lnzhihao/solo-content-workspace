@@ -201,6 +201,15 @@ body.light-workspace #data .panel {
 .light-workspace .view label { font-size: 13px; }
 .light-workspace :is(.overview-status,.panel-head p,.skill-launch) { line-height: 1.65; }
 
+#skill-results { align-content: start; }
+#skill-results .skill-type + .skill-type { border-top: 1px solid var(--line); padding-top: 16px; }
+#skill-results .skill-type h2 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 6px; font-size: 20px; line-height: 1.4; font-weight: 700; color: var(--text); }
+#skill-results .skill-type h2 small { font-size: 12px; font-weight: 450; color: var(--muted); }
+#skill-results .skill-entry { margin: 0 0 0 8px; font-size: 15px; font-weight: 500; }
+#skill-results .skill-entry button { min-height: 44px; padding: 8px 12px; line-height: 1.5; }
+#skill-results .skill-entry button[aria-pressed=true] { font-weight: 650; }
+#skill-results .skill-entry button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
 /* Keep browsing controls together, with one clear reading surface for the selected skill. */
 #skills > .data-tabs { display: flex; width: fit-content; gap: 4px; padding: 4px; margin: 0 0 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
 #skills > .data-tabs button { border: 0; border-radius: 10px; background: transparent; color: var(--muted); padding: 8px 16px; font: inherit; cursor: pointer; }
