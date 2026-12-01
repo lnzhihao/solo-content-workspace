@@ -56,23 +56,24 @@
   get('apis').innerHTML='<div class="panel"><h2>工作台接口</h2><table class="api-table"><thead><tr><th>方法</th><th>路径</th><th>用途</th></tr></thead><tbody>'+
     endpoints.map(([method,path,purpose])=>'<tr><td>'+method+'</td><td><code>'+path+'</code></td><td>'+purpose+'</td></tr>').join('')+'</tbody></table></div>';
   const skills = get('skills');
-  const skillTypes = ['文案', '视频', '图片', '通用工具'];
+  const skillTypes = ['文案', '视频', '图片', '调研与运营', '通用工具'];
   const skillsByType = new Map(skillTypes.map(type => [type, []]));
-  for (const skill of AssistantSkills) {
+  for (const skill of [...AssistantSkills, ...AssistantAgents]) {
     const type = skill.contentType || '通用工具';
     if (!skillsByType.has(type)) skillsByType.set(type, []);
     skillsByType.get(type).push(skill);
   }
   const catalogSkills = [...skillsByType.values()].flat();
   skills.innerHTML = `
-    <div class="data-tabs"><button class="data-tab" data-skill-pane="library">技能目录</button><button class="data-tab" data-skill-pane="research">生财方法</button></div>
+    <div class="data-tabs"><button class="data-tab" data-skill-pane="library">全部目录</button><button class="data-tab" data-skill-pane="research">生财方法</button></div>
     <section class="panel" id="skill-library">
       <div class="catalog-filters">
-        <label>搜索技能<input type="search" id="skill-search" placeholder="名称、用途、材料或示例"></label>
+        <label>搜索目录<input type="search" id="skill-search" placeholder="名称、用途或关联技能"></label>
         <label>内容类型<select id="skill-category"><option value="">全部类型</option>${[...skillsByType.keys()].filter(type => skillsByType.get(type).length).map(name => '<option>'+esc(name)+'</option>').join('')}</select></label>
+        <label>条目类型<select id="catalog-kind"><option value="">全部条目</option><option value="skill">技能</option><option value="agent">工作流</option></select></label>
       </div>
       <div class="filter-summary"><span id="skill-count" role="status"></span><button class="secondary" id="skill-reset" hidden>清除筛选</button></div>
-      <div class="skill-browser"><div id="skill-results" aria-label="技能列表" role="group"></div><article id="skill-detail" tabindex="-1" aria-label="技能详情"></article></div>
+      <div class="skill-browser"><div id="skill-results" aria-label="目录列表" role="group"></div><article id="skill-detail" tabindex="-1" aria-label="条目详情"></article></div>
     </section><div id="skill-research"></div>`;
   const library = get('skill-library'), research = get('skill-research'), methods = get('data-scys');
   function showSkills(pane) {
@@ -94,10 +95,13 @@
   starred.onclick=()=>{starred.setAttribute('aria-pressed',String(starred.getAttribute('aria-pressed')!=='true'));renderSkills();};
   let activeSkill;
   let attachProfile = false;
+  const entryKind = entry => entry.links ? 'agent' : 'skill';
+  const favoriteId = entry => entry.links ? 'workflow:'+entry.code : entry.code;
   function skillTask(skill) {
     const profile = readProfile();
-    if (!attachProfile || !profile.version) return skill.prompt;
-    return skill.prompt + '\n\n我的画像 v' + profile.version + '\n' + Object.entries(fields)
+    const task = skill.links ? workflowGuide(skill) : skill.prompt;
+    if (!attachProfile || !profile.version) return task;
+    return task + '\n\n我的画像 v' + profile.version + '\n' + Object.entries(fields)
       .filter(([key]) => profile[key]).map(([key,label]) => label+'：'+profile[key]).join('\n');
   }
   function showSkill(skill) {
@@ -105,20 +109,20 @@
     const detail = get('skill-detail');
     detail.hidden = !skill;
     for (const button of get('skill-results').querySelectorAll('button')) {
-      button.setAttribute('aria-pressed', String(button.dataset.skill === skill?.code));
+      button.setAttribute('aria-pressed', String(button.dataset.entry === skill?.code));
     }
     if (!skill) { library.classList.remove('reading-skill'); detail.replaceChildren(); return; }
     detail.innerHTML = `
-      <button type="button" class="secondary skill-return">返回技能列表</button>
-      <div class="skill-meta">${esc(skill.contentType || '通用工具')} / ${esc(skill.module)} · v${esc(skill.version)}</div>
+      <button type="button" class="secondary skill-return">返回目录</button>
+      <div class="skill-meta">${esc(skill.contentType)} · ${skill.links ? '工作流 · '+esc(skill.category) : '技能 · v'+esc(skill.version)}</div>
       <h2>${esc(skill.name)}</h2><p>${esc(skill.summary)}</p>
       <dl><dt>所需材料</dt><dd>${esc(skill.inputs)}</dd><dt>产出</dt><dd>${esc(skill.outputs)}</dd></dl>
       <section class="skill-guide"><h3>怎么用</h3><ol>${skill.steps.map(step => '<li>'+esc(step)+'</li>').join('')}</ol></section>
-      <section class="skill-example"><h3>示例提问</h3><p>${esc(skill.example)}</p></section>
-      <p class="skill-launch">复制任务后，粘贴到可使用该 Skill 的 Codex 对话，并附上所需材料。</p>
+      ${skill.links ? workflowLinks(skill) : '<section class="skill-example"><h3>示例提问</h3><p>'+esc(skill.example)+'</p></section>'}
+      <p class="skill-launch">复制到 Codex 并附上所需材料。</p>
       <details class="skill-prompt"><summary>任务文本</summary><pre></pre></details>
       <label class="profile-option" ${readProfile().version ? '' : 'hidden'}><input type="checkbox" id="use-profile" ${attachProfile ? 'checked' : ''}>附上我的画像</label>
-      <div class="actions"><button class="primary" id="copy-active-skill">复制任务</button><button class="secondary" id="favorite-skill" aria-pressed="${favorites.has(skill.code)}">${favorites.has(skill.code)?'移出常用':'设为常用'}</button><a href="${esc(skill.sourceUrl)}" target="_blank" rel="noopener noreferrer">查看来源 ↗</a></div>
+      <div class="actions"><button class="primary" id="copy-active-skill">${skill.links ? '复制工作流' : '复制任务'}</button><button class="secondary" id="favorite-skill" aria-pressed="${favorites.has(favoriteId(skill))}">${favorites.has(favoriteId(skill))?'移出常用':'设为常用'}</button><a href="${esc(skill.sourceUrl || "https://github.com/lnzhihao/solo-content-workspace/blob/codex/ip-workbench-prototype/.agents/skills/dashboard-distillation/SKILL.md")}" target="_blank" rel="noopener noreferrer">${skill.links ? '项目规范' : '查看来源'} ↗</a></div>
       <p role="status" id="skill-feedback"></p>`;
     detail.querySelector('.skill-return').onclick = () => {
       library.classList.remove('reading-skill');
@@ -132,7 +136,7 @@
       get('skill-feedback').textContent = '';
     };
     get('favorite-skill').onclick=()=>{
-      const next=new Set(favorites);if(next.has(skill.code))next.delete(skill.code);else next.add(skill.code);
+      const next=new Set(favorites);if(next.has(favoriteId(skill)))next.delete(favoriteId(skill));else next.add(favoriteId(skill));
       try{localStorage.setItem(favoriteKey,JSON.stringify([...next]));favorites=next;renderSkills();}
       catch{get('skill-feedback').textContent='当前浏览器无法保存常用技能';}
     };
@@ -156,25 +160,29 @@
   function renderSkills() {
     const words = get('skill-search').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const category = get('skill-category').value;
+    const kind = get('catalog-kind').value;
     const rows = catalogSkills.filter(skill => {
-      const text = [skill.name,skill.code,skill.summary,skill.inputs,skill.outputs,skill.module,skill.contentType,skill.example,...skill.steps].join(' ').toLowerCase();
-      return (starred.getAttribute('aria-pressed')!=='true'||favorites.has(skill.code)) && (!category || (skill.contentType || '通用工具') === category) && words.every(word => text.includes(word));
+      const related = skill.links ? skill.links.map(link => [link.code, workflowSkillNames.get(link.code), link.use].join(' ')) :
+        AssistantAgents.filter(agent => agent.links.some(link => link.code === skill.code)).map(agent => agent.name);
+      const text = [...related,skill.category,skill.tags,skill.prompt,skill.name,skill.code,skill.summary,skill.inputs,skill.outputs,skill.module,skill.contentType,skill.example,...skill.steps].join(' ').toLowerCase();
+      return (!kind || kind === entryKind(skill)) && (starred.getAttribute('aria-pressed')!=='true'||favorites.has(favoriteId(skill))) && (!category || (skill.contentType || '通用工具') === category) && words.every(word => text.includes(word));
     });
-    get('skill-reset').hidden = !words.length && !category && starred.getAttribute('aria-pressed')!=='true';
-    get('skill-count').textContent = rows.length === AssistantSkills.length ? '共 '+rows.length+' 项技能' : '显示 '+rows.length+' / '+AssistantSkills.length+' 项技能';
+    get('skill-reset').hidden = !words.length && !category && !kind && starred.getAttribute('aria-pressed')!=='true';
+    const workflows = rows.filter(row => row.links).length;
+    get('skill-count').textContent = '共 '+rows.length+' 项 · '+(rows.length-workflows)+' 项技能 · '+workflows+' 个工作流';
     get('skill-results').innerHTML = [...skillsByType.keys()].map(type => {
       const matches = rows.filter(skill => (skill.contentType || '通用工具') === type);
       if (!matches.length) return '';
       const entries = matches.map(skill => `
-        <h3 class="skill-entry"><button type="button" data-skill="${esc(skill.code)}" aria-controls="skill-detail">${esc(skill.name)}</button></h3>`).join('');
+        <h3 class="skill-entry"><button type="button" data-entry="${esc(skill.code)}" data-${entryKind(skill)}="${esc(skill.code)}" aria-controls="skill-detail"><span>${esc(skill.name)}</span><small>${skill.links ? '工作流' : '技能'}</small></button></h3>`).join('');
       return `<section class="skill-type"><h2>${esc(type)} <small>${matches.length} 项</small></h2>${entries}</section>`;
-    }).join('') || '<p class="empty">没有匹配的技能</p>';
+    }).join('') || '<p class="empty">没有匹配的条目</p>';
     showSkill(rows.find(skill => skill.code === activeSkill?.code) || rows[0]);
   }
   get('skill-results').onclick = e => {
-    const button = e.target.closest('[data-skill]');
+    const button = e.target.closest('[data-entry]');
     if (!button) return;
-    showSkill(AssistantSkills.find(skill => skill.code === button.dataset.skill));
+    showSkill(catalogSkills.find(skill => skill.code === button.dataset.entry));
     library.classList.add('reading-skill');
     if (matchMedia('(max-width:650px)').matches) {
       get('skill-detail').focus();
@@ -182,16 +190,18 @@
   };
   get('skill-search').oninput = renderSkills;
   get('skill-category').onchange = renderSkills;
+  get('catalog-kind').onchange = () => {library.classList.remove('reading-skill'); renderSkills();};
   get('skill-reset').onclick = () => {
-    starred.setAttribute('aria-pressed','false');get('skill-search').value = ''; get('skill-category').value = '';
+    starred.setAttribute('aria-pressed','false');get('skill-search').value = ''; get('skill-category').value = ''; get('catalog-kind').value = '';
     renderSkills(); get('skill-search').focus();
   };
   document.querySelector('.nav[data-view="skills"]').addEventListener('click', renderSkills);
   showSkills(window.ScysResearch?.openInitially ? 'research' : 'library');
   renderSkills();
-  mountAgentLibrary(get('agents'), code => {
-    document.querySelector('.nav[data-view="skills"]').click();
-    showSkills('library');
+  get('skill-detail').addEventListener('click', event => {
+    const link = event.target.closest('[data-related-skill]');
+    if (!link) return;
+    const code = link.dataset.relatedSkill;
     const selector = '[data-skill="'+code+'"]';
     if (!get('skill-results').querySelector(selector)) get('skill-reset').click();
     const option = get('skill-results').querySelector(selector);
@@ -371,5 +381,5 @@
   document.querySelector('.nav[data-view="preview"]').addEventListener('click',openPreview);
   document.querySelector('.nav[data-view="materials"]').addEventListener('click',openPreview);
   if(!preview.hidden||!materials.hidden)openPreview();
-  const log=get('updates');log.innerHTML='<section class="panel"><article><small>2026 年 12 月 1 日 · v2026.12.01.23</small><h3>整理代码仓库的目录和操作</h3><p>四个页签位于页面标题下方，各自的主要操作紧邻二级标题。空目录隐藏无用筛选，导出与维护按需展开。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.22</small><h3>按内容类型浏览技能</h3><p>Skill 合集按文案、视频、图片和通用工具分组。类型作为一级分组，技能名称作为可进入详情的二级条目，支持按类型筛选。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.21</small><h3>统一工作台页面入口与返回</h3><p>侧栏和快捷入口共用页面地址，页签支持刷新、后退和前进。返回按钮优先回到上一工作位置。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.20</small><h3>稳定页内导航与个人助理 MCP</h3><p>修正长短面板切换时的垂直偏移，侧栏底部提供版本和 MCP 入口。一个工具按任务组合技能与工作流。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.19</small><h3>按用途浏览 Agent</h3><p>五个工作流按用途分组，详情包含适用场景、所需材料、使用步骤和可打开的关联 Skill。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.18</small><h3>页面留白与字体层级</h3><p>调整工作台的内边距、行距和分层圆角。手机上点开技能即可阅读详情，返回后继续浏览原分类。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.17</small><h3>按用途浏览 Skill</h3><p>8 项技能按用途分组，每项附上具体步骤、示例提问和可复制的任务。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.16</small><h3>侧栏分组导航</h3><p>按编号查找工作台、技能和系统记录入口，浅绿色标出当前页面。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.14</small><h3>内容工作台与选题交接</h3><p>打开内容工作台查看待办，带入参考作品和关联产品写稿，从素材数据预览并交接，按状态筛选回传。支持常用技能和版本检索。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.13</small><h3>余额与模型消耗对比</h3><p>对照各服务商的剩余金额和期间消耗，可登记账单与分模型费用。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.12</small><h3>DeepSeek 模型额度</h3><p>API 接口支持按账单币种查看余额、费用与模型 Token 明细。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.11</small><h3>API 额度核账</h3><p>技能中心可查看服务商余额、统计时段、接口调用和费用明细。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.10</small><h3>首页运营数据与日期安排</h3><p>首页汇总发布、阅读与内容资产。原随手记移入系统日志的日期安排。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.9</small><h3>批量预览改为封面卡片</h3><p>按封面选稿，在同一窗口连续查看正文、话题和对标出处。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.8</small><h3>技能目录与稿件筛选</h3><p>按用途查找技能，核对任务后复制。素材数据支持按编号、标题和交接状态筛选。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.7</small><h3>内容工作台合并分组</h3><p>六个入口归入内容工作台。侧栏用组标题和缩进区分两级，系统分组更名为系统记录。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.6</small><h3>内容看板整理</h3><p>笔记列表可按编号查找，交接范围跟随筛选。技能中心集中管理工具。平台分发、素材数据和我的产品依次排在侧栏底部。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.5</small><h3>稿件交接与对标出处</h3><p>批量交接包含导入稿，按当前待交接总数显示。作品资料保留采样依据，可复制 Codex 选题任务。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.4</small><h3>窄屏筛选与预览图片加载</h3><p>素材筛选随可用宽度换列，内容生成分页在小屏内滚动。公开作品缩略图可短时缓存。仅在打开内容预览时载入整批笔记。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.3</small><h3>对标笔记与派发交接</h3><p>每篇笔记有原创标题封面，可查对标作品与生财方法。稿件支持批次导入、去重、预览及交接。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.2</small><h3>个人助理与内容预览</h3><p>首页加入随手记。新增 Skill 蒸馏、我的画像和内容预览。素材支持原作缩略图，已核对的笔记可交给内容分发。</p></article><hr><article><small>2026 年 12 月 1 日 · 历史版本</small><h3>六模块统一入口</h3><p>接入对标作品、生成样片、工作笔记与项目交接。</p></article></section>';
+  const log=get('updates');log.innerHTML='<section class="panel"><article><small>2026 年 12 月 1 日 · v2026.12.01.25</small><h3>合并技能与工作流目录</h3><p>Skill 和 Agent 共用搜索、用途分组与详情入口。工作流展示所用技能，可直接进入技能详情。已有收藏与旧链接继续可用。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.24</small><h3>服务商密钥与基础调用</h3><p>余额表为五家服务商提供密钥录入、复制、可选本机加密保存、基础调用与 Codex 指令。服务商密钥与工作区账单分别存放。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.23</small><h3>整理代码仓库的目录和操作</h3><p>四个页签位于页面标题下方，各自的主要操作紧邻二级标题。空目录隐藏无用筛选，导出与维护按需展开。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.22</small><h3>按内容类型浏览技能</h3><p>Skill 合集按文案、视频、图片和通用工具分组。类型作为一级分组，技能名称作为可进入详情的二级条目，支持按类型筛选。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.21</small><h3>统一工作台页面入口与返回</h3><p>侧栏和快捷入口共用页面地址，页签支持刷新、后退和前进。返回按钮优先回到上一工作位置。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.20</small><h3>稳定页内导航与个人助理 MCP</h3><p>修正长短面板切换时的垂直偏移，侧栏底部提供版本和 MCP 入口。一个工具按任务组合技能与工作流。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.19</small><h3>按用途浏览 Agent</h3><p>五个工作流按用途分组，详情包含适用场景、所需材料、使用步骤和可打开的关联 Skill。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.18</small><h3>页面留白与字体层级</h3><p>调整工作台的内边距、行距和分层圆角。手机上点开技能即可阅读详情，返回后继续浏览原分类。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.17</small><h3>按用途浏览 Skill</h3><p>8 项技能按用途分组，每项附上具体步骤、示例提问和可复制的任务。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.16</small><h3>侧栏分组导航</h3><p>按编号查找工作台、技能和系统记录入口，浅绿色标出当前页面。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.14</small><h3>内容工作台与选题交接</h3><p>打开内容工作台查看待办，带入参考作品和关联产品写稿，从素材数据预览并交接，按状态筛选回传。支持常用技能和版本检索。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.13</small><h3>余额与模型消耗对比</h3><p>对照各服务商的剩余金额和期间消耗，可登记账单与分模型费用。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.12</small><h3>DeepSeek 模型额度</h3><p>API 接口支持按账单币种查看余额、费用与模型 Token 明细。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.11</small><h3>API 额度核账</h3><p>技能中心可查看服务商余额、统计时段、接口调用和费用明细。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.10</small><h3>首页运营数据与日期安排</h3><p>首页汇总发布、阅读与内容资产。原随手记移入系统日志的日期安排。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.9</small><h3>批量预览改为封面卡片</h3><p>按封面选稿，在同一窗口连续查看正文、话题和对标出处。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.8</small><h3>技能目录与稿件筛选</h3><p>按用途查找技能，核对任务后复制。素材数据支持按编号、标题和交接状态筛选。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.7</small><h3>内容工作台合并分组</h3><p>六个入口归入内容工作台。侧栏用组标题和缩进区分两级，系统分组更名为系统记录。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.6</small><h3>内容看板整理</h3><p>笔记列表可按编号查找，交接范围跟随筛选。技能中心集中管理工具。平台分发、素材数据和我的产品依次排在侧栏底部。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.5</small><h3>稿件交接与对标出处</h3><p>批量交接包含导入稿，按当前待交接总数显示。作品资料保留采样依据，可复制 Codex 选题任务。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.4</small><h3>窄屏筛选与预览图片加载</h3><p>素材筛选随可用宽度换列，内容生成分页在小屏内滚动。公开作品缩略图可短时缓存。仅在打开内容预览时载入整批笔记。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.3</small><h3>对标笔记与派发交接</h3><p>每篇笔记有原创标题封面，可查对标作品与生财方法。稿件支持批次导入、去重、预览及交接。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.2</small><h3>个人助理与内容预览</h3><p>首页加入随手记。新增 Skill 蒸馏、我的画像和内容预览。素材支持原作缩略图，已核对的笔记可交给内容分发。</p></article><hr><article><small>2026 年 12 月 1 日 · 历史版本</small><h3>六模块统一入口</h3><p>接入对标作品、生成样片、工作笔记与项目交接。</p></article></section>';
 })();
