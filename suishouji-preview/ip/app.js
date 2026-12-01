@@ -50,7 +50,7 @@ resourceDialog.innerHTML = `<form id="resource-form"><div class="dialog-head"><h
 document.body.append(resourceDialog);
 function renderResources(){
  const list=$('#resource-list');
- const resources=state.resources.filter(r=>r.type!=='对标账号');
+ const resources=state.resources.filter(r=>r.type!=='对标账号'&&r.type!=='API 核账');
  list.innerHTML=resources.length?resources.map(r=>{let warning='';if(r.date){const days=Math.ceil((new Date(r.date+'T00:00:00')-new Date(new Date().toDateString()))/86400000);warning=days<0?`已过期 ${Math.abs(days)} 天`:days<=30?`${days} 天后到期`:'';}return `<div class="row"><div><div class="row-title">${esc(r.name)} <span class="muted">· ${esc(r.type)}</span></div><small>${esc([r.purpose,r.cycle!=='未设置'?r.cycle:'',r.cost,r.date?'到期 '+r.date:''].filter(Boolean).join(' · ') || '暂无补充信息')}</small></div><div class="row-actions"><span class="badge">${esc(warning || r.status)}</span><button class="secondary" data-edit-resource="${esc(r.id)}">编辑</button><button class="secondary" data-delete-resource="${esc(r.id)}">删除</button></div></div>`;}).join(''):'<div class="empty">暂无资源记录 <small>添加需要跟踪的平台、Token、接口或续费服务</small></div>';
 }
 let editingResource = null;

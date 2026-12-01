@@ -1,0 +1,18 @@
+#apis .quota-panel { margin-bottom: 1rem; }
+#apis .quota-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.65rem; position:static; padding:0; background:none; }
+.quota-head h2,.quota-head h3 {margin:0;}
+.quota-head a {font-size:.85rem;}
+.quota-provider {border-top:1px solid #dbe5dd;margin-top:1.25rem;padding-top:1.25rem;min-width:0;}
+.quota-provider select {max-width:100%;width:auto;margin-top:.75rem;}
+.quota-scope,.quota-extra dt,.quota-kpis dt {color:#52685a;font-size:.85rem;}
+.quota-kpis,.quota-extra {display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));margin:1rem 0;}
+.quota-kpis {background:#f1f7f2;padding:1rem;border-radius:.75rem;}
+.quota-kpis dd {color:#18492b;font-size:1.45rem;font-weight:650;}
+.quota-kpis dd,.quota-extra dd {margin:.25rem 0 0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;}
+.quota-extra dd {font-size:.9rem;}
+.quota-scroll {overflow-x:auto;max-width:100%;}
+.quota-scroll table {width:100%;}
+.quota-scroll caption {text-align:left;font-weight:600;margin-bottom:.5rem;}
+.quota-scroll td:not(:first-child),.quota-scroll th:not(:first-child) {text-align:right;}
+.quota-scroll code {overflow-wrap:anywhere;white-space:normal;}
+#quota-message:empty {display:none;}
