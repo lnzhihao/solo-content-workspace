@@ -74,6 +74,14 @@
   <script src="/ip/route-host.js"></script>
   <script>
     const frame=document.getElementById('workspace');
+    if (location.hostname === 'work.suishouji.wang') {
+      const home = document.createElement('a');
+      home.href = 'https://suishouji.wang/'+location.hash;
+      home.textContent = '返回常用工作区';
+      home.addEventListener('click',() => {home.href='https://suishouji.wang/'+location.hash;});
+      home.title = '原来的浏览器记录保存在常用工作区';
+      document.getElementById('site-nav').append(home);
+    }
     const menu=document.getElementById('menu-toggle');
     const closeMenu=()=>menu.setAttribute('aria-expanded','false');
     menu.onclick=()=>menu.setAttribute('aria-expanded',String(menu.getAttribute('aria-expanded')!=='true'));

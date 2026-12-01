@@ -20,7 +20,7 @@
       <h2 class="pa-nav-title" id="nav-title-${id}">${id === 'content' ? destination(['workbench',label]) : label}</h2>
       <div class="pa-nav-items">${entries.map(destination).join('')}</div>
     </div>`;
-  const origin = new URL(document.currentScript.src).origin;
+  const origin = document.currentScript.dataset?.workspaceOrigin || new URL(document.currentScript.src).origin;
   navigation.innerHTML = `<div class="pa-nav-links">
     <button type="button" data-workspace-view="home" aria-current="page">首页</button>
     ${group('content', '内容工作台', [
@@ -33,7 +33,7 @@
     ${group('system', '系统记录', [
       ['updates', '系统日志'], ['profile', '我的画像'], ['handoffs', '对话记录']
     ])}
-    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.01.25</small><a href="${origin}/connect" target="_blank" rel="noopener">连接 MCP ↗</a></div>`;
+    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.01.26</small><a href="${origin}/connect" target="_blank" rel="noopener">连接 MCP ↗</a></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
@@ -125,7 +125,7 @@
       outline: 2px solid var(--pa-accent); outline-offset: -2px;
     }
     #personal-assistant-entry .pa-primary:focus-visible { outline-color: #fff; outline-offset: -4px; }
-    #content-workspace-frame {
+    :is(#content-workspace-frame,#workspace-connection) {
       position: fixed; z-index: 14; top: 0; left: var(--sidew, 236px);
       right: 0; width: calc(100% - var(--sidew, 236px));
       height: 100dvh; border: 0; background: #fff;
@@ -140,7 +140,7 @@
       #content-workspace-navigation { display: flex; overflow-x: auto; }
       #content-workspace-navigation .pa-nav-group { display: none; }
       #content-workspace-navigation button { flex: none; font-size: 14px; }
-      #content-workspace-frame { left: 0; width: 100%; height: calc(100dvh - 60px); }
+      :is(#content-workspace-frame,#workspace-connection) { left: 0; width: 100%; height: calc(100dvh - 60px); }
       #personal-assistant-entry { margin-bottom: 12px; }
     }
     @media (min-width: 761px) {
@@ -180,13 +180,65 @@
     #personal-assistant-entry .schedule-tabs > * { width:auto; padding:9px 2px; min-height:38px; border:0; background:none; border-radius:0; font:inherit; }
     #personal-assistant-entry .schedule-tabs [aria-current] { border-bottom:3px solid #237342; color:#176334; font-weight:650; }
   `;
-  const sidebarStyle = document.createElement('link');
-  sidebarStyle.rel = 'stylesheet';
-  sidebarStyle.href = new URL('/ip/sidebar.css', origin).href;
-  document.head.append(style, sidebarStyle);
+  document.head.append(style);
+  if (!document.getElementById('workspace-sidebar-style')) {
+    const sidebarStyle = document.createElement('link');
+    sidebarStyle.rel = 'stylesheet';
+    sidebarStyle.href = new URL('/ip/sidebar.css', origin).href;
+    document.head.append(sidebarStyle);
+  }
   oldHome.before(entry, personalTools);
   oldNav.before(navigation);
   shell.append(frame);
+
+  const connection = document.createElement('section');
+  connection.id = 'workspace-connection';
+  connection.hidden = true;
+  const status = document.createElement('p');
+  status.setAttribute('role','status');
+  const alternative = document.createElement('a');
+  alternative.textContent = '打开备用工作台';
+  const hint = document.createElement('p');
+  hint.textContent = '备用入口使用单独的浏览器工作区。查看原有记录可重试当前连接。';
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.textContent = '重试当前连接';
+  connection.append(status,alternative,hint,retry);
+  shell.append(connection);
+  style.textContent += `
+    #workspace-connection { padding:clamp(24px,5vw,64px); box-sizing:border-box; z-index:15; }
+    #workspace-connection[hidden] {display:none}
+    #workspace-connection p {max-width:38em; line-height:1.6}
+    #workspace-connection a,#workspace-connection button {font:inherit; color:#176334}
+    #workspace-connection button {padding:8px 14px; border:1px solid #c5d4ca; border-radius:8px; background:white; cursor:pointer}
+    @media (max-width:900px) { #workspace-connection { top:54px; left:0; width:100%; height:calc(100dvh - 54px) } }
+  `;
+  let connected = false, timer, retried = false;
+  function reconnect() {
+    if (frame.hidden || connected) return;
+    frame.src = frame.src;
+    status.textContent = '正在重新连接工作台…';
+    armRecovery();
+  }
+  function armRecovery() {
+    if (timer || connected) return;
+    timer = window.setTimeout(() => {
+      timer = undefined;
+      if (frame.hidden || connected) return;
+      connection.hidden = false;
+      alternative.href = 'https://work.suishouji.wang/'+location.hash;
+      if (!retried) { retried = true; reconnect(); }
+      else status.textContent = '当前工作区暂时连不上。';
+    }, 6500);
+  }
+  retry.onclick = reconnect;
+  window.addEventListener('message', event => {
+    if (event.source !== frame.contentWindow || event.origin !== origin || event.data?.type !== 'workspace:view-changed') return;
+    connected = true;
+    window.clearTimeout(timer);
+    timer = undefined;
+    connection.hidden = true;
+  });
 
   const menuToggle = document.createElement('button');
   menuToggle.id = 'workspace-menu-toggle';
@@ -229,6 +281,7 @@
 
 
     frame.hidden = true;
+    connection.hidden = true;
     main.inert = false;
     main.removeAttribute('aria-hidden');
     entry.hidden = false;
@@ -253,6 +306,8 @@
     shell.classList.remove('pa-home');
     document.body.classList.add('workspace-content');
     frame.hidden = false;
+    alternative.href = 'https://work.suishouji.wang/'+location.hash;
+    armRecovery();
   }
   const views = new Set([...navigation.querySelectorAll('[data-workspace-view]')].map(b=>b.dataset.workspaceView));
   views.delete('home'); views.add('overview'); views.add('notes');
