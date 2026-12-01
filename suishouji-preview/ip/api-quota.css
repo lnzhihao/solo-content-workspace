@@ -16,3 +16,21 @@
 .quota-scroll td:not(:first-child),.quota-scroll th:not(:first-child) {text-align:right;}
 .quota-scroll code {overflow-wrap:anywhere;white-space:normal;}
 #quota-message:empty {display:none;}
+#quota-summary {margin:1rem 0 1.5rem;}
+#quota-summary table td,#quota-summary table th,#quota-models table td,#quota-models table th {text-align:left;}
+#quota-summary small,#quota-models small {display:block;color:#52685a;font-size:.75rem;font-weight:400;white-space:nowrap;}
+#quota-summary td:nth-child(2) strong {color:#126335;font-size:1.12rem;}
+#quota-summary strong {font-variant-numeric:tabular-nums;white-space:nowrap;}
+#quota-models:empty {display:none;}
+#apis .quota-provider {padding:.75rem 0 0;margin-top:.65rem;}
+.quota-provider summary {font-weight:600;cursor:pointer;}
+.quota-provider[open] summary {margin-bottom:.75rem;}
+.quota-actions {display:flex;gap:.5rem;flex-wrap:wrap;}
+#quota-entry {padding:1rem 0;}
+#quota-entry fieldset {border:1px solid #dbe5dd;border-radius:8px;padding:1rem;margin:0 0 .75rem;min-width:0;}
+#quota-entry legend {font-weight:600;}
+.quota-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:.65rem 1rem;}
+#quota-entry label {margin:0;}
+#quota-entry .quota-scope {margin:.8rem 0;}
+.quota-scroll th {overflow-wrap:anywhere;}
+@media(max-width:720px){#quota-summary table {min-width:39rem;}#quota-models table {min-width:43rem;}}

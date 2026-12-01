@@ -32,7 +32,7 @@
     ${group('system', '系统记录', [
       ['updates', '系统日志'], ['profile', '我的画像'], ['handoffs', '对话记录']
     ])}
-    <small class="pa-nav-group">v2026.12.01.12</small>`;
+    <small class="pa-nav-group">v2026.12.01.13</small>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
