@@ -39,13 +39,6 @@
   document.querySelector('.nav[data-view="workbench"]').addEventListener('click',renderDesk);
   document.addEventListener('workspace-loaded',renderDesk);
   renderDesk();
-  if(parent!==window){
-    const origin=new URLSearchParams(location.search).get('host')==='assistant' && !['127.0.0.1','localhost'].includes(location.hostname) ? 'https://suishouji.wang' : location.origin;
-    document.querySelector('aside nav').addEventListener('click',e=>{
-      const b=e.target.closest('.nav[data-view]');if(b)parent.postMessage({type:'workspace:view-changed',view:b.dataset.view},origin);
-    });
-  }
-
   const log=document.querySelector('#updates .panel');
   const versions=[...log.querySelectorAll('article')];
   const filter=document.createElement('label');filter.textContent='查找系统更新';

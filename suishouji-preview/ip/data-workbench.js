@@ -40,7 +40,7 @@
       if (button.dataset.dataTab === tab) button.setAttribute('aria-current','page');
       else button.removeAttribute('aria-current');
     });
-    const url = new URL(location.href); url.searchParams.set('dataTab',tab); history.replaceState(null,'',url);
+
     if (tab === 'accounts') renderAccounts();
     if (tab === 'posts') renderReferences();
   }

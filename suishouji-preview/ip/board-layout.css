@@ -264,3 +264,22 @@ body :is(#data,#skills,#projects,#handoffs,.view) :is(.data-tabs,.distribution-t
 body :is(#data,#skills,#projects,#handoffs,.view) :is(.data-tabs,.distribution-tabs,.generate-tabs,.projects-tabs,.handoffs-tabs,.note-tabs) > :is(button,a):is([aria-current],[aria-selected],[aria-pressed]) {
   font-weight: 600;
 }
+
+/* Shared section switcher. Its size and active marker stay constant across pages. */
+body .view[id] .workspace-tabs {
+  display:flex; align-items:stretch; justify-content:flex-start; flex-wrap:nowrap;
+  gap:clamp(4px,1vw,16px); width:100%; max-width:100%; overflow-x:auto;
+  margin:0 0 16px; padding:0; border:0; border-bottom:1px solid var(--line); border-radius:0; background:transparent;
+}
+body .view[id] .workspace-tabs button,
+body .view[id] .workspace-tabs button:is([aria-current],[aria-selected],[aria-pressed]) {
+  position:relative; flex:none; min-height:44px; margin:0; padding:9px 8px;
+  border:0; border-bottom:3px solid transparent; border-radius:0; box-shadow:none;
+  background:transparent; color:var(--muted); font-family:inherit;
+  font-size:15px; font-weight:600; line-height:1.45; white-space:nowrap; cursor:pointer;
+}
+body .view[id] .workspace-tabs button:is([aria-current="page"],[aria-selected="true"],[aria-pressed="true"]) {
+  color:var(--text); border-bottom-color:#258249; background:var(--soft);
+}
+body .view[id] .workspace-tabs button::after {content:none}
+body .view[id] .workspace-tabs button:focus-visible {outline:2px solid #257644;outline-offset:-3px}
