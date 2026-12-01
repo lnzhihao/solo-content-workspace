@@ -10,17 +10,6 @@
   document.querySelectorAll('#shell .brand span, #login .brand span')
     .forEach(label => { label.textContent = brand; });
 
-  const views = [
-    ['data', '抓取看板'],
-    ['distribution', '内容分发'],
-    ['generate', '内容生成'],
-    ['preview','内容预览'],
-    ['skills','Skill 蒸馏'],
-    ['projects', '代码仓库'],
-    ['handoffs', '对话记录'],
-    ['profile','我的画像'],
-    ['updates','系统更新日志'],
-  ];
   const navigation = document.createElement('div');
   navigation.id = 'content-workspace-navigation';
   navigation.setAttribute('role', 'navigation');
@@ -29,11 +18,14 @@
   navigation.innerHTML = `
     <button type="button" data-workspace-view="home" aria-current="page">首页</button>
     <span class="pa-nav-group">内容工作台</span>
-    ${views.slice(0,4).map(destination).join('')}
-    <span class="pa-nav-group">个人</span>
-    ${destination(views[4])}
-    <span class="pa-nav-group">项目资料</span>
-    ${views.slice(5).map(destination).join('')}<small class="pa-nav-group">v2026.12.01.5</small>`;
+    ${[['data', '抓取看板'],['generate', '内容生成'],['preview', '批量预览']].map(destination).join('')}
+    <span class="pa-nav-group">技能中心</span>
+    ${[['skills', 'Skill 合集'],['projects', '代码仓库'],['apis', 'API 接口'],['agents', 'Agent 合集']].map(destination).join('')}
+    <span class="pa-nav-group">系统</span>
+    ${[['updates', '系统日志'],['profile', '我的画像'],['handoffs', '对话记录']].map(destination).join('')}
+    <span class="pa-nav-group">分发与产品</span>
+    ${[['distribution','平台分发'],['materials','素材数据'],['products','我的产品']].map(destination).join('')}
+    <small class="pa-nav-group">v2026.12.01.6</small>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
@@ -63,6 +55,7 @@
   maintenance.href='https://github.com/lnzhihao/solo-content-workspace/blob/codex/ip-workbench-prototype/docs/看板维护指南.md'; maintenance.target='_blank'; maintenance.rel='noopener noreferrer'; maintenance.textContent='看板维护指南 ↗';
   personalTools.append(maintenance);
   for (const original of oldNav.querySelectorAll('button[data-tab]')) {
+    if (original.dataset.tab === 'home') continue;
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = original.querySelector('span')?.textContent || original.textContent.trim();
@@ -145,6 +138,39 @@
       #content-workspace-navigation button { flex: none; font-size: 14px; }
       #content-workspace-frame { left: 0; width: 100%; height: calc(100dvh - 60px); }
       #personal-assistant-entry { margin-bottom: 12px; }
+    }
+    @media (min-width: 761px) {
+      #shell { --sidew: clamp(180px, 17vw, 220px); }
+      #content-workspace-navigation { gap: 3px; }
+      #content-workspace-navigation button {
+        min-height: 38px; padding: 7px 12px; font-size: 15px; line-height: 1.45;
+      }
+      #content-workspace-navigation .pa-nav-group { padding-top: 12px; }
+      #content-workspace-navigation button[aria-current] {
+        box-shadow: inset 3px 0 var(--pa-accent);
+      }
+      #shell.pa-home > main { padding-top: 24px; }
+      #shell.pa-home #personal-assistant-entry {
+        position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+        overflow: hidden; clip-path: inset(50%); border: 0;
+      }
+      #shell.pa-home #pa-personal-tools { float: right; margin: 0 0 8px 12px; }
+      #shell.pa-home #pa-personal-tools[open] { float: none; margin: 0 0 12px; }
+      #shell.pa-home #pa-personal-tools summary {
+        margin-left: auto; padding: 7px 12px; border: 1px solid #dae6dc;
+        border-radius: 8px; background: #fff; font-size: 14px;
+      }
+      #shell.pa-home #home .pagehd { margin-bottom: 14px; }
+      #shell.pa-home #home .capture { clear: both; border-color: #cbded0; }
+      #shell.pa-home #home #capText:focus-visible {
+        outline: 2px solid var(--pa-accent); outline-offset: 2px; border-radius: 4px;
+      }
+      #shell.pa-home #home #homeStats .kpi { padding: 8px clamp(8px, 1.4vw, 20px); }
+      #shell.pa-home #home #homeStats .kpi b { display: inline-block; font-size: 26px; }
+      #shell.pa-home #home #homeStats .kpi small { display: inline; margin-left: 5px; }
+      #shell.pa-home #home > .g-21 {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start;
+      }
     }
   `;
   document.head.append(style);
