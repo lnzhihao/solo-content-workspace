@@ -2,3 +2,52 @@ import test from 'node:test';import assert from 'node:assert/strict';import {rea
 const source=(await readFile(new URL('../src/server/worker-template.mjs',import.meta.url),'utf8')).replace('__ASSET_MAP__','{}');
 const worker=(await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)).default;
 test('root shell uses the fixed original Worker and retains original html',async()=>{const old=globalThis.fetch;let target;globalThis.fetch=async url=>{target=String(url);return new Response('<html><head><title>随手记</title></head><body><main>原站</main></body></html>',{headers:{'content-type':'text/html'}})};try{const r=await worker.fetch(new Request('https://suishouji.wang/'),{}),html=await r.text();assert.equal(target,'https://suishouji.duibiao-ads.workers.dev/');assert.match(html,/<title>个人助理<\/title>/);assert.match(html,/原站/);assert.match(html,/workspace-shell.js/);assert.equal(r.status,200);}finally{globalThis.fetch=old;}});
+
+test('official shell opens the distribution URL on load and handles schedule and home hash changes',async()=>{
+  const {runInNewContext}=await import('node:vm');
+  const script=await readFile(new URL('../online/workspace-shell.js',import.meta.url),'utf8');
+  const location=new URL('https://suishouji.wang/?campaign=one#distribution');
+  const window=new EventTarget();
+  window.scrollTo=()=>{};
+  const messages=[];
+  const surfaces=new Map();
+  class Element extends EventTarget {
+    dataset={};
+    classList={add(){},remove(){}};
+    hidden=false;
+    append(){} before(){} setAttribute(){} removeAttribute(){}
+    hasAttribute(name){return name==='src' && Boolean(this.src);}
+    querySelector(selector){return surfaces.get(selector) || null;}
+    querySelectorAll(){return [];}
+  }
+  const document=new Element();
+  document.head=new Element();
+  document.body=new Element();
+  document.currentScript={src:'https://solo-content-workspace.duibiao-ads.workers.dev/workspace-shell.js'};
+  const shell=new Element();
+  document.getElementById=(name)=>name==='shell'?shell:null;
+  for (const selector of ['main','#nav','#home']) surfaces.set(selector,new Element());
+  let frame;
+  document.createElement=tag=>{
+    const node=new Element();
+    if(tag==='iframe'){
+      frame=node;
+      node.contentWindow={postMessage(value){messages.push(value.view);}};
+    }
+    return node;
+  };
+  const history={replaceState(_data,_title,url){location.href=new URL(url,location).href;}};
+  runInNewContext(script,{document,window,history,location,URL,URLSearchParams,matchMedia:()=>new EventTarget()});
+  assert.equal(new URL(frame.src).searchParams.get('view'),'distribution');
+  assert.ok(frame.allow.includes('web-share https://solo-content-workspace.duibiao-ads.workers.dev'));
+  assert.equal(location.hash,'#distribution');
+  function changeHash(hash){location.hash=hash;window.dispatchEvent(new Event('hashchange'));}
+  changeHash('#schedule');
+  assert.ok(frame.hidden);
+  changeHash('#distribution');
+  assert.equal(messages.at(-1),'distribution');
+  assert.equal(frame.hidden,false);
+  changeHash('');
+  assert.equal(messages.at(-1),'overview');
+  assert.equal(location.search,'?campaign=one');
+});
