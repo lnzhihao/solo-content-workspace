@@ -1,5 +1,5 @@
 body:has(#distribution:not([hidden])){color-scheme:light;--bg:#f6f8f7;--panel:#fff;--line:#e1e7e3;--text:#16231b;--muted:#66776d;--accent:#2fae4f;background:var(--bg);color:var(--text)}
-body:has(#distribution:not([hidden])) main{max-width:1600px;margin:auto;width:100%}
+body:has(#distribution:not([hidden])) main{max-width:1600px;margin:0 auto;width:100%}
 body:has(#distribution:not([hidden])) h1{font-size:36px;letter-spacing:-1px}
 #distribution .panel{background:white;color:#16231b;border-color:#e1e7e3;min-height:240px}
 #distribution h2{font-size:23px}#distribution .panel-head p{font-size:14px}

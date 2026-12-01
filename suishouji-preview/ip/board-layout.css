@@ -257,3 +257,10 @@ body.light-workspace #data .panel {
   #agent-library { --agent-space: 18px; }
   .agent-skills { padding: 16px; }
 }
+
+/* Keep controls aligned when switching between panels of different lengths. */
+html { scrollbar-gutter: stable; }
+body :is(#data,#skills,#projects,#handoffs,.view) :is(.data-tabs,.distribution-tabs,.generate-tabs,.projects-tabs,.handoffs-tabs,.note-tabs) > :is(button,a),
+body :is(#data,#skills,#projects,#handoffs,.view) :is(.data-tabs,.distribution-tabs,.generate-tabs,.projects-tabs,.handoffs-tabs,.note-tabs) > :is(button,a):is([aria-current],[aria-selected],[aria-pressed]) {
+  font-weight: 600;
+}

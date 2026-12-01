@@ -91,3 +91,20 @@ window.addEventListener('DOMContentLoaded',async()=>{
     document.dispatchEvent(new Event('workspace-loaded'));
   }
 },{once:true});
+
+// A shorter panel can otherwise clamp scrollY to zero while its tab is under the pointer.
+{
+  const shell = document.querySelector('.shell');
+  const tabBars = '.data-tabs,.distribution-tabs,.generate-tabs,.projects-tabs,.handoffs-tabs,.note-tabs';
+  function preserveTabPosition(event) {
+    if (event.type === 'keydown' && !['ArrowLeft','ArrowRight','Home','End','Enter',' '].includes(event.key)) return;
+    if (scrollY > 0 && event.target.closest('button')?.closest(tabBars)) {
+      shell.style.minHeight = 'calc(100dvh + ' + Math.ceil(scrollY) + 'px)';
+    }
+  }
+  document.addEventListener('click', preserveTabPosition, true);
+  document.addEventListener('keydown', preserveTabPosition, true);
+  window.addEventListener('scroll', () => {
+    if (scrollY === 0 && shell.style.minHeight) shell.style.removeProperty('min-height');
+  }, {passive:true});
+}
