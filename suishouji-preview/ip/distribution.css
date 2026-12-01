@@ -19,3 +19,19 @@ body:has(#distribution:not([hidden])) h1{font-size:36px;letter-spacing:-1px}
 #distribution-error,#distribution-receipt-error{color:#b42318;font-size:14px}
 #distribution-receipts a.secondary{display:inline-flex;margin-top:10px}
 @media(max-width:760px){.distribution-tabs{gap:20px}.distribution-tabs button{font-size:16px}body:has(#distribution:not([hidden])) h1{font-size:28px}}
+.matrix-controls,.matrix-heading{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.matrix-heading{justify-content:space-between}
+#distribution .matrix-dispatch section{border-top:1px solid var(--line);padding:16px 0 4px;margin-top:16px}
+.matrix-dispatch h3{margin:0 0 8px;font-size:17px}
+#matrix-draft-form{display:flex;flex-wrap:wrap;gap:14px;align-items:end;margin:12px 0}
+#matrix-draft-form label{min-width:160px;flex:1}
+#matrix-draft-form select{width:100%;max-width:100%;margin:6px 0 0}
+#matrix-platforms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;padding:0;margin:12px 0;list-style:none}
+#matrix-platforms li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border:1px solid #e1e9e3;border-radius:8px}
+#matrix-platforms small,.matrix-help,#matrix-receipts{color:var(--muted)}
+#matrix-draft-form button:disabled{background:#e5eae6;border-color:#e5eae6;color:#627067;cursor:default}
+#matrix-platforms [data-ready=true]{color:#176334;font-weight:600}
+#matrix-receipts ul{padding-left:1.2rem;margin:5px 0;font-size:14px}
+#matrix-connection-status,#matrix-send-message{font-size:14px;margin:8px 0;overflow-wrap:anywhere}
+.matrix-dispatch [hidden]{display:none!important}
+@media(max-width:620px){#matrix-draft-form label{min-width:100%}.matrix-dispatch .panel-head{align-items:flex-start;flex-direction:column}}
