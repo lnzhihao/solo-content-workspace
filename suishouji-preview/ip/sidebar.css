@@ -126,3 +126,10 @@ aside:has(> nav .pa-nav-section) { overflow-y: auto; }
   #shell .capture .capmeta { flex:1 0 100%; }
   #shell #homeStats { display:grid;grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+
+#shell, #content-workspace-navigation button, .pa-nav-section > .pa-nav-title {
+  font-family: ui-rounded, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+#content-workspace-navigation .pa-nav-title { padding-block:6px; }
+#content-workspace-navigation .pa-nav-section { border-radius:15px; }
+#shell.pa-home #home :is(.capture,.card) { border-radius:18px; }
