@@ -5,7 +5,8 @@ test('root shell uses the fixed original Worker and retains original html',async
 
 test('official shell opens the distribution URL on load and handles schedule and home hash changes',async()=>{
   const {runInNewContext}=await import('node:vm');
-  const script=await readFile(new URL('../online/workspace-shell.js',import.meta.url),'utf8');
+  const routes=await readFile(new URL('../suishouji-preview/ip/route-host.js',import.meta.url),'utf8');
+  const script=routes+'\n'+await readFile(new URL('../online/workspace-shell.js',import.meta.url),'utf8');
   const location=new URL('https://suishouji.wang/?campaign=one#distribution');
   const window=new EventTarget();
   window.scrollTo=()=>{};
@@ -18,7 +19,7 @@ test('official shell opens the distribution URL on load and handles schedule and
     append(){} before(){} setAttribute(){} removeAttribute(){}
     hasAttribute(name){return name==='src' && Boolean(this.src);}
     querySelector(selector){return surfaces.get(selector) || null;}
-    querySelectorAll(){return [];}
+    querySelectorAll(s){return this.id==='content-workspace-navigation' && s==='[data-workspace-view]' ? [{dataset:{workspaceView:'distribution'}}] : [];}
   }
   const document=new Element();
   document.head=new Element();
