@@ -33,7 +33,10 @@
     ${group('system', '系统记录', [
       ['updates', '系统日志'], ['profile', '我的画像'], ['handoffs', '对话记录']
     ])}
-    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.01.26</small><a href="${origin}/connect" target="_blank" rel="noopener">连接 MCP ↗</a></div>`;
+    ${group('portfolio', '个人名片', [
+      ['portfolio', '林志豪 · 作品集']
+    ])}
+    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.05.1</small><a href="${origin}/connect" target="_blank" rel="noopener">连接 MCP ↗</a></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
