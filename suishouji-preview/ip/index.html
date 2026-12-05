@@ -4,7 +4,7 @@
 <link rel="stylesheet" href="distribution.css">
 <link rel="stylesheet" href="generate-workspace.css">
 <link rel="stylesheet" href="projects.css">
-<link rel="stylesheet" href="handoffs.css"><link rel="stylesheet" href="board-layout.css"><link rel="stylesheet" href="sidebar.css"><link rel="stylesheet" href="api-quota.css"></head>
+<link rel="stylesheet" href="handoffs.css"><link rel="stylesheet" href="board-layout.css"><link rel="stylesheet" href="sidebar.css"><link rel="stylesheet" href="api-quota.css"><link rel="stylesheet" href="ai-memberships.css"><link rel="stylesheet" href="portfolio.css"></head>
 <body><div class="shell"><aside><div class="brand"><span class="brand-icon">✳</span><span>个人助理 </span></div><nav>
 <button class="nav" data-view="overview">首页</button>
 <div class="pa-nav-section" role="group" aria-labelledby="nav-title-content">
@@ -35,6 +35,12 @@
     <button class="nav" data-view="notes">工作台笔记</button>
   </div>
 </div>
+<div class="pa-nav-section" role="group" aria-labelledby="nav-title-portfolio">
+  <h2 class="pa-nav-title" id="nav-title-portfolio">个人名片</h2>
+  <div class="pa-nav-items">
+    <button class="nav" data-view="portfolio">林志豪 · 作品集</button>
+  </div>
+</div>
 </nav><div class="aside-bottom"><div class="status-dot"></div><div><small>数据保存在此浏览器</small></div></div></aside>
 <main><header><div><button type="button" class="workspace-back" aria-label="返回上一页" hidden>‹ 返回</button><h1 id="page-title">分发工作台</h1><p id="page-subtitle" hidden>管理账号、安排内容，追踪每一次发布。</p></div></header>
 <section class="view" id="workbench" hidden></section><section id="overview" class="view" hidden><p role="status">正在读取工作区…</p></section>
@@ -43,7 +49,7 @@
 <section id="data" class="view" hidden></section>
 <section id="generate" class="view" hidden><div class="notice">本版为本地模板预览，尚未连接 AI 或读取对标视频；内容需要人工调整粤语表达。</div><div class="split"><div class="panel"><div class="panel-head"><div><h2>创建剧情</h2><p>围绕角色和日常冲突，快速整理一条剧情初稿。</p></div></div><form id="generate-form"><label>目标账号<select id="gen-account" required></select></label><label>事件主题<input id="topic" maxlength="80" required placeholder="例如：茶餐厅老板不肯找零钱"></label><label>剧情场景<select id="scene"><option>街坊日常</option><option>职场冲突</option><option>情侣相处</option><option>消费纠纷</option></select></label><label>主角设定<textarea id="persona" rows="3" placeholder="例如：嘴硬心软的街坊猫"></textarea></label><button class="primary wide" type="submit">✧ 生成剧情草稿</button></form></div><div class="panel"><div class="panel-head"><div><h2>剧情草稿</h2><p>生成后可保存，再到分发安排。</p></div></div><div id="output" class="output empty">输入事件主题，生成一条初稿 <small>内容只保存在当前浏览器</small></div><div id="output-actions" class="actions" hidden><button class="primary" id="save-draft">保存草稿</button><button class="secondary" id="copy-draft">复制内容</button></div></div></div><div class="panel"><div class="panel-head"><div><h2>草稿库</h2><p>选择草稿与账号，加入本地排期。</p></div></div><div id="drafts" class="list"></div></div></section>
 <section id="notes" class="view" hidden><div class="panel"><div class="panel-head"><div><h2>随手记录</h2><p>把灵感、待办和工作笔记随手记下来。</p></div></div><form id="note-form"><label>记录内容<textarea id="note-text" rows="4" maxlength="10000" required placeholder="写下今天的灵感或待办……"></textarea></label><label>类别<select id="note-kind"><option>灵感</option><option>待办</option><option>工作</option><option>生活</option></select></label><button class="primary" type="submit">保存记录</button></form></div><div class="panel"><div class="panel-head"><div><h2>最近记录</h2><p>可编辑、删除或通过工作台备份导出。</p></div><a class="secondary" href="https://suishouji.wang/" target="_blank" rel="noopener noreferrer">打开旧随手记</a></div><div id="note-list" class="list"></div></div></section>
-<section class="view" hidden id="materials"></section><section class="view" hidden id="products"></section><section class="view" hidden id="apis"></section><section class="view" hidden id="skills"></section><section class="view" hidden id="profile"></section><section class="view" hidden id="preview"></section><section class="view" hidden id="updates"></section><section id="projects" class="view" hidden></section><section id="handoffs" class="view" hidden></section></main></div><dialog id="account-dialog"><form id="account-form" method="dialog"><div class="dialog-head"><h2>添加账号</h2><button class="close" value="cancel" formnovalidate aria-label="关闭">×</button></div><label>账号名称<input id="account-name" maxlength="40" required placeholder="例如：街坊猫阿福"></label><label>平台<select id="account-platform"><option>抖音</option><option>小红书</option><option>视频号</option></select></label><label>角色设定<textarea id="account-persona" rows="3" placeholder="例如：热心但嘴硬的茶餐厅常客"></textarea></label><button class="primary wide" value="save">保存账号</button></form></dialog><div id="toast" role="status"></div><script src="app.js"></script>
+<section class="view" hidden id="materials"></section><section class="view" hidden id="products"></section><section class="view" hidden id="apis"></section><section class="view" hidden id="skills"></section><section class="view" hidden id="profile"></section><section class="view" hidden id="preview"></section><section class="view" hidden id="updates"></section><section id="projects" class="view" hidden></section><section id="handoffs" class="view" hidden></section><section id="portfolio" class="view" hidden></section></main></div><dialog id="account-dialog"><form id="account-form" method="dialog"><div class="dialog-head"><h2>添加账号</h2><button class="close" value="cancel" formnovalidate aria-label="关闭">×</button></div><label>账号名称<input id="account-name" maxlength="40" required placeholder="例如：街坊猫阿福"></label><label>平台<select id="account-platform"><option>抖音</option><option>小红书</option><option>视频号</option></select></label><label>角色设定<textarea id="account-persona" rows="3" placeholder="例如：热心但嘴硬的茶餐厅常客"></textarea></label><button class="primary wide" value="save">保存账号</button></form></dialog><div id="toast" role="status"></div><script src="app.js"></script>
 <script src="note-utils.js"></script>
 <script src="notes.js"></script>
 <script src="knowledge.js"></script>
@@ -63,4 +69,4 @@
 <script src="matrix-connection.js"></script><script src="matrix-dispatch.js"></script>
 <script src="draft-utils.js"></script>
 <script src="generate-utils.js"></script>
-<script src="generate-workspace.js"></script><script src="overview.js"></script><script src="content-desk.js"></script><script src="view-navigation.js"></script></body></html>
+<script src="generate-workspace.js"></script><script src="ai-memberships-utils.js"></script><script src="ai-memberships.js"></script><script src="portfolio-utils.js"></script><script src="portfolio.js"></script><script src="overview.js"></script><script src="content-desk.js"></script><script src="view-navigation.js"></script></body></html>
