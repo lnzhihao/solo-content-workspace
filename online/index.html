@@ -15,6 +15,51 @@
     nav button:hover,nav a:hover { background: #f1f6f2; }
     nav button[aria-current] { background: #edf5ef; color: #176334; font-weight: 650; box-shadow: inset 3px 0 #287344; }
     iframe { width: 100%; height: 100%; min-width: 0; border: 0; }
+    body.pa-portfolio-standalone { grid-template-columns: 100%; }
+    body.pa-portfolio-standalone aside { display: none !important; }
+    .pa-nav-switch { display: flex; gap: 6px; margin-top: 8px; }
+    .pa-nav-switch button {
+      flex: 1; padding: 6px 8px; font-size: 12px; font-weight: 600; text-align: center;
+      border: 1px solid #d4e3d8; border-radius: 8px; background: #f5faf6; color: #1b5c34;
+    }
+    .pa-nav-switch button:hover { background: #e5f3e9; }
+    #pa-portal-gate {
+      position: fixed; inset: 0; z-index: 60; overflow-y: auto;
+      display: grid; place-items: center; padding: clamp(20px, 4vw, 48px);
+      background: linear-gradient(148deg, #f3f9f5 0%, #ffffff 55%, #eaf5ee 100%);
+      color: #163623; font: 15px/1.6 ui-rounded, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    #pa-portal-gate[hidden] { display: none; }
+    .pa-portal-wrap { width: min(920px, 100%); display: grid; gap: 28px; }
+    .pa-portal-head { text-align: center; display: grid; gap: 8px; justify-items: center; }
+    .pa-portal-logo {
+      width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center;
+      background: linear-gradient(135deg, #176334 0%, #37945a 100%); color: #fff;
+      font-size: 24px; font-weight: 800; box-shadow: 0 10px 24px rgba(23, 99, 52, 0.22);
+    }
+    .pa-portal-head h1 { margin: 4px 0 0; font-size: clamp(24px, 3vw, 34px); line-height: 1.2; color: #12331f; }
+    .pa-portal-head p { margin: 0; color: #546b5d; font-size: 15px; }
+    .pa-portal-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+    .pa-portal-card {
+      display: flex; flex-direction: column; gap: 14px; text-align: left;
+      padding: clamp(22px, 2.8vw, 32px); border: 1.5px solid #d7e5db; border-radius: 24px;
+      background: #fff; box-shadow: 0 10px 30px rgba(18, 56, 33, 0.06);
+      cursor: pointer; transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease;
+    }
+    .pa-portal-card:hover { transform: translateY(-3px); border-color: #236c42; box-shadow: 0 16px 36px rgba(23, 99, 52, 0.12); }
+    .pa-portal-badge { width: fit-content; padding: 4px 11px; border-radius: 999px; background: #eaf5ee; color: #176334; font-size: 12px; font-weight: 700; }
+    .pa-portal-card[data-portal-enter="portfolio"] .pa-portal-badge { background: #e9f2f7; color: #1d5770; }
+    .pa-portal-card h2 { margin: 0; font-size: clamp(20px, 2.2vw, 25px); color: #133521; }
+    .pa-portal-card p { margin: 0; color: #4d6456; font-size: 14px; line-height: 1.7; }
+    .pa-portal-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+    .pa-portal-chips span { padding: 3px 9px; border-radius: 8px; background: #f2f7f4; color: #395444; font-size: 12px; font-weight: 600; }
+    .pa-portal-cta {
+      margin-top: auto; padding-top: 8px; display: inline-flex; align-items: center; justify-content: center;
+      min-height: 44px; border-radius: 12px; font-size: 15px; font-weight: 700; background: #176334; color: #fff;
+    }
+    .pa-portal-card[data-portal-enter="portfolio"] .pa-portal-cta { background: #1d5d73; }
+    .pa-portal-foot { text-align: center; font-size: 12px; color: #6a7f72; }
+    @media (max-width: 720px) { .pa-portal-grid { grid-template-columns: minmax(0, 1fr); } }
     @media(max-width:760px) {
       body { grid-template-columns: 100%; grid-template-rows: auto minmax(0,1fr); }
       aside { padding: 8px; border: 0; border-bottom: 1px solid #dce6df; }
@@ -68,14 +113,38 @@
     <button data-view="notes">工作台笔记</button>
   </div>
 </div>
-<div class="pa-nav-section" role="group" aria-labelledby="nav-title-portfolio">
-  <h2 class="pa-nav-title" id="nav-title-portfolio">个人名片</h2>
-  <div class="pa-nav-items">
-    <button data-view="portfolio">林志豪 · 作品集</button>
-  </div>
+<div class="pa-nav-switch">
+  <button type="button" id="pa-switch-portal">⇄ 切换入口</button>
+  <button type="button" data-view="portfolio">作品集 ↗</button>
 </div>
 </nav>
   </aside>
+  <section id="pa-portal-gate" aria-label="选择入口" hidden>
+    <div class="pa-portal-wrap">
+      <div class="pa-portal-head">
+        <div class="pa-portal-logo" aria-hidden="true">✳</div>
+        <h1>林志豪 · 个人主页与助理平台</h1>
+        <p>请选择要进入的模块：日常工作站或独立履历作品集</p>
+      </div>
+      <div class="pa-portal-grid">
+        <button type="button" class="pa-portal-card" data-portal-enter="workspace">
+          <span class="pa-portal-badge">日常办公 · AI 工具中枢</span>
+          <h2>进入工作站</h2>
+          <p>聚合多平台 AI 会员合集与防浪费用量控制、内容工作台（抓取 / 生成 / 预览 / 分发）、技能中心、代码仓库与对话交接档案。</p>
+          <div class="pa-portal-chips"><span>AI 会员合集</span><span>内容工作台</span><span>技能中心</span><span>对话交接</span></div>
+          <span class="pa-portal-cta">进入个人助理工作站 →</span>
+        </button>
+        <button type="button" class="pa-portal-card" data-portal-enter="portfolio">
+          <span class="pa-portal-badge">独立全宽页 · 可直接分享</span>
+          <h2>进入作品集</h2>
+          <p>独立沉浸式个人主页（隐藏工作站侧栏），系统介绍林志豪的个人背景、核心能力、项目履历与代表作品集，支持对外展示与一键复制简介。</p>
+          <div class="pa-portal-chips"><span>自我介绍</span><span>核心履历</span><span>代表作品</span><span>对外展示模式</span></div>
+          <span class="pa-portal-cta">进入林志豪作品集 →</span>
+        </button>
+      </div>
+      <div class="pa-portal-foot">v2026.12.05.2 · 直达作品集链接：suishouji.wang/portfolio</div>
+    </div>
+  </section>
   <iframe id="workspace" title="内容工作台" src="/ip/index.html?view=overview&amp;embed=1&amp;shell=1"></iframe>
   <script src="/ip/route-host.js"></script>
   <script>
@@ -94,13 +163,42 @@
     document.addEventListener('keydown',event=>{if(event.key==='Escape' && menu.getAttribute('aria-expanded')==='true'){closeMenu();menu.focus();}});
     window.addEventListener('blur',closeMenu);
     const buttons=[...document.querySelectorAll('button[data-view]')];
-    const {open:openPage}=createWorkspaceNavigation({frame, origin:location.origin, views:new Set(buttons.map(b=>b.dataset.view)),
+    const portal=document.getElementById('pa-portal-gate');
+    portal.hidden = Boolean(location.hash && location.hash !== '#portal');
+    const {open:openPage}=createWorkspaceNavigation({frame, origin:location.origin, views:new Set([...buttons.map(b=>b.dataset.view),'portfolio']),
       display(view) {
+        document.body.classList.toggle('pa-portfolio-standalone', view === 'portfolio');
         menu.textContent=(buttons.find(b=>b.dataset.view===view)?.textContent || '首页')+' · 导航';
         for(const b of buttons) {if(b.dataset.view===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}
       }
     });
-    for(const button of buttons) button.onclick=()=>{const wasOpen=menu.getAttribute('aria-expanded')==='true';closeMenu();openPage(button.dataset.view);if(wasOpen)menu.focus();};
+    for(const button of buttons) button.onclick=()=>{const wasOpen=menu.getAttribute('aria-expanded')==='true';portal.hidden=true;closeMenu();openPage(button.dataset.view);if(wasOpen)menu.focus();};
+    portal.addEventListener('click', event => {
+      const choice = event.target.closest('[data-portal-enter]')?.dataset.portalEnter;
+      if (!choice) return;
+      portal.hidden = true;
+      openPage(choice === 'portfolio' ? 'portfolio' : 'overview');
+    });
+    document.getElementById('pa-switch-portal').onclick = () => {
+      closeMenu();
+      document.body.classList.remove('pa-portfolio-standalone');
+      portal.hidden = false;
+    };
+    window.addEventListener('message', event => {
+      if (event.source !== frame.contentWindow || event.origin !== location.origin || !event.data) return;
+      if (event.data.type === 'workspace:open-portal') {
+        document.body.classList.remove('pa-portfolio-standalone');
+        portal.hidden = false;
+      } else if (event.data.type === 'workspace:enter-workspace') {
+        portal.hidden = true;
+        document.body.classList.remove('pa-portfolio-standalone');
+        openPage('overview');
+      }
+    });
+    window.addEventListener('hashchange', () => {
+      if (location.hash === '#portal') { document.body.classList.remove('pa-portfolio-standalone'); portal.hidden = false; }
+      else if (location.hash) portal.hidden = true;
+    });
   </script>
 </body>
 </html>
