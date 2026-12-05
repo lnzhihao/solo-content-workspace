@@ -15,7 +15,7 @@ test('official shell opens the distribution URL on load and handles schedule and
   const surfaces=new Map();
   class Element extends EventTarget {
     dataset={};
-    classList={add(){},remove(){}};
+    classList={set:new Set(),add(c){this.set.add(c);},remove(c){this.set.delete(c);},toggle(c,f){if(f===undefined){if(this.set.has(c))this.set.delete(c);else this.set.add(c);}else if(f)this.set.add(c);else this.set.delete(c);},contains(c){return this.set.has(c);}};
     hidden=false;
     append(){} before(){} setAttribute(){} removeAttribute(){}
     hasAttribute(name){return name==='src' && Boolean(this.src);}
@@ -76,4 +76,53 @@ test('an unavailable legacy homepage leads to the standalone workbench', async (
       assert.equal(result.headers.get('location'),'https://work.suishouji.wang/');
     }
   } finally { globalThis.fetch=original; }
+});
+
+test('portfolio shortcut redirects to standalone #portfolio view', async () => {
+  const result = await worker.fetch(new Request('https://suishouji.wang/portfolio'), {});
+  assert.equal(result.status, 302);
+  assert.equal(result.headers.get('location'), 'https://suishouji.wang/#portfolio');
+});
+
+test('bare root shows 2-option entry portal and #portfolio enters standalone full-width mode', async () => {
+  const {runInNewContext} = await import('node:vm');
+  const routes = await readFile(new URL('../suishouji-preview/ip/route-host.js', import.meta.url), 'utf8');
+  const script = routes + '\n' + await readFile(new URL('../online/workspace-shell.js', import.meta.url), 'utf8');
+  const location = new URL('https://suishouji.wang/');
+  const window = new EventTarget();
+  window.scrollTo = () => {}; window.setTimeout = () => 1; window.clearTimeout = () => {};
+  const surfaces = new Map();
+  class Element extends EventTarget {
+    dataset = {};
+    classList = { set: new Set(), add(c){this.set.add(c);}, remove(c){this.set.delete(c);}, toggle(c,f){if(f)this.set.add(c);else this.set.delete(c);}, contains(c){return this.set.has(c);} };
+    hidden = false;
+    append(){} before(){} setAttribute(){} removeAttribute(){}
+    hasAttribute(name){return name==='src' && Boolean(this.src);}
+    querySelector(selector){return surfaces.get(selector) || null;}
+    querySelectorAll(){return [];}
+  }
+  const document = new Element();
+  document.head = new Element();
+  document.body = new Element();
+  document.currentScript = { src: 'https://solo-content-workspace.duibiao-ads.workers.dev/workspace-shell.js' };
+  const shell = new Element();
+  document.getElementById = name => name === 'shell' ? shell : null;
+  for (const selector of ['main', '#nav', '#home']) surfaces.set(selector, new Element());
+  const created = [];
+  document.createElement = tag => {
+    const node = new Element();
+    created.push(node);
+    if (tag === 'iframe') node.contentWindow = { postMessage(){} };
+    return node;
+  };
+  const history = { replaceState(_d, _t, u){ location.href = new URL(u, location).href; }, pushState(_d, _t, u){ location.href = new URL(u, location).href; } };
+  runInNewContext(script, { document, window, history, location, URL, URLSearchParams, matchMedia: () => new EventTarget() });
+  const portal = created.find(n => n.id === 'pa-portal-gate');
+  assert.ok(portal, 'portal gate exists');
+  assert.equal(portal.hidden, false);
+  assert.equal(document.body.classList.contains('pa-portfolio-standalone'), false);
+  location.hash = '#portfolio';
+  window.dispatchEvent(new Event('hashchange'));
+  assert.equal(portal.hidden, true);
+  assert.equal(document.body.classList.contains('pa-portfolio-standalone'), true);
 });

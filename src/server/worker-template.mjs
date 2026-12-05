@@ -29,6 +29,9 @@ function serveAsset(request,asset){
 export default {async fetch(request,env){
   const url=new URL(request.url);
   if (url.pathname === "/mcp") return serveAssistant(request);
+  if (request.method === 'GET' && url.pathname === '/portfolio') {
+    return new Response(null, { status: 302, headers: { location: url.origin + '/#portfolio', 'cache-control': 'no-store' } });
+  }
   if (url.hostname === 'suishouji.wang' && url.pathname.startsWith(DOUYIN_PREFIX + '/callback')) {
     if (url.pathname !== DOUYIN_PREFIX + '/callback') {
       url.hostname = 'suishouji.duibiao-ads.workers.dev';
