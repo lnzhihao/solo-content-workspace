@@ -372,7 +372,13 @@
     const initials = bio.name ? bio.name.slice(-2) : '志豪';
 
     if (!root.querySelector('.pf-topbar')) {
+      const parentOrigin = new URLSearchParams(location.search).get('host') === 'assistant' && !['127.0.0.1', 'localhost'].includes(location.hostname)
+        ? 'https://suishouji.wang' : location.origin;
       root.innerHTML = `
+        <div class="pf-portal-bar" data-pf-edit-only>
+          <button type="button" class="secondary" id="pf-open-portal">← 返回入口选择</button>
+          <button type="button" class="secondary" id="pf-enter-workspace">进入工作站 ↗</button>
+        </div>
         <div class="pf-topbar">
           <div class="data-tabs" role="tablist" aria-label="林志豪个人主页">
             <button type="button" class="data-tab" data-portfolio-tab="intro" aria-current="page">自我介绍与履历</button>
@@ -386,6 +392,14 @@
         </div>
         <div id="pf-body"></div>
       `;
+      root.querySelector('#pf-open-portal').onclick = () => {
+        if (parent !== window) parent.postMessage({ type: 'workspace:open-portal' }, parentOrigin);
+        else location.href = '/#portal';
+      };
+      root.querySelector('#pf-enter-workspace').onclick = () => {
+        if (parent !== window) parent.postMessage({ type: 'workspace:enter-workspace' }, parentOrigin);
+        else document.querySelector('.nav[data-view="overview"]')?.click();
+      };
       root.querySelectorAll('[data-portfolio-tab]').forEach(btn => {
         btn.onclick = () => {
           activeTab = btn.dataset.portfolioTab;

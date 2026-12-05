@@ -43,7 +43,7 @@
     if (!restored && previous === key) return;
     const last = previous;
     previous = key;
-    back.hidden = view === 'overview';
+    back.hidden = view === 'overview' || view === 'portfolio';
     if (parent !== window && revision !== undefined)
       parent.postMessage({type:'workspace:view-changed',view,tab,revision,restored,toList},origin);
     else if (parent === window) {
