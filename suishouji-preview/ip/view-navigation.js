@@ -1,6 +1,7 @@
 (() => {
   const tabs = {data:'data-data-tab', generate:'data-generate-tab', distribution:'data-distribution-tab',
-    projects:'data-projects-tab', handoffs:'data-handoffs-tab', skills:'data-skill-pane', notes:'data-note-kind'};
+    projects:'data-projects-tab', handoffs:'data-handoffs-tab', skills:'data-skill-pane', notes:'data-note-kind',
+    portfolio:'data-portfolio-tab'};
   const nav = [...document.querySelectorAll('aside .nav[data-view]')];
   const pageTabs = view => tabs[view] ? [...document.getElementById(view).querySelectorAll('button[' + tabs[view] + ']')] : [];
   const selected = button => button.matches('[aria-current="page"],[aria-pressed="true"],[aria-selected="true"]');

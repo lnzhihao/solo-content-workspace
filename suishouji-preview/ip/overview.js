@@ -38,6 +38,7 @@
         <dl class="overview-assets">${assets.map(([name,label,value])=>`<div><dt>${name}<small>${label}</small></dt><dd>${number(value)}</dd></div>`).join('')}<div><dt>多端派发<small>抖音视频投稿</small></dt><dd><button type="button" class="secondary" data-overview-matrix>进入</button></dd></div></dl>
       </section></div>
       ${serverEnabled ? '' : '<p class="overview-status" role="status">显示本浏览器记录，云端数据尚未同步。</p>'}`;
+    document.dispatchEvent(new Event('overview-rendered'));
   }
   document.querySelector('.nav[data-view="overview"]').addEventListener('click', showOverview);
   document.addEventListener('workspace-loaded',showOverview);
