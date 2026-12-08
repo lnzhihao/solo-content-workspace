@@ -67,6 +67,7 @@ export default {async fetch(request,env){
   if(!env.DB)return response({error:'STORAGE_NOT_CONFIGURED',message:'云端数据库尚未接入'},503);
   if(url.pathname === DOUYIN_PREFIX + '/callback' && request.method === 'GET') return handleDouyinCallback(request,env);
   if(url.pathname.startsWith('/api/media/')) return handleMedia(request,env,url);
+  if(url.pathname.startsWith('/api/canvas/')) return handleCanvas(request,env,url);
   const workspace=request.headers.get('x-workspace-id')||'';
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspace))return response({error:'UNAUTHORIZED',message:'当前浏览器工作区未初始化'},401);
   if(request.method==='POST'&&request.headers.get('origin')!==url.origin)return response({error:'UNAUTHORIZED',message:'请求来源不匹配'},401);
@@ -765,6 +766,148 @@ async function handleMedia(request, env, url) {
       if (existing.cover_file_id) await mediaCleanupFileIfUnused(env.DB, existing.cover_file_id);
       return response({ ok: true, id });
     }
+  }
+
+  return response({ error: 'NOT_FOUND' }, 404);
+}
+
+const CANVAS_PREFIX = '/api/canvas';
+const CANVAS_STAGES = new Set(['brief', 'script', 'image', 'video', 'done']);
+const CANVAS_MAX_BYTES = 512000;
+const canvasReadyDatabases = new WeakSet();
+
+async function canvasSchema(db) {
+  if (canvasReadyDatabases.has(db)) return;
+  await db.batch([
+    "CREATE TABLE IF NOT EXISTS canvas_projects(id TEXT PRIMARY KEY,title TEXT NOT NULL,work_date TEXT NOT NULL DEFAULT '',group_name TEXT NOT NULL DEFAULT '视频画布',stage TEXT NOT NULL DEFAULT 'script',status TEXT NOT NULL DEFAULT '进行中',linked_video_id TEXT NOT NULL DEFAULT '',payload_json TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+    'CREATE INDEX IF NOT EXISTS canvas_projects_recent ON canvas_projects(work_date DESC, updated_at DESC, id DESC)'
+  ].map(sql => db.prepare(sql)));
+  canvasReadyDatabases.add(db);
+}
+
+function canvasFormatProject(row) {
+  if (!row) return null;
+  let parsed = {};
+  try {
+    parsed = JSON.parse(row.payload_json || '{}') || {};
+  } catch {
+    parsed = {};
+  }
+  const gates = parsed.gates && typeof parsed.gates === 'object' ? parsed.gates : {};
+  return {
+    ...parsed,
+    id: row.id,
+    title: row.title,
+    workDate: mediaDeriveWorkDate(row.work_date, row.id, row.created_at),
+    groupName: row.group_name || '视频画布',
+    stage: CANVAS_STAGES.has(row.stage) ? row.stage : 'script',
+    status: row.status || '进行中',
+    linkedVideoId: row.linked_video_id || '',
+    gates: {
+      scriptApproved: Boolean(gates.scriptApproved),
+      imagesApproved: Boolean(gates.imagesApproved),
+      videoReady: Boolean(gates.videoReady)
+    },
+    nodes: Array.isArray(parsed.nodes) ? parsed.nodes : [],
+    edges: Array.isArray(parsed.edges) ? parsed.edges : [],
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+async function handleCanvas(request, env, url) {
+  await canvasSchema(env.DB);
+  const route = url.pathname.slice(CANVAS_PREFIX.length);
+
+  if (route === '/projects' && request.method === 'GET') {
+    const res = await env.DB.prepare('SELECT * FROM canvas_projects').all();
+    const projects = (res.results || []).map(canvasFormatProject).sort((a, b) =>
+      String(b.workDate).localeCompare(String(a.workDate)) ||
+      String(b.updatedAt).localeCompare(String(a.updatedAt)) ||
+      String(b.id).localeCompare(String(a.id))
+    );
+    return response({ projects });
+  }
+
+  const authError = mediaAuthorizeWrite(request, url);
+  if (authError) return authError;
+
+  if (route === '/projects' && request.method === 'POST') {
+    if (!(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json')) {
+      return response({ error: 'INVALID_CONTENT_TYPE' }, 415);
+    }
+    const contentLength = Number(request.headers.get('content-length') || 0);
+    if (contentLength > CANVAS_MAX_BYTES) {
+      return response({ error: 'PAYLOAD_TOO_LARGE', message: '画布数据体积超限（上限 500 KB）' }, 413);
+    }
+    const rawText = await request.text();
+    if (rawText.length > CANVAS_MAX_BYTES) {
+      return response({ error: 'PAYLOAD_TOO_LARGE', message: '画布数据体积超限（上限 500 KB）' }, 413);
+    }
+    let body;
+    try { body = JSON.parse(rawText); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+
+    const title = typeof body?.title === 'string' ? body.title.trim() : '';
+    if (!title || title.length > 160) {
+      return response({ error: 'INVALID_CANVAS', message: '画布项目标题无效（1-160字）' }, 400);
+    }
+    if (!Array.isArray(body.nodes) || body.nodes.length > 100 || !Array.isArray(body.edges) || body.edges.length > 200) {
+      return response({ error: 'INVALID_CANVAS', message: '画布节点（≤100）或连线（≤200）格式无效' }, 400);
+    }
+
+    const id = typeof body.id === 'string' && body.id.trim()
+      ? (MEDIA_ID_RE.test(body.id.trim()) ? body.id.trim() : '')
+      : 'cp-' + crypto.randomUUID();
+    if (!id) {
+      return response({ error: 'INVALID_ID', message: '画布项目 ID 格式无效' }, 400);
+    }
+
+    const workDate = mediaDeriveWorkDate(body.workDate, id, null);
+    const groupName = typeof body.groupName === 'string' && body.groupName.trim() ? body.groupName.trim().slice(0, 60) : '视频画布';
+    const stage = typeof body.stage === 'string' && CANVAS_STAGES.has(body.stage) ? body.stage : 'script';
+    const status = typeof body.status === 'string' && body.status.trim() ? body.status.trim().slice(0, 40) : '进行中';
+    const linkedVideoId = typeof body.linkedVideoId === 'string' && MEDIA_ID_RE.test(body.linkedVideoId.trim()) ? body.linkedVideoId.trim() : '';
+    const gatesIn = body.gates && typeof body.gates === 'object' ? body.gates : {};
+    const gates = {
+      scriptApproved: Boolean(gatesIn.scriptApproved),
+      imagesApproved: Boolean(gatesIn.scriptApproved) && Boolean(gatesIn.imagesApproved),
+      videoReady: Boolean(gatesIn.scriptApproved) && Boolean(gatesIn.imagesApproved) && Boolean(gatesIn.videoReady)
+    };
+
+    const payload = {
+      id,
+      title,
+      workDate,
+      groupName,
+      stage,
+      status,
+      linkedVideoId,
+      aspect: typeof body.aspect === 'string' ? body.aspect.slice(0, 20) : '9:16',
+      benchmark: typeof body.benchmark === 'string' ? body.benchmark.slice(0, 500) : '',
+      productName: typeof body.productName === 'string' ? body.productName.slice(0, 120) : '',
+      voiceSpec: typeof body.voiceSpec === 'string' ? body.voiceSpec.slice(0, 200) : '',
+      notes: typeof body.notes === 'string' ? body.notes.slice(0, 4000) : '',
+      gates,
+      nodes: body.nodes,
+      edges: body.edges
+    };
+
+    await env.DB.prepare(
+      'INSERT INTO canvas_projects(id,title,work_date,group_name,stage,status,linked_video_id,payload_json) VALUES(?,?,?,?,?,?,?,?) ' +
+      'ON CONFLICT(id) DO UPDATE SET title=excluded.title,work_date=excluded.work_date,group_name=excluded.group_name,stage=excluded.stage,status=excluded.status,linked_video_id=excluded.linked_video_id,payload_json=excluded.payload_json,updated_at=CURRENT_TIMESTAMP'
+    ).bind(id, title, workDate, groupName, stage, status, linkedVideoId, JSON.stringify(payload)).run();
+
+    const saved = await env.DB.prepare('SELECT * FROM canvas_projects WHERE id=?').bind(id).first();
+    return response({ ok: true, project: canvasFormatProject(saved) });
+  }
+
+  if (route.startsWith('/projects/') && request.method === 'DELETE') {
+    const id = decodeURIComponent(route.slice('/projects/'.length));
+    if (!MEDIA_ID_RE.test(id)) return response({ error: 'INVALID_ID' }, 400);
+    const existing = await env.DB.prepare('SELECT id FROM canvas_projects WHERE id=?').bind(id).first();
+    if (!existing) return response({ error: 'NOT_FOUND' }, 404);
+    await env.DB.prepare('DELETE FROM canvas_projects WHERE id=?').bind(id).run();
+    return response({ ok: true, id });
   }
 
   return response({ error: 'NOT_FOUND' }, 404);

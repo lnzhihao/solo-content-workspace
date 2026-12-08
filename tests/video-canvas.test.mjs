@@ -1,0 +1,150 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+
+const source = (await readFile(new URL('../src/server/worker-template.mjs', import.meta.url), 'utf8')).replace('__ASSET_MAP__', '{}');
+const worker = (await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)).default;
+
+function createSqliteD1() {
+  const db = new DatabaseSync(':memory:');
+  return {
+    prepare(sql) {
+      let values = [];
+      return {
+        bind(...parameters) { values = parameters; return this; },
+        async first() { return db.prepare(sql).get(...values) || null; },
+        async all() { return { results: db.prepare(sql).all(...values) }; },
+        async run() { return { meta: { changes: db.prepare(sql).run(...values).changes } }; }
+      };
+    },
+    async batch(statements) {
+      db.exec('BEGIN');
+      try {
+        const res = [];
+        for (const s of statements) res.push(await s.run());
+        db.exec('COMMIT');
+        return res;
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+    }
+  };
+}
+
+const WORKSPACE_ID = '12345678-1234-4123-8123-123456789abc';
+const ORIGIN = 'https://preview.example';
+
+test('canvas projects CRUD, gate enforcement, ordering, and auth', async () => {
+  const env = { DB: createSqliteD1() };
+
+  // Empty initial GET
+  const emptyRes = await worker.fetch(new Request(`${ORIGIN}/api/canvas/projects`), env);
+  assert.equal(emptyRes.status, 200);
+  assert.deepEqual(await emptyRes.json(), { projects: [] });
+
+  // Unauthorized POST rejected
+  const unauthRes = await worker.fetch(new Request(`${ORIGIN}/api/canvas/projects`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({ title: 'Test', nodes: [], edges: [] })
+  }), env);
+  assert.equal(unauthRes.status, 401);
+
+  // Server enforces scriptApproved -> imagesApproved -> videoReady gate hierarchy
+  const gatedRes = await worker.fetch(new Request(`${ORIGIN}/api/canvas/projects`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({
+      id: 'cp-20261208-test1',
+      title: 'BD01 样板流程',
+      workDate: '2026-12-08',
+      groupName: 'Google Flow 样板',
+      stage: 'image',
+      gates: { scriptApproved: false, imagesApproved: true, videoReady: true },
+      nodes: [{ id: 'n1', kind: 'script', title: '文案', status: '待定稿', x: 100, y: 80 }],
+      edges: []
+    })
+  }), env);
+  assert.equal(gatedRes.status, 200);
+  const gatedData = await gatedRes.json();
+  assert.equal(gatedData.project.gates.scriptApproved, false);
+  assert.equal(gatedData.project.gates.imagesApproved, false);
+  assert.equal(gatedData.project.gates.videoReady, false);
+
+  // Upsert updated coordinates & approved gates
+  const updateRes = await worker.fetch(new Request(`${ORIGIN}/api/canvas/projects`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({
+      id: 'cp-20261208-test1',
+      title: 'BD01 样板流程（全通）',
+      workDate: '2026-12-08',
+      groupName: 'Google Flow 样板',
+      stage: 'done',
+      status: '已出片',
+      linkedVideoId: 'vid-20261208-04',
+      gates: { scriptApproved: true, imagesApproved: true, videoReady: true },
+      nodes: [
+        { id: 'n1', kind: 'script', title: '文案', status: '已定稿', x: 374, y: 60 },
+        { id: 'n2', kind: 'image', title: '首帧', status: '已定稿', x: 704, y: 36, driveId: '1ABCDEFGH123456789' }
+      ],
+      edges: [{ id: 'e1', from: 'n1', to: 'n2' }]
+    })
+  }), env);
+  assert.equal(updateRes.status, 200);
+  const updated = await updateRes.json();
+  assert.equal(updated.project.gates.videoReady, true);
+  assert.equal(updated.project.linkedVideoId, 'vid-20261208-04');
+  assert.equal(updated.project.nodes[1].x, 704);
+
+  // Insert an older project and verify sorting (workDate DESC)
+  await worker.fetch(new Request(`${ORIGIN}/api/canvas/projects`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({
+      id: 'cp-20261207-older',
+      title: '旧日期流程',
+      workDate: '2026-12-07',
+      nodes: [],
+      edges: []
+    })
+  }), env);
+
+  const listRes = await worker.fetch(new Request(`${ORIGIN}/api/canvas/projects`), env);
+  const listData = await listRes.json();
+  assert.equal(listData.projects.length, 2);
+  assert.equal(listData.projects[0].id, 'cp-20261208-test1');
+  assert.equal(listData.projects[1].id, 'cp-20261207-older');
+
+  // Delete project
+  const delRes = await worker.fetch(new Request(`${ORIGIN}/api/canvas/projects/cp-20261207-older`, {
+    method: 'DELETE',
+    headers: { 'x-workspace-id': WORKSPACE_ID, origin: ORIGIN }
+  }), env);
+  assert.equal(delRes.status, 200);
+
+  const afterDel = await (await worker.fetch(new Request(`${ORIGIN}/api/canvas/projects`), env)).json();
+  assert.equal(afterDel.projects.length, 1);
+});
+
+test('built worker bundles video-canvas.js, video-canvas.css, and mounts before video-preview.js', async () => {
+  const { default: builtWorker } = await import(`../build/online-worker.mjs?canvas=${Date.now()}`);
+  const jsRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/video-canvas.js`), {});
+  assert.equal(jsRes.status, 200);
+  const jsText = await jsRes.text();
+  assert.ok(jsText.includes('VideoCanvas'));
+  assert.ok(jsText.includes('/api/canvas/projects'));
+
+  const cssRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/video-canvas.css`), {});
+  assert.equal(cssRes.status, 200);
+  const cssText = await cssRes.text();
+  assert.ok(cssText.includes('.vc-viewport'));
+  assert.ok(cssText.includes('.vc-node'));
+
+  const html = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/index.html`), {})).text();
+  assert.ok(html.includes('video-canvas.css'));
+  assert.ok(html.indexOf('video-canvas.js') !== -1);
+  assert.ok(html.indexOf('video-canvas.js') < html.indexOf('video-preview.js'));
+});

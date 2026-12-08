@@ -32,7 +32,7 @@
         ].map(destination).join('')}
       </div>
     </div>
-    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.08.5</small></div>`;
+    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.08.6</small></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';

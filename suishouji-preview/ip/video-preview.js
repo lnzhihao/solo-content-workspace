@@ -13,6 +13,7 @@
   let statusFilter = '';
   let searchQuery = '';
   let activeVideoId = '';
+  let activeMode = 'canvas';
   const collapsedDates = new Set();
 
   const formatMB = bytes => (Number(bytes || 0) / 1048576).toFixed(1) + ' MB';
@@ -446,6 +447,7 @@
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <button type="button" class="primary" id="vp-review-save">保存审片状态</button>
           <button type="button" class="secondary" id="vp-copy-revision">复制点对点改片指令</button>
+          <button type="button" class="secondary" id="vp-open-canvas">打开画布</button>
           <button type="button" class="secondary" id="vp-review-delete" style="margin-left:auto;color:#b91c1c;">删除</button>
         </div>
       </div>
@@ -485,6 +487,11 @@
       const curNotes = reviewEl.querySelector('#vp-review-notes').value;
       const curDate = reviewEl.querySelector('#vp-review-date').value || videoDate;
       copyText(buildRevisionCommand(video, curStatus, curNotes, curDate), `已复制 ${video.id} 点对点改片指令`);
+    };
+
+    reviewEl.querySelector('#vp-open-canvas').onclick = () => {
+      playerDialog.close();
+      void openInCanvas(video);
     };
 
     reviewEl.querySelector('#vp-review-save').onclick = async () => {
@@ -540,14 +547,72 @@
         </button>
         <div class="vp-card-foot">
           <span class="vp-card-size">${v.videoSizeBytes ? formatMB(v.videoSizeBytes) : esc(getVideoDate(v))}</span>
-          <button type="button" class="vp-card-rev-btn" data-vp-copy-rev="${esc(v.id)}">复制改片指令</button>
+          <div style="display:flex;gap:5px;align-items:center;">
+            <button type="button" class="vp-card-rev-btn" data-vp-open-canvas="${esc(v.id)}">打开画布</button>
+            <button type="button" class="vp-card-rev-btn" data-vp-copy-rev="${esc(v.id)}">复制改片指令</button>
+          </div>
         </div>
       </article>
     `;
   }
 
+  function ensureShell() {
+    let modeBar = root.querySelector('.vp-mode-bar');
+    if (!modeBar) {
+      root.innerHTML = `
+        <div class="vp-mode-bar">
+          <div class="vp-mode-tabs" role="tablist" aria-label="内容预览模式切换">
+            <button type="button" class="vp-mode-btn" id="vp-mode-canvas" role="tab" aria-selected="${activeMode === 'canvas'}">✦ 生产画布（先文案 → 再图片 → 再视频）</button>
+            <button type="button" class="vp-mode-btn" id="vp-mode-gallery" role="tab" aria-selected="${activeMode === 'gallery'}">成片预览库（共 ${videos.length} 条 · 按日标号）</button>
+          </div>
+          <span class="vp-mode-rule">流程规范：先文案定稿 → 再图片定稿 → 再 Google Flow 生视频</span>
+        </div>
+        <div id="vp-canvas-pane"></div>
+        <div id="vp-gallery-pane"></div>
+      `;
+      root.querySelector('#vp-mode-canvas').onclick = () => {
+        activeMode = 'canvas';
+        render();
+      };
+      root.querySelector('#vp-mode-gallery').onclick = () => {
+        activeMode = 'gallery';
+        render();
+      };
+    }
+    return {
+      canvasBtn: root.querySelector('#vp-mode-canvas'),
+      galleryBtn: root.querySelector('#vp-mode-gallery'),
+      canvasPane: root.querySelector('#vp-canvas-pane'),
+      galleryPane: root.querySelector('#vp-gallery-pane')
+    };
+  }
+
+  async function openInCanvas(video) {
+    activeMode = 'canvas';
+    render();
+    const canvasPane = root.querySelector('#vp-canvas-pane');
+    if (canvasPane && globalThis.VideoCanvas) {
+      await globalThis.VideoCanvas.mount(canvasPane, { onSynced: () => loadVideos(true) });
+      await globalThis.VideoCanvas.openProjectByVideo(video);
+    }
+  }
+
   function render() {
     if (root.hidden) return;
+    const { canvasBtn, galleryBtn, canvasPane, galleryPane } = ensureShell();
+    canvasBtn.setAttribute('aria-selected', String(activeMode === 'canvas'));
+    galleryBtn.setAttribute('aria-selected', String(activeMode === 'gallery'));
+    galleryBtn.textContent = `成片预览库（共 ${videos.length} 条 · 按日标号）`;
+    canvasPane.hidden = activeMode !== 'canvas';
+    galleryPane.hidden = activeMode !== 'gallery';
+
+    if (activeMode === 'canvas') {
+      if (globalThis.VideoCanvas) {
+        void globalThis.VideoCanvas.mount(canvasPane, { onSynced: () => loadVideos(true) });
+      }
+      return;
+    }
+
     const prevFocus = document.activeElement?.id === 'vp-search-input';
     const selStart = prevFocus ? document.activeElement.selectionStart : null;
     const selEnd = prevFocus ? document.activeElement.selectionEnd : null;
@@ -577,7 +642,7 @@
         ? `R2 存储 · 已存 ${formatMB(storageInfo.totalBytes)}`
         : `D1 媒体库 · 已用 ${formatMB(storageInfo.totalBytes)} / ${formatMB(storageInfo.storageLimitBytes)}`;
 
-    root.innerHTML = `
+    galleryPane.innerHTML = `
       <div class="panel">
         <div class="vp-toolbar">
           <div>
@@ -658,21 +723,21 @@
       </div>
     `;
 
-    root.querySelector('#vp-refresh-btn').onclick = () => loadVideos(true);
-    root.querySelector('#vp-upload-open').onclick = () => {
+    galleryPane.querySelector('#vp-refresh-btn').onclick = () => loadVideos(true);
+    galleryPane.querySelector('#vp-upload-open').onclick = () => {
       const { uploadDialog } = ensureDialogs();
       const dateIn = uploadDialog.querySelector('#vp-in-date');
       if (dateIn && !dateIn.value) dateIn.value = todayBeijingYMD();
       uploadDialog.showModal();
     };
-    root.querySelectorAll('[data-vp-date]').forEach(btn => {
+    galleryPane.querySelectorAll('[data-vp-date]').forEach(btn => {
       btn.onclick = () => {
         const next = btn.dataset.vpDate;
         dateFilter = dateFilter === next ? '' : next;
         render();
       };
     });
-    root.querySelectorAll('[data-vp-toggle-date]').forEach(btn => {
+    galleryPane.querySelectorAll('[data-vp-toggle-date]').forEach(btn => {
       btn.onclick = () => {
         const d = btn.dataset.vpToggleDate;
         if (collapsedDates.has(d)) collapsedDates.delete(d);
@@ -680,15 +745,22 @@
         render();
       };
     });
-    root.querySelectorAll('[data-vp-group]').forEach(btn => {
+    galleryPane.querySelectorAll('[data-vp-group]').forEach(btn => {
       btn.onclick = () => { groupFilter = btn.dataset.vpGroup; render(); };
     });
-    root.querySelector('#vp-status-filter').onchange = event => { statusFilter = event.target.value; render(); };
-    root.querySelector('#vp-search-input').oninput = event => { searchQuery = event.target.value; render(); };
-    root.querySelectorAll('[data-vp-open]').forEach(btn => {
+    galleryPane.querySelector('#vp-status-filter').onchange = event => { statusFilter = event.target.value; render(); };
+    galleryPane.querySelector('#vp-search-input').oninput = event => { searchQuery = event.target.value; render(); };
+    galleryPane.querySelectorAll('[data-vp-open]').forEach(btn => {
       btn.onclick = () => openPlayer(btn.dataset.vpOpen);
     });
-    root.querySelectorAll('[data-vp-copy-rev]').forEach(btn => {
+    galleryPane.querySelectorAll('[data-vp-open-canvas]').forEach(btn => {
+      btn.onclick = event => {
+        event.stopPropagation();
+        const video = videos.find(v => v.id === btn.dataset.vpOpenCanvas);
+        if (video) void openInCanvas(video);
+      };
+    });
+    galleryPane.querySelectorAll('[data-vp-copy-rev]').forEach(btn => {
       btn.onclick = event => {
         event.stopPropagation();
         const video = videos.find(v => v.id === btn.dataset.vpCopyRev);
@@ -696,7 +768,7 @@
       };
     });
     if (prevFocus) {
-      const input = root.querySelector('#vp-search-input');
+      const input = galleryPane.querySelector('#vp-search-input');
       if (input) {
         input.focus({ preventScroll: true });
         if (selStart !== null && selEnd !== null) input.setSelectionRange(selStart, selEnd);

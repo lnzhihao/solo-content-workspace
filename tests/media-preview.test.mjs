@@ -284,5 +284,5 @@ test('built online worker bundles video-preview assets and navigation', async ()
   const shell = await (await builtWorker.fetch(new Request(`${ORIGIN}/workspace-shell.js`), {})).text();
   assert.ok(shell.includes("'video-preview', '内容预览'"));
   assert.ok(shell.includes('pa-nav-flat'));
-  assert.ok(shell.includes('v2026.12.08.5'));
+  assert.ok(shell.includes('v2026.12.08.6'));
 });
