@@ -140,6 +140,17 @@ test('ProcessingUtils summarizes concurrency, model/API consumption, partitionin
   assert.deepEqual(Array.from(parts.active.map(x => x.id)), ['p-act2', 'p-act3', 'p-act1', 'p-post', 'p-rev']);
   assert.deepEqual(Array.from(parts.completed.map(x => x.id)), ['p-done']);
 
+  // summarizeUsageTotals checks
+  const usageTotals = U.summarizeUsageTotals([
+    { usageMetrics: { tokensIn: 1200, tokensOut: 400, chanjingBeans: 86, minimaxChars: 310, costUsd: 0.05, googleUltraIncluded: true } },
+    { usageMetrics: { tokensIn: 800, tokensOut: 200, chanjingBeans: 74, costUsd: 0.02 } }
+  ]);
+  assert.equal(usageTotals.trackedProjects, 2);
+  assert.equal(usageTotals.totalTokens, 2600);
+  assert.equal(usageTotals.chanjingBeans, 160);
+  assert.equal(usageTotals.minimaxChars, 310);
+  assert.equal(usageTotals.ultraIncludedCount, 1);
+
   const cmd = U.buildQueueInstruction(items[2], 2, summary);
   assert.ok(cmd.includes('[加工中心 · 1:1 流水线任务]'));
   assert.ok(cmd.includes('模型：Gemini 2.5 Flash Image'));
@@ -163,8 +174,11 @@ test('canvas API persists queueStatus, queueOrder, currentStep, activeModel, act
       activeModel: 'Veo 3.1 Fast',
       activeApi: 'POST labs.google/fx/tools/flow',
       sourceUrl: 'https://www.douyin.com/video/7400000000000000001',
+      sourceCoverUrl: '/ip/frames/sample1.webp',
+      sourceLikes: 12345,
       sourcePlatform: '抖音',
       sourceAuthor: '对标作者A',
+      usageMetrics: { chanjingBeans: 86, minimaxChars: 240, googleUltraIncluded: true },
       nodes: [],
       edges: []
     })
@@ -180,6 +194,10 @@ test('canvas API persists queueStatus, queueOrder, currentStep, activeModel, act
   assert.equal(saved.project.sourcePlatform, '抖音');
   assert.equal(saved.project.sourceAuthor, '对标作者A');
   assert.equal(saved.project.sourceUrl, 'https://www.douyin.com/video/7400000000000000001');
+  assert.equal(saved.project.sourceCoverUrl, '/ip/frames/sample1.webp');
+  assert.equal(saved.project.sourceLikes, 12345);
+  assert.equal(saved.project.usageMetrics.chanjingBeans, 86);
+  assert.equal(saved.project.usageMetrics.googleUltraIncluded, true);
 
   const postUnsafe = await worker.fetch(new Request(`${ORIGIN}/api/canvas/projects`, {
     method: 'POST',

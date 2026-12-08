@@ -13,6 +13,9 @@ function createWorkspaceNavigation({frame, origin, views, display, legacy, displ
     current = hash;
   };
   function open(view,tab = '',replace = false,restoreScroll = false) {
+    if (view === 'phone-control') {
+      view = 'materials';
+    }
     if (view === 'agents') {
       view = 'skills';
       tab = tab?.startsWith('item-') ? 'workflow-'+tab.slice(5) : 'workflows';

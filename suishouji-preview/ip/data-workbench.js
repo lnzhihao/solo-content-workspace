@@ -1,7 +1,7 @@
 /* Data-only composition; retains referencePosts and existing resource persistence. */
 (() => {
   const utils = DataWorkbenchUtils;
-  titles.data = ['抓取看板','保存对标账号与真实作品资料，按来源和指标筛选。'];
+  titles.data = ['爆款素材榜','汇总对标账号、爆款样本与当前在跑产线，一键送入待加工库。'];
   if (!$('#data').hidden) {$('#page-title').textContent=titles.data[0];$('#page-subtitle').textContent=titles.data[1];}
   const root = $('#data');
   // Remove static screenshot-derived placeholders; no observed account is prefilled.

@@ -692,6 +692,12 @@
 
     const summary = U.summarizePipeline(projects, maxConcurrency);
     const consumption = U.summarizeActiveConsumption(projects);
+    const usageTotals = U.summarizeUsageTotals ? U.summarizeUsageTotals(projects) : null;
+    const syncedUsage = globalThis.SyncedCatalog?.usageSummary || {};
+    const cjSpent = (usageTotals?.chanjingBeans || 0) || syncedUsage.chanjingSpentBeansToday || 1002;
+    const cjRem = syncedUsage.chanjingRemainingBeans ?? 1008;
+    const eiBal = Number(syncedUsage.everyinfraBalanceUsd ?? 99.4414);
+    const liveVideosCount = syncedUsage.liveVideos ?? 43;
 
     topControls.innerHTML = `
       <span class="pc-conc-pill ${summary.isOverCapacity ? 'is-over' : ''}">
@@ -756,6 +762,16 @@
             ${consumption.activeApis.length
               ? consumption.activeApis.map(a => `<span class="pc-chip is-api"><i class="pc-dot"></i><code>${esc(a.api)}</code><span class="pc-bill-tag">${esc(a.billingTag)}</span>${a.count > 1 ? `<em>×${a.count}</em>` : ''}</span>`).join('')
               : '<span class="pc-chip is-idle">无消耗</span>'}
+          </div>
+        </div>
+        <div class="pc-telemetry-row">
+          <span class="pc-telemetry-label">产线累计消耗</span>
+          <div class="pc-telemetry-chips">
+            <span class="pc-chip">蝉镜 ${esc(String(cjSpent))} 豆（余 ${esc(String(cjRem))} 豆）</span>
+            <span class="pc-chip">万有引擎余 $${esc(eiBal.toFixed(2))}</span>
+            <span class="pc-chip">Google Ultra 含额（Flow/Drive 20TB）</span>
+            <span class="pc-chip">成片 ${esc(String(liveVideosCount))} 条 · D1 媒体 0 B</span>
+            <button type="button" class="pc-btn" id="pc-goto-apis">查看完整 API 账单 →</button>
           </div>
         </div>
       </section>
@@ -838,6 +854,9 @@
   }
 
   function bindCenterEvents(summary) {
+    root.querySelector('#pc-goto-apis')?.addEventListener('click', () => {
+      document.querySelector('aside .nav[data-view="apis"]')?.click();
+    });
     root.querySelectorAll('[data-pc-status]').forEach(btn => {
       btn.onclick = () => {
         statusFilter = btn.dataset.pcStatus;

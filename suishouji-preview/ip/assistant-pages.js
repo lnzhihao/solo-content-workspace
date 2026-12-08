@@ -22,15 +22,38 @@
   function productLink(value){
     try {const u=new URL(value);return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password ? u.href : '';} catch {return '';}
   }
+  const BUILTIN_PRODUCTS = [
+    {
+      id: 'builtin-hicreator',
+      name: 'hiCreator（海外达人营销与建联平台）',
+      url: 'https://hicreator.ai/',
+      desc: '主打海外达人搜寻、受众报告核验、建联触达、寄样履约与 ROI 复盘；所有短视频中读音统一为「Hi Creator」，小红书文案严格去品牌。'
+    },
+    {
+      id: 'builtin-suishouji',
+      name: '个人助理内容工厂（suishouji.wang）',
+      url: 'https://suishouji.wang/',
+      desc: '聚合爆款素材榜、待加工库、加工中心（6 节点流水线）、Google Drive 20 TB 内容预览、多机手机操控与 13 家 API 核账中台。'
+    }
+  ];
   function renderProducts(){
     const rows=state.resources.filter(r=>r.type==='产品');
-    if (!rows.length) products.querySelector('.product-add').open = true;
-    get('product-list').innerHTML=rows.map(r=>{
+    const builtinHtml = BUILTIN_PRODUCTS.map(p =>
+      '<div class="row"><div><div class="row-title">'+esc(p.name)+' <span class="badge">核心产品</span></div><small>'+esc(p.desc)+'</small></div><div class="row-actions"><a class="secondary" target="_blank" rel="noopener noreferrer" href="'+esc(p.url)+'">打开产品 ↗</a><button type="button" class="secondary" data-builtin-product="'+esc(p.id)+'">用产品写内容</button></div></div>'
+    ).join('');
+    const customHtml = rows.map(r=>{
       const url=productLink(r.purpose);
       return '<div class="row"><strong>'+esc(r.name)+'</strong>'+(url?'<a class="secondary" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">打开产品 ↗</a><button type="button" class="secondary" data-product-brief="'+esc(r.id)+'">用产品写内容</button>':'')+'</div>';
-    }).join('')||'<p class="empty">还没有产品</p>';
+    }).join('');
+    get('product-list').innerHTML = builtinHtml + customHtml;
   }
   get('product-list').onclick=e=>{
+    const builtinBtn=e.target.closest('[data-builtin-product]');
+    if(builtinBtn){
+      const p=BUILTIN_PRODUCTS.find(x=>x.id===builtinBtn.dataset.builtinProduct);
+      if(p)document.dispatchEvent(new CustomEvent('compose-with-source',{detail:{productName:p.name,productUrl:p.url}}));
+      return;
+    }
     const button=e.target.closest('[data-product-brief]');if(!button)return;
     const r=state.resources.find(x=>x.type==='产品'&&x.id===button.dataset.productBrief);
     if(r)document.dispatchEvent(new CustomEvent('compose-with-source',{detail:{productName:r.name,productUrl:r.purpose}}));
@@ -46,15 +69,48 @@
   document.querySelector('.nav[data-view="products"]').addEventListener('click',renderProducts);
   document.addEventListener('workspace-loaded',renderProducts);
   renderProducts();
-  const endpoints=[
-    ['GET','/api/status','查看服务状态'],
-    ['GET','/api/workspace','读取当前工作区'],
-    ['POST','/api/workspace','按版本保存工作区'],
-    ['POST','/api/collect/user-posts','采集作品 · 待配置'],
-    ['POST','/api/generate','生成内容 · 待配置']
+  const endpointGroups=[
+    {
+      title: '工作台核心 & MCP 接口（Cloudflare Worker）',
+      rows: [
+        ['GET','/api/status','已在线','查看服务接入与存储状态'],
+        ['GET','/api/workspace','已在线','按 X-Workspace-Id 读取当前浏览器工作区快照'],
+        ['POST','/api/workspace','已在线','带 revision 乐观锁保存工作区（accounts/drafts/jobs/resources/projects）'],
+        ['POST','/mcp','已在线','个人助理 MCP JSON-RPC 2.0 服务（tools/list · personal_assistant）'],
+        ['GET','/portfolio','已在线','跳转独立全宽履历作品集页 /#portfolio']
+      ]
+    },
+    {
+      title: '内容预览 & 加工中心画布 API（D1 + Google Drive 20 TB）',
+      rows: [
+        ['GET','/api/media/videos','已在线','列出内容预览成片、生产日期 workDate 汇总与 Drive/D1 存储占用'],
+        ['POST / PATCH / DELETE','/api/media/videos(/:id)','已在线','登记 Google Drive 成片/封面、更新审片标态（待审片/已通过/需修改/已发布）与改片批注'],
+        ['POST','/api/media/cleanup-orphans','已在线','清理迁移至 Google Drive 后遗留的 D1 孤儿媒体分片'],
+        ['GET / POST / DELETE','/api/canvas/projects(/:id)','已在线','读写加工中心 6 节点流程、阶段闸门、activeModel/activeApi 与 usageMetrics 消耗明细']
+      ]
+    },
+    {
+      title: '平台分发 & 本机手机操控桥接 API',
+      rows: [
+        ['GET / POST','/api/distribution/douyin/*','待授权配置','抖音 OAuth 授权、回调、确认与视频投稿（status/authorize/callback/confirm/publish）'],
+        ['GET','http://127.0.0.1:18765/health','本机脚本','检测本机 adb / scrcpy / 操控 CLI 工具版本与在线设备数（scripts/phone-bridge.mjs）'],
+        ['GET','http://127.0.0.1:18765/api/devices','本机脚本','枚举 USB / Wi-Fi ADB 手机列表、型号、分辨率与电量'],
+        ['POST','http://127.0.0.1:18765/api/devices/mirror-grid','本机脚本','一键拉起多台手机桌面 scrcpy 平铺窗口'],
+        ['POST','http://127.0.0.1:18765/api/devices/:serial/push-video','本机脚本','安全白名单推片到手机相册并刷新媒体库 + 可选唤起抖音/小红书']
+      ]
+    },
+    {
+      title: '已挂载外部 MCP / CLI 工具链',
+      rows: [
+        ['MCP (43 工具)','chanjing','已接通','蝉镜数字人定制形象/音色/视频合成与蝉豆余额消耗查询（get_user_duration / consume_detail）'],
+        ['MCP (12 工具)','everyinfra','已接通','万有引擎社媒实时采集（抖音/小红书搜索与主页抓取）与余额/流水查询'],
+        ['CLI (v1.0.100)','lark-cli --as user','已接通','飞书 43 项 User Scopes（Bitable 6 表、Sheet 17 表、IM 群聊消息）'],
+        ['CLI + Plugin','gdrive / ego-browser / opentoken','已接通','Google Drive 20 TB 上传检索、Ego Lite 网页自动化（Flow/飞书）、本机 Token 统计']
+      ]
+    }
   ];
-  get('apis').innerHTML='<div class="panel"><h2>工作台接口</h2><table class="api-table"><thead><tr><th>方法</th><th>路径</th><th>用途</th></tr></thead><tbody>'+
-    endpoints.map(([method,path,purpose])=>'<tr><td>'+method+'</td><td><code>'+path+'</code></td><td>'+purpose+'</td></tr>').join('')+'</tbody></table></div>';
+  get('apis').innerHTML=endpointGroups.map(g=>'<div class="panel"><h2>'+esc(g.title)+'</h2><div class="quota-scroll"><table class="api-table"><thead><tr><th>方法 / 形态</th><th>路径 / 工具名</th><th>状态</th><th>用途</th></tr></thead><tbody>'+
+    g.rows.map(([method,path,status,purpose])=>'<tr><td>'+esc(method)+'</td><td><code>'+esc(path)+'</code></td><td>'+esc(status)+'</td><td>'+esc(purpose)+'</td></tr>').join('')+'</tbody></table></div></div>').join('');
   const skills = get('skills');
   const skillTypes = ['文案', '视频', '图片', '调研与运营', '通用工具'];
   const skillsByType = new Map(skillTypes.map(type => [type, []]));

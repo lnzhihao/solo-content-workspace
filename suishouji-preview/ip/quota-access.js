@@ -1,11 +1,19 @@
 /* Provider examples contain environment references only. Workspace exports never receive credentials. */
 function setupQuotaAccess(ledger) {
   const guides = new Map([
-    ['TikHub', { env: 'TIKHUB_API_KEY', title: '查询账户信息', url: 'https://api.tikhub.io/api/v1/tikhub/user/get_user_info', docs: 'https://docs.tikhub.io/' }],
-    ['万有引擎', { env: 'EVERYINFRA_API_KEY', title: '读取抖音用户的一页作品', url: 'https://api.everyinfra.com/api/v1/social', docs: 'https://everyinfra.com/douyin-api', note: '将 YOUR_SEC_UID 换为目标账号的 secUid。执行一次会按服务商规则计费。', body: {platform:'douyin',action:'user_posts',params:{user_id:'YOUR_SEC_UID'}} }],
+    ['蝉镜数字人', { env: 'CHANJING_ACCESS_TOKEN', title: '查询蝉豆余额与数字人合成', url: 'https://open-api.chanjing.cc/open/v1/user_duration', docs: 'https://open-api.chanjing.cc/', note: '推荐通过已挂载的 MCP Server（chanjing: get_user_duration / create_video / consume_detail）直接调用，无需手传密钥。' }],
+    ['万有引擎', { env: 'EVERYINFRA_API_KEY', title: '读取抖音用户的一页作品', url: 'https://api.everyinfra.com/api/v1/social', docs: 'https://everyinfra.com/douyin-api', note: '已挂载 everyinfra MCP（12 工具），支持先调 everyinfra_get_account 查余额再调 everyinfra_call_api；将 YOUR_SEC_UID 换为目标账号 secUid。', body: {platform:'douyin',action:'user_posts',params:{user_id:'YOUR_SEC_UID'}} }],
+    ['AI 订阅与本机 Token', { env: 'OPENTOKEN_CACHE', title: '导出 Antigravity / Codex 本机 Token 消耗', cli: 'node /Users/linzhihao/Desktop/codex/solo-content-workspace/scripts/export-opentoken-usage.mjs', docs: 'https://one.google.com/settings', note: '读取 ~/.opentoken/cache 统计近 7 天 / 30 天用量，不消耗云端接口费用。' }],
+    ['Google Gemini API', { env: 'GEMINI_API_KEY', title: '调用 Gemini 2.5 Pro / Flash Image 生成脚本或关键帧', url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', docs: 'https://ai.google.dev/gemini-api/docs', note: '使用 x-goog-api-key 请求头传递 GEMINI_API_KEY，用于 1:1 逐镜脚本与关键帧生成预检。', body: {contents:[{parts:[{text:'请返回一句测试确认'}]}]} }],
+    ['Google Flow / Veo 3.1', { env: 'GOOGLE_AI_ULTRA', title: '通过 Ego Lite 打开 Flow 图生视频', cli: 'ego-browser open "https://labs.google/fx/tools/flow"', docs: 'https://labs.google/fx/tools/flow', note: '使用 Google AI Ultra 订阅额度（Veo 3.1 Fast · Frames to Video · 9:16 竖屏），通过 Ego Lite Profile 4（西沙）执行。' }],
+    ['MiniMax 开放平台', { env: 'MINIMAX_API_KEY', title: '使用克隆音色 xisha_ip_20261208 合成配音', url: 'https://api.minimaxi.com/v1/t2a_v2', docs: 'https://platform.minimaxi.com/docs/api-reference/speech-t2a-http', note: '默认使用 speech-2.8-turbo 最低配清晰档位，文本中 hiCreator 写为「Hi Creator」。', body: {model:'speech-2.8-turbo',text:'Hi Creator 让海外达人建联效率翻倍。',voice_setting:{voice_id:'xisha_ip_20261208',speed:1.0}} }],
+    ['Google Drive API', { env: 'GDRIVE_OAUTH', title: '上传成片至 suishouji-内容预览（20 TB）', cli: 'node /Users/linzhihao/Desktop/codex/solo-content-workspace/scripts/upload-preview-gdrive.mjs', docs: 'https://drive.google.com/drive/folders/1ltcdd4og1PctipggHrzv5RxlTThfjbzi', note: '复用 Google AI Ultra 20 TB 存储，不占用 Cloudflare D1；内置 403 限流退避重试。' }],
+    ['飞书 OpenAPI', { env: 'LARK_CLI_USER', title: '使用 lark-cli --as user 同步 Bitable / 留存表', cli: 'lark-cli auth status && lark-cli base +record-list --as user --app-token GWj3bk1hfa5gRTslHjecCTEwnpc', docs: 'https://open.feishu.cn/document/home/index', note: '应用 cli_aa30bdbd2fb81d05（水军工作）43 项 User Scopes 全部授权通过；成片仅在内容预览定版后再同步飞书。' }],
+    ['Cloudflare Workers + D1', { env: 'CLOUDFLARE_API_TOKEN', title: '构建并验证线上 Worker 与 D1 索引', cli: 'node scripts/sync-workspace-catalog.mjs --build && node --test tests/*.test.mjs', docs: 'https://developers.cloudflare.com/workers/', note: 'Worker: solo-content-workspace · D1: solo-content-workspace-data（媒体二进制全迁 Drive，D1 媒体 0 B）。' }],
+    ['LibTV', { env: 'LIBTV_PLUGIN', title: 'LibTV 低成本 480p 视频生成（先报积分再确认）', cli: '先查报价并向用户确认「模型 + 方式 + 时长 + 条数 + 预计总积分」', docs: 'https://libtv.ai/', note: '硬闸门：分辨率全选 480p，首选首个 6 折模型，试片用 star-video2.5-draft。' }],
+    ['TikHub', { env: 'TIKHUB_API_KEY', title: '查询账户信息（备用采集）', url: 'https://api.tikhub.io/api/v1/tikhub/user/get_user_info', docs: 'https://docs.tikhub.io/' }],
     ['DeepSeek', { env: 'DEEPSEEK_API_KEY', title: '查询账户余额', url: 'https://api.deepseek.com/user/balance', docs: 'https://api-docs.deepseek.com/api/get-user-balance' }],
-    ['通义千问（百炼）', { env: 'DASHSCOPE_API_KEY', title: '生成一句回复', url: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', docs: 'https://help.aliyun.com/zh/model-studio/openai-compatible', note: '示例使用北京地域。运行时按模型用量计费。', body: {model:'qwen-plus',messages:[{role:'user',content:'请只回复「你好」。'}]} }],
-    ['MiniMax', { env: 'MINIMAX_API_KEY', title: '生成一句回复', url: 'https://api.minimax.cn/v1/chat/completions', docs: 'https://platform.minimax.cn/docs/api-reference/text-openai-api', note: '示例使用中国区开放平台。运行时按模型用量计费。', body: {model:'MiniMax-M3.1-Flash',messages:[{role:'user',content:'请只回复「你好」。'}]} }]
+    ['通义千问（百炼）', { env: 'DASHSCOPE_API_KEY', title: '生成一句回复（备用文本/粤语语音）', url: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', docs: 'https://help.aliyun.com/zh/model-studio/openai-compatible', note: '示例使用北京地域。运行时按模型用量计费。', body: {model:'qwen-plus',messages:[{role:'user',content:'请只回复「你好」。'}]} }]
   ]);
   const dialog = document.createElement('dialog');
   dialog.className = 'quota-access';
@@ -58,11 +66,15 @@ function setupQuotaAccess(ledger) {
     provider = name; guide = guides.get(name); preparingSave = false;
     key.value = sessionKeys.get(name) || ''; pass.value = ''; message.textContent = '';
     locked = Boolean(saved() && !key.value);
-    const lines = ["curl --fail-with-body -sS '" + guide.url + "'", '  -H "Authorization: Bearer ${' + guide.env + ':?请先设置环境变量}"'];
-    if (guide.body) lines.push("  -H 'Content-Type: application/json'", "  --data '" + JSON.stringify(guide.body) + "'");
-    command = lines.join(' ' + String.fromCharCode(92,10));
+    if (guide.cli) {
+      command = guide.cli;
+    } else {
+      const lines = ["curl --fail-with-body -sS '" + guide.url + "'", '  -H "Authorization: Bearer ${' + guide.env + ':?请先设置环境变量}"'];
+      if (guide.body) lines.push("  -H 'Content-Type: application/json'", "  --data '" + JSON.stringify(guide.body) + "'");
+      command = lines.join(' ' + String.fromCharCode(92,10));
+    }
     el('#access-title').textContent = name + ' · 密钥与调用';
-    el('[data-intro]').textContent = guide.title + '。先在终端设置环境变量 ' + guide.env + '。' + (guide.note || '');
+    el('[data-intro]').textContent = guide.title + '。' + (guide.cli ? '' : '先在终端设置环境变量 ' + guide.env + '。') + (guide.note || '');
     el('[data-setup]').textContent = "read -rs '" + guide.env + "?粘贴 API 密钥并按回车：'\nexport " + guide.env + "\nprintf '\\n'";
     dialog.querySelector('details').open = false;
     el('code').textContent = command; el('a').href = guide.docs;

@@ -27,7 +27,7 @@
       ['processing-backlog', '待加工库'],
       ['processing-center', '加工中心'],
       ['video-preview', '内容预览'],
-      ['materials', '素材数据'],
+      ['materials', '手机操控'],
       ['products', '我的产品']
     ])}
     ${group('skills', '技能中心', [
@@ -40,7 +40,7 @@
       ['profile', '我的画像'],
       ['handoffs', '对话记录']
     ])}
-    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.08.9</small></div>`;
+    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.08.10</small></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
@@ -401,7 +401,7 @@
         <span class="pa-portal-cta">进入林志豪作品集 →</span>
       </button>
     </div>
-    <div class="pa-portal-foot">v2026.12.08.9 · 直达作品集链接：suishouji.wang/portfolio</div>
+    <div class="pa-portal-foot">v2026.12.08.10 · 直达作品集链接：suishouji.wang/portfolio</div>
   </div>`;
   const initialHash = location.hash;
   portal.hidden = initialHash !== '#portal';

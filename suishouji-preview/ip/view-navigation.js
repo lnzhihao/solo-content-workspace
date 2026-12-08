@@ -1,5 +1,5 @@
 (() => {
-  const tabs = {data:'data-data-tab', 'processing-center':'data-pc-tab', generate:'data-generate-tab', distribution:'data-distribution-tab',
+  const tabs = {data:'data-data-tab', 'processing-center':'data-pc-tab', materials:'data-phone-tab', generate:'data-generate-tab', distribution:'data-distribution-tab',
     projects:'data-projects-tab', handoffs:'data-handoffs-tab', skills:'data-skill-pane', notes:'data-note-kind',
     portfolio:'data-portfolio-tab'};
   const nav = [...document.querySelectorAll('aside .nav[data-view]')];
@@ -56,6 +56,9 @@
     }
   }
   function open(view,tab,restoreScroll = false) {
+    if (view === 'phone-control') {
+      view = 'materials';
+    }
     if (view === 'agents') {
       view = 'skills';
       tab = tab?.startsWith('item-') ? 'workflow-'+tab.slice(5) : 'workflows';

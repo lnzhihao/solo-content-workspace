@@ -15,7 +15,7 @@ async function flushWorkspace(){if(saving||!serverEnabled)return;saving=true;whi
 const esc = value => String(value ?? '').replace(/[&<>"']/g, x => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const id = () => crypto.randomUUID();
 function toast(message) { const el = $('#toast'); el.textContent = message; el.style.display = 'block'; clearTimeout(toast.timer); toast.timer = setTimeout(() => el.style.display = 'none', 2500); }
-const titles = {studio:['剪辑｜分步合成工作台',''],topics:['选题排期与飞书联动','按 50%干货 / 30%热点 / 20%IP 管理日更 2 条排期，直连飞书多维表格中台。'],'processing-backlog':['待加工库',''],'processing-center':['加工中心',''],'video-preview':['内容预览','成片在线预览、审片标态与点对点改片（Google Drive 20 TB · 先看板审片定版再同步飞书）。'],workbench:['内容工作台',''],overview:['账号与 AI 算力','管理 AI 会员额度、算力分流与运营汇总。'],materials:['素材数据',''],products:['我的产品',''],apis:['API 接口',''],updates:['系统日志','查看各版本的功能变化。'],skills:['技能与工作流','从生财方法找到可以执行的任务。'],profile:['我的画像','把已确认的目标和偏好带入下一次任务。'],preview:['批量预览','审阅小红书笔记，核对出处，复制成稿。'],distribution:['平台分发','抖音 / 小红书 / 视频号一鱼三吃包装、账号授权与发布复盘。'],data:['爆款素材榜',''],generate:['创作｜编导分镜脚本','4 段公式分镜、8-14字口播短句与 Hi Creator 音轨核验。'],notes:['随手记录','收集灵感、工作与生活中的每一条记录。'],projects:['代码仓库','维护项目地址、架构与部署资料。'],handoffs:['对话记录','保存版本背景、验证与待办，支持结构化导出。'],portfolio:['林志豪 · 履历与作品集','个人自我介绍、核心履历与代表作品集展示。']};
+const titles = {studio:['剪辑｜分步合成工作台',''],topics:['选题排期与飞书联动','按 50%干货 / 30%热点 / 20%IP 管理日更 2 条排期，直连飞书多维表格中台。'],'processing-backlog':['待加工库',''],'processing-center':['加工中心',''],'video-preview':['内容预览','成片在线预览、审片标态与点对点改片（Google Drive 20 TB · 先看板审片定版再同步飞书）。'],workbench:['内容工作台',''],overview:['账号与 AI 算力','管理 AI 会员额度、算力分流与运营汇总。'],materials:['手机操控','多台手机设备池、桌面同屏投屏（scrcpy）与成片一键推送分发。'],products:['我的产品',''],apis:['API 接口',''],updates:['系统日志','查看各版本的功能变化。'],skills:['技能与工作流','从生财方法找到可以执行的任务。'],profile:['我的画像','把已确认的目标和偏好带入下一次任务。'],preview:['批量预览','审阅小红书笔记，核对出处，复制成稿。'],distribution:['平台分发','抖音 / 小红书 / 视频号一鱼三吃包装、账号授权与发布复盘。'],data:['爆款素材榜',''],generate:['创作｜编导分镜脚本','4 段公式分镜、8-14字口播短句与 Hi Creator 音轨核验。'],notes:['随手记录','收集灵感、工作与生活中的每一条记录。'],projects:['代码仓库','维护项目地址、架构与部署资料。'],handoffs:['对话记录','保存版本背景、验证与待办，支持结构化导出。'],portfolio:['林志豪 · 履历与作品集','个人自我介绍、核心履历与代表作品集展示。']};
 document.querySelectorAll('.nav').forEach(btn => btn.addEventListener('click', () => { document.querySelectorAll('.nav').forEach(n => n.classList.toggle('active', n === btn)); document.querySelectorAll('.view').forEach(v => v.hidden = v.id !== btn.dataset.view); document.querySelectorAll('.pa-rail-drawer').forEach(d => { d.open = false; }); [$('#page-title').textContent,$('#page-subtitle').textContent] = titles[btn.dataset.view]; render(); window.scrollTo({top:0,behavior:'instant'}); }));
 document.addEventListener('pointerdown', e => { if (!e.target.closest('.pa-rail-drawer')) document.querySelectorAll('.pa-rail-drawer').forEach(d => { d.open = false; }); });
 function render() {
@@ -38,7 +38,7 @@ document.addEventListener('click',e=>{const draftId=e.target.dataset.deleteDraft
 render();
 const params = new URLSearchParams(location.search);
 if (params.get('embed') === '1') document.querySelector('aside').style.display = 'none';
-const targetView = params.get('view')==='data' && params.get('dataTab')==='scys' ? 'skills' : params.get('view') === 'agents' ? 'skills' : params.get('view');
+const targetView = params.get('view')==='data' && params.get('dataTab')==='scys' ? 'skills' : params.get('view') === 'agents' ? 'skills' : params.get('view') === 'phone-control' ? 'materials' : params.get('view');
 if (Object.hasOwn(titles,targetView)) document.querySelector(`.nav[data-view="${targetView}"]`).click();
 
 state.resources = Array.isArray(state.resources) ? state.resources : [];
@@ -51,7 +51,7 @@ resourceDialog.innerHTML = `<form id="resource-form"><div class="dialog-head"><h
 document.body.append(resourceDialog);
 function renderResources(){
  const list=$('#resource-list');
- const hiddenTypes = new Set(['对标账号','API 核账','分步合成项目','内容选题排期','AI会员','AI 会员','作品集项目','工作台配置标记','作品集配置标记']);
+ const hiddenTypes = new Set(['对标账号','API 核账','分步合成项目','内容选题排期','AI会员','AI 会员','作品集项目','工作台配置标记','作品集配置标记','手机设备','手机发布任务']);
  const resources=state.resources.filter(r=>!hiddenTypes.has(r.type));
  list.innerHTML=resources.length?resources.map(r=>{let warning='';if(r.date){const days=Math.ceil((new Date(r.date+'T00:00:00')-new Date(new Date().toDateString()))/86400000);warning=days<0?`已过期 ${Math.abs(days)} 天`:days<=30?`${days} 天后到期`:'';}return `<div class="row"><div><div class="row-title">${esc(r.name)} <span class="muted">· ${esc(r.type)}</span></div><small>${esc([r.purpose,r.cycle!=='未设置'?r.cycle:'',r.cost,r.date?'到期 '+r.date:''].filter(Boolean).join(' · ') || '暂无补充信息')}</small></div><div class="row-actions"><span class="badge">${esc(warning || r.status)}</span><button class="secondary" data-edit-resource="${esc(r.id)}">编辑</button><button class="secondary" data-delete-resource="${esc(r.id)}">删除</button></div></div>`;}).join(''):'<div class="empty">暂无资源记录 <small>添加需要跟踪的平台、Token、接口或续费服务</small></div>';
 }

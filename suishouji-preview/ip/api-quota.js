@@ -1,10 +1,18 @@
 (() => {
   const providers = {
-    'TikHub': { url: 'https://xhs-board.jennie.im/', title: '数据看板' },
+    '蝉镜数字人': { url: 'https://open-api.chanjing.cc/', title: '蝉镜开放平台' },
     '万有引擎': { url: 'https://everyinfra.com/app#usage', title: '万有引擎用量' },
-    DeepSeek: { url: 'https://platform.deepseek.com/usage', title: 'DeepSeek 开放平台' },
-    '通义千问（百炼）': { url: 'https://bailian.console.aliyun.com/', title: '百炼控制台' },
-    MiniMax: { url: 'https://platform.minimaxi.com/', title: 'MiniMax 开放平台' }
+    'AI 订阅与本机 Token': { url: 'https://one.google.com/settings', title: 'Ultra / Codex / Grok' },
+    'Google Gemini API': { url: 'https://aistudio.google.com/', title: 'Google AI Studio' },
+    'Google Flow / Veo 3.1': { url: 'https://labs.google/fx/tools/flow', title: 'Google Flow 工作台' },
+    'MiniMax 开放平台': { url: 'https://platform.minimaxi.com/', title: 'MiniMax 开放平台' },
+    'Google Drive API': { url: 'https://drive.google.com/drive/folders/1ltcdd4og1PctipggHrzv5RxlTThfjbzi', title: 'Drive 内容预览目录' },
+    '飞书 OpenAPI': { url: 'https://open.feishu.cn/app/cli_aa30bdbd2fb81d05/baseinfo', title: '飞书应用控制台' },
+    'Cloudflare Workers + D1': { url: 'https://dash.cloudflare.com/', title: 'Cloudflare 控制台' },
+    'LibTV': { url: 'https://libtv.ai/', title: 'LibTV 控制台' },
+    'TikHub': { url: 'https://xhs-board.jennie.im/', title: '数据看板' },
+    'DeepSeek': { url: 'https://platform.deepseek.com/usage', title: 'DeepSeek 开放平台' },
+    '通义千问（百炼）': { url: 'https://bailian.console.aliyun.com/', title: '百炼控制台' }
   };
   const recordType = 'API 核账';
   const root = document.querySelector('#apis');
@@ -38,21 +46,26 @@
   }
   function content(row) {
     const currency = currencyOf(row);
-    const amount = value => money(value,currency);
+    const unit = row.unitLabel || currency;
+    const amount = value => (value !== null && row.unitLabel && row.unitLabel !== currency) ? count(value) + ' ' + row.unitLabel : money(value,currency);
     const returned = row.endpoints.some(x=>x.items !== null);
-    const table = row.endpoints.length ? '<div class="quota-scroll"><table class="api-table"><caption>按接口统计</caption><thead><tr><th>接口</th><th>计费调用</th>'+(returned?'<th>返回条数</th>':'')+'<th>消耗（'+currency+'）</th></tr></thead><tbody>'+
+    const table = row.endpoints.length ? '<div class="quota-scroll"><table class="api-table"><caption>按接口统计</caption><thead><tr><th>接口</th><th>计费调用</th>'+(returned?'<th>返回条数</th>':'')+'<th>消耗（'+esc(unit)+'）</th></tr></thead><tbody>'+
       row.endpoints.map(x=>'<tr><td><code>'+esc(x.name)+'</code></td><td>'+count(x.calls)+'</td>'+(returned?'<td>'+count(x.items)+'</td>':'')+'<td>'+amount(x.cost)+'</td></tr>').join('')+'</tbody></table></div>' : '';
     const models = row.models || [];
     const columns = [['calls','调用次数'],['input','输入 Token'],['cacheHit','缓存命中'],['cacheMiss','缓存未命中'],['output','输出 Token']];
     const visible = columns.filter(([key]) => models.some(model => model[key] != null));
     const modelTable = models.length ? '<div class="quota-scroll"><table class="api-table"><caption>按模型统计</caption><thead><tr><th>模型</th>'+
-      visible.map(([,label])=>'<th>'+label+'</th>').join('')+'<th>费用（'+currency+'）</th></tr></thead><tbody>'+
+      visible.map(([,label])=>'<th>'+label+'</th>').join('')+'<th>费用（'+esc(unit)+'）</th></tr></thead><tbody>'+
       models.map(m=>'<tr><td>'+esc(m.name)+'</td>'+visible.map(([key])=>'<td>'+count(m[key] ?? null)+'</td>').join('')+'<td>'+amount(m.cost)+'</td></tr>').join('')+'</tbody></table></div>' : '';
-    return '<p class="quota-scope">'+esc(row.period)+' · 核账于 '+esc(stamp(row.asOf))+'（北京时间）</p><dl class="quota-kpis">'+field('账户余额（'+currency+'）',amount(row.balance))+field('期间消耗（'+currency+'）',amount(row.spent))+field('计费调用',count(row.calls))+'</dl>'+table+modelTable+
+    const balText = row.balanceDisplay || amount(row.balance);
+    const spentText = row.spentDisplay || amount(row.spent);
+    return '<p class="quota-scope">'+esc(row.period)+' · 核账于 '+esc(stamp(row.asOf))+'（北京时间）</p><dl class="quota-kpis">'+field('账户余额 / 状态（'+unit+'）',balText)+field('期间消耗（'+unit+'）',spentText)+field('计费调用',count(row.calls))+'</dl>'+table+modelTable+
       '<dl class="quota-extra">'+row.details.map(x=>field(x.label,x.value)).join('')+'</dl><p class="quota-scope">来源 · '+esc(row.source)+'</p>';
   }
   function render() {
-    const reports = state.resources.filter(r=>r.type===recordType && valid(r.report)).map(r=>r.report)
+    const userReports = state.resources.filter(r=>r.type===recordType && valid(r.report)).map(r=>r.report);
+    const baselineReports = (globalThis.SyncedCatalog?.apiBaselineReports || []).filter(valid);
+    const reports = [...userReports, ...baselineReports]
       .sort((a,b)=>Date.parse(b.asOf)-Date.parse(a.asOf));
     const names = new Set([...Object.keys(providers),...reports.map(r=>r.provider)]);
     const summaries = [], models = [];
@@ -61,13 +74,20 @@
     for (const name of names) {
       const rows = reports.filter(r=>r.provider===name);
       const buckets = new Set(rows.map(currencyOf));
-      if (!rows.length) summaries.push('<tr><th scope="row">'+esc(name)+accessLink(name)+'</th><td>待核账</td><td>待核账</td><td>—</td><td>—</td></tr>');
+      if (!rows.length) summaries.push('<tr><th scope="row">'+esc(name)+accessLink(name)+'</th><td>—</td><td>待核账</td><td>待核账</td><td>—</td><td>—</td></tr>');
       for (const currency of buckets) {
         const group = rows.filter(r=>currencyOf(r)===currency);
-        const balance = group.find(r=>r.balance!==null);
-        const expense = group.find(r=>r.spent!==null);
-        const dated = (r,value) => r ? '<strong>'+money(value,currency)+'</strong><small>'+esc(stamp(r.asOf))+'</small>' : '待核账';
-        summaries.push('<tr><th scope="row">'+esc(name)+accessLink(name)+'</th><td>'+dated(balance,balance?.balance)+'</td><td>'+dated(expense,expense?.spent)+'</td><td>'+currency+'</td><td>'+esc(expense?.period ?? '—')+'</td></tr>');
+        const latest = group[0];
+        const balance = group.find(r=>r.balance!==null || r.balanceDisplay);
+        const expense = group.find(r=>r.spent!==null || r.spentDisplay);
+        const dated = (r,value,display) => {
+          if (!r) return '待核账';
+          const text = display || money(value, currency);
+          return '<strong>'+esc(text)+'</strong><small>'+esc(stamp(r.asOf))+'</small>';
+        };
+        const unitCol = latest?.unitLabel || currency;
+        const accessCol = latest?.accessKind || 'API';
+        summaries.push('<tr><th scope="row">'+esc(name)+accessLink(name)+'</th><td>'+esc(accessCol)+'</td><td>'+dated(balance,balance?.balance,balance?.balanceDisplay)+'</td><td>'+dated(expense,expense?.spent,expense?.spentDisplay)+'</td><td>'+esc(unitCol)+'</td><td>'+esc(expense?.period ?? latest?.period ?? '—')+'</td></tr>');
         const latestModels = new Map();
         for (const snapshot of group) {
           for (const m of snapshot.models || []) {
@@ -75,7 +95,8 @@
           }
         }
         for (const {m,snapshot} of latestModels.values()) {
-          models.push('<tr><th scope="row">'+esc(m.name)+'</th><td>'+esc(name)+'</td><td>'+money(m.cost,currency)+' '+currency+'</td><td>'+count(m.calls??null)+'</td><td>'+count(m.input)+'</td><td>'+count(m.output)+'</td><td>'+esc(snapshot.period)+'<small>'+esc(stamp(snapshot.asOf))+'</small></td></tr>');
+          const costText = m.cost === null ? '—' : (snapshot.unitLabel && snapshot.unitLabel !== currency ? count(m.cost)+' '+snapshot.unitLabel : money(m.cost,currency)+' '+currency);
+          models.push('<tr><th scope="row">'+esc(m.name)+'</th><td>'+esc(name)+'</td><td>'+esc(costText)+'</td><td>'+count(m.calls??null)+'</td><td>'+count(m.input)+'</td><td>'+count(m.output)+'</td><td>'+esc(snapshot.period)+'<small>'+esc(stamp(snapshot.asOf))+'</small></td></tr>');
         }
       }
       const source = Object.hasOwn(providers,name) ? providers[name] : null;
@@ -86,7 +107,7 @@
       if (rows.length > 1) {
         const select = document.createElement('select');
         select.setAttribute('aria-label',name+' 核账历史');
-        rows.forEach((r,i)=>select.add(new Option(stamp(r.asOf)+' · '+currencyOf(r)+' · '+r.period,i)));
+        rows.forEach((r,i)=>select.add(new Option(stamp(r.asOf)+' · '+(r.unitLabel||currencyOf(r))+' · '+r.period,i)));
         select.onchange = () => { body.innerHTML = content(rows[select.selectedIndex]); };
         section.append(select);
       }
@@ -95,7 +116,7 @@
       list.append(section);
     }
     const table = (headers,rows) => '<div class="quota-scroll"><table class="api-table"><thead><tr>'+headers.map(h=>'<th scope="col">'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table></div>';
-    document.querySelector('#quota-summary').innerHTML=table(['服务商','剩余金额','期间消耗','币种','消耗统计范围'],summaries);
+    document.querySelector('#quota-summary').innerHTML=table(['服务商','接入形态','剩余额度 / 状态','期间消耗','单位 / 币种','消耗统计范围'],summaries);
     document.querySelector('#quota-models').innerHTML=models.length ? '<h3>模型消耗对比</h3>'+table(['模型','服务商','消耗','调用次数','输入 Token','输出 Token','统计范围'],models) : '';
     const options = document.querySelector('#quota-names');
     if (options) options.replaceChildren(...Array.from(names,name=>new Option(name,name)));

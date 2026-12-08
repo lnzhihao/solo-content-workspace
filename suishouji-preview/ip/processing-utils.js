@@ -156,8 +156,13 @@
     let apiShort = meta.apiShort;
     let billingTag = meta.billingTag;
 
-    if (key === 'video') {
-      const spec = extractClipModelSpec(project);
+    if (key === 'image') {
+      const am = String(project?.activeModel || '').trim();
+      if (/nano banana/i.test(am)) {
+        model = 'Nano Banana 2.1';
+      }
+    } else if (key === 'video') {
+      const spec = extractClipModelSpec(project) || String(project?.activeModel || '').trim();
       if (/蝉镜/.test(spec)) {
         model = '蝉镜数字人';
         api = 'POST api.chanjing.cc/open/v1/create_video';
@@ -370,6 +375,38 @@
     ].filter(Boolean).join('\n');
   }
 
+  function summarizeUsageTotals(projects = []) {
+    const totals = {
+      trackedProjects: 0,
+      tokensIn: 0,
+      tokensOut: 0,
+      totalTokens: 0,
+      apiCalls: 0,
+      flowCredits: 0,
+      minimaxChars: 0,
+      chanjingBeans: 0,
+      costUsd: 0,
+      costCny: 0,
+      ultraIncludedCount: 0
+    };
+    for (const p of projects) {
+      const m = p?.usageMetrics;
+      if (!m || typeof m !== 'object') continue;
+      totals.trackedProjects += 1;
+      totals.tokensIn += Number(m.tokensIn) || 0;
+      totals.tokensOut += Number(m.tokensOut) || 0;
+      totals.totalTokens += Number(m.totalTokens) || ((Number(m.tokensIn) || 0) + (Number(m.tokensOut) || 0));
+      totals.apiCalls += Number(m.apiCalls) || 0;
+      totals.flowCredits += Number(m.flowCredits) || 0;
+      totals.minimaxChars += Number(m.minimaxChars) || 0;
+      totals.chanjingBeans += Number(m.chanjingBeans) || 0;
+      totals.costUsd += Number(m.costUsd) || 0;
+      totals.costCny += Number(m.costCny) || 0;
+      if (m.googleUltraIncluded) totals.ultraIncludedCount += 1;
+    }
+    return totals;
+  }
+
   globalThis.ProcessingUtils = {
     STEPS,
     QUEUE_STATUS_LABELS,
@@ -382,6 +419,7 @@
     nextStepOf,
     resolveStepResource,
     summarizeActiveConsumption,
+    summarizeUsageTotals,
     partitionProjects,
     sortQueue,
     summarizePipeline,

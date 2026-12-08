@@ -286,6 +286,7 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(shell.includes("'processing-backlog', '待加工库'"));
   assert.ok(shell.includes("'processing-center', '加工中心'"));
   assert.ok(shell.includes("'video-preview', '内容预览'"));
+  assert.ok(shell.includes("'materials', '手机操控'"));
   assert.ok(shell.includes('pa-nav-section'));
-  assert.ok(shell.includes('v2026.12.08.9'));
+  assert.ok(shell.includes('v2026.12.08.10'));
 });

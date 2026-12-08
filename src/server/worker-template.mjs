@@ -798,6 +798,35 @@ function canvasSanitizeHttpUrl(raw) {
   return /^https?:\/\//i.test(s) ? s : '';
 }
 
+function canvasSanitizeCoverUrl(raw) {
+  const s = typeof raw === 'string' ? raw.trim().slice(0, 1000) : '';
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^\/ip\/[A-Za-z0-9_./%-]+$/.test(s)) return s;
+  return '';
+}
+
+function canvasNonNegNum(val, fallback = 0) {
+  const n = Number(val);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+function canvasSanitizeUsage(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {};
+  if (raw.tokensIn !== undefined && raw.tokensIn !== null) out.tokensIn = Math.round(canvasNonNegNum(raw.tokensIn, 0));
+  if (raw.tokensOut !== undefined && raw.tokensOut !== null) out.tokensOut = Math.round(canvasNonNegNum(raw.tokensOut, 0));
+  if (raw.totalTokens !== undefined && raw.totalTokens !== null) out.totalTokens = Math.round(canvasNonNegNum(raw.totalTokens, 0));
+  if (raw.apiCalls !== undefined && raw.apiCalls !== null) out.apiCalls = Math.round(canvasNonNegNum(raw.apiCalls, 0));
+  if (raw.flowCredits !== undefined && raw.flowCredits !== null) out.flowCredits = canvasNonNegNum(raw.flowCredits, 0);
+  if (raw.minimaxChars !== undefined && raw.minimaxChars !== null) out.minimaxChars = Math.round(canvasNonNegNum(raw.minimaxChars, 0));
+  if (raw.chanjingBeans !== undefined && raw.chanjingBeans !== null) out.chanjingBeans = canvasNonNegNum(raw.chanjingBeans, 0);
+  if (raw.costUsd !== undefined && raw.costUsd !== null) out.costUsd = canvasNonNegNum(raw.costUsd, 0);
+  if (raw.costCny !== undefined && raw.costCny !== null) out.costCny = canvasNonNegNum(raw.costCny, 0);
+  if (raw.googleUltraIncluded !== undefined) out.googleUltraIncluded = Boolean(raw.googleUltraIncluded);
+  return Object.keys(out).length ? out : null;
+}
+
 async function canvasSchema(db) {
   if (canvasReadyDatabases.has(db)) return;
   await db.batch([
@@ -835,8 +864,11 @@ function canvasFormatProject(row) {
     activeModel: typeof parsed.activeModel === 'string' ? parsed.activeModel.slice(0, 100) : '',
     activeApi: typeof parsed.activeApi === 'string' ? parsed.activeApi.slice(0, 160) : '',
     sourceUrl: canvasSanitizeHttpUrl(parsed.sourceUrl),
+    sourceCoverUrl: canvasSanitizeCoverUrl(parsed.sourceCoverUrl || parsed.coverUrl),
+    sourceLikes: Number.isSafeInteger(parsed.sourceLikes) && parsed.sourceLikes >= 0 ? parsed.sourceLikes : null,
     sourcePlatform: typeof parsed.sourcePlatform === 'string' ? parsed.sourcePlatform.slice(0, 40) : '',
     sourceAuthor: typeof parsed.sourceAuthor === 'string' ? parsed.sourceAuthor.slice(0, 100) : '',
+    usageMetrics: canvasSanitizeUsage(parsed.usageMetrics),
     startedAt: typeof parsed.startedAt === 'string' ? parsed.startedAt.slice(0, 40) : '',
     completedAt: typeof parsed.completedAt === 'string' ? parsed.completedAt.slice(0, 40) : '',
     gates: {
@@ -928,8 +960,11 @@ async function handleCanvas(request, env, url) {
       activeModel: typeof body.activeModel === 'string' ? body.activeModel.slice(0, 100) : '',
       activeApi: typeof body.activeApi === 'string' ? body.activeApi.slice(0, 160) : '',
       sourceUrl: canvasSanitizeHttpUrl(body.sourceUrl),
+      sourceCoverUrl: canvasSanitizeCoverUrl(body.sourceCoverUrl || body.coverUrl),
+      sourceLikes: Number.isSafeInteger(body.sourceLikes) && body.sourceLikes >= 0 ? body.sourceLikes : null,
       sourcePlatform: typeof body.sourcePlatform === 'string' ? body.sourcePlatform.slice(0, 40) : '',
       sourceAuthor: typeof body.sourceAuthor === 'string' ? body.sourceAuthor.slice(0, 100) : '',
+      usageMetrics: canvasSanitizeUsage(body.usageMetrics),
       startedAt: typeof body.startedAt === 'string' ? body.startedAt.slice(0, 40) : '',
       completedAt: typeof body.completedAt === 'string' ? body.completedAt.slice(0, 40) : '',
       aspect: typeof body.aspect === 'string' ? body.aspect.slice(0, 20) : '9:16',
