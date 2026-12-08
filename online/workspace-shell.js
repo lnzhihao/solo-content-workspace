@@ -25,7 +25,7 @@
     <button type="button" data-workspace-view="home" aria-current="page">首页</button>
     ${group('content', '内容工作台', [
       ['data', '抓取看板'], ['topics', '选题排期'], ['studio', '分步合成'],
-      ['generate', '内容生成'], ['distribution', '平台分发'], ['materials', '素材数据'], ['products', '我的产品']
+      ['generate', '内容生成'], ['video-preview', '内容预览'], ['distribution', '平台分发'], ['materials', '素材数据'], ['products', '我的产品']
     ])}
     ${group('skills', '技能中心', [
       ['skills', '技能与工作流'], ['projects', '代码仓库'], ['apis', 'API 接口']
@@ -33,7 +33,7 @@
     ${group('system', '系统记录', [
       ['updates', '系统日志'], ['profile', '我的画像'], ['handoffs', '对话记录']
     ])}
-    </div><div class="pa-nav-footer"><div class="pa-nav-switch"><button type="button" data-workspace-view="portfolio">作品集 ↗</button></div><small class="pa-nav-group">v2026.12.08.1</small><a href="${origin}/connect" target="_blank" rel="noopener">连接 MCP ↗</a></div>`;
+    </div><div class="pa-nav-footer"><div class="pa-nav-switch"><button type="button" data-workspace-view="portfolio">作品集 ↗</button></div><small class="pa-nav-group">v2026.12.08.2</small><a href="${origin}/connect" target="_blank" rel="noopener">连接 MCP ↗</a></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
@@ -394,7 +394,7 @@
         <span class="pa-portal-cta">进入林志豪作品集 →</span>
       </button>
     </div>
-    <div class="pa-portal-foot">v2026.12.08.1 · 直达作品集链接：suishouji.wang/portfolio</div>
+    <div class="pa-portal-foot">v2026.12.08.2 · 直达作品集链接：suishouji.wang/portfolio</div>
   </div>`;
   const initialHash = location.hash;
   portal.hidden = initialHash !== '#portal';

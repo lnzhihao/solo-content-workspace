@@ -48,7 +48,7 @@ function createWorkspaceNavigation({frame, origin, views, display, legacy, displ
     if (typeof history.state?.workspacePrevious === 'string') { history.back(); return; }
     if (!pending) open('updates','',true);
     else if (pending.tab) open(pending.view,'',true);
-    else open(['data','topics','studio','generate','preview','distribution','materials','products'].includes(pending.view) ? 'workbench' : defaultView,'',true);
+    else open(['data','topics','studio','generate','video-preview','preview','distribution','materials','products'].includes(pending.view) ? 'workbench' : defaultView,'',true);
   }
   frame.addEventListener('load',send);
   window.addEventListener('hashchange',restore);

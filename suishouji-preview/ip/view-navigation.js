@@ -23,7 +23,7 @@
     else if (history.state?.workspacePrevious) history.back();
     else {
       const [view,tab] = JSON.parse(previous);
-      open(tab ? view : ['data','topics','studio','generate','preview','distribution','materials','products'].includes(view) ? 'workbench':'overview','');
+      open(tab ? view : ['data','topics','studio','generate','video-preview','preview','distribution','materials','products'].includes(view) ? 'workbench':'overview','');
     }
   };
   function report(restored = false) {

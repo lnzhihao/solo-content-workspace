@@ -1,0 +1,174 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+
+const source = (await readFile(new URL('../src/server/worker-template.mjs', import.meta.url), 'utf8')).replace('__ASSET_MAP__', '{}');
+const worker = (await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)).default;
+
+function createSqliteD1() {
+  const db = new DatabaseSync(':memory:');
+  return {
+    prepare(sql) {
+      let values = [];
+      return {
+        bind(...parameters) { values = parameters; return this; },
+        async first() { return db.prepare(sql).get(...values) || null; },
+        async all() { return { results: db.prepare(sql).all(...values) }; },
+        async run() { return { meta: { changes: db.prepare(sql).run(...values).changes } }; }
+      };
+    },
+    async batch(statements) {
+      db.exec('BEGIN');
+      try {
+        const res = [];
+        for (const s of statements) res.push(await s.run());
+        db.exec('COMMIT');
+        return res;
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+    }
+  };
+}
+
+const WORKSPACE_ID = '12345678-1234-4123-8123-123456789abc';
+const ORIGIN = 'https://preview.example';
+
+test('media chunked upload, byte-range playback, review update, and cascade delete', async () => {
+  const env = { DB: createSqliteD1() };
+
+  // Create deterministic 700 KB payload (spans 3 chunks of 307,200 bytes)
+  const payload = new Uint8Array(700 * 1024);
+  for (let i = 0; i < payload.length; i++) payload[i] = (i * 31 + 7) & 0xff;
+  // Add recognizable MP4 header prefix
+  payload.set([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70], 0);
+
+  const cover = new Uint8Array(4096);
+  cover.fill(0xab);
+
+  // Reject unauthorized writes
+  const unauth = await worker.fetch(new Request(`${ORIGIN}/api/media/upload/init`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({ filename: 'demo.mp4', mimeType: 'video/mp4', sizeBytes: payload.length })
+  }), env);
+  assert.equal(unauth.status, 401);
+
+  const evilOrigin = await worker.fetch(new Request(`${ORIGIN}/api/media/upload/init`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: 'https://evil.example' },
+    body: JSON.stringify({ filename: 'demo.mp4', mimeType: 'video/mp4', sizeBytes: payload.length })
+  }), env);
+  assert.equal(evilOrigin.status, 401);
+
+  async function uploadBuffer(bytes, filename, mimeType, fileId) {
+    const initRes = await worker.fetch(new Request(`${ORIGIN}/api/media/upload/init`, {
+      method: 'POST',
+      headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+      body: JSON.stringify({ fileId, filename, mimeType, sizeBytes: bytes.length })
+    }), env);
+    assert.equal(initRes.status, 200);
+    const init = await initRes.json();
+    assert.equal(init.ok, true);
+    for (let i = 0; i < init.chunkCount; i++) {
+      const slice = bytes.subarray(i * init.chunkSize, Math.min(bytes.length, (i + 1) * init.chunkSize));
+      const chunkRes = await worker.fetch(new Request(`${ORIGIN}/api/media/upload/chunk`, {
+        method: 'POST',
+        headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+        body: JSON.stringify({
+          fileId: init.fileId,
+          chunkIndex: i,
+          dataB64: Buffer.from(slice).toString('base64')
+        })
+      }), env);
+      assert.equal(chunkRes.status, 200);
+    }
+    return init.fileId;
+  }
+
+  const videoFileId = await uploadBuffer(payload, 'demo.mp4', 'video/mp4', 'mf-test-video');
+  const coverFileId = await uploadBuffer(cover, 'cover.webp', 'image/webp', 'mf-test-cover');
+
+  const createRes = await worker.fetch(new Request(`${ORIGIN}/api/media/videos`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({
+      id: 'vid-test-01',
+      title: '测试成片 01',
+      groupName: '独立复刻',
+      status: '待审片',
+      videoFileId,
+      coverFileId,
+      durationText: '0:31',
+      specText: '1080×1920 · 30fps',
+      douyinTitle: '抖音测试标题',
+      xhsTitle: '小红书测试标题'
+    })
+  }), env);
+  assert.equal(createRes.status, 200);
+  const created = await createRes.json();
+  assert.equal(created.video.videoUrl, '/api/media/file/mf-test-video');
+
+  // Public GET /api/media/videos works without x-workspace-id
+  const listRes = await worker.fetch(new Request(`${ORIGIN}/api/media/videos`), env);
+  assert.equal(listRes.status, 200);
+  const list = await listRes.json();
+  assert.equal(list.videos.length, 1);
+  assert.equal(list.totalBytes, payload.length + cover.length);
+
+  // HEAD request
+  const headRes = await worker.fetch(new Request(`${ORIGIN}/api/media/file/mf-test-video`, { method: 'HEAD' }), env);
+  assert.equal(headRes.status, 200);
+  assert.equal(headRes.headers.get('content-length'), String(payload.length));
+  assert.equal(headRes.headers.get('accept-ranges'), 'bytes');
+
+  // Cross-chunk Range request (spanning chunk 0 -> chunk 1 boundary at 307200)
+  const rangeRes = await worker.fetch(new Request(`${ORIGIN}/api/media/file/mf-test-video`, {
+    headers: { range: 'bytes=307180-307240' }
+  }), env);
+  assert.equal(rangeRes.status, 206);
+  assert.equal(rangeRes.headers.get('content-range'), `bytes 307180-307240/${payload.length}`);
+  const sliceBuf = new Uint8Array(await rangeRes.arrayBuffer());
+  assert.deepEqual(sliceBuf, payload.subarray(307180, 307241));
+
+  // Full stream download matches byte-for-byte
+  const fullRes = await worker.fetch(new Request(`${ORIGIN}/api/media/file/mf-test-video`), env);
+  assert.equal(fullRes.status, 200);
+  const fullBuf = new Uint8Array(await fullRes.arrayBuffer());
+  assert.deepEqual(fullBuf, payload);
+
+  // PATCH review status & notes
+  const patchRes = await worker.fetch(new Request(`${ORIGIN}/api/media/videos/vid-test-01`, {
+    method: 'PATCH',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({ status: '已通过', notes: '音画同步通过' })
+  }), env);
+  assert.equal(patchRes.status, 200);
+  const patched = await patchRes.json();
+  assert.equal(patched.video.status, '已通过');
+  assert.equal(patched.video.notes, '音画同步通过');
+
+  // DELETE cascades cleanup of media_files and media_chunks
+  const delRes = await worker.fetch(new Request(`${ORIGIN}/api/media/videos/vid-test-01`, {
+    method: 'DELETE',
+    headers: { 'x-workspace-id': WORKSPACE_ID, origin: ORIGIN }
+  }), env);
+  assert.equal(delRes.status, 200);
+  assert.equal((await worker.fetch(new Request(`${ORIGIN}/api/media/file/mf-test-video`), env)).status, 404);
+  assert.equal((await worker.fetch(new Request(`${ORIGIN}/api/media/file/mf-test-cover`), env)).status, 404);
+});
+
+test('built online worker bundles video-preview assets and navigation', async () => {
+  const { default: builtWorker } = await import(`../build/online-worker.mjs?v=${Date.now()}`);
+  const jsRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/video-preview.js`), {});
+  assert.equal(jsRes.status, 200);
+  const cssRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/video-preview.css`), {});
+  assert.equal(cssRes.status, 200);
+  const html = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/index.html`), {})).text();
+  assert.ok(html.includes('data-view="video-preview"'));
+  assert.ok(html.includes('id="video-preview"'));
+  const shell = await (await builtWorker.fetch(new Request(`${ORIGIN}/workspace-shell.js`), {})).text();
+  assert.ok(shell.includes("'video-preview', '内容预览'"));
+});

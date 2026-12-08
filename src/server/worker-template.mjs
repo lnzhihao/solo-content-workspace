@@ -66,6 +66,7 @@ export default {async fetch(request,env){
   if(url.pathname.startsWith('/api/v2/'))return response({error:'IDENTITY_NOT_CONFIGURED',message:'可信登录与实体存储尚未配置'},503);
   if(!env.DB)return response({error:'STORAGE_NOT_CONFIGURED',message:'云端数据库尚未接入'},503);
   if(url.pathname === DOUYIN_PREFIX + '/callback' && request.method === 'GET') return handleDouyinCallback(request,env);
+  if(url.pathname.startsWith('/api/media/')) return handleMedia(request,env,url);
   const workspace=request.headers.get('x-workspace-id')||'';
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspace))return response({error:'UNAUTHORIZED',message:'当前浏览器工作区未初始化'},401);
   if(request.method==='POST'&&request.headers.get('origin')!==url.origin)return response({error:'UNAUTHORIZED',message:'请求来源不匹配'},401);
@@ -350,4 +351,304 @@ async function serveAssistant(request) {
   catch { return Response.json({jsonrpc:'2.0',id:null,error:{code:-32700,message:'Parse error'}},{status:400}); }
   const reply = respondAssistant(message);
   return reply ? Response.json(reply,{headers:{'cache-control':'no-store'}}) : new Response(null,{status:202});
+}
+
+const MEDIA_PREFIX = '/api/media';
+const MEDIA_CHUNK_SIZE = 307200;
+const MEDIA_MAX_BYTES = 100 * 1024 * 1024;
+const MEDIA_MAX_CHUNK_B64 = 600000;
+const MEDIA_STATUSES = new Set(['待审片', '已通过', '需修改', '已发布']);
+const MEDIA_MIME_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime', 'image/png', 'image/jpeg', 'image/webp']);
+const MEDIA_ID_RE = /^[a-z0-9_-]{3,80}$/i;
+const MEDIA_D1_LIMIT_BYTES = 500 * 1024 * 1024;
+const mediaReadyDatabases = new WeakSet();
+
+async function mediaSchema(db) {
+  if (mediaReadyDatabases.has(db)) return;
+  await db.batch([
+    'CREATE TABLE IF NOT EXISTS media_files(id TEXT PRIMARY KEY,mime_type TEXT NOT NULL,filename TEXT NOT NULL,size_bytes INTEGER NOT NULL,chunk_size INTEGER NOT NULL,chunk_count INTEGER NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)',
+    'CREATE TABLE IF NOT EXISTS media_chunks(file_id TEXT NOT NULL,chunk_index INTEGER NOT NULL,data_b64 TEXT NOT NULL,PRIMARY KEY(file_id,chunk_index))',
+    'CREATE TABLE IF NOT EXISTS media_videos(id TEXT PRIMARY KEY,title TEXT NOT NULL,group_name TEXT NOT NULL DEFAULT \'成片\',status TEXT NOT NULL DEFAULT \'待审片\',video_file_id TEXT NOT NULL,cover_file_id TEXT NOT NULL DEFAULT \'\',duration_text TEXT NOT NULL DEFAULT \'\',spec_text TEXT NOT NULL DEFAULT \'\',douyin_title TEXT NOT NULL DEFAULT \'\',douyin_body TEXT NOT NULL DEFAULT \'\',douyin_tags TEXT NOT NULL DEFAULT \'\',xhs_title TEXT NOT NULL DEFAULT \'\',xhs_body TEXT NOT NULL DEFAULT \'\',xhs_tags TEXT NOT NULL DEFAULT \'\',notes TEXT NOT NULL DEFAULT \'\',source_path TEXT NOT NULL DEFAULT \'\',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)',
+    'CREATE INDEX IF NOT EXISTS media_videos_recent ON media_videos(created_at DESC,id ASC)'
+  ].map(sql => db.prepare(sql)));
+  mediaReadyDatabases.add(db);
+}
+
+function mediaDecodeB64(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function mediaFormatVideo(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    title: row.title,
+    groupName: row.group_name,
+    status: row.status,
+    videoFileId: row.video_file_id,
+    coverFileId: row.cover_file_id || '',
+    videoUrl: MEDIA_PREFIX + '/file/' + encodeURIComponent(row.video_file_id),
+    coverUrl: row.cover_file_id ? MEDIA_PREFIX + '/file/' + encodeURIComponent(row.cover_file_id) : '',
+    durationText: row.duration_text || '',
+    specText: row.spec_text || '',
+    douyinTitle: row.douyin_title || '',
+    douyinBody: row.douyin_body || '',
+    douyinTags: row.douyin_tags || '',
+    xhsTitle: row.xhs_title || '',
+    xhsBody: row.xhs_body || '',
+    xhsTags: row.xhs_tags || '',
+    notes: row.notes || '',
+    sourcePath: row.source_path || '',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+function mediaAuthorizeWrite(request, url) {
+  const workspace = request.headers.get('x-workspace-id') || '';
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspace)) {
+    return response({ error: 'UNAUTHORIZED', message: '当前浏览器工作区未初始化' }, 401);
+  }
+  const origin = request.headers.get('origin');
+  if (origin && origin !== url.origin && origin !== 'https://suishouji.wang' && origin !== 'https://work.suishouji.wang' && origin !== DOUYIN_WORKER_ORIGIN) {
+    return response({ error: 'UNAUTHORIZED', message: '请求来源不匹配' }, 401);
+  }
+  return null;
+}
+
+async function mediaReadChunks(db, fileId, fromChunk, toChunk) {
+  const map = new Map();
+  for (let idx = fromChunk; idx <= toChunk; idx += 2) {
+    const end = Math.min(toChunk, idx + 1);
+    const rows = await db.prepare('SELECT chunk_index,data_b64 FROM media_chunks WHERE file_id=? AND chunk_index>=? AND chunk_index<=? ORDER BY chunk_index ASC')
+      .bind(fileId, idx, end).all();
+    for (const r of rows.results || []) map.set(r.chunk_index, r.data_b64);
+  }
+  return map;
+}
+
+async function handleMediaFile(request, env, fileId) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+  }
+  if (!MEDIA_ID_RE.test(fileId)) return new Response('Not found', { status: 404 });
+  const file = await env.DB.prepare('SELECT id,mime_type,filename,size_bytes,chunk_size,chunk_count FROM media_files WHERE id=?').bind(fileId).first();
+  if (!file) return new Response('Not found', { status: 404 });
+
+  const size = Number(file.size_bytes);
+  const headers = new Headers({
+    'content-type': file.mime_type,
+    'accept-ranges': 'bytes',
+    'cache-control': 'public, max-age=86400',
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer'
+  });
+
+  if (request.method === 'HEAD') {
+    headers.set('content-length', String(size));
+    return new Response(null, { status: 200, headers });
+  }
+
+  const range = request.headers.get('range');
+  if (range) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+    if (!match || (!match[1] && !match[2])) {
+      headers.set('content-range', `bytes */${size}`);
+      return new Response(null, { status: 416, headers });
+    }
+    const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+    const rawEnd = match[1] && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(rawEnd) || start < 0 || start >= size || start > rawEnd) {
+      headers.set('content-range', `bytes */${size}`);
+      return new Response(null, { status: 416, headers });
+    }
+    const chunkSize = Number(file.chunk_size);
+    const windowEnd = Math.min(rawEnd, start + 4 * chunkSize - 1);
+    const firstChunk = Math.floor(start / chunkSize);
+    const lastChunk = Math.floor(windowEnd / chunkSize);
+    const map = await mediaReadChunks(env.DB, file.id, firstChunk, lastChunk);
+    const totalLen = windowEnd - start + 1;
+    const out = new Uint8Array(totalLen);
+    let offset = 0;
+    for (let idx = firstChunk; idx <= lastChunk; idx++) {
+      const b64 = map.get(idx);
+      if (typeof b64 !== 'string') return new Response('Corrupt media chunk', { status: 500 });
+      const chunkBytes = mediaDecodeB64(b64);
+      const chunkStartByte = idx * chunkSize;
+      const sliceStart = Math.max(0, start - chunkStartByte);
+      const sliceEnd = Math.min(chunkBytes.length, windowEnd - chunkStartByte + 1);
+      if (sliceEnd > sliceStart) {
+        out.set(chunkBytes.subarray(sliceStart, sliceEnd), offset);
+        offset += sliceEnd - sliceStart;
+      }
+    }
+    headers.set('content-range', `bytes ${start}-${windowEnd}/${size}`);
+    headers.set('content-length', String(totalLen));
+    return new Response(out, { status: 206, headers });
+  }
+
+  headers.set('content-length', String(size));
+  let nextIdx = 0;
+  const chunkCount = Number(file.chunk_count);
+  const stream = new ReadableStream({
+    async pull(controller) {
+      if (nextIdx >= chunkCount) { controller.close(); return; }
+      const endIdx = Math.min(chunkCount - 1, nextIdx + 1);
+      const rows = await env.DB.prepare('SELECT chunk_index,data_b64 FROM media_chunks WHERE file_id=? AND chunk_index>=? AND chunk_index<=? ORDER BY chunk_index ASC')
+        .bind(file.id, nextIdx, endIdx).all();
+      const map = new Map((rows.results || []).map(r => [r.chunk_index, r.data_b64]));
+      for (let i = nextIdx; i <= endIdx; i++) {
+        const b64 = map.get(i);
+        if (typeof b64 !== 'string') { controller.error(new Error('Missing chunk ' + i)); return; }
+        controller.enqueue(mediaDecodeB64(b64));
+      }
+      nextIdx = endIdx + 1;
+    }
+  });
+  return new Response(stream, { status: 200, headers });
+}
+
+async function mediaCleanupFileIfUnused(db, fileId) {
+  if (!fileId) return;
+  const ref = await db.prepare('SELECT id FROM media_videos WHERE video_file_id=? OR cover_file_id=? LIMIT 1').bind(fileId, fileId).first();
+  if (ref) return;
+  await db.batch([
+    db.prepare('DELETE FROM media_chunks WHERE file_id=?').bind(fileId),
+    db.prepare('DELETE FROM media_files WHERE id=?').bind(fileId)
+  ]);
+}
+
+async function handleMedia(request, env, url) {
+  await mediaSchema(env.DB);
+  const route = url.pathname.slice(MEDIA_PREFIX.length);
+
+  if (route.startsWith('/file/')) {
+    const fileId = decodeURIComponent(route.slice('/file/'.length));
+    return handleMediaFile(request, env, fileId);
+  }
+
+  if (route === '/videos' && request.method === 'GET') {
+    const [listRes, sizeRow] = await Promise.all([
+      env.DB.prepare('SELECT * FROM media_videos ORDER BY created_at DESC,id ASC').all(),
+      env.DB.prepare('SELECT COALESCE(SUM(size_bytes),0) AS total_bytes FROM media_files').first()
+    ]);
+    return response({
+      storage: env.MEDIA_BUCKET ? 'r2' : 'd1',
+      storageLimitBytes: MEDIA_D1_LIMIT_BYTES,
+      totalBytes: Number(sizeRow?.total_bytes || 0),
+      videos: (listRes.results || []).map(mediaFormatVideo)
+    });
+  }
+
+  const authError = mediaAuthorizeWrite(request, url);
+  if (authError) return authError;
+
+  let body = {};
+  if (request.method === 'POST' || request.method === 'PATCH') {
+    if (!(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json')) {
+      return response({ error: 'INVALID_CONTENT_TYPE' }, 415);
+    }
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+  }
+
+  if (route === '/upload/init' && request.method === 'POST') {
+    const filename = typeof body.filename === 'string' ? body.filename.trim() : '';
+    const mimeType = typeof body.mimeType === 'string' ? body.mimeType.trim().toLowerCase() : '';
+    const sizeBytes = Number(body.sizeBytes);
+    if (!filename || filename.length > 200 || !MEDIA_MIME_TYPES.has(mimeType) || !Number.isSafeInteger(sizeBytes) || sizeBytes <= 0 || sizeBytes > MEDIA_MAX_BYTES) {
+      return response({ error: 'INVALID_MEDIA_FILE', message: '文件格式或大小不合法（单文件上限 100 MB）' }, 400);
+    }
+    const fileId = typeof body.fileId === 'string' && MEDIA_ID_RE.test(body.fileId) ? body.fileId : 'mf-' + crypto.randomUUID();
+    const chunkCount = Math.ceil(sizeBytes / MEDIA_CHUNK_SIZE);
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM media_chunks WHERE file_id=?').bind(fileId),
+      env.DB.prepare('INSERT OR REPLACE INTO media_files(id,mime_type,filename,size_bytes,chunk_size,chunk_count) VALUES(?,?,?,?,?,?)')
+        .bind(fileId, mimeType, filename, sizeBytes, MEDIA_CHUNK_SIZE, chunkCount)
+    ]);
+    return response({ ok: true, fileId, chunkSize: MEDIA_CHUNK_SIZE, chunkCount });
+  }
+
+  if (route === '/upload/chunk' && request.method === 'POST') {
+    const fileId = typeof body.fileId === 'string' ? body.fileId : '';
+    const chunkIndex = Number(body.chunkIndex);
+    const dataB64 = typeof body.dataB64 === 'string' ? body.dataB64 : '';
+    if (!MEDIA_ID_RE.test(fileId) || !Number.isInteger(chunkIndex) || chunkIndex < 0 || !dataB64 || dataB64.length > MEDIA_MAX_CHUNK_B64) {
+      return response({ error: 'INVALID_CHUNK', message: '分片参数或体积不合法' }, 400);
+    }
+    const file = await env.DB.prepare('SELECT chunk_count FROM media_files WHERE id=?').bind(fileId).first();
+    if (!file || chunkIndex >= Number(file.chunk_count)) {
+      return response({ error: 'FILE_OR_CHUNK_NOT_FOUND', message: '目标媒体文件不存在或分片越界' }, 404);
+    }
+    await env.DB.prepare('INSERT OR REPLACE INTO media_chunks(file_id,chunk_index,data_b64) VALUES(?,?,?)')
+      .bind(fileId, chunkIndex, dataB64).run();
+    return response({ ok: true, fileId, chunkIndex });
+  }
+
+  if (route === '/videos' && request.method === 'POST') {
+    const title = typeof body.title === 'string' ? body.title.trim() : '';
+    const videoFileId = typeof body.videoFileId === 'string' ? body.videoFileId.trim() : '';
+    const coverFileId = typeof body.coverFileId === 'string' ? body.coverFileId.trim() : '';
+    const status = typeof body.status === 'string' && MEDIA_STATUSES.has(body.status) ? body.status : '待审片';
+    const groupName = typeof body.groupName === 'string' && body.groupName.trim() ? body.groupName.trim().slice(0, 60) : '成片';
+    if (!title || title.length > 160 || !MEDIA_ID_RE.test(videoFileId) || (coverFileId && !MEDIA_ID_RE.test(coverFileId))) {
+      return response({ error: 'INVALID_VIDEO', message: '视频标题或关联文件 ID 无效' }, 400);
+    }
+    const videoFile = await env.DB.prepare('SELECT id FROM media_files WHERE id=?').bind(videoFileId).first();
+    if (!videoFile) return response({ error: 'VIDEO_FILE_NOT_FOUND', message: '视频文件尚未上传完成' }, 400);
+    if (coverFileId) {
+      const coverFile = await env.DB.prepare('SELECT id FROM media_files WHERE id=?').bind(coverFileId).first();
+      if (!coverFile) return response({ error: 'COVER_FILE_NOT_FOUND', message: '封面文件尚未上传完成' }, 400);
+    }
+    const id = typeof body.id === 'string' && MEDIA_ID_RE.test(body.id) ? body.id : 'vid-' + crypto.randomUUID();
+    const str = (v, max = 8000) => typeof v === 'string' ? v.slice(0, max) : '';
+    await env.DB.prepare(
+      'INSERT INTO media_videos(id,title,group_name,status,video_file_id,cover_file_id,duration_text,spec_text,douyin_title,douyin_body,douyin_tags,xhs_title,xhs_body,xhs_tags,notes,source_path) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
+      'ON CONFLICT(id) DO UPDATE SET title=excluded.title,group_name=excluded.group_name,status=excluded.status,video_file_id=excluded.video_file_id,cover_file_id=excluded.cover_file_id,duration_text=excluded.duration_text,spec_text=excluded.spec_text,douyin_title=excluded.douyin_title,douyin_body=excluded.douyin_body,douyin_tags=excluded.douyin_tags,xhs_title=excluded.xhs_title,xhs_body=excluded.xhs_body,xhs_tags=excluded.xhs_tags,notes=excluded.notes,source_path=excluded.source_path,updated_at=CURRENT_TIMESTAMP'
+    ).bind(
+      id, title, groupName, status, videoFileId, coverFileId,
+      str(body.durationText, 40), str(body.specText, 120),
+      str(body.douyinTitle, 300), str(body.douyinBody, 4000), str(body.douyinTags, 500),
+      str(body.xhsTitle, 300), str(body.xhsBody, 4000), str(body.xhsTags, 500),
+      str(body.notes, 4000), str(body.sourcePath, 400)
+    ).run();
+    const saved = await env.DB.prepare('SELECT * FROM media_videos WHERE id=?').bind(id).first();
+    return response({ ok: true, video: mediaFormatVideo(saved) });
+  }
+
+  if (route.startsWith('/videos/')) {
+    const id = decodeURIComponent(route.slice('/videos/'.length));
+    if (!MEDIA_ID_RE.test(id)) return response({ error: 'INVALID_ID' }, 400);
+    const existing = await env.DB.prepare('SELECT * FROM media_videos WHERE id=?').bind(id).first();
+    if (!existing) return response({ error: 'NOT_FOUND' }, 404);
+
+    if (request.method === 'PATCH') {
+      const nextStatus = body.status !== undefined ? (MEDIA_STATUSES.has(body.status) ? body.status : null) : existing.status;
+      if (!nextStatus) return response({ error: 'INVALID_STATUS' }, 400);
+      const nextTitle = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 160) : existing.title;
+      const nextGroup = typeof body.groupName === 'string' && body.groupName.trim() ? body.groupName.trim().slice(0, 60) : existing.group_name;
+      const strOr = (v, fb, max = 4000) => typeof v === 'string' ? v.slice(0, max) : fb;
+      await env.DB.prepare(
+        'UPDATE media_videos SET title=?,group_name=?,status=?,notes=?,douyin_title=?,douyin_body=?,douyin_tags=?,xhs_title=?,xhs_body=?,xhs_tags=?,updated_at=CURRENT_TIMESTAMP WHERE id=?'
+      ).bind(
+        nextTitle, nextGroup, nextStatus, strOr(body.notes, existing.notes),
+        strOr(body.douyinTitle, existing.douyin_title, 300), strOr(body.douyinBody, existing.douyin_body), strOr(body.douyinTags, existing.douyin_tags, 500),
+        strOr(body.xhsTitle, existing.xhs_title, 300), strOr(body.xhsBody, existing.xhs_body), strOr(body.xhsTags, existing.xhs_tags, 500),
+        id
+      ).run();
+      const updated = await env.DB.prepare('SELECT * FROM media_videos WHERE id=?').bind(id).first();
+      return response({ ok: true, video: mediaFormatVideo(updated) });
+    }
+
+    if (request.method === 'DELETE') {
+      await env.DB.prepare('DELETE FROM media_videos WHERE id=?').bind(id).run();
+      await mediaCleanupFileIfUnused(env.DB, existing.video_file_id);
+      if (existing.cover_file_id) await mediaCleanupFileIfUnused(env.DB, existing.cover_file_id);
+      return response({ ok: true, id });
+    }
+  }
+
+  return response({ error: 'NOT_FOUND' }, 404);
 }

@@ -3,6 +3,7 @@
   const modules=[
     ['data','抓取看板','浏览爆款素材，选取参考作品','materials'],
     ['generate','内容生成','建立选题、编辑剧情与草稿','brief'],
+    ['video-preview','内容预览','在线预览成片、核验画面音轨与复制三端文案'],
     ['preview','批量预览','逐篇审阅稿件，确认后交接'],
     ['distribution','平台分发','分配草稿、安排发布时间','drafts'],
     ['materials','素材数据','查找稿件并核对交接状态'],
