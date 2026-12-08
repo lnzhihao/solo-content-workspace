@@ -32,7 +32,7 @@
         ].map(destination).join('')}
       </div>
     </div>
-    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.08.4</small></div>`;
+    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.08.5</small></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
@@ -393,7 +393,7 @@
         <span class="pa-portal-cta">进入林志豪作品集 →</span>
       </button>
     </div>
-    <div class="pa-portal-foot">v2026.12.08.3 · 直达作品集链接：suishouji.wang/portfolio</div>
+    <div class="pa-portal-foot">v2026.12.08.5 · 直达作品集链接：suishouji.wang/portfolio</div>
   </div>`;
   const initialHash = location.hash;
   portal.hidden = initialHash !== '#portal';

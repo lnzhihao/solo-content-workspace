@@ -17,6 +17,23 @@
 
   const formatMB = bytes => (Number(bytes || 0) / 1048576).toFixed(1) + ' MB';
 
+  function buildVideoCodes(list) {
+    const ordered = [...list].sort((a, b) =>
+      String(getVideoDate(a)).localeCompare(String(getVideoDate(b))) ||
+      String(a.createdAt || '').localeCompare(String(b.createdAt || '')) ||
+      String(a.id || '').localeCompare(String(b.id || ''))
+    );
+    const map = new Map();
+    ordered.forEach((v, idx) => {
+      map.set(v.id, '#' + String(idx + 1).padStart(2, '0'));
+    });
+    return map;
+  }
+
+  function getVideoCode(videoId, codeMap = buildVideoCodes(videos)) {
+    return codeMap.get(videoId) || '#00';
+  }
+
   function todayBeijingYMD() {
     return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
   }
@@ -335,14 +352,16 @@
     return { playerDialog, uploadDialog };
   }
 
-  function filteredVideos() {
+  function filteredVideos(codeMap = buildVideoCodes(videos)) {
     const q = searchQuery.trim().toLowerCase();
     return videos.filter(v => {
       if (dateFilter && getVideoDate(v) !== dateFilter) return false;
       if (groupFilter && v.groupName !== groupFilter) return false;
       if (statusFilter && v.status !== statusFilter) return false;
       if (!q) return true;
-      return [v.id, getVideoDate(v), v.title, v.groupName, v.specText, v.sourcePath, v.douyinTitle, v.douyinBody, v.xhsTitle, v.xhsBody, v.notes]
+      const code = getVideoCode(v.id, codeMap);
+      const numOnly = code.replace(/^#/, '');
+      return [code, numOnly, v.id, getVideoDate(v), v.title, v.groupName, v.specText, v.sourcePath, v.douyinTitle, v.douyinBody, v.xhsTitle, v.xhsBody, v.notes]
         .join(' ').toLowerCase().includes(q);
     });
   }
@@ -350,6 +369,7 @@
   function openPlayer(videoId) {
     const video = videos.find(v => v.id === videoId);
     if (!video) return;
+    const code = getVideoCode(video.id);
     activeVideoId = video.id;
     const { playerDialog } = ensureDialogs();
     const titleEl = document.getElementById('vp-player-title');
@@ -361,7 +381,7 @@
     const reviewEl = document.getElementById('vp-review-panel');
 
     const isGdrive = video.storageProvider === 'gdrive' || /drive\.google\.com/i.test(video.videoUrl || '');
-    titleEl.textContent = video.title;
+    titleEl.textContent = `${code} · ${video.title}`;
     if (isGdrive) {
       videoEl.pause();
       videoEl.removeAttribute('src');
@@ -497,19 +517,21 @@
     playerDialog.showModal();
   }
 
-  function renderCard(v) {
+  function renderCard(v, codeMap) {
+    const code = getVideoCode(v.id, codeMap);
     return `
       <article class="vp-card">
-        <button type="button" class="vp-card-trigger" data-vp-open="${esc(v.id)}" aria-label="播放预览：${esc(v.title)}">
+        <button type="button" class="vp-card-trigger" data-vp-open="${esc(v.id)}" aria-label="播放预览：${esc(code)} ${esc(v.title)}">
           <div class="vp-thumb">
             ${v.coverUrl ? `<img src="${esc(v.coverUrl)}" alt="${esc(v.title)}" loading="lazy">` : `<div class="vp-thumb-placeholder">暂无封面</div>`}
+            <span class="vp-index-badge">${esc(code)}</span>
             <span class="vp-status-badge" data-status="${esc(v.status)}">${esc(v.status)}</span>
             ${v.durationText ? `<span class="vp-duration-badge">${esc(v.durationText)}</span>` : ''}
             <span class="vp-play-badge" aria-hidden="true">▶</span>
           </div>
           <div class="vp-card-body">
             <div class="vp-card-meta">
-              <span>${esc(v.groupName || '成片')}</span>
+              <span><strong class="vp-card-no">${esc(code)}</strong> · ${esc(v.groupName || '成片')}</span>
               <span class="vp-card-id">${esc(v.id)}</span>
             </div>
             <h3 class="vp-card-title">${esc(v.title)}</h3>
@@ -539,7 +561,8 @@
     const allDates = [...byDateAll.keys()].sort((a, b) => b.localeCompare(a));
 
     const groups = [...new Set(videos.map(v => v.groupName).filter(Boolean))];
-    const rows = filteredVideos();
+    const codeMap = buildVideoCodes(videos);
+    const rows = filteredVideos(codeMap);
     const byDateRows = new Map();
     for (const v of rows) {
       const d = getVideoDate(v);
@@ -605,7 +628,7 @@
               <option value="">全部状态</option>
               ${STATUS_OPTIONS.map(s => `<option value="${esc(s)}" ${statusFilter === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
             </select>
-            <input type="search" id="vp-search-input" value="${esc(searchQuery)}" placeholder="搜索片号、标题、日期或文案…">
+            <input type="search" id="vp-search-input" value="${esc(searchQuery)}" placeholder="搜索标号(#01)、片号、标题、日期或文案…">
           </div>
         </div>
 
@@ -627,7 +650,7 @@
                 <button type="button" class="secondary vp-mini-btn" data-vp-toggle-date="${esc(d)}">${isCollapsed ? '展开' : '收起'}</button>
               </div>
               <div class="vp-grid" ${isCollapsed ? 'hidden' : ''}>
-                ${list.map(renderCard).join('')}
+                ${list.map(v => renderCard(v, codeMap)).join('')}
               </div>
             </section>
           `;

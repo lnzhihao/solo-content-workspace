@@ -272,12 +272,17 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(jsText.includes('+ 插入当前时间码'));
   assert.ok(jsText.includes('vp-date-strip'));
   assert.ok(jsText.includes('vp-gdrive-el'));
+  assert.ok(jsText.includes('vp-index-badge'));
+  assert.ok(jsText.includes('vp-card-no'));
   const cssRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/video-preview.css`), {});
   assert.equal(cssRes.status, 200);
+  const cssText = await cssRes.text();
+  assert.ok(cssText.includes('.vp-index-badge'));
   const html = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/index.html`), {})).text();
   assert.ok(html.includes('data-view="video-preview"'));
   assert.ok(html.includes('id="video-preview"'));
   const shell = await (await builtWorker.fetch(new Request(`${ORIGIN}/workspace-shell.js`), {})).text();
   assert.ok(shell.includes("'video-preview', '内容预览'"));
-  assert.ok(shell.includes('v2026.12.08.4'));
+  assert.ok(shell.includes('pa-nav-flat'));
+  assert.ok(shell.includes('v2026.12.08.5'));
 });
