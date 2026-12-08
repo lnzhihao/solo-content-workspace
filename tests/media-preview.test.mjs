@@ -282,7 +282,8 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(html.includes('data-view="video-preview"'));
   assert.ok(html.includes('id="video-preview"'));
   const shell = await (await builtWorker.fetch(new Request(`${ORIGIN}/workspace-shell.js`), {})).text();
+  assert.ok(shell.includes("'processing-center', '加工中心'"));
   assert.ok(shell.includes("'video-preview', '内容预览'"));
   assert.ok(shell.includes('pa-nav-section'));
-  assert.ok(shell.includes('v2026.12.08.7'));
+  assert.ok(shell.includes('v2026.12.08.8'));
 });

@@ -30,7 +30,8 @@ globalThis.MatrixBoard = (() => {
           .map(([label,value]) => '<span>' + label + ' ' + formatMetric(value) + '</span>').join('') + '</div>',
       '<div class="row-actions"><a class="secondary" href="' + esc(row.url) + '" target="_blank" rel="noopener noreferrer">原作</a>',
       profileLink, '<button type="button" class="secondary" data-save-sample="' + esc(row.batchId+':'+row.id) + '">保存到作品资料</button>',
-      '<button type="button" class="secondary" data-use-sample="'+esc(row.batchId+':'+row.id)+'">用作选题</button></div></div></article>',
+      '<button type="button" class="secondary" data-use-sample="'+esc(row.batchId+':'+row.id)+'">用作选题</button>',
+      '<button type="button" class="primary" data-send-processing="'+esc(row.batchId+':'+row.id)+'">送入加工中心</button></div></div></article>',
     ].join('');
   }
 
@@ -102,6 +103,19 @@ globalThis.MatrixBoard = (() => {
       if (button.dataset.useSample) {
         const row=results.find(r=>r.batchId+':'+r.id===button.dataset.useSample);
         if(row) document.dispatchEvent(new CustomEvent('compose-with-source',{detail:{sourceUrl:row.url,sourceTitle:row.title||row.text||'对标作品',sourcePlatform:row.platform}}));
+        return;
+      }
+      if (button.dataset.sendProcessing) {
+        const row = results.find(r => r.batchId + ':' + r.id === button.dataset.sendProcessing);
+        if (row && globalThis.ProcessingCenter?.enqueueFromCapture) {
+          void globalThis.ProcessingCenter.enqueueFromCapture({
+            title: row.title || row.text || '爆款复刻视频',
+            sourceUrl: row.url,
+            sourcePlatform: row.platform,
+            sourceAuthor: row.author || '',
+            stepNote: '从抓取看板「爆款素材」送入加工中心'
+          });
+        }
         return;
       }
       const item = results.find(row => row.batchId + ':' + row.id === button.dataset.saveSample);

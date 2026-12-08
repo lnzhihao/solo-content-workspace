@@ -13,7 +13,7 @@
   let statusFilter = '';
   let searchQuery = '';
   let activeVideoId = '';
-  let activeMode = 'canvas';
+  let activeMode = 'gallery';
   const collapsedDates = new Set();
 
   const formatMB = bytes => (Number(bytes || 0) / 1048576).toFixed(1) + ' MB';
@@ -548,7 +548,7 @@
         <div class="vp-card-foot">
           <span class="vp-card-size">${v.videoSizeBytes ? formatMB(v.videoSizeBytes) : esc(getVideoDate(v))}</span>
           <div style="display:flex;gap:5px;align-items:center;">
-            <button type="button" class="vp-card-rev-btn" data-vp-open-canvas="${esc(v.id)}">打开画布</button>
+            <button type="button" class="vp-card-rev-btn" data-vp-open-canvas="${esc(v.id)}">在加工中心打开</button>
             <button type="button" class="vp-card-rev-btn" data-vp-copy-rev="${esc(v.id)}">复制改片指令</button>
           </div>
         </div>
@@ -557,61 +557,27 @@
   }
 
   function ensureShell() {
-    let modeBar = root.querySelector('.vp-mode-bar');
-    if (!modeBar) {
-      root.innerHTML = `
-        <div class="vp-mode-bar">
-          <div class="vp-mode-tabs" role="tablist" aria-label="内容预览模式切换">
-            <button type="button" class="vp-mode-btn" id="vp-mode-canvas" role="tab" aria-selected="${activeMode === 'canvas'}">✦ 生产画布（先文案 → 再图片 → 再视频）</button>
-            <button type="button" class="vp-mode-btn" id="vp-mode-gallery" role="tab" aria-selected="${activeMode === 'gallery'}">成片预览库（共 ${videos.length} 条 · 按日标号）</button>
-          </div>
-          <span class="vp-mode-rule">流程规范：先文案定稿 → 再图片定稿 → 再 Google Flow 生视频</span>
-        </div>
-        <div id="vp-canvas-pane"></div>
-        <div id="vp-gallery-pane"></div>
-      `;
-      root.querySelector('#vp-mode-canvas').onclick = () => {
-        activeMode = 'canvas';
-        render();
-      };
-      root.querySelector('#vp-mode-gallery').onclick = () => {
-        activeMode = 'gallery';
-        render();
-      };
+    let galleryPane = root.querySelector('#vp-gallery-pane');
+    if (!galleryPane) {
+      root.innerHTML = `<div id="vp-gallery-pane"></div>`;
+      galleryPane = root.querySelector('#vp-gallery-pane');
     }
-    return {
-      canvasBtn: root.querySelector('#vp-mode-canvas'),
-      galleryBtn: root.querySelector('#vp-mode-gallery'),
-      canvasPane: root.querySelector('#vp-canvas-pane'),
-      galleryPane: root.querySelector('#vp-gallery-pane')
-    };
+    return { galleryPane };
   }
 
   async function openInCanvas(video) {
-    activeMode = 'canvas';
-    render();
-    const canvasPane = root.querySelector('#vp-canvas-pane');
-    if (canvasPane && globalThis.VideoCanvas) {
-      await globalThis.VideoCanvas.mount(canvasPane, { onSynced: () => loadVideos(true) });
-      await globalThis.VideoCanvas.openProjectByVideo(video);
+    if (globalThis.ProcessingCenter?.openProjectByVideo) {
+      await globalThis.ProcessingCenter.openProjectByVideo(video);
+      return;
     }
+    const navBtn = document.querySelector('aside .nav[data-view="processing-center"]');
+    if (navBtn) navBtn.click();
   }
 
   function render() {
     if (root.hidden) return;
-    const { canvasBtn, galleryBtn, canvasPane, galleryPane } = ensureShell();
-    canvasBtn.setAttribute('aria-selected', String(activeMode === 'canvas'));
-    galleryBtn.setAttribute('aria-selected', String(activeMode === 'gallery'));
-    galleryBtn.textContent = `成片预览库（共 ${videos.length} 条 · 按日标号）`;
-    canvasPane.hidden = activeMode !== 'canvas';
-    galleryPane.hidden = activeMode !== 'gallery';
-
-    if (activeMode === 'canvas') {
-      if (globalThis.VideoCanvas) {
-        void globalThis.VideoCanvas.mount(canvasPane, { onSynced: () => loadVideos(true) });
-      }
-      return;
-    }
+    const { galleryPane } = ensureShell();
+    galleryPane.hidden = false;
 
     const prevFocus = document.activeElement?.id === 'vp-search-input';
     const selStart = prevFocus ? document.activeElement.selectionStart : null;
@@ -653,6 +619,7 @@
             </div>
           </div>
           <div class="actions" style="margin:0;">
+            <button type="button" class="secondary" id="vp-goto-processing">← 返回加工中心</button>
             <button type="button" class="secondary" id="vp-refresh-btn">${loading ? '载入中…' : '刷新列表'}</button>
             <button type="button" class="primary" id="vp-upload-open">+ 上传新视频</button>
           </div>
@@ -723,6 +690,9 @@
       </div>
     `;
 
+    galleryPane.querySelector('#vp-goto-processing').onclick = () => {
+      document.querySelector('aside .nav[data-view="processing-center"]')?.click();
+    };
     galleryPane.querySelector('#vp-refresh-btn').onclick = () => loadVideos(true);
     galleryPane.querySelector('#vp-upload-open').onclick = () => {
       const { uploadDialog } = ensureDialogs();
@@ -809,4 +779,12 @@
     if (!root.hidden) void loadVideos(true);
   });
   if (!root.hidden) void loadVideos(true);
+
+  globalThis.VideoPreview = {
+    reload: () => loadVideos(true),
+    openVideoById: async videoId => {
+      await loadVideos(!loaded);
+      openPlayer(videoId);
+    }
+  };
 })();

@@ -772,9 +772,31 @@ async function handleMedia(request, env, url) {
 }
 
 const CANVAS_PREFIX = '/api/canvas';
-const CANVAS_STAGES = new Set(['brief', 'script', 'image', 'video', 'done']);
+const CANVAS_STAGES = new Set(['queued', 'brief', 'script', 'image', 'video', 'post', 'done']);
+const CANVAS_QUEUE_STATUSES = new Set(['queued', 'processing', 'waiting_review', 'paused', 'completed']);
+const CANVAS_STEPS = new Set(['queued', 'script', 'image', 'video', 'post', 'done']);
 const CANVAS_MAX_BYTES = 512000;
 const canvasReadyDatabases = new WeakSet();
+
+function canvasNormalizeStep(step, stage) {
+  if (typeof step === 'string' && CANVAS_STEPS.has(step)) return step;
+  if (stage === 'brief') return 'script';
+  if (typeof stage === 'string' && CANVAS_STEPS.has(stage)) return stage;
+  return 'script';
+}
+
+function canvasNormalizeQueueStatus(queueStatus, stage, status) {
+  if (typeof queueStatus === 'string' && CANVAS_QUEUE_STATUSES.has(queueStatus)) return queueStatus;
+  if (stage === 'done' || status === '已出片') return 'completed';
+  if (stage === 'queued') return 'queued';
+  return 'processing';
+}
+
+function canvasSanitizeHttpUrl(raw) {
+  const s = typeof raw === 'string' ? raw.trim().slice(0, 1000) : '';
+  if (!s) return '';
+  return /^https?:\/\//i.test(s) ? s : '';
+}
 
 async function canvasSchema(db) {
   if (canvasReadyDatabases.has(db)) return;
@@ -794,15 +816,27 @@ function canvasFormatProject(row) {
     parsed = {};
   }
   const gates = parsed.gates && typeof parsed.gates === 'object' ? parsed.gates : {};
+  const stage = CANVAS_STAGES.has(row.stage) ? row.stage : 'script';
+  const status = row.status || '进行中';
+  const queueOrder = Number.isSafeInteger(parsed.queueOrder) ? parsed.queueOrder : 1000;
   return {
     ...parsed,
     id: row.id,
     title: row.title,
     workDate: mediaDeriveWorkDate(row.work_date, row.id, row.created_at),
     groupName: row.group_name || '视频画布',
-    stage: CANVAS_STAGES.has(row.stage) ? row.stage : 'script',
-    status: row.status || '进行中',
+    stage,
+    status,
     linkedVideoId: row.linked_video_id || '',
+    queueStatus: canvasNormalizeQueueStatus(parsed.queueStatus, stage, status),
+    queueOrder,
+    currentStep: canvasNormalizeStep(parsed.currentStep, stage),
+    stepNote: typeof parsed.stepNote === 'string' ? parsed.stepNote.slice(0, 240) : '',
+    sourceUrl: canvasSanitizeHttpUrl(parsed.sourceUrl),
+    sourcePlatform: typeof parsed.sourcePlatform === 'string' ? parsed.sourcePlatform.slice(0, 40) : '',
+    sourceAuthor: typeof parsed.sourceAuthor === 'string' ? parsed.sourceAuthor.slice(0, 100) : '',
+    startedAt: typeof parsed.startedAt === 'string' ? parsed.startedAt.slice(0, 40) : '',
+    completedAt: typeof parsed.completedAt === 'string' ? parsed.completedAt.slice(0, 40) : '',
     gates: {
       scriptApproved: Boolean(gates.scriptApproved),
       imagesApproved: Boolean(gates.imagesApproved),
@@ -873,6 +907,9 @@ async function handleCanvas(request, env, url) {
       imagesApproved: Boolean(gatesIn.scriptApproved) && Boolean(gatesIn.imagesApproved),
       videoReady: Boolean(gatesIn.scriptApproved) && Boolean(gatesIn.imagesApproved) && Boolean(gatesIn.videoReady)
     };
+    const queueStatus = canvasNormalizeQueueStatus(body.queueStatus, stage, status);
+    const queueOrder = Number.isSafeInteger(body.queueOrder) ? body.queueOrder : 1000;
+    const currentStep = canvasNormalizeStep(body.currentStep, stage);
 
     const payload = {
       id,
@@ -882,6 +919,15 @@ async function handleCanvas(request, env, url) {
       stage,
       status,
       linkedVideoId,
+      queueStatus,
+      queueOrder,
+      currentStep,
+      stepNote: typeof body.stepNote === 'string' ? body.stepNote.slice(0, 240) : '',
+      sourceUrl: canvasSanitizeHttpUrl(body.sourceUrl),
+      sourcePlatform: typeof body.sourcePlatform === 'string' ? body.sourcePlatform.slice(0, 40) : '',
+      sourceAuthor: typeof body.sourceAuthor === 'string' ? body.sourceAuthor.slice(0, 100) : '',
+      startedAt: typeof body.startedAt === 'string' ? body.startedAt.slice(0, 40) : '',
+      completedAt: typeof body.completedAt === 'string' ? body.completedAt.slice(0, 40) : '',
       aspect: typeof body.aspect === 'string' ? body.aspect.slice(0, 20) : '9:16',
       benchmark: typeof body.benchmark === 'string' ? body.benchmark.slice(0, 500) : '',
       productName: typeof body.productName === 'string' ? body.productName.slice(0, 120) : '',

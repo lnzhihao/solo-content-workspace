@@ -159,6 +159,26 @@
       };
       details.append(summary,meta,source,copy,status,task);
       article.firstElementChild.append(details);
+      const rowActions = article.querySelector('.row-actions');
+      if (rowActions && !rowActions.querySelector('[data-ref-send-processing]')) {
+        const sendBtn = document.createElement('button');
+        sendBtn.type = 'button';
+        sendBtn.className = 'primary';
+        sendBtn.dataset.refSendProcessing = work.id;
+        sendBtn.textContent = '送入加工中心';
+        sendBtn.onclick = () => {
+          if (globalThis.ProcessingCenter?.enqueueFromCapture) {
+            void globalThis.ProcessingCenter.enqueueFromCapture({
+              title: work.title || '对标作品复刻',
+              sourceUrl: work.sourceUrl || '',
+              sourcePlatform: work.platform || '',
+              sourceAuthor: work.account || '',
+              stepNote: work.materialText ? String(work.materialText).slice(0, 120) : '从抓取看板「作品资料」送入加工中心'
+            });
+          }
+        };
+        rowActions.prepend(sendBtn);
+      }
     }
     if ($('#data-post-sort').value === 'likes') {
       const articles = [...$('#reference-list').children];const byId = new Map(articles.map(node => [node.querySelector('[data-edit-reference]')?.dataset.editReference,node]));

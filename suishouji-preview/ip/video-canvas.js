@@ -90,14 +90,25 @@
     const nClip1 = `${id}-clip1`;
     const nFinal = `${id}-final`;
 
+    const stage = opts.stage || (opts.queueStatus === 'queued' ? 'queued' : 'script');
+    const queueStatus = opts.queueStatus || (stage === 'queued' ? 'queued' : 'processing');
+    const currentStep = opts.currentStep || (stage === 'queued' ? 'queued' : 'script');
+
     return {
       id,
       title,
       workDate,
       groupName,
-      stage: 'script',
+      stage,
       status: '进行中',
       linkedVideoId: opts.linkedVideoId || '',
+      queueStatus,
+      queueOrder: Number.isSafeInteger(opts.queueOrder) ? opts.queueOrder : 1000,
+      currentStep,
+      stepNote: opts.stepNote || '',
+      sourceUrl: opts.sourceUrl || '',
+      sourcePlatform: opts.sourcePlatform || '',
+      sourceAuthor: opts.sourceAuthor || '',
       aspect,
       benchmark,
       productName,
@@ -269,9 +280,11 @@
   }
 
   function computeStage(project) {
-    if (project.gates?.videoReady) return 'done';
+    if (project.queueStatus === 'completed' || project.stage === 'done' || project.status === '已出片') return 'done';
+    if (project.gates?.videoReady) return project.stage === 'post' ? 'post' : 'done';
     if (project.gates?.imagesApproved) return 'video';
     if (project.gates?.scriptApproved) return 'image';
+    if (project.stage === 'queued' || project.currentStep === 'queued') return 'queued';
     return 'script';
   }
 
@@ -491,9 +504,16 @@
       finalNode.linkedVideoId = data.video.id;
       project.linkedVideoId = data.video.id;
       finalNode.status = '已交付';
+      project.queueStatus = 'completed';
+      project.currentStep = 'done';
+      project.stage = 'done';
+      project.status = '已出片';
+      project.completedAt = new Date().toISOString();
+      project.stepNote = `已直出内容预览（${data.video.id}），待审片定版`;
       dirty = true;
       await saveActiveProject(true);
       if (typeof onSyncedCallback === 'function') await onSyncedCallback();
+      if (globalThis.VideoPreview?.reload) void globalThis.VideoPreview.reload();
       toast(`已同步到成片预览库（${data.video.id}）`);
     } catch (err) {
       toast(err.message || '同步成片预览库失败');
@@ -1144,6 +1164,17 @@
     }
   }
 
+  async function openProjectById(projectId) {
+    await loadProjects(!loaded);
+    const existing = projects.find(p => p.id === projectId);
+    if (!existing) return false;
+    activeProjectId = existing.id;
+    selectedNodeId = existing.nodes[1]?.id || existing.nodes[0]?.id || '';
+    fitCanvas(existing);
+    render();
+    return true;
+  }
+
   async function openProjectByVideo(video) {
     await loadProjects(!loaded);
     const existing = projects.find(p => p.linkedVideoId === video.id);
@@ -1177,6 +1208,9 @@
   globalThis.VideoCanvas = {
     mount,
     reload: () => loadProjects(true),
-    openProjectByVideo
+    openProjectById,
+    openProjectByVideo,
+    createEmptyTemplate,
+    getProjects: () => projects
   };
 })();

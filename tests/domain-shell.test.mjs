@@ -127,9 +127,9 @@ test('bare root shows 2-option entry portal and #portfolio enters standalone ful
   assert.equal(document.body.classList.contains('pa-portfolio-standalone'), true);
 });
 
-test('sidebar navigation retains dashboard 4 items plus skills and system-records groups', async () => {
+test('sidebar navigation retains dashboard items (including processing-center) plus skills and system-records groups', async () => {
   const expectedLabels = [
-    '抓取看板', '内容预览', '素材数据', '我的产品',
+    '抓取看板', '加工中心', '内容预览', '素材数据', '我的产品',
     '技能中心', '技能与工作流', '代码仓库', 'API 接口',
     '系统记录', '系统日志', '我的画像', '对话记录'
   ];
@@ -142,6 +142,8 @@ test('sidebar navigation retains dashboard 4 items plus skills and system-record
   for (const label of expectedLabels) {
     assert.ok(navHtml.includes(label), `workspace-shell includes ${label}`);
   }
+  assert.ok(navHtml.indexOf('抓取看板') < navHtml.indexOf('加工中心'));
+  assert.ok(navHtml.indexOf('加工中心') < navHtml.indexOf('内容预览'));
   for (const removed of excludedLabels) {
     assert.equal(navHtml.includes(removed), false, `workspace-shell excludes ${removed}`);
   }
@@ -153,6 +155,8 @@ test('sidebar navigation retains dashboard 4 items plus skills and system-record
   for (const label of expectedLabels) {
     assert.ok(siteNav.includes(label), `online/index.html includes ${label}`);
   }
+  assert.ok(siteNav.indexOf('抓取看板') < siteNav.indexOf('加工中心'));
+  assert.ok(siteNav.indexOf('加工中心') < siteNav.indexOf('内容预览'));
   for (const removed of excludedLabels) {
     assert.equal(siteNav.includes(removed), false, `online/index.html excludes ${removed}`);
   }
