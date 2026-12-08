@@ -24,8 +24,8 @@
   navigation.innerHTML = `<div class="pa-nav-links">
     <button type="button" data-workspace-view="home" aria-current="page">首页</button>
     ${group('content', '内容工作台', [
-      ['data', '抓取看板'], ['generate', '内容生成'], ['preview', '批量预览'],
-      ['distribution', '平台分发'], ['materials', '素材数据'], ['products', '我的产品']
+      ['data', '抓取看板'], ['topics', '选题排期'], ['studio', '分步合成'],
+      ['generate', '内容生成'], ['distribution', '平台分发'], ['materials', '素材数据'], ['products', '我的产品']
     ])}
     ${group('skills', '技能中心', [
       ['skills', '技能与工作流'], ['projects', '代码仓库'], ['apis', 'API 接口']
@@ -33,7 +33,7 @@
     ${group('system', '系统记录', [
       ['updates', '系统日志'], ['profile', '我的画像'], ['handoffs', '对话记录']
     ])}
-    </div><div class="pa-nav-footer"><div class="pa-nav-switch"><button type="button" id="pa-switch-portal">⇄ 切换入口</button><button type="button" data-workspace-view="portfolio">作品集 ↗</button></div><small class="pa-nav-group">v2026.12.05.2</small><a href="${origin}/connect" target="_blank" rel="noopener">连接 MCP ↗</a></div>`;
+    </div><div class="pa-nav-footer"><div class="pa-nav-switch"><button type="button" data-workspace-view="portfolio">作品集 ↗</button></div><small class="pa-nav-group">v2026.12.08.1</small><a href="${origin}/connect" target="_blank" rel="noopener">连接 MCP ↗</a></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
@@ -126,8 +126,8 @@
     }
     #personal-assistant-entry .pa-primary:focus-visible { outline-color: #fff; outline-offset: -4px; }
     :is(#content-workspace-frame,#workspace-connection) {
-      position: fixed; z-index: 14; top: 0; left: var(--sidew, 236px);
-      right: 0; width: calc(100% - var(--sidew, 236px));
+      position: fixed; z-index: 14; top: 0; left: var(--sidew, clamp(180px, 17vw, 220px));
+      right: 0; width: calc(100% - var(--sidew, clamp(180px, 17vw, 220px)));
       height: 100dvh; border: 0; background: #fff;
     }
     body.workspace-content { overflow: hidden; }
@@ -205,14 +205,8 @@
     }
     @media (min-width: 761px) {
       #shell { --sidew: clamp(180px, 17vw, 220px); }
-      #content-workspace-navigation { gap: 3px; }
-      #content-workspace-navigation button {
-        min-height: 38px; padding: 7px 12px; font-size: 15px; line-height: 1.45;
-      }
-      #content-workspace-navigation .pa-nav-group { padding-top: 12px; }
-      #content-workspace-navigation button[aria-current] {
-        box-shadow: inset 3px 0 var(--pa-accent);
-      }
+      #shell > aside { width: var(--sidew); padding: 22px 14px; }
+      #content-workspace-navigation { gap: 8px; }
       #shell.pa-home > main { padding-top: 24px; }
       #shell.pa-home #pa-personal-tools { float: right; margin: 0 0 8px 12px; }
       #shell.pa-home #pa-personal-tools[open] { float: none; margin: 0 0 12px; }
@@ -319,14 +313,19 @@
   };
   narrowNav.addEventListener('change',closeMenu);
   document.addEventListener('keydown',event => {
-    if (event.key === 'Escape' && shell.classList.contains('workspace-menu-open')) {
-      closeMenu(); menuToggle.focus();
+    if (event.key === 'Escape') {
+      closeDrawers();
+      if (shell.classList.contains('workspace-menu-open')) { closeMenu(); menuToggle.focus(); }
     }
   });
   document.addEventListener('pointerdown',event => {
-    if (!menuToggle.parentElement.contains(event.target)) closeMenu();
+    if (!menuToggle.parentElement?.contains?.(event.target)) closeMenu();
+    if (!event.target.closest?.('.pa-rail-drawer')) closeDrawers();
   });
-  window.addEventListener('blur',closeMenu);
+  for (const d of navigation.querySelectorAll?.('.pa-rail-drawer') || []) {
+    d.addEventListener('toggle', () => { if (d.open) closeDrawers(d); });
+  }
+  window.addEventListener('blur',() => { closeMenu(); closeDrawers(); });
 
 
   function highlight(view) {
@@ -395,14 +394,14 @@
         <span class="pa-portal-cta">进入林志豪作品集 →</span>
       </button>
     </div>
-    <div class="pa-portal-foot">v2026.12.05.2 · 直达作品集链接：suishouji.wang/portfolio</div>
+    <div class="pa-portal-foot">v2026.12.08.1 · 直达作品集链接：suishouji.wang/portfolio</div>
   </div>`;
   const initialHash = location.hash;
-  portal.hidden = Boolean(initialHash && initialHash !== '#portal');
+  portal.hidden = initialHash !== '#portal';
   document.body.append(portal);
 
   const views = new Set([...navigation.querySelectorAll('[data-workspace-view]')].map(b=>b.dataset.workspaceView));
-  views.delete('home'); views.add('overview'); views.add('notes'); views.add('portfolio');
+  views.delete('home'); views.add('overview'); views.add('notes'); views.add('preview'); views.add('portfolio');
   const dateViews = new Set([...oldNav.querySelectorAll('button[data-tab]')].map(b=>b.dataset.tab));
   const {open:select,back} = createWorkspaceNavigation({frame,origin,views,display,
     legacy:view=>view==='schedule'||dateViews.has(view),

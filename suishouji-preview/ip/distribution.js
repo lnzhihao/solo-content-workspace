@@ -6,10 +6,11 @@
  root.querySelector('.stats').hidden=true;
  root.querySelector('.notice').textContent='排期使用北京时间。';
  const tabs=document.createElement('div');tabs.className='distribution-tabs';tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','平台分发工作页');
- const pages=[['matrix','多端派发'],['accounts','账号与人设'],['drafts','草稿分配'],['schedule','发布排期'],['receipts','回传状态']];
+ const pages=[['matrix','多端派发'],['onefish','一鱼三吃包装'],['accounts','账号与人设'],['drafts','草稿分配'],['schedule','发布排期'],['receipts','回传状态']];
  tabs.innerHTML=pages.map(([key,name])=>`<button type="button" role="tab" id="distribution-tab-${key}" aria-controls="distribution-page-${key}" data-distribution-tab="${key}">${name}</button>`).join('');
  root.prepend(tabs);
  const matrixPanel=document.createElement('div');matrixPanel.className='panel matrix-dispatch';matrixPanel.dataset.distributionPage='matrix';root.append(matrixPanel);
+ const onefishPanel=document.createElement('div');onefishPanel.className='panel';onefishPanel.dataset.distributionPage='onefish';onefishPanel.innerHTML='<div class="panel-head"><div><h2>抖音 / 小红书 / 视频号 · 一鱼三吃差异化包装</h2><p>同源母片按三端角色拆解封装；小红书严格遵循正文中立去品牌、评论区自然承接 hiCreator 合规铁律。</p></div><select id="onefish-project-select" aria-label="选择合成项目" style="width:auto;min-width:260px;margin:0;"></select></div><div id="onefish-cards" class="oft-grid"></div>';root.append(onefishPanel);
  const draftPanel=document.createElement('div');draftPanel.className='panel';draftPanel.dataset.distributionPage='drafts';draftPanel.innerHTML='<div class="panel-head"><div><h2>草稿分配</h2><p>选择已保存的内容，分配发布账号并安排时间。</p></div><button class="secondary" id="distribution-create">前往内容生成</button></div><div id="distribution-drafts" class="list"></div>';root.append(draftPanel);
  const receiptPanel=document.createElement('div');receiptPanel.className='panel';receiptPanel.dataset.distributionPage='receipts';receiptPanel.innerHTML='<div class="panel-head"><div><h2>回传状态</h2><p>登记人工确认的作品链接和阅读数。抖音网站提交记录可在「多端派发」查看。</p></div></div><div id="distribution-receipts" class="list"></div>';root.append(receiptPanel);
  for(const panel of root.querySelectorAll('[data-distribution-page]')){panel.id='distribution-page-'+panel.dataset.distributionPage;panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby','distribution-tab-'+panel.dataset.distributionPage);}
@@ -32,7 +33,47 @@
   $('#jobs').innerHTML=jobs.length?jobs.map(j=>`<div class="row"><div><div class="row-title">${esc(j.topic)}</div><small>${esc(state.accounts.find(a=>a.id===j.accountId)?.name||j.account||'原账号已删除')} · ${esc(String(j.time||'时间待补充').replace('T',' '))} 北京时间</small></div><div class="row-actions"><span class="badge">${statusText(j)}</span>${!['published','cancelled'].includes(j.receipt?.status)?'<button class="secondary" data-matrix-job="'+esc(j.id)+'">用此稿发抖音</button>':''}<button class="secondary" data-distribution-edit="${esc(j.id)}">编辑排期</button><button class="secondary" data-distribution-receipt="${esc(j.id)}">登记回传</button><button class="secondary" data-remove-job="${esc(j.id)}">移除</button></div></div>`).join(''):'<div class="empty">暂无发布排期<small>打开草稿分配，选择账号与发布时间。</small><button class="secondary" data-distribution-go="drafts">去分配草稿</button></div>';
   const filtered=jobs.filter(j=>!receiptFilter.value || (j.receipt?.status||'pending')===receiptFilter.value);
   $('#distribution-receipts').innerHTML=filtered.length?filtered.map(j=>`<div class="row"><div><div class="row-title">${esc(j.topic)}</div><small>${esc(j.account)} · ${statusText(j)}</small>${j.receipt?.url?`<a class="secondary" href="${esc(safeLink(j.receipt.url))}" target="_blank" rel="noopener noreferrer">查看作品</a>`:''}${j.receipt?.kind?'<small> · '+(j.receipt.kind==='video'?'视频':'图文')+'</small>':''}${Number.isSafeInteger(j.receipt?.reads)?'<small> · 阅读 '+j.receipt.reads.toLocaleString('zh-CN')+'</small>':''}${j.receipt?.note?`<p class="distribution-preview">${esc(j.receipt.note)}</p>`:''}</div><button class="secondary" data-distribution-receipt="${esc(j.id)}">${j.receipt?'编辑人工回传':'登记人工回传'}</button></div>`).join(''):jobs.length?'<p class="empty">没有此状态的排期</p>':'<div class="empty">还没有发布结果<small>创建排期后，可在这里人工登记结果。</small></div>';
+  renderOneFish();
  }
+ function renderOneFish(){
+  const sel=document.getElementById('onefish-project-select');
+  const box=document.getElementById('onefish-cards');
+  if(!sel||!box||!globalThis.StudioUtils)return;
+  const projects=globalThis.VideoStudioWorkbench?globalThis.VideoStudioWorkbench.getProjects():globalThis.StudioUtils.DEFAULT_STUDIO_PROJECTS;
+  const current=sel.value;
+  sel.innerHTML=projects.map(p=>`<option value="${esc(p.id)}">${esc((p.code?p.code+' · ':'')+p.title)}</option>`).join('');
+  if(projects.some(p=>p.id===current))sel.value=current;
+  const picked=projects.find(p=>p.id===sel.value)||projects[0];
+  if(!picked){box.innerHTML='<p class="empty">请先在剪辑工作台创建项目</p>';return;}
+  const pack=globalThis.StudioUtils.buildThreePlatformPack(picked);
+  box.innerHTML=[
+    ['douyin',pack.douyin],
+    ['xiaohongshu',pack.xiaohongshu],
+    ['channels',pack.channels]
+  ].map(([key,item])=>`
+    <article class="oft-card">
+      <div class="topic-card-top"><strong>${esc(item.platform)}</strong><button type="button" class="secondary" data-copy-oft="${esc(key)}">复制文案</button></div>
+      <small style="color:#475569;">${esc(item.pacing)}</small>
+      <div class="oft-rule">${esc(item.compliance)}</div>
+      <pre>${esc(item.copy)}</pre>
+      ${item.commentLead?`<div><small style="font-weight:700;color:#176334;">评论区承接话术（点击可复制）</small><pre>${esc(item.commentLead)}</pre><button type="button" class="secondary" style="margin-top:6px;" data-copy-oft-comment="1">复制小红书评论话术</button></div>`:''}
+    </article>
+  `).join('');
+ }
+ document.addEventListener('change',e=>{if(e.target.id==='onefish-project-select')renderOneFish();});
+ document.addEventListener('click',async e=>{
+  const copyKey=e.target.closest('[data-copy-oft]')?.dataset.copyOft;
+  const copyComment=e.target.closest('[data-copy-oft-comment]');
+  if(!copyKey&&!copyComment)return;
+  const sel=document.getElementById('onefish-project-select');
+  const projects=globalThis.VideoStudioWorkbench?globalThis.VideoStudioWorkbench.getProjects():globalThis.StudioUtils?.DEFAULT_STUDIO_PROJECTS||[];
+  const picked=projects.find(p=>p.id===sel?.value)||projects[0];
+  if(!picked||!globalThis.StudioUtils)return;
+  const pack=globalThis.StudioUtils.buildThreePlatformPack(picked);
+  const text=copyComment?pack.xiaohongshu.commentLead:pack[copyKey]?.copy;
+  if(!text)return;
+  try{await navigator.clipboard.writeText(text);toast('已复制三端包装文案');}catch{toast('复制失败，请手动选中复制');}
+ });
  function safeLink(value){try{const url=new URL(value);if(['http:','https:'].includes(url.protocol)&&!url.username&&!url.password)return url.href;}catch{}return '#';}
  function openSchedule(draft,job){if(!draft){toast('原草稿不存在，无法编辑此排期');return;}if(!state.accounts.length){toast('请先在账号与人设中添加账号');showTab('accounts');return;}draftId=draft.id;jobId=job?.id||null;$('#distribution-topic').textContent=draft.topic;$('#distribution-account').innerHTML='<option value="">请选择发布账号</option>'+state.accounts.map(a=>`<option value="${esc(a.id)}">${esc(a.name)} · ${esc(a.platform)}</option>`).join('');$('#distribution-account').value=job?.accountId||draft.accountId||'';$('#distribution-time').value=job?.time?.replace(' ','T').slice(0,16)||'';$('#distribution-error').textContent='';dialog.showModal();}
  // Capture legacy schedule actions so the original prompt handler never runs.

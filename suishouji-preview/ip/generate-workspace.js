@@ -6,7 +6,17 @@
  let changed=false,active='brief',savedSignature='',pendingHandoff=null;
  const signature=d=>JSON.stringify([d?.topic,d?.content]);
  const permit=()=>!changed||confirm('当前草稿尚未保存，放弃这些修改？');
- const notice=root.querySelector('.notice');notice.textContent='模板初稿可直接编辑和保存；AI 模型尚未接入，粤语对白请人工校对。';
+ const notice=root.querySelector('.notice');notice.innerHTML='编导 SOP 规范：4 段公式（0-3s 黄金钩子 → 3-12s 痛点放大 → 12-45s 8-14字短句实操 → 45-60s 总结 CTA）· 品牌词 <code>hiCreator</code> 强制按 <code>Hi Creator</code> 分词并先听写验音轨再驱口型。<button type="button" class="secondary" id="generate-sync-studio" style="margin-left:10px;padding:4px 10px;">同步到剪辑工作台 →</button>';
+ root.addEventListener('click', e => {
+   if (e.target.id !== 'generate-sync-studio') return;
+   const title = $('#generate-draft-topic')?.value?.trim() || $('#topic')?.value?.trim() || '新建分步口播稿';
+   const content = $('#draft-content')?.value?.trim() || '';
+   const lines = content.split(/\n+/).map(x => x.trim()).filter(Boolean).slice(0, 6);
+   if (globalThis.VideoStudioWorkbench) {
+     globalThis.VideoStudioWorkbench.createFromTopic({ code: 'TP-NEW', title, ratio: '50% 干货', hook: lines[0] || title });
+     toast('已推送到剪辑分步合成工作台');
+   }
+ });
  root.classList.add('generate-workspace');
  const tabs=document.createElement('div');tabs.className='generate-tabs';tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','内容生成工作标签');
  const definitions=[['brief','主题与人设'],['editor','剧情编辑'],['library','草稿库'],['models','模型接入']];
@@ -104,7 +114,7 @@
  aiBtn.disabled=true;aiBtn.textContent='AI 生成 · 待接入授权';aiBtn.title='当前请使用模板初稿；接入模型并授权后再开启服务调用。';
  const pricing=modelPanel.querySelector('.notice');if(pricing)pricing.textContent='文本、图像、配音与视频模型均待接入。费用、可用模型和音色请在服务商官方文档核实；本页不会发起付费调用。';
  modelPanel.querySelector('h2').textContent='模型接入';modelPanel.querySelector('.panel-head p').textContent='接入后再逐项验证剧情、图像、粤语配音和视频效果。';
- function brand(){document.body.classList.add('light-workspace');document.title='个人助理';$('#page-title').textContent='内容生成';$('#page-subtitle').textContent='围绕角色写剧情，校对粤语，再交给分发。';}
+  function brand(){document.body.classList.add('light-workspace');document.title='个人助理';$('#page-title').textContent='创作｜编导分镜脚本';$('#page-subtitle').textContent='按 8-14 字短句撰写口播稿、核验 Hi Creator 音轨读音，再送入剪辑分步合成。';}
  document.querySelector('.nav[data-view="generate"]').addEventListener('click',brand);
  if(!root.hidden)brand();
  select('brief');updateStatus();

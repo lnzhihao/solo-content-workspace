@@ -23,7 +23,7 @@
     else if (history.state?.workspacePrevious) history.back();
     else {
       const [view,tab] = JSON.parse(previous);
-      open(tab ? view : ['data','generate','preview','distribution','materials','products'].includes(view) ? 'workbench':'overview','');
+      open(tab ? view : ['data','topics','studio','generate','preview','distribution','materials','products'].includes(view) ? 'workbench':'overview','');
     }
   };
   function report(restored = false) {
@@ -119,7 +119,7 @@
   });
   if (parent === window) {
     const restore = () => {
-      const params = new URLSearchParams(location.search), view = params.get('view') || 'overview';
+      const params = new URLSearchParams(location.search), view = params.get('view') || 'studio';
       if (view === 'data' && params.get('dataTab') === 'scys') open('skills','research');
       else open(view,params.get('tab') ?? params.get(view + 'Tab') ?? '',true);
     };

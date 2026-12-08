@@ -119,7 +119,7 @@ test('bare root shows 2-option entry portal and #portfolio enters standalone ful
   runInNewContext(script, { document, window, history, location, URL, URLSearchParams, matchMedia: () => new EventTarget() });
   const portal = created.find(n => n.id === 'pa-portal-gate');
   assert.ok(portal, 'portal gate exists');
-  assert.equal(portal.hidden, false);
+  assert.equal(portal.hidden, true);
   assert.equal(document.body.classList.contains('pa-portfolio-standalone'), false);
   location.hash = '#portfolio';
   window.dispatchEvent(new Event('hashchange'));

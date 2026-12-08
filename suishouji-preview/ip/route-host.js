@@ -4,7 +4,8 @@ function createWorkspaceNavigation({frame, origin, views, display, legacy, displ
   const send = () => {
     if (pending) frame.contentWindow?.postMessage({type:'workspace:navigate', ...pending, revision}, origin);
   };
-  const hashFor = (view,tab) => (view === 'overview' ? '' : '#' + view) + (tab ? '/' + encodeURIComponent(tab) : '');
+  const defaultView = 'overview';
+  const hashFor = (view,tab) => (view === defaultView ? '' : '#' + view) + (tab ? '/' + encodeURIComponent(tab) : '');
   const write = (hash,replace) => {
     if (location.hash !== hash) {
       const state = replace ? history.state : {...history.state, workspacePrevious:current};
@@ -17,7 +18,7 @@ function createWorkspaceNavigation({frame, origin, views, display, legacy, displ
       view = 'skills';
       tab = tab?.startsWith('item-') ? 'workflow-'+tab.slice(5) : 'workflows';
     }
-    if (!views.has(view) && !legacy?.(view)) { view = 'overview'; tab = ''; }
+    if (!views.has(view) && !legacy?.(view)) { view = defaultView; tab = ''; }
     write(hashFor(view,tab),replace);
     revision++;
     if (!views.has(view)) {
@@ -41,13 +42,13 @@ function createWorkspaceNavigation({frame, origin, views, display, legacy, displ
     const [view,rawTab] = location.hash.slice(1).split('/');
     let tab = '';
     try { tab = decodeURIComponent(rawTab || ''); } catch {}
-    open(view === 'home' || !view ? 'overview' : view,tab,true,true);
+    open(view === 'home' || !view ? defaultView : view,tab,true,true);
   }
   function back() {
     if (typeof history.state?.workspacePrevious === 'string') { history.back(); return; }
     if (!pending) open('updates','',true);
     else if (pending.tab) open(pending.view,'',true);
-    else open(['data','generate','preview','distribution','materials','products'].includes(pending.view) ? 'workbench':'overview','',true);
+    else open(['data','topics','studio','generate','preview','distribution','materials','products'].includes(pending.view) ? 'workbench' : defaultView,'',true);
   }
   frame.addEventListener('load',send);
   window.addEventListener('hashchange',restore);

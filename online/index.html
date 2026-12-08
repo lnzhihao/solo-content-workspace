@@ -5,6 +5,7 @@
   <title>个人助理</title>
   <style>
     * { box-sizing: border-box; }
+    html, body { height: 100%; }
     body { margin: 0; display: grid; grid-template-columns: clamp(180px,17vw,220px) minmax(0,1fr); height: 100dvh; color: #193226; font: 15px/1.5 system-ui,sans-serif; }
     aside { min-width: 0; padding: 22px 14px; overflow: auto; border-right: 1px solid #dce6df; }
     .brand { display: block; margin: 0 10px 22px; font-size: 21px; font-weight: 720; }
@@ -84,40 +85,42 @@
 <body>
   <aside><span class="brand">个人助理</span>
     <button type="button" id="menu-toggle" aria-expanded="false" aria-controls="site-nav">导航</button>
-    <nav id="site-nav" aria-label="工作台入口"><button aria-current="page" data-view="overview">首页</button>
-<div class="pa-nav-section" role="group" aria-labelledby="nav-title-content">
-  <h2 class="pa-nav-title" id="nav-title-content"><button data-view="workbench">内容工作台</button></h2>
-  <div class="pa-nav-items">
-    <button data-view="data">抓取看板</button>
-    <button data-view="generate">内容生成</button>
-    <button data-view="preview">批量预览</button>
-    <button data-view="distribution">平台分发</button>
-    <button data-view="materials">素材数据</button>
-    <button data-view="products">我的产品</button>
-  </div>
-</div>
-<div class="pa-nav-section" role="group" aria-labelledby="nav-title-skills">
-  <h2 class="pa-nav-title" id="nav-title-skills">技能中心</h2>
-  <div class="pa-nav-items">
-    <button data-view="skills">技能与工作流</button>
-    <button data-view="projects">代码仓库</button>
-    <button data-view="apis">API 接口</button>
-  </div>
-</div>
-<div class="pa-nav-section" role="group" aria-labelledby="nav-title-system">
-  <h2 class="pa-nav-title" id="nav-title-system">系统记录</h2>
-  <div class="pa-nav-items">
-    <button data-view="updates">系统日志</button>
-    <button data-view="profile">我的画像</button>
-    <button data-view="handoffs">对话记录</button>
-    <button data-view="notes">工作台笔记</button>
-  </div>
-</div>
-<div class="pa-nav-switch">
-  <button type="button" id="pa-switch-portal">⇄ 切换入口</button>
-  <button type="button" data-view="portfolio">作品集 ↗</button>
-</div>
-</nav>
+    <nav id="site-nav" aria-label="工作区导航">
+      <button type="button" data-view="overview" aria-current="page">首页</button>
+      <div class="pa-nav-section" role="group" aria-labelledby="site-nav-content">
+        <h2 class="pa-nav-title" id="site-nav-content"><button type="button" data-view="workbench">内容工作台</button></h2>
+        <div class="pa-nav-items">
+          <button type="button" data-view="data">抓取看板</button>
+          <button type="button" data-view="topics">选题排期</button>
+          <button type="button" data-view="studio">分步合成</button>
+          <button type="button" data-view="generate">内容生成</button>
+          <button type="button" data-view="distribution">平台分发</button>
+          <button type="button" data-view="materials">素材数据</button>
+          <button type="button" data-view="products">我的产品</button>
+        </div>
+      </div>
+      <div class="pa-nav-section" role="group" aria-labelledby="site-nav-skills">
+        <h2 class="pa-nav-title" id="site-nav-skills">技能中心</h2>
+        <div class="pa-nav-items">
+          <button type="button" data-view="skills">技能与工作流</button>
+          <button type="button" data-view="projects">代码仓库</button>
+          <button type="button" data-view="apis">API 接口</button>
+        </div>
+      </div>
+      <div class="pa-nav-section" role="group" aria-labelledby="site-nav-system">
+        <h2 class="pa-nav-title" id="site-nav-system">系统记录</h2>
+        <div class="pa-nav-items">
+          <button type="button" data-view="updates">系统日志</button>
+          <button type="button" data-view="profile">我的画像</button>
+          <button type="button" data-view="handoffs">对话记录</button>
+        </div>
+      </div>
+      <div class="pa-nav-switch">
+        <button type="button" data-view="portfolio">作品集 ↗</button>
+      </div>
+      <small>v2026.12.08.1</small>
+      <a href="/connect" target="_blank" rel="noopener">连接 MCP ↗</a>
+    </nav>
   </aside>
   <section id="pa-portal-gate" aria-label="选择入口" hidden>
     <div class="pa-portal-wrap">
@@ -142,7 +145,7 @@
           <span class="pa-portal-cta">进入林志豪作品集 →</span>
         </button>
       </div>
-      <div class="pa-portal-foot">v2026.12.05.2 · 直达作品集链接：suishouji.wang/portfolio</div>
+      <div class="pa-portal-foot">v2026.12.08.1 · 直达作品集链接：suishouji.wang/portfolio</div>
     </div>
   </section>
   <iframe id="workspace" title="内容工作台" src="/ip/index.html?view=overview&amp;embed=1&amp;shell=1"></iframe>
@@ -164,8 +167,8 @@
     window.addEventListener('blur',closeMenu);
     const buttons=[...document.querySelectorAll('button[data-view]')];
     const portal=document.getElementById('pa-portal-gate');
-    portal.hidden = Boolean(location.hash && location.hash !== '#portal');
-    const {open:openPage}=createWorkspaceNavigation({frame, origin:location.origin, views:new Set([...buttons.map(b=>b.dataset.view),'portfolio']),
+    portal.hidden = location.hash !== '#portal';
+    const {open:openPage}=createWorkspaceNavigation({frame, origin:location.origin, views:new Set([...buttons.map(b=>b.dataset.view),'preview','notes','portfolio']),
       display(view) {
         document.body.classList.toggle('pa-portfolio-standalone', view === 'portfolio');
         menu.textContent=(buttons.find(b=>b.dataset.view===view)?.textContent || '首页')+' · 导航';
@@ -179,11 +182,6 @@
       portal.hidden = true;
       openPage(choice === 'portfolio' ? 'portfolio' : 'overview');
     });
-    document.getElementById('pa-switch-portal').onclick = () => {
-      closeMenu();
-      document.body.classList.remove('pa-portfolio-standalone');
-      portal.hidden = false;
-    };
     window.addEventListener('message', event => {
       if (event.source !== frame.contentWindow || event.origin !== location.origin || !event.data) return;
       if (event.data.type === 'workspace:open-portal') {
