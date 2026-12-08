@@ -62,7 +62,7 @@ test('official shell opens the distribution URL on load and handles schedule and
   assert.equal(messages.at(-1),'distribution');
   assert.equal(frame.hidden,false);
   changeHash('');
-  assert.equal(messages.at(-1),'overview');
+  assert.equal(messages.at(-1),'data');
   assert.equal(location.search,'?campaign=one');
 });
 

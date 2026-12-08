@@ -5,7 +5,7 @@
   const STATUS_OPTIONS = ['待审片', '已通过', '需修改', '已发布'];
   const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
   let videos = [];
-  let storageInfo = { storage: 'd1', totalBytes: 0, storageLimitBytes: 500 * 1024 * 1024 };
+  let storageInfo = { storage: 'd1', totalBytes: 0, d1Bytes: 0, storageLimitBytes: 500 * 1024 * 1024 };
   let loaded = false;
   let loading = false;
   let dateFilter = '';
@@ -145,6 +145,14 @@
     return fileId;
   }
 
+  function extractDriveId(input) {
+    const raw = String(input || '').trim();
+    if (!raw) return '';
+    const m = /\/d\/([A-Za-z0-9_-]{10,})/.exec(raw) || /[?&]id=([A-Za-z0-9_-]{10,})/.exec(raw);
+    if (m) return m[1];
+    return /^[A-Za-z0-9_-]{15,}$/.test(raw) ? raw : '';
+  }
+
   function ensureDialogs() {
     let playerDialog = document.getElementById('vp-player-dialog');
     if (!playerDialog) {
@@ -155,6 +163,7 @@
         <div class="vp-dialog-head">
           <h2 id="vp-player-title">视频预览</h2>
           <div style="display:flex;gap:8px;align-items:center;">
+            <a id="vp-drive-open-link" class="secondary" target="_blank" rel="noopener noreferrer" hidden style="text-decoration:none;">在 Drive 打开 ↗</a>
             <a id="vp-download-link" class="secondary" download style="text-decoration:none;">下载成片</a>
             <button type="button" class="secondary" id="vp-player-close">关闭</button>
           </div>
@@ -162,6 +171,7 @@
         <div class="vp-player-layout">
           <div class="vp-player-stage">
             <video id="vp-video-el" class="vp-video-player" controls playsinline preload="metadata"></video>
+            <iframe id="vp-gdrive-el" class="vp-gdrive-player" allow="autoplay; fullscreen" allowfullscreen hidden></iframe>
             <small id="vp-player-spec" style="color:#5b6e62;"></small>
           </div>
           <div class="vp-review-panel" id="vp-review-panel"></div>
@@ -174,6 +184,11 @@
           videoEl.pause();
           videoEl.removeAttribute('src');
           videoEl.load();
+        }
+        const gdriveEl = document.getElementById('vp-gdrive-el');
+        if (gdriveEl) {
+          gdriveEl.src = 'about:blank';
+          gdriveEl.hidden = true;
         }
       });
     }
@@ -189,7 +204,9 @@
           <button type="button" class="secondary" id="vp-upload-close">关闭</button>
         </div>
         <form id="vp-upload-form" class="vp-upload-form">
-          <label>选择成片 MP4（上限 100 MB）<input type="file" id="vp-file-video" accept="video/mp4,video/webm,video/quicktime" required></label>
+          <label>Google Drive 视频链接或文件 ID（推荐 · 零占 Cloudflare 存储）<input type="text" id="vp-in-gdrive-url" placeholder="例如：https://drive.google.com/file/d/FILE_ID/view 或 FILE_ID"></label>
+          <label>Google Drive 封面链接或文件 ID（可选）<input type="text" id="vp-in-gdrive-cover" placeholder="填了 Drive 视频链接时可直接填封面文件 ID"></label>
+          <label>或直接选择本地成片 MP4（D1 分片，上限 100 MB）<input type="file" id="vp-file-video" accept="video/mp4,video/webm,video/quicktime"></label>
           <label>选择封面图 PNG/WebP/JPG（可选）<input type="file" id="vp-file-cover" accept="image/png,image/jpeg,image/webp"></label>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;">
             <label>视频标题<input type="text" id="vp-in-title" required maxlength="160" placeholder="例如：X热议出海变现-暗黑金阶梯画中画复刻"></label>
@@ -218,6 +235,8 @@
       });
       uploadDialog.querySelector('#vp-upload-form').addEventListener('submit', async event => {
         event.preventDefault();
+        const gdriveVideoInput = uploadDialog.querySelector('#vp-in-gdrive-url').value.trim();
+        const gdriveCoverInput = uploadDialog.querySelector('#vp-in-gdrive-cover').value.trim();
         const videoFile = uploadDialog.querySelector('#vp-file-video').files?.[0];
         const coverFile = uploadDialog.querySelector('#vp-file-cover').files?.[0];
         const title = uploadDialog.querySelector('#vp-in-title').value.trim();
@@ -226,7 +245,7 @@
         const specText = uploadDialog.querySelector('#vp-in-spec').value.trim();
         const douyinBody = uploadDialog.querySelector('#vp-in-douyin').value.trim();
         const xhsBody = uploadDialog.querySelector('#vp-in-xhs').value.trim();
-        if (!videoFile || !title) return;
+        if (!title) return;
 
         const submitBtn = uploadDialog.querySelector('#vp-upload-submit');
         const progressBox = uploadDialog.querySelector('#vp-upload-progress');
@@ -236,6 +255,40 @@
         progressBox.hidden = false;
         bar.style.width = '0%';
         try {
+          const driveVidId = extractDriveId(gdriveVideoInput);
+          if (driveVidId) {
+            const driveCovId = extractDriveId(gdriveCoverInput);
+            statusText.textContent = '正在登记 Google Drive 视频…';
+            bar.style.width = '80%';
+            const saveRes = await fetch('/api/media/videos', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                title,
+                workDate,
+                groupName,
+                specText,
+                storageProvider: 'gdrive',
+                videoFileId: '',
+                coverFileId: '',
+                externalVideoUrl: `https://drive.google.com/file/d/${driveVidId}/preview`,
+                externalDownloadUrl: `https://drive.google.com/uc?export=download&id=${driveVidId}`,
+                externalCoverUrl: driveCovId ? `https://drive.google.com/thumbnail?id=${driveCovId}&sz=w800` : '',
+                douyinBody,
+                xhsBody
+              })
+            });
+            const saveData = await saveRes.json();
+            if (!saveRes.ok) throw new Error(saveData.message || '保存视频条目失败');
+            bar.style.width = '100%';
+            uploadDialog.close();
+            event.target.reset();
+            progressBox.hidden = true;
+            toast('Google Drive 视频已登记到内容预览');
+            await loadVideos(true);
+            return;
+          }
+          if (!videoFile) throw new Error('请填写 Google Drive 链接或选择本地 MP4 文件');
           let coverFileId = '';
           if (coverFile) {
             statusText.textContent = '正在上传封面…';
@@ -301,16 +354,43 @@
     const { playerDialog } = ensureDialogs();
     const titleEl = document.getElementById('vp-player-title');
     const videoEl = document.getElementById('vp-video-el');
+    const gdriveEl = document.getElementById('vp-gdrive-el');
+    const driveOpenEl = document.getElementById('vp-drive-open-link');
     const dlEl = document.getElementById('vp-download-link');
     const specEl = document.getElementById('vp-player-spec');
     const reviewEl = document.getElementById('vp-review-panel');
 
+    const isGdrive = video.storageProvider === 'gdrive' || /drive\.google\.com/i.test(video.videoUrl || '');
     titleEl.textContent = video.title;
-    if (video.coverUrl) videoEl.poster = video.coverUrl;
-    else videoEl.removeAttribute('poster');
-    videoEl.src = video.videoUrl;
-    dlEl.href = video.videoUrl;
-    dlEl.download = video.title + '.mp4';
+    if (isGdrive) {
+      videoEl.pause();
+      videoEl.removeAttribute('src');
+      videoEl.hidden = true;
+      gdriveEl.hidden = false;
+      gdriveEl.src = video.videoUrl;
+      const driveId = extractDriveId(video.videoUrl);
+      if (driveId) {
+        driveOpenEl.hidden = false;
+        driveOpenEl.href = `https://drive.google.com/file/d/${driveId}/view`;
+      } else {
+        driveOpenEl.hidden = true;
+      }
+      dlEl.href = video.downloadUrl || video.videoUrl;
+      dlEl.removeAttribute('download');
+      dlEl.target = '_blank';
+      dlEl.rel = 'noopener noreferrer';
+    } else {
+      gdriveEl.src = 'about:blank';
+      gdriveEl.hidden = true;
+      driveOpenEl.hidden = true;
+      videoEl.hidden = false;
+      if (video.coverUrl) videoEl.poster = video.coverUrl;
+      else videoEl.removeAttribute('poster');
+      videoEl.src = video.videoUrl;
+      dlEl.href = video.videoUrl;
+      dlEl.download = video.title + '.mp4';
+      dlEl.removeAttribute('target');
+    }
     const videoDate = getVideoDate(video);
     specEl.textContent = [video.id, videoDate, video.groupName, video.durationText, video.specText].filter(Boolean).join(' · ');
 
@@ -373,7 +453,7 @@
 
     reviewEl.querySelector('#vp-insert-tc').onclick = () => {
       const notesEl = reviewEl.querySelector('#vp-review-notes');
-      const tc = formatTimecode(videoEl.currentTime) + ' ';
+      const tc = isGdrive ? '[00:00] ' : (formatTimecode(videoEl.currentTime) + ' ');
       const cur = notesEl.value;
       notesEl.value = cur && !cur.endsWith('\n') ? `${cur}\n${tc}` : `${cur}${tc}`;
       notesEl.focus();
@@ -468,9 +548,11 @@
     }
     const visibleDates = [...byDateRows.keys()].sort((a, b) => b.localeCompare(a));
 
-    const storageLabel = storageInfo.storage === 'r2'
-      ? `R2 存储 · 已存 ${formatMB(storageInfo.totalBytes)}`
-      : `D1 媒体库 · 已用 ${formatMB(storageInfo.totalBytes)} / ${formatMB(storageInfo.storageLimitBytes)}`;
+    const storageLabel = storageInfo.storage === 'gdrive'
+      ? `Google Drive (20 TB) · 已存 ${formatMB(storageInfo.totalBytes)}（Cloudflare 占 ${formatMB(storageInfo.d1Bytes || 0)}）`
+      : storageInfo.storage === 'r2'
+        ? `R2 存储 · 已存 ${formatMB(storageInfo.totalBytes)}`
+        : `D1 媒体库 · 已用 ${formatMB(storageInfo.totalBytes)} / ${formatMB(storageInfo.storageLimitBytes)}`;
 
     root.innerHTML = `
       <div class="panel">
@@ -611,6 +693,7 @@
         storageInfo = {
           storage: data.storage || 'd1',
           totalBytes: Number(data.totalBytes || 0),
+          d1Bytes: Number(data.d1Bytes || 0),
           storageLimitBytes: Number(data.storageLimitBytes || 500 * 1024 * 1024)
         };
         loaded = true;

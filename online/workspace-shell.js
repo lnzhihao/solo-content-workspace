@@ -22,18 +22,17 @@
     </div>`;
   const origin = document.currentScript.dataset?.workspaceOrigin || new URL(document.currentScript.src).origin;
   navigation.innerHTML = `<div class="pa-nav-links">
-    <button type="button" data-workspace-view="home" aria-current="page">首页</button>
-    ${group('content', '内容工作台', [
-      ['data', '抓取看板'], ['topics', '选题排期'], ['studio', '分步合成'],
-      ['generate', '内容生成'], ['video-preview', '内容预览'], ['distribution', '平台分发'], ['materials', '素材数据'], ['products', '我的产品']
-    ])}
-    ${group('skills', '技能中心', [
-      ['skills', '技能与工作流'], ['projects', '代码仓库'], ['apis', 'API 接口']
-    ])}
-    ${group('system', '系统记录', [
-      ['updates', '系统日志'], ['profile', '我的画像'], ['handoffs', '对话记录']
-    ])}
-    </div><div class="pa-nav-footer"><div class="pa-nav-switch"><button type="button" data-workspace-view="portfolio">作品集 ↗</button></div><small class="pa-nav-group">v2026.12.08.3</small><a href="${origin}/connect" target="_blank" rel="noopener">连接 MCP ↗</a></div>`;
+    <div class="pa-nav-section pa-nav-flat" role="group" aria-label="数据看板">
+      <div class="pa-nav-items">
+        ${[
+          ['data', '抓取看板'],
+          ['video-preview', '内容预览'],
+          ['materials', '素材数据'],
+          ['products', '我的产品']
+        ].map(destination).join('')}
+      </div>
+    </div>
+    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.08.4</small></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
@@ -330,7 +329,7 @@
 
   function highlight(view) {
     const active = navigation.querySelector('[data-workspace-view="'+view+'"]');
-    menuToggle.textContent = (active?.textContent || '首页') + ' · 导航';
+    menuToggle.textContent = (active?.textContent || '抓取看板') + ' · 导航';
     for (const button of navigation.querySelectorAll('button')) {
       if (button.dataset.workspaceView === view) button.setAttribute('aria-current','page');
       else button.removeAttribute('aria-current');
@@ -356,7 +355,7 @@
   }
   function display(target) {
 
-    highlight(target === 'overview' ? 'home' : target === 'notes' ? 'updates' : target);
+    highlight(target);
     personalTools.open = false;
     entry.hidden = true;
     personalTools.hidden = true;
@@ -401,9 +400,9 @@
   document.body.append(portal);
 
   const views = new Set([...navigation.querySelectorAll('[data-workspace-view]')].map(b=>b.dataset.workspaceView));
-  views.delete('home'); views.add('overview'); views.add('notes'); views.add('preview'); views.add('portfolio');
+  for (const v of ['data', 'video-preview', 'materials', 'products', 'portfolio']) views.add(v);
   const dateViews = new Set([...oldNav.querySelectorAll('button[data-tab]')].map(b=>b.dataset.tab));
-  const {open:select,back} = createWorkspaceNavigation({frame,origin,views,display,
+  const {open:select,back} = createWorkspaceNavigation({frame,origin,views,display,defaultView:'data',
     legacy:view=>view==='schedule'||dateViews.has(view),
     displayLegacy:view=>{ portal.hidden = true; document.body.classList.remove('pa-portfolio-standalone'); showDate(view==='schedule'?'home':view); }});
   entry.addEventListener('click',event=>{if(event.target.closest('.workspace-back'))back();});
@@ -412,7 +411,7 @@
     if (!choice) return;
     portal.hidden = true;
     if (choice === 'portfolio') select('portfolio');
-    else { document.body.classList.remove('pa-portfolio-standalone'); select('overview'); }
+    else { document.body.classList.remove('pa-portfolio-standalone'); select('data'); }
   });
   navigation.querySelector('#pa-switch-portal')?.addEventListener('click', () => {
     closeMenu();
@@ -427,7 +426,7 @@
     } else if (event.data.type === 'workspace:enter-workspace') {
       portal.hidden = true;
       document.body.classList.remove('pa-portfolio-standalone');
-      select('overview');
+      select('data');
     }
   });
   window.addEventListener('hashchange', () => {
@@ -443,7 +442,7 @@
     if (view) {
       const returnFocus = narrowNav.matches && shell.classList.contains('workspace-menu-open');
       portal.hidden = true;
-      closeMenu(); select(view === 'home' ? 'overview' : view);
+      closeMenu(); select(view === 'home' ? 'data' : view);
       if (returnFocus) menuToggle.focus();
     }
   };

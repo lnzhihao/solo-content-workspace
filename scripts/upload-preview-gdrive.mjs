@@ -1,0 +1,206 @@
+#!/usr/bin/env node
+import { readFile, writeFile, stat } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { basename } from 'node:path';
+
+const execFileAsync = promisify(execFile);
+const DEFAULT_BASE = process.env.SOLO_PREVIEW_BASE || 'https://solo-content-workspace.duibiao-ads.workers.dev';
+const DEFAULT_FOLDER_NAME = process.env.SOLO_GDRIVE_FOLDER || 'suishouji-内容预览';
+const DEFAULT_FOLDER_ID = process.env.SOLO_GDRIVE_FOLDER_ID || '1ltcdd4og1PctipggHrzv5RxlTThfjbzi';
+const WORKSPACE_ID = process.env.SOLO_WORKSPACE_ID || 'a0000000-0000-4000-8000-000000000001';
+
+function parseArgs(argv) {
+  const out = {};
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (!arg.startsWith('--')) continue;
+    const key = arg.slice(2);
+    const next = argv[i + 1];
+    if (!next || next.startsWith('--')) { out[key] = 'true'; }
+    else { out[key] = next; i++; }
+  }
+  return out;
+}
+
+async function runGdrive(args, retries = 5) {
+  let lastErr;
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      const { stdout, stderr } = await execFileAsync('gdrive', args, { maxBuffer: 10 * 1024 * 1024, timeout: 180000 });
+      return { stdout, stderr };
+    } catch (err) {
+      lastErr = err;
+      const msg = (err.stderr || err.message || '');
+      const isRate = msg.includes('rateLimitExceeded') || msg.includes('RATE_LIMIT_EXCEEDED') || msg.includes('403') || msg.includes('500') || msg.includes('503');
+      if (attempt < retries && isRate) {
+        const waitMs = attempt * 2500;
+        process.stderr.write(`  [gdrive retry ${attempt}/${retries}] waiting ${waitMs}ms...\n`);
+        await new Promise(r => setTimeout(r, waitMs));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr;
+}
+
+async function resolveFolderId(folderId, folderName) {
+  if (folderId) return folderId;
+  const { stdout } = await runGdrive(['readonly', 'search', '--name-exact', folderName, '--json']);
+  const found = JSON.parse(stdout || '[]').find(x => x.mimeType === 'application/vnd.google-apps.folder');
+  if (found?.id) return found.id;
+  const created = await runGdrive(['mutate', 'mkdir', folderName]);
+  const m = created.stdout.match(/ID:\s*([A-Za-z0-9_-]+)/);
+  if (!m) throw new Error('Failed to parse created folder ID: ' + created.stdout);
+  return m[1];
+}
+
+async function listFolderMap(folderId) {
+  const { stdout } = await runGdrive(['readonly', 'ls', folderId, '--json']);
+  const items = JSON.parse(stdout || '[]');
+  const map = new Map();
+  for (const item of items) {
+    if (item.name && item.id) map.set(item.name, item);
+  }
+  return map;
+}
+
+async function uploadToDrive(filePath, folderId, existingMap) {
+  const name = basename(filePath);
+  const existing = existingMap.get(name);
+  const st = await stat(filePath);
+  if (existing && Number(existing.size || 0) === st.size) {
+    console.log(`  [gdrive skip] ${name} -> ${existing.id}`);
+    return { id: existing.id, sizeBytes: st.size, name };
+  }
+  const { stdout } = await runGdrive(['mutate', 'upload', filePath, '--parent', folderId]);
+  const m = stdout.match(/ID:\s*([A-Za-z0-9_-]+)/);
+  if (!m) throw new Error(`Failed to parse Drive ID from upload output: ${stdout}`);
+  const id = m[1];
+  existingMap.set(name, { id, name, size: String(st.size) });
+  console.log(`  [gdrive uploaded] ${name} (${(st.size / 1048576).toFixed(2)} MB) -> ${id}`);
+  return { id, sizeBytes: st.size, name };
+}
+
+export function driveUrls(videoDriveId, coverDriveId) {
+  return {
+    externalVideoUrl: `https://drive.google.com/file/d/${videoDriveId}/preview`,
+    externalDownloadUrl: `https://drive.google.com/uc?export=download&id=${videoDriveId}`,
+    externalCoverUrl: coverDriveId ? `https://drive.google.com/thumbnail?id=${coverDriveId}&sz=w800` : ''
+  };
+}
+
+async function registerVideo(base, payload) {
+  const res = await fetch(`${base}/api/media/videos`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-workspace-id': WORKSPACE_ID },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(30000)
+  });
+  const text = await res.text();
+  let data = {};
+  try { data = JSON.parse(text); } catch { data = { message: text }; }
+  if (!res.ok) throw new Error(`API ${res.status}: ${data.message || data.error || text}`);
+  return data.video;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const args = parseArgs(process.argv.slice(2));
+  const base = (args.base || DEFAULT_BASE).replace(/\/$/, '');
+  const prepareOnly = args['prepare-only'] === 'true';
+  const syncOnly = args['sync-only'] === 'true';
+
+  if (args.manifest) {
+    const manifest = JSON.parse(await readFile(args.manifest, 'utf8'));
+    let records = manifest;
+    if (!syncOnly) {
+      const folderId = await resolveFolderId(args['folder-id'] || DEFAULT_FOLDER_ID, args.folder || DEFAULT_FOLDER_NAME);
+      const existingMap = await listFolderMap(folderId);
+      records = [];
+      for (const item of manifest) {
+        console.log(`Processing ${item.id || item.title}...`);
+        const vid = await uploadToDrive(item.videoPath, folderId, existingMap);
+        const cov = item.coverPath ? await uploadToDrive(item.coverPath, folderId, existingMap) : null;
+        records.push({
+          ...item,
+          storageProvider: 'gdrive',
+          videoDriveId: vid.id,
+          coverDriveId: cov?.id || '',
+          fileSizeBytes: vid.sizeBytes + (cov?.sizeBytes || 0),
+          ...driveUrls(vid.id, cov?.id || '')
+        });
+      }
+      if (args.out) {
+        await writeFile(args.out, JSON.stringify(records, null, 2), 'utf8');
+        console.log(`Saved Drive manifest to ${args.out}`);
+      }
+    }
+    if (!prepareOnly) {
+      for (const rec of records) {
+        const saved = await registerVideo(base, {
+          id: rec.id,
+          title: rec.title,
+          groupName: rec.groupName || '成片',
+          status: rec.status || '待审片',
+          storageProvider: 'gdrive',
+          videoFileId: '',
+          coverFileId: '',
+          externalVideoUrl: rec.externalVideoUrl,
+          externalCoverUrl: rec.externalCoverUrl,
+          externalDownloadUrl: rec.externalDownloadUrl,
+          fileSizeBytes: rec.fileSizeBytes || 0,
+          durationText: rec.durationText || '',
+          specText: rec.specText || '',
+          douyinTitle: rec.douyinTitle || '',
+          douyinBody: rec.douyinBody || '',
+          douyinTags: rec.douyinTags || '',
+          xhsTitle: rec.xhsTitle || '',
+          xhsBody: rec.xhsBody || '',
+          xhsTags: rec.xhsTags || '',
+          notes: rec.notes || '',
+          sourcePath: rec.videoPath || ''
+        });
+        console.log(`Synced to API: ${saved.id} -> ${saved.videoUrl}`);
+      }
+      if (args.cleanup === 'true') {
+        const res = await fetch(`${base}/api/media/cleanup-orphans`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-workspace-id': WORKSPACE_ID },
+          body: '{}'
+        });
+        console.log('Cleanup orphans:', await res.text());
+      }
+    }
+  } else {
+    if (!args.video || !args.title) {
+      console.error('Usage: node scripts/upload-preview-gdrive.mjs --video <mp4> --title <title> [--cover <png>] [--group <group>]');
+      process.exit(1);
+    }
+    const folderId = await resolveFolderId(args['folder-id'] || DEFAULT_FOLDER_ID, args.folder || DEFAULT_FOLDER_NAME);
+    const existingMap = await listFolderMap(folderId);
+    const vid = await uploadToDrive(args.video, folderId, existingMap);
+    const cov = args.cover ? await uploadToDrive(args.cover, folderId, existingMap) : null;
+    const saved = await registerVideo(base, {
+      id: args.id,
+      title: args.title,
+      groupName: args.group || '成片',
+      status: args.status || '待审片',
+      storageProvider: 'gdrive',
+      videoFileId: '',
+      coverFileId: '',
+      ...driveUrls(vid.id, cov?.id || ''),
+      fileSizeBytes: vid.sizeBytes + (cov?.sizeBytes || 0),
+      durationText: args.duration || '',
+      specText: args.spec || '',
+      douyinTitle: args['douyin-title'] || '',
+      douyinBody: args['douyin-body'] || '',
+      douyinTags: args['douyin-tags'] || '',
+      xhsTitle: args['xhs-title'] || '',
+      xhsBody: args['xhs-body'] || '',
+      xhsTags: args['xhs-tags'] || '',
+      sourcePath: args.video
+    });
+    console.log(JSON.stringify(saved, null, 2));
+  }
+}

@@ -202,6 +202,67 @@ test('legacy media_videos table without work_date migrates cleanly and derives d
   assert.equal(body.video.workDate, '2026-12-07');
 });
 
+test('google drive migration cleans up old D1 chunks and orphan cleanup zeroes d1Bytes', async () => {
+  const env = { DB: createSqliteD1(true) };
+  await worker.fetch(new Request(`${ORIGIN}/api/media/upload/init`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({ fileId: 'mf-old-d1', filename: 'old.mp4', mimeType: 'video/mp4', sizeBytes: 32 })
+  }), env);
+  await worker.fetch(new Request(`${ORIGIN}/api/media/upload/chunk`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({ fileId: 'mf-old-d1', chunkIndex: 0, dataB64: Buffer.alloc(32).toString('base64') })
+  }), env);
+  await worker.fetch(new Request(`${ORIGIN}/api/media/videos`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({ id: 'vid-20261208-01', title: '迁移前片', videoFileId: 'mf-old-d1' })
+  }), env);
+
+  // Overwrite same id with Google Drive storageProvider -> old D1 file should be auto-deleted
+  const migRes = await worker.fetch(new Request(`${ORIGIN}/api/media/videos`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({
+      id: 'vid-20261208-01',
+      title: '迁移后片',
+      storageProvider: 'gdrive',
+      videoFileId: '',
+      coverFileId: '',
+      externalVideoUrl: 'https://drive.google.com/file/d/1ABCdefGHIjklMNO/preview',
+      externalCoverUrl: 'https://drive.google.com/thumbnail?id=1COVERid123456/sz=w800',
+      externalDownloadUrl: 'https://drive.google.com/uc?export=download&id=1ABCdefGHIjklMNO',
+      fileSizeBytes: 6323858
+    })
+  }), env);
+  assert.equal(migRes.status, 200);
+  const migData = await migRes.json();
+  assert.equal(migData.video.storageProvider, 'gdrive');
+  assert.equal((await worker.fetch(new Request(`${ORIGIN}/api/media/file/mf-old-d1`), env)).status, 404);
+
+  // Add an orphan D1 file and verify cleanup-orphans removes it
+  await worker.fetch(new Request(`${ORIGIN}/api/media/upload/init`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({ fileId: 'mf-orphan-1', filename: 'orphan.mp4', mimeType: 'video/mp4', sizeBytes: 64 })
+  }), env);
+  const cleanRes = await worker.fetch(new Request(`${ORIGIN}/api/media/cleanup-orphans`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: '{}'
+  }), env);
+  assert.equal(cleanRes.status, 200);
+  const cleanData = await cleanRes.json();
+  assert.equal(cleanData.deletedFiles, 1);
+  assert.equal(cleanData.d1Bytes, 0);
+
+  const list = await (await worker.fetch(new Request(`${ORIGIN}/api/media/videos`), env)).json();
+  assert.equal(list.storage, 'gdrive');
+  assert.equal(list.d1Bytes, 0);
+  assert.equal(list.totalBytes, 6323858);
+});
+
 test('built online worker bundles video-preview assets and navigation', async () => {
   const { default: builtWorker } = await import(`../build/online-worker.mjs?v=${Date.now()}`);
   const jsRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/video-preview.js`), {});
@@ -210,6 +271,7 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(jsText.includes('复制点对点改片指令'));
   assert.ok(jsText.includes('+ 插入当前时间码'));
   assert.ok(jsText.includes('vp-date-strip'));
+  assert.ok(jsText.includes('vp-gdrive-el'));
   const cssRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/video-preview.css`), {});
   assert.equal(cssRes.status, 200);
   const html = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/index.html`), {})).text();
@@ -217,5 +279,5 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(html.includes('id="video-preview"'));
   const shell = await (await builtWorker.fetch(new Request(`${ORIGIN}/workspace-shell.js`), {})).text();
   assert.ok(shell.includes("'video-preview', '内容预览'"));
-  assert.ok(shell.includes('v2026.12.08.3'));
+  assert.ok(shell.includes('v2026.12.08.4'));
 });

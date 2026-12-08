@@ -23,7 +23,7 @@
     else if (history.state?.workspacePrevious) history.back();
     else {
       const [view,tab] = JSON.parse(previous);
-      open(tab ? view : ['data','topics','studio','generate','video-preview','preview','distribution','materials','products'].includes(view) ? 'workbench':'overview','');
+      open(tab ? view : 'data','');
     }
   };
   function report(restored = false) {
@@ -43,7 +43,7 @@
     if (!restored && previous === key) return;
     const last = previous;
     previous = key;
-    back.hidden = view === 'overview' || view === 'portfolio';
+    back.hidden = (['data', 'overview', 'portfolio'].includes(view) && !tab);
     if (parent !== window && revision !== undefined)
       parent.postMessage({type:'workspace:view-changed',view,tab,revision,restored,toList},origin);
     else if (parent === window) {
@@ -119,7 +119,7 @@
   });
   if (parent === window) {
     const restore = () => {
-      const params = new URLSearchParams(location.search), view = params.get('view') || 'studio';
+      const params = new URLSearchParams(location.search), view = params.get('view') || 'data';
       if (view === 'data' && params.get('dataTab') === 'scys') open('skills','research');
       else open(view,params.get('tab') ?? params.get(view + 'Tab') ?? '',true);
     };

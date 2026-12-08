@@ -156,3 +156,10 @@ aside:has(> nav .pa-nav-section) { overflow-y: auto; }
 .workspace-back[hidden] {display:none}
 .workspace-back:hover, #personal-assistant-entry button.workspace-back:hover {background:#e9f3ec}
 .workspace-back:focus-visible {outline:2px solid #247040}
+
+.pa-nav-section.pa-nav-flat {
+  counter-increment: none;
+}
+.pa-nav-section.pa-nav-flat .pa-nav-items > button::before {
+  content: counter(nav-item, decimal-leading-zero) / "";
+}

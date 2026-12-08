@@ -1,10 +1,9 @@
 // Both site entrances keep one browser history entry per visible page or tab.
-function createWorkspaceNavigation({frame, origin, views, display, legacy, displayLegacy}) {
+function createWorkspaceNavigation({frame, origin, views, display, legacy, displayLegacy, defaultView = 'overview'}) {
   let current = '', revision = 0, pending;
   const send = () => {
     if (pending) frame.contentWindow?.postMessage({type:'workspace:navigate', ...pending, revision}, origin);
   };
-  const defaultView = 'overview';
   const hashFor = (view,tab) => (view === defaultView ? '' : '#' + view) + (tab ? '/' + encodeURIComponent(tab) : '');
   const write = (hash,replace) => {
     if (location.hash !== hash) {
@@ -48,7 +47,7 @@ function createWorkspaceNavigation({frame, origin, views, display, legacy, displ
     if (typeof history.state?.workspacePrevious === 'string') { history.back(); return; }
     if (!pending) open('updates','',true);
     else if (pending.tab) open(pending.view,'',true);
-    else open(['data','topics','studio','generate','video-preview','preview','distribution','materials','products'].includes(pending.view) ? 'workbench' : defaultView,'',true);
+    else open(views.has('workbench') && ['data','topics','studio','generate','video-preview','preview','distribution','materials','products'].includes(pending.view) ? 'workbench' : defaultView,'',true);
   }
   frame.addEventListener('load',send);
   window.addEventListener('hashchange',restore);

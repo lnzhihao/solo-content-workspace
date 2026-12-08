@@ -362,6 +362,8 @@ const MEDIA_MIME_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime', 
 const MEDIA_ID_RE = /^[a-z0-9_-]{3,80}$/i;
 const MEDIA_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MEDIA_D1_LIMIT_BYTES = 500 * 1024 * 1024;
+const MEDIA_GDRIVE_LIMIT_BYTES = 20 * 1024 * 1024 * 1024 * 1024;
+const MEDIA_STORAGE_PROVIDERS = new Set(['d1', 'gdrive', 'r2']);
 const mediaReadyDatabases = new WeakSet();
 
 function mediaFormatBeijingDate(input) {
@@ -395,8 +397,19 @@ async function mediaSchema(db) {
     'CREATE INDEX IF NOT EXISTS media_videos_recent ON media_videos(created_at DESC,id ASC)'
   ].map(sql => db.prepare(sql)));
   const cols = await db.prepare('PRAGMA table_info(media_videos)').all();
-  if (!(cols.results || []).some(c => c.name === 'work_date')) {
-    await db.prepare("ALTER TABLE media_videos ADD COLUMN work_date TEXT NOT NULL DEFAULT ''").run();
+  const colNames = new Set((cols.results || []).map(c => c.name));
+  const migrations = [
+    ['work_date', "ALTER TABLE media_videos ADD COLUMN work_date TEXT NOT NULL DEFAULT ''"],
+    ['storage_provider', "ALTER TABLE media_videos ADD COLUMN storage_provider TEXT NOT NULL DEFAULT 'd1'"],
+    ['external_video_url', "ALTER TABLE media_videos ADD COLUMN external_video_url TEXT NOT NULL DEFAULT ''"],
+    ['external_cover_url', "ALTER TABLE media_videos ADD COLUMN external_cover_url TEXT NOT NULL DEFAULT ''"],
+    ['external_download_url', "ALTER TABLE media_videos ADD COLUMN external_download_url TEXT NOT NULL DEFAULT ''"],
+    ['file_size_bytes', 'ALTER TABLE media_videos ADD COLUMN file_size_bytes INTEGER NOT NULL DEFAULT 0']
+  ];
+  for (const [name, sql] of migrations) {
+    if (!colNames.has(name)) {
+      await db.prepare(sql).run();
+    }
   }
   await db.prepare('CREATE INDEX IF NOT EXISTS media_videos_work_date ON media_videos(work_date DESC, created_at DESC, id ASC)').run();
   mediaReadyDatabases.add(db);
@@ -411,17 +424,25 @@ function mediaDecodeB64(b64) {
 
 function mediaFormatVideo(row) {
   if (!row) return null;
+  const storageProvider = row.storage_provider || 'd1';
+  const videoFileId = row.video_file_id || '';
+  const coverFileId = row.cover_file_id || '';
+  const videoUrl = row.external_video_url || (videoFileId ? MEDIA_PREFIX + '/file/' + encodeURIComponent(videoFileId) : '');
+  const coverUrl = row.external_cover_url || (coverFileId ? MEDIA_PREFIX + '/file/' + encodeURIComponent(coverFileId) : '');
+  const downloadUrl = row.external_download_url || (videoFileId ? MEDIA_PREFIX + '/file/' + encodeURIComponent(videoFileId) : videoUrl);
   return {
     id: row.id,
     title: row.title,
     groupName: row.group_name,
     status: row.status,
+    storageProvider,
     workDate: mediaDeriveWorkDate(row.work_date, row.id, row.created_at),
-    videoSizeBytes: Number(row.video_size_bytes || 0),
-    videoFileId: row.video_file_id,
-    coverFileId: row.cover_file_id || '',
-    videoUrl: MEDIA_PREFIX + '/file/' + encodeURIComponent(row.video_file_id),
-    coverUrl: row.cover_file_id ? MEDIA_PREFIX + '/file/' + encodeURIComponent(row.cover_file_id) : '',
+    videoSizeBytes: Number(row.file_size_bytes || row.video_size_bytes || 0),
+    videoFileId,
+    coverFileId,
+    videoUrl,
+    coverUrl,
+    downloadUrl,
     durationText: row.duration_text || '',
     specText: row.spec_text || '',
     douyinTitle: row.douyin_title || '',
@@ -570,10 +591,17 @@ async function handleMedia(request, env, url) {
       String(b.createdAt).localeCompare(String(a.createdAt)) ||
       b.id.localeCompare(a.id)
     );
+    const d1Bytes = Number(sizeRow?.total_bytes || 0);
+    const externalBytes = formatted.reduce((sum, v) => sum + (v.storageProvider !== 'd1' ? Number(v.videoSizeBytes || 0) : 0), 0);
+    const hasGdrive = formatted.some(v => v.storageProvider === 'gdrive');
+    const storage = env.MEDIA_BUCKET ? 'r2' : (d1Bytes === 0 && hasGdrive ? 'gdrive' : 'd1');
+    const storageLimitBytes = storage === 'gdrive' ? MEDIA_GDRIVE_LIMIT_BYTES : MEDIA_D1_LIMIT_BYTES;
+    const totalBytes = storage === 'gdrive' ? externalBytes : (d1Bytes + externalBytes);
     return response({
-      storage: env.MEDIA_BUCKET ? 'r2' : 'd1',
-      storageLimitBytes: MEDIA_D1_LIMIT_BYTES,
-      totalBytes: Number(sizeRow?.total_bytes || 0),
+      storage,
+      storageLimitBytes,
+      totalBytes,
+      d1Bytes,
       videos: formatted
     });
   }
@@ -622,34 +650,81 @@ async function handleMedia(request, env, url) {
     return response({ ok: true, fileId, chunkIndex });
   }
 
+  if (route === '/cleanup-orphans' && request.method === 'POST') {
+    const orphans = await env.DB.prepare(
+      'SELECT id FROM media_files WHERE id NOT IN (SELECT video_file_id FROM media_videos WHERE video_file_id != \'\' UNION SELECT cover_file_id FROM media_videos WHERE cover_file_id != \'\')'
+    ).all();
+    const ids = (orphans.results || []).map(r => r.id);
+    if (ids.length) {
+      const stmts = [];
+      for (const fid of ids) {
+        stmts.push(env.DB.prepare('DELETE FROM media_chunks WHERE file_id=?').bind(fid));
+        stmts.push(env.DB.prepare('DELETE FROM media_files WHERE id=?').bind(fid));
+      }
+      await env.DB.batch(stmts);
+    }
+    const sizeRow = await env.DB.prepare('SELECT COALESCE(SUM(size_bytes),0) AS total_bytes FROM media_files').first();
+    return response({ ok: true, deletedFiles: ids.length, d1Bytes: Number(sizeRow?.total_bytes || 0) });
+  }
+
   if (route === '/videos' && request.method === 'POST') {
     const title = typeof body.title === 'string' ? body.title.trim() : '';
+    const storageProvider = typeof body.storageProvider === 'string' && MEDIA_STORAGE_PROVIDERS.has(body.storageProvider) ? body.storageProvider : 'd1';
     const videoFileId = typeof body.videoFileId === 'string' ? body.videoFileId.trim() : '';
     const coverFileId = typeof body.coverFileId === 'string' ? body.coverFileId.trim() : '';
+    const externalVideoUrl = typeof body.externalVideoUrl === 'string' ? body.externalVideoUrl.trim() : '';
+    const externalCoverUrl = typeof body.externalCoverUrl === 'string' ? body.externalCoverUrl.trim() : '';
+    const externalDownloadUrl = typeof body.externalDownloadUrl === 'string' ? body.externalDownloadUrl.trim() : '';
+    const fileSizeBytes = Number.isSafeInteger(Number(body.fileSizeBytes)) && Number(body.fileSizeBytes) >= 0 ? Number(body.fileSizeBytes) : 0;
     const status = typeof body.status === 'string' && MEDIA_STATUSES.has(body.status) ? body.status : '待审片';
     const groupName = typeof body.groupName === 'string' && body.groupName.trim() ? body.groupName.trim().slice(0, 60) : '成片';
-    if (!title || title.length > 160 || !MEDIA_ID_RE.test(videoFileId) || (coverFileId && !MEDIA_ID_RE.test(coverFileId))) {
-      return response({ error: 'INVALID_VIDEO', message: '视频标题或关联文件 ID 无效' }, 400);
+
+    if (!title || title.length > 160) {
+      return response({ error: 'INVALID_VIDEO', message: '视频标题无效' }, 400);
     }
-    const videoFile = await env.DB.prepare('SELECT id FROM media_files WHERE id=?').bind(videoFileId).first();
-    if (!videoFile) return response({ error: 'VIDEO_FILE_NOT_FOUND', message: '视频文件尚未上传完成' }, 400);
-    if (coverFileId) {
-      const coverFile = await env.DB.prepare('SELECT id FROM media_files WHERE id=?').bind(coverFileId).first();
-      if (!coverFile) return response({ error: 'COVER_FILE_NOT_FOUND', message: '封面文件尚未上传完成' }, 400);
+    if (storageProvider === 'd1') {
+      if (!MEDIA_ID_RE.test(videoFileId) || (coverFileId && !MEDIA_ID_RE.test(coverFileId))) {
+        return response({ error: 'INVALID_VIDEO', message: '视频标题或关联文件 ID 无效' }, 400);
+      }
+      const videoFile = await env.DB.prepare('SELECT id FROM media_files WHERE id=?').bind(videoFileId).first();
+      if (!videoFile) return response({ error: 'VIDEO_FILE_NOT_FOUND', message: '视频文件尚未上传完成' }, 400);
+      if (coverFileId) {
+        const coverFile = await env.DB.prepare('SELECT id FROM media_files WHERE id=?').bind(coverFileId).first();
+        if (!coverFile) return response({ error: 'COVER_FILE_NOT_FOUND', message: '封面文件尚未上传完成' }, 400);
+      }
+    } else {
+      if (!/^https:\/\/(drive\.google\.com|lh3\.googleusercontent\.com)\//i.test(externalVideoUrl)) {
+        return response({ error: 'INVALID_EXTERNAL_URL', message: '请提供有效的 Google Drive 视频链接' }, 400);
+      }
+      if ((externalCoverUrl && !/^https:\/\//i.test(externalCoverUrl)) || (externalDownloadUrl && !/^https:\/\//i.test(externalDownloadUrl))) {
+        return response({ error: 'INVALID_EXTERNAL_URL', message: '外部媒体链接须为 HTTPS' }, 400);
+      }
     }
+
     const id = typeof body.id === 'string' && MEDIA_ID_RE.test(body.id) ? body.id : 'vid-' + crypto.randomUUID();
+    const prevRow = await env.DB.prepare('SELECT video_file_id, cover_file_id FROM media_videos WHERE id=?').bind(id).first();
     const workDate = mediaDeriveWorkDate(body.workDate, id, null);
     const str = (v, max = 8000) => typeof v === 'string' ? v.slice(0, max) : '';
     await env.DB.prepare(
-      'INSERT INTO media_videos(id,title,group_name,status,video_file_id,cover_file_id,duration_text,spec_text,douyin_title,douyin_body,douyin_tags,xhs_title,xhs_body,xhs_tags,notes,source_path,work_date) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
-      'ON CONFLICT(id) DO UPDATE SET title=excluded.title,group_name=excluded.group_name,status=excluded.status,video_file_id=excluded.video_file_id,cover_file_id=excluded.cover_file_id,duration_text=excluded.duration_text,spec_text=excluded.spec_text,douyin_title=excluded.douyin_title,douyin_body=excluded.douyin_body,douyin_tags=excluded.douyin_tags,xhs_title=excluded.xhs_title,xhs_body=excluded.xhs_body,xhs_tags=excluded.xhs_tags,notes=excluded.notes,source_path=excluded.source_path,work_date=excluded.work_date,updated_at=CURRENT_TIMESTAMP'
+      'INSERT INTO media_videos(id,title,group_name,status,video_file_id,cover_file_id,duration_text,spec_text,douyin_title,douyin_body,douyin_tags,xhs_title,xhs_body,xhs_tags,notes,source_path,work_date,storage_provider,external_video_url,external_cover_url,external_download_url,file_size_bytes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
+      'ON CONFLICT(id) DO UPDATE SET title=excluded.title,group_name=excluded.group_name,status=excluded.status,video_file_id=excluded.video_file_id,cover_file_id=excluded.cover_file_id,duration_text=excluded.duration_text,spec_text=excluded.spec_text,douyin_title=excluded.douyin_title,douyin_body=excluded.douyin_body,douyin_tags=excluded.douyin_tags,xhs_title=excluded.xhs_title,xhs_body=excluded.xhs_body,xhs_tags=excluded.xhs_tags,notes=excluded.notes,source_path=excluded.source_path,work_date=excluded.work_date,storage_provider=excluded.storage_provider,external_video_url=excluded.external_video_url,external_cover_url=excluded.external_cover_url,external_download_url=excluded.external_download_url,file_size_bytes=excluded.file_size_bytes,updated_at=CURRENT_TIMESTAMP'
     ).bind(
       id, title, groupName, status, videoFileId, coverFileId,
       str(body.durationText, 40), str(body.specText, 120),
       str(body.douyinTitle, 300), str(body.douyinBody, 4000), str(body.douyinTags, 500),
       str(body.xhsTitle, 300), str(body.xhsBody, 4000), str(body.xhsTags, 500),
-      str(body.notes, 4000), str(body.sourcePath, 400), workDate
+      str(body.notes, 4000), str(body.sourcePath, 400), workDate,
+      storageProvider, str(externalVideoUrl, 500), str(externalCoverUrl, 500), str(externalDownloadUrl, 500), fileSizeBytes
     ).run();
+
+    if (prevRow) {
+      if (prevRow.video_file_id && prevRow.video_file_id !== videoFileId) {
+        await mediaCleanupFileIfUnused(env.DB, prevRow.video_file_id);
+      }
+      if (prevRow.cover_file_id && prevRow.cover_file_id !== coverFileId) {
+        await mediaCleanupFileIfUnused(env.DB, prevRow.cover_file_id);
+      }
+    }
     const saved = await env.DB.prepare('SELECT mv.*, COALESCE(mf.size_bytes, 0) AS video_size_bytes FROM media_videos mv LEFT JOIN media_files mf ON mf.id = mv.video_file_id WHERE mv.id=?').bind(id).first();
     return response({ ok: true, video: mediaFormatVideo(saved) });
   }
