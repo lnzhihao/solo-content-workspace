@@ -3,16 +3,103 @@
   if (!root) return;
 
   const STATUS_OPTIONS = ['待审片', '已通过', '需修改', '已发布'];
+  const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
   let videos = [];
   let storageInfo = { storage: 'd1', totalBytes: 0, storageLimitBytes: 500 * 1024 * 1024 };
   let loaded = false;
   let loading = false;
+  let dateFilter = '';
   let groupFilter = '';
   let statusFilter = '';
   let searchQuery = '';
   let activeVideoId = '';
+  const collapsedDates = new Set();
 
   const formatMB = bytes => (Number(bytes || 0) / 1048576).toFixed(1) + ' MB';
+
+  function todayBeijingYMD() {
+    return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  }
+
+  function getVideoDate(v) {
+    if (v?.workDate && /^\d{4}-\d{2}-\d{2}$/.test(v.workDate)) return v.workDate;
+    const m = typeof v?.id === 'string' ? /(?:^|-)(\d{4})(\d{2})(\d{2})(?:-|$)/.exec(v.id) : null;
+    if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    const raw = String(v?.createdAt || '').slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : '未标注日期';
+  }
+
+  function parseDurationSeconds(text) {
+    const s = String(text || '').trim();
+    if (!s) return 0;
+    const parts = s.split(':').map(Number);
+    if (parts.length === 2 && parts.every(Number.isFinite)) return parts[0] * 60 + parts[1];
+    if (parts.length === 3 && parts.every(Number.isFinite)) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    const secMatch = /([\d.]+)\s*s/i.exec(s);
+    return secMatch ? Number(secMatch[1]) || 0 : 0;
+  }
+
+  function formatTotalDuration(totalSec) {
+    const sec = Math.round(Number(totalSec || 0));
+    if (sec <= 0) return '';
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const r = sec % 60;
+    if (h > 0) return `${h}时${m}分`;
+    if (m > 0) return r > 0 ? `${m}分${r}秒` : `${m}分`;
+    return `${r}秒`;
+  }
+
+  function formatDateHeading(ymd) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd;
+    const dt = new Date(ymd + 'T00:00:00+08:00');
+    if (Number.isNaN(dt.getTime())) return ymd;
+    return `${ymd}（${WEEKDAYS[dt.getUTCDay()]}）`;
+  }
+
+  function formatTimecode(seconds) {
+    const total = Math.max(0, Math.floor(Number(seconds || 0)));
+    const mm = String(Math.floor(total / 60)).padStart(2, '0');
+    const ss = String(total % 60).padStart(2, '0');
+    return `[${mm}:${ss}]`;
+  }
+
+  function summarizeDay(list) {
+    const byStatus = { '待审片': 0, '已通过': 0, '需修改': 0, '已发布': 0 };
+    let totalBytes = 0;
+    let totalSec = 0;
+    for (const v of list) {
+      byStatus[v.status] = (byStatus[v.status] || 0) + 1;
+      totalBytes += Number(v.videoSizeBytes || 0);
+      totalSec += parseDurationSeconds(v.durationText);
+    }
+    return { count: list.length, totalBytes, totalSec, byStatus };
+  }
+
+  function buildRevisionCommand(video, statusOverride, notesOverride, dateOverride) {
+    const status = statusOverride ?? video.status;
+    const notes = (notesOverride ?? video.notes ?? '').trim();
+    const date = (dateOverride ?? getVideoDate(video)).trim();
+    return [
+      '[点对点改片]',
+      `片号：${video.id}`,
+      `日期：${date}`,
+      `标题：${video.title}`,
+      `分组：${video.groupName || '成片'}`,
+      `状态：${status}`,
+      `源文件：${video.sourcePath || '（网页上传，无本地路径）'}`,
+      `修改意见：${notes || '（请在此补充时间码与具体修改要求）'}`
+    ].join('\n');
+  }
+
+  async function copyText(text, okMsg) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(okMsg);
+    } catch {
+      toast('复制失败，请手动选中复制');
+    }
+  }
 
   function bytesToBase64(uint8) {
     let bin = '';
@@ -104,8 +191,9 @@
         <form id="vp-upload-form" class="vp-upload-form">
           <label>选择成片 MP4（上限 100 MB）<input type="file" id="vp-file-video" accept="video/mp4,video/webm,video/quicktime" required></label>
           <label>选择封面图 PNG/WebP/JPG（可选）<input type="file" id="vp-file-cover" accept="image/png,image/jpeg,image/webp"></label>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;">
             <label>视频标题<input type="text" id="vp-in-title" required maxlength="160" placeholder="例如：X热议出海变现-暗黑金阶梯画中画复刻"></label>
+            <label>生产日期<input type="date" id="vp-in-date" value="${todayBeijingYMD()}"></label>
             <label>所属分组<input type="text" id="vp-in-group" maxlength="60" value="独立复刻" placeholder="例如：独立复刻 / 猫狗BD系列"></label>
             <label>规格说明（可选）<input type="text" id="vp-in-spec" maxlength="120" placeholder="例如：1080×1920 · 30fps · 36.6s"></label>
           </div>
@@ -133,6 +221,7 @@
         const videoFile = uploadDialog.querySelector('#vp-file-video').files?.[0];
         const coverFile = uploadDialog.querySelector('#vp-file-cover').files?.[0];
         const title = uploadDialog.querySelector('#vp-in-title').value.trim();
+        const workDate = uploadDialog.querySelector('#vp-in-date').value.trim() || todayBeijingYMD();
         const groupName = uploadDialog.querySelector('#vp-in-group').value.trim() || '成片';
         const specText = uploadDialog.querySelector('#vp-in-spec').value.trim();
         const douyinBody = uploadDialog.querySelector('#vp-in-douyin').value.trim();
@@ -165,6 +254,7 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               title,
+              workDate,
               groupName,
               specText: specText || formatMB(videoFile.size),
               videoFileId,
@@ -195,10 +285,11 @@
   function filteredVideos() {
     const q = searchQuery.trim().toLowerCase();
     return videos.filter(v => {
+      if (dateFilter && getVideoDate(v) !== dateFilter) return false;
       if (groupFilter && v.groupName !== groupFilter) return false;
       if (statusFilter && v.status !== statusFilter) return false;
       if (!q) return true;
-      return [v.title, v.groupName, v.specText, v.douyinTitle, v.douyinBody, v.xhsTitle, v.xhsBody, v.notes]
+      return [v.id, getVideoDate(v), v.title, v.groupName, v.specText, v.sourcePath, v.douyinTitle, v.douyinBody, v.xhsTitle, v.xhsBody, v.notes]
         .join(' ').toLowerCase().includes(q);
     });
   }
@@ -220,25 +311,43 @@
     videoEl.src = video.videoUrl;
     dlEl.href = video.videoUrl;
     dlEl.download = video.title + '.mp4';
-    specEl.textContent = [video.groupName, video.durationText, video.specText].filter(Boolean).join(' · ');
+    const videoDate = getVideoDate(video);
+    specEl.textContent = [video.id, videoDate, video.groupName, video.durationText, video.specText].filter(Boolean).join(' · ');
 
     const dyPackage = [video.douyinTitle, video.douyinBody, video.douyinTags].filter(Boolean).join('\n\n');
     const xhsPackage = [video.xhsTitle, video.xhsBody, video.xhsTags].filter(Boolean).join('\n\n');
 
     reviewEl.innerHTML = `
-      <div style="display:grid;gap:8px;">
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-          <label style="margin:0;flex:1;min-width:140px;">审片状态
+      <div class="vp-id-banner">
+        <div class="vp-id-row">
+          <span class="vp-mono-pill">片号：${esc(video.id)}</span>
+          <span class="vp-mono-pill">日期：${esc(videoDate)}</span>
+        </div>
+        ${video.sourcePath ? `<div class="vp-source-line" title="${esc(video.sourcePath)}">源文件：${esc(video.sourcePath)}</div>` : ''}
+      </div>
+      <div style="display:grid;gap:10px;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;align-items:end;">
+          <label style="margin:0;">生产日期
+            <input type="date" id="vp-review-date" value="${esc(videoDate)}">
+          </label>
+          <label style="margin:0;">审片状态
             <select id="vp-review-status">
               ${STATUS_OPTIONS.map(s => `<option value="${esc(s)}" ${video.status === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
             </select>
           </label>
-          <button type="button" class="primary" id="vp-review-save" style="margin-top:18px;">保存审片状态</button>
-          <button type="button" class="secondary" id="vp-review-delete" style="margin-top:18px;color:#b91c1c;">删除</button>
         </div>
-        <label style="margin:0;">修改意见 / 审片备注
-          <textarea id="vp-review-notes" rows="2" placeholder="记录时间码或修改建议…">${esc(video.notes || '')}</textarea>
-        </label>
+        <div>
+          <div class="vp-notes-head">
+            <label for="vp-review-notes" style="margin:0;">修改意见 / 审片备注</label>
+            <button type="button" class="secondary vp-mini-btn" id="vp-insert-tc">+ 插入当前时间码</button>
+          </div>
+          <textarea id="vp-review-notes" rows="3" placeholder="点击「+ 插入当前时间码」定位画面，记录具体修改要求…">${esc(video.notes || '')}</textarea>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button type="button" class="primary" id="vp-review-save">保存审片状态</button>
+          <button type="button" class="secondary" id="vp-copy-revision">复制点对点改片指令</button>
+          <button type="button" class="secondary" id="vp-review-delete" style="margin-left:auto;color:#b91c1c;">删除</button>
+        </div>
       </div>
       ${dyPackage ? `
         <div class="vp-copy-card">
@@ -259,31 +368,40 @@
     `;
 
     reviewEl.querySelectorAll('[data-vp-copy]').forEach(btn => {
-      btn.onclick = async () => {
-        const text = btn.dataset.vpCopy === 'dy' ? dyPackage : xhsPackage;
-        try {
-          await navigator.clipboard.writeText(text);
-          toast('已复制发布文案');
-        } catch {
-          toast('复制失败，请手动选中复制');
-        }
-      };
+      btn.onclick = () => copyText(btn.dataset.vpCopy === 'dy' ? dyPackage : xhsPackage, '已复制发布文案');
     });
+
+    reviewEl.querySelector('#vp-insert-tc').onclick = () => {
+      const notesEl = reviewEl.querySelector('#vp-review-notes');
+      const tc = formatTimecode(videoEl.currentTime) + ' ';
+      const cur = notesEl.value;
+      notesEl.value = cur && !cur.endsWith('\n') ? `${cur}\n${tc}` : `${cur}${tc}`;
+      notesEl.focus();
+      notesEl.setSelectionRange(notesEl.value.length, notesEl.value.length);
+    };
+
+    reviewEl.querySelector('#vp-copy-revision').onclick = () => {
+      const curStatus = reviewEl.querySelector('#vp-review-status').value;
+      const curNotes = reviewEl.querySelector('#vp-review-notes').value;
+      const curDate = reviewEl.querySelector('#vp-review-date').value || videoDate;
+      copyText(buildRevisionCommand(video, curStatus, curNotes, curDate), `已复制 ${video.id} 点对点改片指令`);
+    };
 
     reviewEl.querySelector('#vp-review-save').onclick = async () => {
       const nextStatus = reviewEl.querySelector('#vp-review-status').value;
       const nextNotes = reviewEl.querySelector('#vp-review-notes').value;
+      const nextDate = reviewEl.querySelector('#vp-review-date').value;
       const res = await fetch('/api/media/videos/' + encodeURIComponent(video.id), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: nextStatus, notes: nextNotes })
+        body: JSON.stringify({ status: nextStatus, notes: nextNotes, workDate: nextDate })
       });
       const data = await res.json();
       if (!res.ok) { toast(data.message || '保存失败'); return; }
       const idx = videos.findIndex(v => v.id === video.id);
       if (idx >= 0) videos[idx] = data.video;
       render();
-      toast('审片状态已保存');
+      toast('审片状态与日期已保存');
     };
 
     reviewEl.querySelector('#vp-review-delete').onclick = async () => {
@@ -299,13 +417,57 @@
     playerDialog.showModal();
   }
 
+  function renderCard(v) {
+    return `
+      <article class="vp-card">
+        <button type="button" class="vp-card-trigger" data-vp-open="${esc(v.id)}" aria-label="播放预览：${esc(v.title)}">
+          <div class="vp-thumb">
+            ${v.coverUrl ? `<img src="${esc(v.coverUrl)}" alt="${esc(v.title)}" loading="lazy">` : `<div class="vp-thumb-placeholder">暂无封面</div>`}
+            <span class="vp-status-badge" data-status="${esc(v.status)}">${esc(v.status)}</span>
+            ${v.durationText ? `<span class="vp-duration-badge">${esc(v.durationText)}</span>` : ''}
+            <span class="vp-play-badge" aria-hidden="true">▶</span>
+          </div>
+          <div class="vp-card-body">
+            <div class="vp-card-meta">
+              <span>${esc(v.groupName || '成片')}</span>
+              <span class="vp-card-id">${esc(v.id)}</span>
+            </div>
+            <h3 class="vp-card-title">${esc(v.title)}</h3>
+            ${v.specText ? `<div class="vp-card-spec">${esc(v.specText)}</div>` : ''}
+          </div>
+        </button>
+        <div class="vp-card-foot">
+          <span class="vp-card-size">${v.videoSizeBytes ? formatMB(v.videoSizeBytes) : esc(getVideoDate(v))}</span>
+          <button type="button" class="vp-card-rev-btn" data-vp-copy-rev="${esc(v.id)}">复制改片指令</button>
+        </div>
+      </article>
+    `;
+  }
+
   function render() {
     if (root.hidden) return;
     const prevFocus = document.activeElement?.id === 'vp-search-input';
     const selStart = prevFocus ? document.activeElement.selectionStart : null;
     const selEnd = prevFocus ? document.activeElement.selectionEnd : null;
+
+    const byDateAll = new Map();
+    for (const v of videos) {
+      const d = getVideoDate(v);
+      if (!byDateAll.has(d)) byDateAll.set(d, []);
+      byDateAll.get(d).push(v);
+    }
+    const allDates = [...byDateAll.keys()].sort((a, b) => b.localeCompare(a));
+
     const groups = [...new Set(videos.map(v => v.groupName).filter(Boolean))];
     const rows = filteredVideos();
+    const byDateRows = new Map();
+    for (const v of rows) {
+      const d = getVideoDate(v);
+      if (!byDateRows.has(d)) byDateRows.set(d, []);
+      byDateRows.get(d).push(v);
+    }
+    const visibleDates = [...byDateRows.keys()].sort((a, b) => b.localeCompare(a));
+
     const storageLabel = storageInfo.storage === 'r2'
       ? `R2 存储 · 已存 ${formatMB(storageInfo.totalBytes)}`
       : `D1 媒体库 · 已用 ${formatMB(storageInfo.totalBytes)} / ${formatMB(storageInfo.storageLimitBytes)}`;
@@ -316,7 +478,7 @@
           <div>
             <h2 style="margin:0 0 4px;">成片内容预览库</h2>
             <div class="vp-summary">
-              <span>共 ${videos.length} 条成片</span>
+              <span>共 ${videos.length} 条成片 · ${allDates.length} 个生产日</span>
               <span class="vp-storage-pill">${esc(storageLabel)}</span>
             </div>
           </div>
@@ -325,6 +487,28 @@
             <button type="button" class="primary" id="vp-upload-open">+ 上传新视频</button>
           </div>
         </div>
+
+        ${allDates.length ? `
+          <div class="vp-date-strip" role="group" aria-label="按生产日期统计工作量">
+            <button type="button" class="vp-date-pill" aria-pressed="${dateFilter === ''}" data-vp-date="">
+              <strong>全部日期</strong>
+              <span>${videos.length} 条 · ${formatMB(videos.reduce((s, v) => s + Number(v.videoSizeBytes || 0), 0))}</span>
+            </button>
+            ${allDates.map(d => {
+              const stat = summarizeDay(byDateAll.get(d));
+              const dur = formatTotalDuration(stat.totalSec);
+              const metaParts = [`${stat.count} 条`, dur, stat.totalBytes ? formatMB(stat.totalBytes) : ''].filter(Boolean).join(' · ');
+              const statusParts = STATUS_OPTIONS.filter(s => stat.byStatus[s] > 0).map(s => `${s} ${stat.byStatus[s]}`).join(' / ');
+              return `
+                <button type="button" class="vp-date-pill" aria-pressed="${dateFilter === d}" data-vp-date="${esc(d)}">
+                  <strong>${esc(formatDateHeading(d))}</strong>
+                  <span>${esc(metaParts)}</span>
+                  ${statusParts ? `<small>${esc(statusParts)}</small>` : ''}
+                </button>
+              `;
+            }).join('')}
+          </div>
+        ` : ''}
 
         <div class="vp-filters">
           <div class="vp-chips" role="group" aria-label="按系列分组筛选">
@@ -339,38 +523,58 @@
               <option value="">全部状态</option>
               ${STATUS_OPTIONS.map(s => `<option value="${esc(s)}" ${statusFilter === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
             </select>
-            <input type="search" id="vp-search-input" value="${esc(searchQuery)}" placeholder="搜索标题、分组或文案…">
+            <input type="search" id="vp-search-input" value="${esc(searchQuery)}" placeholder="搜索片号、标题、日期或文案…">
           </div>
         </div>
 
-        ${rows.length ? `
-          <div class="vp-grid">
-            ${rows.map(v => `
-              <article class="vp-card">
-                <button type="button" class="vp-card-trigger" data-vp-open="${esc(v.id)}" aria-label="播放预览：${esc(v.title)}">
-                  <div class="vp-thumb">
-                    ${v.coverUrl ? `<img src="${esc(v.coverUrl)}" alt="${esc(v.title)}" loading="lazy">` : `<div class="vp-thumb-placeholder">暂无封面</div>`}
-                    <span class="vp-status-badge" data-status="${esc(v.status)}">${esc(v.status)}</span>
-                    ${v.durationText ? `<span class="vp-duration-badge">${esc(v.durationText)}</span>` : ''}
-                    <span class="vp-play-badge" aria-hidden="true">▶</span>
-                  </div>
-                  <div class="vp-card-body">
-                    <div class="vp-card-meta">
-                      <span>${esc(v.groupName || '成片')}</span>
-                    </div>
-                    <h3 class="vp-card-title">${esc(v.title)}</h3>
-                    ${v.specText ? `<div class="vp-card-spec">${esc(v.specText)}</div>` : ''}
-                  </div>
-                </button>
-              </article>
-            `).join('')}
-          </div>
-        ` : `<div class="empty">${loaded ? '暂无符合条件的成片，点击右上角「+ 上传新视频」或用上传脚本推送。' : '正在加载内容预览列表…'}</div>`}
+        ${rows.length ? visibleDates.map(d => {
+          const list = byDateRows.get(d);
+          const stat = summarizeDay(list);
+          const dur = formatTotalDuration(stat.totalSec);
+          const isCollapsed = collapsedDates.has(d);
+          return `
+            <section class="vp-date-section">
+              <div class="vp-date-head">
+                <div class="vp-date-head-main">
+                  <h3>${esc(formatDateHeading(d))}</h3>
+                  <span class="vp-day-badge">当日产出 ${stat.count} 条</span>
+                  ${dur ? `<span class="vp-day-meta">总时长 ${esc(dur)}</span>` : ''}
+                  ${stat.totalBytes ? `<span class="vp-day-meta">${formatMB(stat.totalBytes)}</span>` : ''}
+                  ${STATUS_OPTIONS.filter(s => stat.byStatus[s] > 0).map(s => `<span class="vp-day-status" data-status="${esc(s)}">${esc(s)} ${stat.byStatus[s]}</span>`).join('')}
+                </div>
+                <button type="button" class="secondary vp-mini-btn" data-vp-toggle-date="${esc(d)}">${isCollapsed ? '展开' : '收起'}</button>
+              </div>
+              <div class="vp-grid" ${isCollapsed ? 'hidden' : ''}>
+                ${list.map(renderCard).join('')}
+              </div>
+            </section>
+          `;
+        }).join('') : `<div class="empty">${loaded ? '暂无符合条件的成片，点击右上角「+ 上传新视频」或用上传脚本推送。' : '正在加载内容预览列表…'}</div>`}
       </div>
     `;
 
     root.querySelector('#vp-refresh-btn').onclick = () => loadVideos(true);
-    root.querySelector('#vp-upload-open').onclick = () => ensureDialogs().uploadDialog.showModal();
+    root.querySelector('#vp-upload-open').onclick = () => {
+      const { uploadDialog } = ensureDialogs();
+      const dateIn = uploadDialog.querySelector('#vp-in-date');
+      if (dateIn && !dateIn.value) dateIn.value = todayBeijingYMD();
+      uploadDialog.showModal();
+    };
+    root.querySelectorAll('[data-vp-date]').forEach(btn => {
+      btn.onclick = () => {
+        const next = btn.dataset.vpDate;
+        dateFilter = dateFilter === next ? '' : next;
+        render();
+      };
+    });
+    root.querySelectorAll('[data-vp-toggle-date]').forEach(btn => {
+      btn.onclick = () => {
+        const d = btn.dataset.vpToggleDate;
+        if (collapsedDates.has(d)) collapsedDates.delete(d);
+        else collapsedDates.add(d);
+        render();
+      };
+    });
     root.querySelectorAll('[data-vp-group]').forEach(btn => {
       btn.onclick = () => { groupFilter = btn.dataset.vpGroup; render(); };
     });
@@ -378,6 +582,13 @@
     root.querySelector('#vp-search-input').oninput = event => { searchQuery = event.target.value; render(); };
     root.querySelectorAll('[data-vp-open]').forEach(btn => {
       btn.onclick = () => openPlayer(btn.dataset.vpOpen);
+    });
+    root.querySelectorAll('[data-vp-copy-rev]').forEach(btn => {
+      btn.onclick = event => {
+        event.stopPropagation();
+        const video = videos.find(v => v.id === btn.dataset.vpCopyRev);
+        if (video) copyText(buildRevisionCommand(video), `已复制 ${video.id} 点对点改片指令`);
+      };
     });
     if (prevFocus) {
       const input = root.querySelector('#vp-search-input');

@@ -186,6 +186,167 @@
   font-size: 11px;
   color: #6d7f73;
 }
+.vp-date-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.vp-date-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 13px;
+  border-radius: 12px;
+  border: 1px solid #d4e2d8;
+  background: #f8fbf9;
+  color: #244030;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color .15s ease, background .15s ease;
+}
+.vp-date-pill strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+.vp-date-pill small {
+  font-size: 11px;
+  color: #5b6e62;
+}
+.vp-date-pill[aria-pressed="true"] {
+  background: #176334;
+  border-color: #176334;
+  color: #fff;
+}
+.vp-date-pill[aria-pressed="true"] small {
+  color: #d9efe1;
+}
+.vp-date-section {
+  margin-top: 18px;
+}
+.vp-date-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: #f2f7f4;
+  border: 1px solid #dce6df;
+}
+.vp-date-head-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.vp-date-head-main h3 {
+  margin: 0;
+  font-size: 15px;
+  color: #173524;
+}
+.vp-day-badge {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #176334;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+.vp-day-meta {
+  font-size: 12px;
+  color: #4b5e52;
+  font-variant-numeric: tabular-nums;
+}
+.vp-day-status {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #e9efeb;
+  color: #35493d;
+}
+.vp-day-status[data-status="已通过"] { background: #dcfce7; color: #166534; }
+.vp-day-status[data-status="需修改"] { background: #fee2e2; color: #991b1b; }
+.vp-day-status[data-status="已发布"] { background: #dbeafe; color: #1e40af; }
+.vp-day-status[data-status="待审片"] { background: #fef3c7; color: #92400e; }
+.vp-card-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  color: #5b6e62;
+  white-space: nowrap;
+}
+.vp-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid #edf3ef;
+  background: #fafcfb;
+}
+.vp-card-size {
+  font-size: 11px;
+  color: #6d7f73;
+  font-variant-numeric: tabular-nums;
+}
+.vp-card-rev-btn,
+.vp-mini-btn {
+  padding: 4px 9px !important;
+  min-height: 28px !important;
+  font-size: 11.5px !important;
+  border-radius: 8px;
+  border: 1px solid #c7d9cd;
+  background: #fff;
+  color: #176334;
+  font-weight: 600;
+  cursor: pointer;
+}
+.vp-card-rev-btn:hover,
+.vp-mini-btn:hover {
+  background: #edf5ef;
+}
+.vp-id-banner {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f4f8f5;
+  border: 1px solid #dce6df;
+  display: grid;
+  gap: 6px;
+}
+.vp-id-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.vp-mono-pill {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #fff;
+  border: 1px solid #d4e2d8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: #173524;
+}
+.vp-source-line {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: #4b5e52;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vp-notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
 
 dialog.vp-dialog {
   width: min(980px, calc(100vw - 24px));

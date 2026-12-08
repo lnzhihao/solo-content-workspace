@@ -6,8 +6,15 @@ import { DatabaseSync } from 'node:sqlite';
 const source = (await readFile(new URL('../src/server/worker-template.mjs', import.meta.url), 'utf8')).replace('__ASSET_MAP__', '{}');
 const worker = (await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)).default;
 
-function createSqliteD1() {
+function createSqliteD1(seedLegacySchema = false) {
   const db = new DatabaseSync(':memory:');
+  if (seedLegacySchema) {
+    db.exec(`
+      CREATE TABLE media_files(id TEXT PRIMARY KEY,mime_type TEXT NOT NULL,filename TEXT NOT NULL,size_bytes INTEGER NOT NULL,chunk_size INTEGER NOT NULL,chunk_count INTEGER NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+      CREATE TABLE media_chunks(file_id TEXT NOT NULL,chunk_index INTEGER NOT NULL,data_b64 TEXT NOT NULL,PRIMARY KEY(file_id,chunk_index));
+      CREATE TABLE media_videos(id TEXT PRIMARY KEY,title TEXT NOT NULL,group_name TEXT NOT NULL DEFAULT '成片',status TEXT NOT NULL DEFAULT '待审片',video_file_id TEXT NOT NULL,cover_file_id TEXT NOT NULL DEFAULT '',duration_text TEXT NOT NULL DEFAULT '',spec_text TEXT NOT NULL DEFAULT '',douyin_title TEXT NOT NULL DEFAULT '',douyin_body TEXT NOT NULL DEFAULT '',douyin_tags TEXT NOT NULL DEFAULT '',xhs_title TEXT NOT NULL DEFAULT '',xhs_body TEXT NOT NULL DEFAULT '',xhs_tags TEXT NOT NULL DEFAULT '',notes TEXT NOT NULL DEFAULT '',source_path TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    `);
+  }
   return {
     prepare(sql) {
       let values = [];
@@ -95,7 +102,7 @@ test('media chunked upload, byte-range playback, review update, and cascade dele
     method: 'POST',
     headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
     body: JSON.stringify({
-      id: 'vid-test-01',
+      id: 'vid-20261022-01',
       title: '测试成片 01',
       groupName: '独立复刻',
       status: '待审片',
@@ -110,12 +117,16 @@ test('media chunked upload, byte-range playback, review update, and cascade dele
   assert.equal(createRes.status, 200);
   const created = await createRes.json();
   assert.equal(created.video.videoUrl, '/api/media/file/mf-test-video');
+  assert.equal(created.video.workDate, '2026-10-22');
+  assert.equal(created.video.videoSizeBytes, payload.length);
 
   // Public GET /api/media/videos works without x-workspace-id
   const listRes = await worker.fetch(new Request(`${ORIGIN}/api/media/videos`), env);
   assert.equal(listRes.status, 200);
   const list = await listRes.json();
   assert.equal(list.videos.length, 1);
+  assert.equal(list.videos[0].workDate, '2026-10-22');
+  assert.equal(list.videos[0].videoSizeBytes, payload.length);
   assert.equal(list.totalBytes, payload.length + cover.length);
 
   // HEAD request
@@ -139,19 +150,27 @@ test('media chunked upload, byte-range playback, review update, and cascade dele
   const fullBuf = new Uint8Array(await fullRes.arrayBuffer());
   assert.deepEqual(fullBuf, payload);
 
-  // PATCH review status & notes
-  const patchRes = await worker.fetch(new Request(`${ORIGIN}/api/media/videos/vid-test-01`, {
+  // PATCH review status, notes & workDate (plus invalid date guard)
+  const badDateRes = await worker.fetch(new Request(`${ORIGIN}/api/media/videos/vid-20261022-01`, {
     method: 'PATCH',
     headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
-    body: JSON.stringify({ status: '已通过', notes: '音画同步通过' })
+    body: JSON.stringify({ workDate: '2026/10/22' })
+  }), env);
+  assert.equal(badDateRes.status, 400);
+
+  const patchRes = await worker.fetch(new Request(`${ORIGIN}/api/media/videos/vid-20261022-01`, {
+    method: 'PATCH',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({ status: '已通过', notes: '音画同步通过', workDate: '2026-12-08' })
   }), env);
   assert.equal(patchRes.status, 200);
   const patched = await patchRes.json();
   assert.equal(patched.video.status, '已通过');
   assert.equal(patched.video.notes, '音画同步通过');
+  assert.equal(patched.video.workDate, '2026-12-08');
 
   // DELETE cascades cleanup of media_files and media_chunks
-  const delRes = await worker.fetch(new Request(`${ORIGIN}/api/media/videos/vid-test-01`, {
+  const delRes = await worker.fetch(new Request(`${ORIGIN}/api/media/videos/vid-20261022-01`, {
     method: 'DELETE',
     headers: { 'x-workspace-id': WORKSPACE_ID, origin: ORIGIN }
   }), env);
@@ -160,10 +179,37 @@ test('media chunked upload, byte-range playback, review update, and cascade dele
   assert.equal((await worker.fetch(new Request(`${ORIGIN}/api/media/file/mf-test-cover`), env)).status, 404);
 });
 
+test('legacy media_videos table without work_date migrates cleanly and derives dates', async () => {
+  const env = { DB: createSqliteD1(true) };
+  const initRes = await worker.fetch(new Request(`${ORIGIN}/api/media/upload/init`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({ fileId: 'mf-legacy-v', filename: 'a.mp4', mimeType: 'video/mp4', sizeBytes: 16 })
+  }), env);
+  assert.equal(initRes.status, 200);
+  await worker.fetch(new Request(`${ORIGIN}/api/media/upload/chunk`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({ fileId: 'mf-legacy-v', chunkIndex: 0, dataB64: Buffer.alloc(16).toString('base64') })
+  }), env);
+  const postRes = await worker.fetch(new Request(`${ORIGIN}/api/media/videos`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({ id: 'vid-20261208-99', title: '旧库迁移片', workDate: '2026-12-07', videoFileId: 'mf-legacy-v' })
+  }), env);
+  assert.equal(postRes.status, 200);
+  const body = await postRes.json();
+  assert.equal(body.video.workDate, '2026-12-07');
+});
+
 test('built online worker bundles video-preview assets and navigation', async () => {
   const { default: builtWorker } = await import(`../build/online-worker.mjs?v=${Date.now()}`);
   const jsRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/video-preview.js`), {});
   assert.equal(jsRes.status, 200);
+  const jsText = await jsRes.text();
+  assert.ok(jsText.includes('复制点对点改片指令'));
+  assert.ok(jsText.includes('+ 插入当前时间码'));
+  assert.ok(jsText.includes('vp-date-strip'));
   const cssRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/video-preview.css`), {});
   assert.equal(cssRes.status, 200);
   const html = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/index.html`), {})).text();
@@ -171,4 +217,5 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(html.includes('id="video-preview"'));
   const shell = await (await builtWorker.fetch(new Request(`${ORIGIN}/workspace-shell.js`), {})).text();
   assert.ok(shell.includes("'video-preview', '内容预览'"));
+  assert.ok(shell.includes('v2026.12.08.3'));
 });

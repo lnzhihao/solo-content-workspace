@@ -360,17 +360,45 @@ const MEDIA_MAX_CHUNK_B64 = 600000;
 const MEDIA_STATUSES = new Set(['待审片', '已通过', '需修改', '已发布']);
 const MEDIA_MIME_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime', 'image/png', 'image/jpeg', 'image/webp']);
 const MEDIA_ID_RE = /^[a-z0-9_-]{3,80}$/i;
+const MEDIA_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MEDIA_D1_LIMIT_BYTES = 500 * 1024 * 1024;
 const mediaReadyDatabases = new WeakSet();
+
+function mediaFormatBeijingDate(input) {
+  let ms = Date.now();
+  if (input) {
+    const raw = String(input).trim();
+    const iso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw) ? raw.replace(' ', 'T') + 'Z' : raw;
+    const parsed = Date.parse(iso);
+    if (Number.isFinite(parsed)) ms = parsed;
+  }
+  return new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+function mediaDeriveWorkDate(workDate, id, createdAt) {
+  if (typeof workDate === 'string' && MEDIA_DATE_RE.test(workDate.trim())) {
+    return workDate.trim();
+  }
+  const idMatch = typeof id === 'string' ? /(?:^|-)(\d{4})(\d{2})(\d{2})(?:-|$)/.exec(id) : null;
+  if (idMatch) {
+    return `${idMatch[1]}-${idMatch[2]}-${idMatch[3]}`;
+  }
+  return mediaFormatBeijingDate(createdAt);
+}
 
 async function mediaSchema(db) {
   if (mediaReadyDatabases.has(db)) return;
   await db.batch([
     'CREATE TABLE IF NOT EXISTS media_files(id TEXT PRIMARY KEY,mime_type TEXT NOT NULL,filename TEXT NOT NULL,size_bytes INTEGER NOT NULL,chunk_size INTEGER NOT NULL,chunk_count INTEGER NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)',
     'CREATE TABLE IF NOT EXISTS media_chunks(file_id TEXT NOT NULL,chunk_index INTEGER NOT NULL,data_b64 TEXT NOT NULL,PRIMARY KEY(file_id,chunk_index))',
-    'CREATE TABLE IF NOT EXISTS media_videos(id TEXT PRIMARY KEY,title TEXT NOT NULL,group_name TEXT NOT NULL DEFAULT \'成片\',status TEXT NOT NULL DEFAULT \'待审片\',video_file_id TEXT NOT NULL,cover_file_id TEXT NOT NULL DEFAULT \'\',duration_text TEXT NOT NULL DEFAULT \'\',spec_text TEXT NOT NULL DEFAULT \'\',douyin_title TEXT NOT NULL DEFAULT \'\',douyin_body TEXT NOT NULL DEFAULT \'\',douyin_tags TEXT NOT NULL DEFAULT \'\',xhs_title TEXT NOT NULL DEFAULT \'\',xhs_body TEXT NOT NULL DEFAULT \'\',xhs_tags TEXT NOT NULL DEFAULT \'\',notes TEXT NOT NULL DEFAULT \'\',source_path TEXT NOT NULL DEFAULT \'\',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)',
+    'CREATE TABLE IF NOT EXISTS media_videos(id TEXT PRIMARY KEY,title TEXT NOT NULL,group_name TEXT NOT NULL DEFAULT \'成片\',status TEXT NOT NULL DEFAULT \'待审片\',video_file_id TEXT NOT NULL,cover_file_id TEXT NOT NULL DEFAULT \'\',duration_text TEXT NOT NULL DEFAULT \'\',spec_text TEXT NOT NULL DEFAULT \'\',douyin_title TEXT NOT NULL DEFAULT \'\',douyin_body TEXT NOT NULL DEFAULT \'\',douyin_tags TEXT NOT NULL DEFAULT \'\',xhs_title TEXT NOT NULL DEFAULT \'\',xhs_body TEXT NOT NULL DEFAULT \'\',xhs_tags TEXT NOT NULL DEFAULT \'\',notes TEXT NOT NULL DEFAULT \'\',source_path TEXT NOT NULL DEFAULT \'\',work_date TEXT NOT NULL DEFAULT \'\',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)',
     'CREATE INDEX IF NOT EXISTS media_videos_recent ON media_videos(created_at DESC,id ASC)'
   ].map(sql => db.prepare(sql)));
+  const cols = await db.prepare('PRAGMA table_info(media_videos)').all();
+  if (!(cols.results || []).some(c => c.name === 'work_date')) {
+    await db.prepare("ALTER TABLE media_videos ADD COLUMN work_date TEXT NOT NULL DEFAULT ''").run();
+  }
+  await db.prepare('CREATE INDEX IF NOT EXISTS media_videos_work_date ON media_videos(work_date DESC, created_at DESC, id ASC)').run();
   mediaReadyDatabases.add(db);
 }
 
@@ -388,6 +416,8 @@ function mediaFormatVideo(row) {
     title: row.title,
     groupName: row.group_name,
     status: row.status,
+    workDate: mediaDeriveWorkDate(row.work_date, row.id, row.created_at),
+    videoSizeBytes: Number(row.video_size_bytes || 0),
     videoFileId: row.video_file_id,
     coverFileId: row.cover_file_id || '',
     videoUrl: MEDIA_PREFIX + '/file/' + encodeURIComponent(row.video_file_id),
@@ -532,14 +562,19 @@ async function handleMedia(request, env, url) {
 
   if (route === '/videos' && request.method === 'GET') {
     const [listRes, sizeRow] = await Promise.all([
-      env.DB.prepare('SELECT * FROM media_videos ORDER BY created_at DESC,id ASC').all(),
+      env.DB.prepare('SELECT mv.*, COALESCE(mf.size_bytes, 0) AS video_size_bytes FROM media_videos mv LEFT JOIN media_files mf ON mf.id = mv.video_file_id').all(),
       env.DB.prepare('SELECT COALESCE(SUM(size_bytes),0) AS total_bytes FROM media_files').first()
     ]);
+    const formatted = (listRes.results || []).map(mediaFormatVideo).sort((a, b) =>
+      b.workDate.localeCompare(a.workDate) ||
+      String(b.createdAt).localeCompare(String(a.createdAt)) ||
+      b.id.localeCompare(a.id)
+    );
     return response({
       storage: env.MEDIA_BUCKET ? 'r2' : 'd1',
       storageLimitBytes: MEDIA_D1_LIMIT_BYTES,
       totalBytes: Number(sizeRow?.total_bytes || 0),
-      videos: (listRes.results || []).map(mediaFormatVideo)
+      videos: formatted
     });
   }
 
@@ -603,18 +638,19 @@ async function handleMedia(request, env, url) {
       if (!coverFile) return response({ error: 'COVER_FILE_NOT_FOUND', message: '封面文件尚未上传完成' }, 400);
     }
     const id = typeof body.id === 'string' && MEDIA_ID_RE.test(body.id) ? body.id : 'vid-' + crypto.randomUUID();
+    const workDate = mediaDeriveWorkDate(body.workDate, id, null);
     const str = (v, max = 8000) => typeof v === 'string' ? v.slice(0, max) : '';
     await env.DB.prepare(
-      'INSERT INTO media_videos(id,title,group_name,status,video_file_id,cover_file_id,duration_text,spec_text,douyin_title,douyin_body,douyin_tags,xhs_title,xhs_body,xhs_tags,notes,source_path) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
-      'ON CONFLICT(id) DO UPDATE SET title=excluded.title,group_name=excluded.group_name,status=excluded.status,video_file_id=excluded.video_file_id,cover_file_id=excluded.cover_file_id,duration_text=excluded.duration_text,spec_text=excluded.spec_text,douyin_title=excluded.douyin_title,douyin_body=excluded.douyin_body,douyin_tags=excluded.douyin_tags,xhs_title=excluded.xhs_title,xhs_body=excluded.xhs_body,xhs_tags=excluded.xhs_tags,notes=excluded.notes,source_path=excluded.source_path,updated_at=CURRENT_TIMESTAMP'
+      'INSERT INTO media_videos(id,title,group_name,status,video_file_id,cover_file_id,duration_text,spec_text,douyin_title,douyin_body,douyin_tags,xhs_title,xhs_body,xhs_tags,notes,source_path,work_date) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
+      'ON CONFLICT(id) DO UPDATE SET title=excluded.title,group_name=excluded.group_name,status=excluded.status,video_file_id=excluded.video_file_id,cover_file_id=excluded.cover_file_id,duration_text=excluded.duration_text,spec_text=excluded.spec_text,douyin_title=excluded.douyin_title,douyin_body=excluded.douyin_body,douyin_tags=excluded.douyin_tags,xhs_title=excluded.xhs_title,xhs_body=excluded.xhs_body,xhs_tags=excluded.xhs_tags,notes=excluded.notes,source_path=excluded.source_path,work_date=excluded.work_date,updated_at=CURRENT_TIMESTAMP'
     ).bind(
       id, title, groupName, status, videoFileId, coverFileId,
       str(body.durationText, 40), str(body.specText, 120),
       str(body.douyinTitle, 300), str(body.douyinBody, 4000), str(body.douyinTags, 500),
       str(body.xhsTitle, 300), str(body.xhsBody, 4000), str(body.xhsTags, 500),
-      str(body.notes, 4000), str(body.sourcePath, 400)
+      str(body.notes, 4000), str(body.sourcePath, 400), workDate
     ).run();
-    const saved = await env.DB.prepare('SELECT * FROM media_videos WHERE id=?').bind(id).first();
+    const saved = await env.DB.prepare('SELECT mv.*, COALESCE(mf.size_bytes, 0) AS video_size_bytes FROM media_videos mv LEFT JOIN media_files mf ON mf.id = mv.video_file_id WHERE mv.id=?').bind(id).first();
     return response({ ok: true, video: mediaFormatVideo(saved) });
   }
 
@@ -627,18 +663,24 @@ async function handleMedia(request, env, url) {
     if (request.method === 'PATCH') {
       const nextStatus = body.status !== undefined ? (MEDIA_STATUSES.has(body.status) ? body.status : null) : existing.status;
       if (!nextStatus) return response({ error: 'INVALID_STATUS' }, 400);
+      let nextWorkDate = existing.work_date || mediaDeriveWorkDate('', existing.id, existing.created_at);
+      if (body.workDate !== undefined) {
+        const candidate = typeof body.workDate === 'string' ? body.workDate.trim() : '';
+        if (!MEDIA_DATE_RE.test(candidate)) return response({ error: 'INVALID_WORK_DATE', message: '生产日期格式须为 YYYY-MM-DD' }, 400);
+        nextWorkDate = candidate;
+      }
       const nextTitle = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 160) : existing.title;
       const nextGroup = typeof body.groupName === 'string' && body.groupName.trim() ? body.groupName.trim().slice(0, 60) : existing.group_name;
       const strOr = (v, fb, max = 4000) => typeof v === 'string' ? v.slice(0, max) : fb;
       await env.DB.prepare(
-        'UPDATE media_videos SET title=?,group_name=?,status=?,notes=?,douyin_title=?,douyin_body=?,douyin_tags=?,xhs_title=?,xhs_body=?,xhs_tags=?,updated_at=CURRENT_TIMESTAMP WHERE id=?'
+        'UPDATE media_videos SET title=?,group_name=?,status=?,work_date=?,notes=?,douyin_title=?,douyin_body=?,douyin_tags=?,xhs_title=?,xhs_body=?,xhs_tags=?,updated_at=CURRENT_TIMESTAMP WHERE id=?'
       ).bind(
-        nextTitle, nextGroup, nextStatus, strOr(body.notes, existing.notes),
+        nextTitle, nextGroup, nextStatus, nextWorkDate, strOr(body.notes, existing.notes),
         strOr(body.douyinTitle, existing.douyin_title, 300), strOr(body.douyinBody, existing.douyin_body), strOr(body.douyinTags, existing.douyin_tags, 500),
         strOr(body.xhsTitle, existing.xhs_title, 300), strOr(body.xhsBody, existing.xhs_body), strOr(body.xhsTags, existing.xhs_tags, 500),
         id
       ).run();
-      const updated = await env.DB.prepare('SELECT * FROM media_videos WHERE id=?').bind(id).first();
+      const updated = await env.DB.prepare('SELECT mv.*, COALESCE(mf.size_bytes, 0) AS video_size_bytes FROM media_videos mv LEFT JOIN media_files mf ON mf.id = mv.video_file_id WHERE mv.id=?').bind(id).first();
       return response({ ok: true, video: mediaFormatVideo(updated) });
     }
 

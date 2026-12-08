@@ -33,6 +33,20 @@ function guessMime(filePath) {
   return 'application/octet-stream';
 }
 
+async function extractAutoCover(videoPath, tempDir) {
+  const outPath = join(tempDir, basename(videoPath, extname(videoPath)) + '-auto.webp');
+  for (const ss of ['0.5', '0']) {
+    try {
+      await execFileAsync('ffmpeg', ['-y', '-ss', ss, '-i', videoPath, '-frames:v', '1', '-vf', 'scale=720:-2', '-quality', '84', outPath], { timeout: 25000 });
+      const info = await stat(outPath);
+      if (info.size > 0 && info.size < 500 * 1024) {
+        return { path: outPath, mime: 'image/webp' };
+      }
+    } catch { /* Try fallback timestamp. */ }
+  }
+  return null;
+}
+
 async function maybeCompressCover(coverPath, tempDir) {
   if (!coverPath) return null;
   const ext = extname(coverPath).toLowerCase();
@@ -117,16 +131,16 @@ export async function uploadEntry(base, entry) {
       videoId ? `mf-${videoId}-video` : undefined
     );
     let coverFileId = '';
-    if (entry.coverPath) {
-      const prepared = await maybeCompressCover(entry.coverPath, tempDir);
-      if (prepared) {
-        coverFileId = await uploadFile(
-          base,
-          prepared.path,
-          prepared.mime,
-          videoId ? `mf-${videoId}-cover` : undefined
-        );
-      }
+    const prepared = entry.coverPath
+      ? await maybeCompressCover(entry.coverPath, tempDir)
+      : await extractAutoCover(entry.videoPath, tempDir);
+    if (prepared) {
+      coverFileId = await uploadFile(
+        base,
+        prepared.path,
+        prepared.mime,
+        videoId ? `mf-${videoId}-cover` : undefined
+      );
     }
     const saved = await fetchJsonWithRetry(`${base}/api/media/videos`, {
       method: 'POST',
@@ -134,6 +148,7 @@ export async function uploadEntry(base, entry) {
       body: JSON.stringify({
         id: videoId,
         title: entry.title,
+        workDate: entry.workDate || '',
         groupName: entry.groupName || '成片',
         status: entry.status || '待审片',
         videoFileId,
@@ -177,7 +192,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     }
   } else {
     if (!args.video || !args.title) {
-      console.error('Usage: node scripts/upload-preview-video.mjs --video <mp4> --title <title> [--cover <png>] [--group <group>]');
+      console.error('Usage: node scripts/upload-preview-video.mjs --video <mp4> --title <title> [--date YYYY-MM-DD] [--cover <png>] [--group <group>]');
       process.exit(1);
     }
     const v = await uploadEntry(base, {
@@ -185,6 +200,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       videoPath: args.video,
       coverPath: args.cover,
       title: args.title,
+      workDate: args.date || '',
       groupName: args.group || '成片',
       status: args.status || '待审片',
       durationText: args.duration || '',
