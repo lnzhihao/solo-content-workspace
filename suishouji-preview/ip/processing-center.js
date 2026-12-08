@@ -1,6 +1,7 @@
 (() => {
   const root = document.getElementById('processing-center');
-  if (!root) return;
+  const backlogRoot = document.getElementById('processing-backlog');
+  if (!root && !backlogRoot) return;
 
   const U = globalThis.ProcessingUtils;
   const CONCURRENCY_KEY = 'pa-processing-max-concurrency';
@@ -10,8 +11,9 @@
   let loading = false;
   let activeTab = 'queue';
   let statusFilter = '';
-  let stepFilter = '';
   let searchQuery = '';
+  let backlogFilter = '';
+  let backlogQuery = '';
   let maxConcurrency = loadMaxConcurrency();
 
   function loadMaxConcurrency() {
@@ -82,14 +84,14 @@
     else projects.unshift(data.project);
     if (globalThis.VideoCanvas?.reload) void globalThis.VideoCanvas.reload();
     if (okMsg) toast(okMsg);
-    render();
+    renderAll();
     return data.project;
   }
 
   async function loadProjects(force = false) {
     if (loading || (loaded && !force)) return;
     loading = true;
-    render();
+    renderAll();
     try {
       const res = await fetch('/api/canvas/projects', { cache: 'no-store' });
       const data = await res.json();
@@ -101,7 +103,7 @@
       /* Keep fallback state. */
     } finally {
       loading = false;
-      render();
+      renderAll();
     }
   }
 
@@ -116,11 +118,11 @@
           title,
           workDate,
           groupName: item.groupName || (item.sourcePlatform ? `${item.sourcePlatform}竞品复刻` : '竞品复刻'),
-          benchmark: item.sourceUrl || item.benchmark || '抓取看板对标原作',
+          benchmark: item.sourceUrl || item.benchmark || '爆款素材榜对标原作',
           queueStatus: initialStatus,
           queueOrder: nextQueueOrder(),
           currentStep: initialStep,
-          stepNote: item.stepNote || (autoStart ? '已开始 0 积分拉片与 1:1 复刻脚本' : '已从抓取看板入队，等待拉片加工'),
+          stepNote: item.stepNote || (autoStart ? '1:1 复刻脚本' : '待加工库排队中'),
           sourceUrl: item.sourceUrl || '',
           sourcePlatform: item.sourcePlatform || '',
           sourceAuthor: item.sourceAuthor || ''
@@ -136,7 +138,7 @@
           queueStatus: initialStatus,
           queueOrder: nextQueueOrder(),
           currentStep: initialStep,
-          stepNote: item.stepNote || '已入队等待加工',
+          stepNote: item.stepNote || '',
           sourceUrl: item.sourceUrl || '',
           sourcePlatform: item.sourcePlatform || '',
           sourceAuthor: item.sourceAuthor || '',
@@ -157,18 +159,21 @@
     if (cleanUrl) {
       const duplicate = projects.find(p => p.sourceUrl && p.sourceUrl === cleanUrl && U.deriveQueueStatus(p) !== 'completed');
       if (duplicate) {
-        toast(`该竞品已在加工中心队列中（${duplicate.title}）`);
+        const dupQs = U.deriveQueueStatus(duplicate);
+        const destName = (dupQs === 'queued' || dupQs === 'paused') ? '待加工库' : '加工中心';
+        toast(`该素材已在${destName}（${duplicate.title}）`);
         if (opts.navigateToCenter) switchToProcessingView('queue');
         return { duplicate: true, project: duplicate };
       }
     }
-    const summary = U.summarizePipeline(projects, maxConcurrency);
-    const autoStart = opts.autoStart !== undefined ? Boolean(opts.autoStart) : summary.availableSlots > 0;
+    const autoStart = opts.autoStart !== undefined ? Boolean(opts.autoStart) : false;
     const project = buildTemplateForCapture(item, { autoStart });
     const saved = await saveProject(project);
-    const ordered = U.sortQueue(projects).filter(p => U.deriveQueueStatus(p) !== 'completed');
-    const pos = ordered.findIndex(p => p.id === saved.id) + 1;
-    toast(`已送入加工中心（#${String(Math.max(1, pos)).padStart(2, '0')} · ${autoStart ? '已占并发槽开跑' : '排队等待中'}）`);
+    const { backlog } = U.partitionProjects(projects);
+    const pos = Math.max(1, backlog.findIndex(p => p.id === saved.id) + 1);
+    toast(autoStart
+      ? `已送入加工中心开跑（${saved.title}）`
+      : `已送入待加工库（#${String(pos).padStart(2, '0')}）`);
     if (opts.navigateToCenter) switchToProcessingView('queue');
     return { duplicate: false, project: saved };
   }
@@ -177,12 +182,18 @@
     const navBtn = document.querySelector('aside .nav[data-view="processing-center"]');
     if (navBtn && !navBtn.classList.contains('active')) navBtn.click();
     activeTab = tab;
-    render();
+    renderAll();
+  }
+
+  function switchToBacklogView() {
+    const navBtn = document.querySelector('aside .nav[data-view="processing-backlog"]');
+    if (navBtn && !navBtn.classList.contains('active')) navBtn.click();
+    renderAll();
   }
 
   async function openProjectCanvas(projectId) {
     switchToProcessingView('canvas');
-    const canvasPane = root.querySelector('#pc-canvas-pane');
+    const canvasPane = root?.querySelector('#pc-canvas-pane');
     if (canvasPane && globalThis.VideoCanvas) {
       await globalThis.VideoCanvas.mount(canvasPane, {
         onSynced: () => {
@@ -196,7 +207,7 @@
 
   async function openProjectByVideo(video) {
     switchToProcessingView('canvas');
-    const canvasPane = root.querySelector('#pc-canvas-pane');
+    const canvasPane = root?.querySelector('#pc-canvas-pane');
     if (canvasPane && globalThis.VideoCanvas) {
       await globalThis.VideoCanvas.mount(canvasPane, {
         onSynced: () => {
@@ -312,8 +323,8 @@
       finalNode.status = '已交付';
     }
     applyStepState(project, 'done');
-    project.stepNote = `已直出内容预览（${data.video.id}），待审片定版`;
-    await saveProject(project, `已完成并直出内容预览（${data.video.id}）`);
+    project.stepNote = `已直出内容预览（${data.video.id}）`;
+    await saveProject(project, `已直出内容预览（${data.video.id}）`);
     void globalThis.VideoPreview?.reload?.();
   }
 
@@ -325,39 +336,38 @@
       addDialog.className = 'vp-dialog';
       addDialog.innerHTML = `
         <div class="vp-dialog-head">
-          <h2>加入竞品视频到加工中心</h2>
+          <h2>加入待加工库</h2>
           <button type="button" class="secondary" id="pc-add-close">关闭</button>
         </div>
         <form id="pc-add-form" class="vp-upload-form">
-          <label>任务标题<input type="text" id="pc-in-title" required maxlength="140" placeholder="例如：对标账号百万点赞口播 1:1 复刻"></label>
+          <label>任务标题<input type="text" id="pc-in-title" required maxlength="140" placeholder="例如：百万赞口播 1:1 复刻"></label>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;">
             <label>来源平台<select id="pc-in-platform"><option>抖音</option><option>小红书</option><option>视频号</option><option>其他</option></select></label>
-            <label>对标作者<input type="text" id="pc-in-author" maxlength="80" placeholder="例如：@某博主"></label>
+            <label>对标作者<input type="text" id="pc-in-author" maxlength="80" placeholder="@作者"></label>
             <label>生产日期<input type="date" id="pc-in-date" value="${todayBeijingYMD()}"></label>
           </div>
-          <label>对标原作链接<input type="url" id="pc-in-url" maxlength="1000" placeholder="https://..."></label>
+          <label>原作链接<input type="url" id="pc-in-url" maxlength="1000" placeholder="https://..."></label>
           <label>系列分组<input type="text" id="pc-in-group" value="竞品复刻" maxlength="60"></label>
-          <label>初始加工备注<input type="text" id="pc-in-note" maxlength="200" placeholder="例如：重点复刻前 3 秒钩子与双屏对比节奏"></label>
           <label style="display:flex;align-items:center;gap:8px;flex-direction:row;">
-            <input type="checkbox" id="pc-in-autostart" style="width:auto;" checked>
-            立即占用并发槽开始加工（不勾选则先进入排队）
+            <input type="checkbox" id="pc-in-autostart" style="width:auto;">
+            立即送入加工中心开跑（不勾选则放入待加工库）
           </label>
-          <div class="actions"><button type="submit" class="primary">确认加入队列</button></div>
+          <div class="actions"><button type="submit" class="primary">确认入库</button></div>
         </form>
       `;
       document.body.append(addDialog);
       addDialog.querySelector('#pc-add-close').onclick = () => addDialog.close();
       addDialog.querySelector('#pc-add-form').addEventListener('submit', async event => {
         event.preventDefault();
+        const autoStart = addDialog.querySelector('#pc-in-autostart').checked;
         await enqueueFromCapture({
           title: addDialog.querySelector('#pc-in-title').value.trim(),
           sourcePlatform: addDialog.querySelector('#pc-in-platform').value,
           sourceAuthor: addDialog.querySelector('#pc-in-author').value.trim(),
           workDate: addDialog.querySelector('#pc-in-date').value || todayBeijingYMD(),
           sourceUrl: addDialog.querySelector('#pc-in-url').value.trim(),
-          groupName: addDialog.querySelector('#pc-in-group').value.trim() || '竞品复刻',
-          stepNote: addDialog.querySelector('#pc-in-note').value.trim()
-        }, { autoStart: addDialog.querySelector('#pc-in-autostart').checked });
+          groupName: addDialog.querySelector('#pc-in-group').value.trim() || '竞品复刻'
+        }, { autoStart, navigateToCenter: autoStart });
         event.target.reset();
         addDialog.close();
       });
@@ -379,7 +389,7 @@
           <label>Google Drive 成片链接或 File ID（必填）<input type="text" id="pc-comp-video" required placeholder="https://drive.google.com/file/d/... 或 File ID"></label>
           <label>Google Drive 封面链接或 File ID（可选）<input type="text" id="pc-comp-cover" placeholder="https://drive.google.com/file/d/..."></label>
           <label>成片规格<input type="text" id="pc-comp-spec" value="1080×1920 · 30fps · -15 LUFS"></label>
-          <div class="actions"><button type="submit" class="primary">↗ 同步到内容预览并标为已完成</button></div>
+          <div class="actions"><button type="submit" class="primary">↗ 同步到内容预览</button></div>
         </form>
       `;
       document.body.append(completeDialog);
@@ -406,15 +416,16 @@
   }
 
   function ensureShell() {
+    if (!root) return {};
     if (!root.querySelector('.pc-mode-bar')) {
       root.innerHTML = `
         <div class="pc-shell">
           <div class="pc-mode-bar">
-            <div class="pc-mode-tabs" role="tablist" aria-label="加工中心子视图">
-              <button type="button" class="pc-mode-btn" id="pc-tab-queue" data-pc-tab="queue" role="tab" aria-selected="true">⚙ 加工队列与并发节奏</button>
-              <button type="button" class="pc-mode-btn" id="pc-tab-canvas" data-pc-tab="canvas" role="tab" aria-selected="false">✦ 节点生产画布（先文案 → 再图片 → 再视频）</button>
+            <div class="pc-mode-tabs" role="tablist" aria-label="加工中心视图">
+              <button type="button" class="pc-mode-btn" id="pc-tab-queue" data-pc-tab="queue" role="tab" aria-selected="true">⚙ 加工流水线</button>
+              <button type="button" class="pc-mode-btn" id="pc-tab-canvas" data-pc-tab="canvas" role="tab" aria-selected="false">✦ 节点画布</button>
             </div>
-            <span class="pc-mode-rule">抓取看板入队 → 并发加工（默认上限 3 条）→ 直出内容预览审片</span>
+            <div class="pc-top-controls" id="pc-top-controls"></div>
           </div>
           <div id="pc-queue-pane"></div>
           <div id="pc-canvas-pane" hidden></div>
@@ -422,28 +433,282 @@
       `;
       root.querySelector('#pc-tab-queue').onclick = () => {
         activeTab = 'queue';
-        render();
+        renderCenter();
       };
       root.querySelector('#pc-tab-canvas').onclick = () => {
         activeTab = 'canvas';
-        render();
+        renderCenter();
       };
     }
     return {
       queueTabBtn: root.querySelector('#pc-tab-queue'),
       canvasTabBtn: root.querySelector('#pc-tab-canvas'),
+      topControls: root.querySelector('#pc-top-controls'),
       queuePane: root.querySelector('#pc-queue-pane'),
       canvasPane: root.querySelector('#pc-canvas-pane')
     };
   }
 
-  function render() {
-    if (root.hidden) return;
-    const { queueTabBtn, canvasTabBtn, queuePane, canvasPane } = ensureShell();
+  async function importReferencePosts() {
+    const posts = globalThis.state?.referencePosts || [];
+    if (!posts.length) {
+      toast('作品资料暂无可导入记录，请先在「爆款素材榜」保存作品');
+      return;
+    }
+    let added = 0;
+    for (const post of posts.slice(0, 10)) {
+      const res = await enqueueFromCapture({
+        title: post.title || '对标复刻',
+        sourceUrl: post.sourceUrl || '',
+        sourcePlatform: post.platform || '',
+        sourceAuthor: post.account || '',
+        stepNote: '来自爆款素材榜'
+      }, { autoStart: false });
+      if (!res.duplicate) added += 1;
+    }
+    toast(added ? `已导入 ${added} 条到待加工库` : '作品资料中的素材均已在队列中');
+  }
+
+  async function startProjectFromBacklog(proj) {
+    const summary = U.summarizePipeline(projects, maxConcurrency);
+    if (U.deriveQueueStatus(proj) !== 'processing' && summary.activeConcurrency >= maxConcurrency) {
+      if (!confirm(`加工中心并发已达 ${summary.activeConcurrency}/${maxConcurrency} 条上限，确定仍要开跑吗？`)) return;
+    }
+    proj.queueStatus = 'processing';
+    if (U.deriveStep(proj) === 'queued') applyStepState(proj, 'script');
+    if (!proj.startedAt) proj.startedAt = new Date().toISOString();
+    await saveProject(proj, `已送入加工中心：${proj.title}`);
+  }
+
+  async function moveProjectOrder(pid, dir, scopeList) {
+    const idx = scopeList.findIndex(p => p.id === pid);
+    const targetIdx = dir === 'up' ? idx - 1 : idx + 1;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= scopeList.length) return;
+    scopeList.forEach((p, i) => { p.queueOrder = (i + 1) * 10; });
+    const tmp = scopeList[idx].queueOrder;
+    scopeList[idx].queueOrder = scopeList[targetIdx].queueOrder;
+    scopeList[targetIdx].queueOrder = tmp;
+    await saveProject(scopeList[idx]);
+    await saveProject(scopeList[targetIdx], '顺序已更新');
+  }
+
+  async function deleteProjectById(pid) {
+    const proj = projects.find(p => p.id === pid);
+    if (!proj || !confirm(`确定移除「${proj.title}」？`)) return;
+    const res = await fetch('/api/canvas/projects/' + encodeURIComponent(pid), { method: 'DELETE' });
+    if (res.ok || res.status === 404) {
+      projects = projects.filter(p => p.id !== pid);
+      if (globalThis.VideoCanvas?.reload) void globalThis.VideoCanvas.reload();
+      toast('已移除');
+      renderAll();
+    }
+  }
+
+  function renderFlowDiagram(project) {
+    const qs = U.deriveQueueStatus(project);
+    const curStep = U.deriveStep(project);
+    const curIdx = U.stepIndexOf(curStep);
+    const isCompleted = qs === 'completed';
+    const isProcessing = qs === 'processing';
+    const isWaiting = qs === 'waiting_review';
+
+    return `
+      <div class="pc-flow" aria-label="加工流程进度">
+        ${U.STEPS.map((s, sIdx) => {
+          const state = isCompleted || sIdx < curIdx
+            ? 'done'
+            : sIdx === curIdx
+              ? (isWaiting ? 'waiting' : 'current')
+              : 'pending';
+          const res = U.resolveStepResource(project, s.key);
+          const isCurrent = state === 'current' || state === 'waiting';
+          const dotText = state === 'done' ? '✓' : (sIdx === 0 ? '0' : String(sIdx));
+          const locatorLabel = state === 'current'
+            ? (isProcessing ? '● 当前进行中' : '● 当前位置')
+            : state === 'waiting'
+              ? '⏸ 待定稿'
+              : '';
+
+          let edgeHtml = '';
+          if (sIdx < U.STEPS.length - 1) {
+            const edgeState = isCompleted || sIdx < curIdx - 1
+              ? 'done'
+              : (sIdx === curIdx - 1 && isProcessing) || (sIdx === curIdx && isProcessing)
+                ? 'flowing'
+                : sIdx < curIdx
+                  ? 'done'
+                  : 'pending';
+            edgeHtml = `
+              <div class="pc-flow-edge" data-edge-state="${edgeState}" aria-hidden="true">
+                <span class="pc-flow-track"></span>
+                ${edgeState === 'flowing' ? '<span class="pc-flow-spark"></span>' : ''}
+              </div>
+            `;
+          }
+
+          return `
+            <div class="pc-flow-node" data-state="${state}" title="${esc(s.label)} · ${esc(res.model)} · ${esc(res.api)}">
+              ${locatorLabel ? `<span class="pc-flow-locator">${locatorLabel}</span>` : ''}
+              <div class="pc-flow-head">
+                <span class="pc-flow-dot">${dotText}</span>
+                <span class="pc-flow-name">${esc(s.shortName)}</span>
+              </div>
+              <div class="pc-flow-model">${esc(res.model)}</div>
+              <div class="pc-flow-api">${esc(res.apiShort)}</div>
+              ${isCurrent && res.isConsuming ? '<span class="pc-flow-shimmer" aria-hidden="true"></span>' : ''}
+            </div>
+            ${edgeHtml}
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  function renderBacklog() {
+    if (!backlogRoot || backlogRoot.hidden) return;
+    const prevFocus = document.activeElement?.id === 'pb-search-input';
+    const selStart = prevFocus ? document.activeElement.selectionStart : null;
+    const selEnd = prevFocus ? document.activeElement.selectionEnd : null;
+
+    const { backlog } = U.partitionProjects(projects);
+    const summary = U.summarizePipeline(projects, maxConcurrency);
+    const q = backlogQuery.trim().toLowerCase();
+    const filtered = backlog.filter(p => {
+      const qs = U.deriveQueueStatus(p);
+      if (backlogFilter && qs !== backlogFilter) return false;
+      if (q) {
+        const hay = [p.id, p.title, p.groupName, p.sourcePlatform, p.sourceAuthor].join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    backlogRoot.innerHTML = `
+      <div class="pc-shell">
+        <div class="pc-mode-bar">
+          <div class="pb-head-left">
+            <h2 class="pb-title">待加工库（${backlog.length}）</h2>
+            <span class="pc-conc-pill ${summary.isOverCapacity ? 'is-over' : ''}">加工中心并发 ${summary.activeConcurrency} / ${summary.maxConcurrency}</span>
+            <button type="button" class="pc-btn" id="pb-goto-center">进入加工中心 →</button>
+          </div>
+          <div class="pc-top-controls">
+            <button type="button" class="pc-btn" id="pb-refresh-btn">${loading ? '载入中…' : '刷新'}</button>
+            <button type="button" class="pc-btn" id="pb-import-btn">导入作品资料</button>
+            <button type="button" class="pc-btn primary" id="pb-add-btn">+ 手动入库</button>
+          </div>
+        </div>
+
+        <div class="pc-filters">
+          <select id="pb-status-filter" aria-label="筛选状态">
+            <option value="">全部状态 (${backlog.length})</option>
+            <option value="queued" ${backlogFilter === 'queued' ? 'selected' : ''}>排队中</option>
+            <option value="paused" ${backlogFilter === 'paused' ? 'selected' : ''}>已暂停</option>
+          </select>
+          <input type="search" id="pb-search-input" value="${esc(backlogQuery)}" placeholder="搜索标题、来源平台或作者…">
+        </div>
+
+        <div class="pc-queue-list">
+          ${filtered.length ? filtered.map((p, idx) => {
+            const qs = U.deriveQueueStatus(p);
+            const imgRes = U.resolveStepResource(p, 'image');
+            const vidRes = U.resolveStepResource(p, 'video');
+            const postRes = U.resolveStepResource(p, 'post');
+            return `
+              <article class="pc-card" data-project-id="${esc(p.id)}" data-qstatus="${esc(qs)}">
+                <div class="pc-card-top">
+                  <div class="pc-card-title-row">
+                    <span class="pc-order-no">#${String(idx + 1).padStart(2, '0')}</span>
+                    <span class="pc-status-pill" data-qstatus="${esc(qs)}">${esc(U.QUEUE_STATUS_LABELS[qs] || qs)}</span>
+                    <h3 class="pc-card-title">${esc(p.title)}</h3>
+                    ${p.sourcePlatform || p.sourceAuthor ? `<span class="pc-mini-meta">${esc([p.sourcePlatform, p.sourceAuthor].filter(Boolean).join(' · '))}</span>` : ''}
+                    ${p.sourceUrl ? `<a class="pc-mini-link" href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">原作 ↗</a>` : ''}
+                  </div>
+                  <div class="pc-card-actions">
+                    <button type="button" class="pc-btn" data-pb-move="${esc(p.id)}:up" title="上移">↑</button>
+                    <button type="button" class="pc-btn" data-pb-move="${esc(p.id)}:down" title="下移">↓</button>
+                    <button type="button" class="pc-btn primary" data-pb-start="${esc(p.id)}">▶ 送入加工中心</button>
+                    <button type="button" class="pc-btn" data-pc-open-canvas="${esc(p.id)}">画布</button>
+                    <button type="button" class="pc-btn danger" data-pc-delete="${esc(p.id)}">移除</button>
+                  </div>
+                </div>
+                <div class="pc-resource-row">
+                  <span class="pc-chip"><span class="pc-chip-k">生图</span>${esc(imgRes.model)}</span>
+                  <span class="pc-chip"><span class="pc-chip-k">出片</span>${esc(vidRes.model)}</span>
+                  <span class="pc-chip"><span class="pc-chip-k">配音</span>${esc(postRes.model)}</span>
+                </div>
+              </article>
+            `;
+          }).join('') : `<div class="empty">${loaded ? '待加工库为空，可从「爆款素材榜」送入或手动入库。' : '正在载入待加工库…'}</div>`}
+        </div>
+      </div>
+    `;
+
+    backlogRoot.querySelector('#pb-goto-center').onclick = () => switchToProcessingView('queue');
+    backlogRoot.querySelector('#pb-refresh-btn').onclick = () => void loadProjects(true);
+    backlogRoot.querySelector('#pb-import-btn').onclick = () => void importReferencePosts();
+    backlogRoot.querySelector('#pb-add-btn').onclick = () => {
+      const { addDialog } = ensureDialogs();
+      addDialog.querySelector('#pc-in-autostart').checked = false;
+      addDialog.showModal();
+    };
+    backlogRoot.querySelector('#pb-status-filter').onchange = e => { backlogFilter = e.target.value; renderBacklog(); };
+    backlogRoot.querySelector('#pb-search-input').oninput = e => { backlogQuery = e.target.value; renderBacklog(); };
+
+    backlogRoot.querySelectorAll('[data-pb-start]').forEach(btn => {
+      btn.onclick = async () => {
+        const proj = projects.find(p => p.id === btn.dataset.pbStart);
+        if (proj) await startProjectFromBacklog(proj);
+      };
+    });
+    backlogRoot.querySelectorAll('[data-pb-move]').forEach(btn => {
+      btn.onclick = async () => {
+        const [pid, dir] = btn.dataset.pbMove.split(':');
+        await moveProjectOrder(pid, dir, backlog);
+      };
+    });
+    backlogRoot.querySelectorAll('[data-pc-open-canvas]').forEach(btn => {
+      btn.onclick = () => void openProjectCanvas(btn.dataset.pcOpenCanvas);
+    });
+    backlogRoot.querySelectorAll('[data-pc-delete]').forEach(btn => {
+      btn.onclick = () => void deleteProjectById(btn.dataset.pcDelete);
+    });
+
+    if (prevFocus) {
+      const input = backlogRoot.querySelector('#pb-search-input');
+      if (input) {
+        input.focus({ preventScroll: true });
+        if (selStart !== null && selEnd !== null) input.setSelectionRange(selStart, selEnd);
+      }
+    }
+  }
+
+  function renderCenter() {
+    if (!root || root.hidden) return;
+    const { queueTabBtn, canvasTabBtn, topControls, queuePane, canvasPane } = ensureShell();
     queueTabBtn.setAttribute('aria-selected', String(activeTab === 'queue'));
     canvasTabBtn.setAttribute('aria-selected', String(activeTab === 'canvas'));
     queuePane.hidden = activeTab !== 'queue';
     canvasPane.hidden = activeTab !== 'canvas';
+
+    const summary = U.summarizePipeline(projects, maxConcurrency);
+    const consumption = U.summarizeActiveConsumption(projects);
+
+    topControls.innerHTML = `
+      <span class="pc-conc-pill ${summary.isOverCapacity ? 'is-over' : ''}">
+        并发 ${summary.activeConcurrency} / ${summary.maxConcurrency}
+        <span class="pc-conc-ctrl" aria-label="调整并发上限">
+          <button type="button" id="pc-conc-dec" title="减少并发">－</button>
+          <button type="button" id="pc-conc-inc" title="增加并发">＋</button>
+        </span>
+      </span>
+      <button type="button" class="pc-btn" id="pc-goto-backlog">待加工库 (${consumption.backlogCount}) →</button>
+      <button type="button" class="pc-btn" id="pc-refresh-btn">${loading ? '载入中…' : '刷新'}</button>
+    `;
+
+    topControls.querySelector('#pc-conc-dec').onclick = () => { saveMaxConcurrency(maxConcurrency - 1); renderAll(); };
+    topControls.querySelector('#pc-conc-inc').onclick = () => { saveMaxConcurrency(maxConcurrency + 1); renderAll(); };
+    topControls.querySelector('#pc-goto-backlog').onclick = () => switchToBacklogView();
+    topControls.querySelector('#pc-refresh-btn').onclick = () => void loadProjects(true);
 
     if (activeTab === 'canvas') {
       if (globalThis.VideoCanvas) {
@@ -461,214 +726,107 @@
     const selStart = prevFocus ? document.activeElement.selectionStart : null;
     const selEnd = prevFocus ? document.activeElement.selectionEnd : null;
 
-    const summary = U.summarizePipeline(projects, maxConcurrency);
-    const ordered = U.sortQueue(projects);
+    const { active, completed } = U.partitionProjects(projects);
+    const centerList = [...active, ...completed];
     const q = searchQuery.trim().toLowerCase();
-    const filtered = ordered.filter(p => {
+    const filtered = centerList.filter(p => {
       const qs = U.deriveQueueStatus(p);
-      const step = U.deriveStep(p);
       if (statusFilter && qs !== statusFilter) return false;
-      if (stepFilter && step !== stepFilter) return false;
       if (q) {
-        const hay = [p.id, p.title, p.groupName, p.workDate, p.sourcePlatform, p.sourceAuthor, p.stepNote, p.linkedVideoId].join(' ').toLowerCase();
+        const res = U.resolveStepResource(p);
+        const hay = [p.id, p.title, p.linkedVideoId, res.model, res.api].join(' ').toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
 
-    const slotSubText = summary.isOverCapacity
-      ? `⚠ 已超出并发上限（多出 ${summary.activeConcurrency - summary.maxConcurrency} 条）`
-      : summary.availableSlots > 0
-        ? `当前还剩 ${summary.availableSlots} 个并发空位可立即开跑`
-        : '并发槽位已满，新入队竞品将依次排队';
-
     queuePane.innerHTML = `
-      <div class="pc-kpi-grid">
-        <div class="pc-kpi-card ${summary.isOverCapacity ? 'is-over' : 'is-active'}">
-          <span class="pc-kpi-label">当前并发加工节奏</span>
-          <div class="pc-kpi-value">
-            <span>${summary.activeConcurrency} / ${summary.maxConcurrency} 条</span>
-            <span class="pc-conc-ctrl" aria-label="调整最大并发上限">
-              <button type="button" id="pc-conc-dec" title="减少并发上限">－</button>
-              <button type="button" id="pc-conc-inc" title="增加并发上限">＋</button>
-            </span>
+      <section class="pc-telemetry-bar" aria-label="运行模型与API消耗">
+        <div class="pc-telemetry-row">
+          <span class="pc-telemetry-label">运行模型</span>
+          <div class="pc-telemetry-chips">
+            ${consumption.activeModels.length
+              ? consumption.activeModels.map(m => `<span class="pc-chip is-live"><i class="pc-dot"></i>${esc(m.name)}${m.count > 1 ? ` <em>×${m.count}</em>` : ''}</span>`).join('')
+              : '<span class="pc-chip is-idle">空闲</span>'}
           </div>
-          <span class="pc-kpi-sub">${esc(slotSubText)}</span>
         </div>
-        <div class="pc-kpi-card">
-          <span class="pc-kpi-label">排队待拉片</span>
-          <div class="pc-kpi-value"><span>${summary.counts.queued} 条</span></div>
-          <span class="pc-kpi-sub">从抓取看板送入，按序补位加工</span>
+        <div class="pc-telemetry-row">
+          <span class="pc-telemetry-label">消耗中 API</span>
+          <div class="pc-telemetry-chips">
+            ${consumption.activeApis.length
+              ? consumption.activeApis.map(a => `<span class="pc-chip is-api"><i class="pc-dot"></i><code>${esc(a.api)}</code><span class="pc-bill-tag">${esc(a.billingTag)}</span>${a.count > 1 ? `<em>×${a.count}</em>` : ''}</span>`).join('')
+              : '<span class="pc-chip is-idle">无消耗</span>'}
+          </div>
         </div>
-        <div class="pc-kpi-card">
-          <span class="pc-kpi-label">待人工定稿（卡点）</span>
-          <div class="pc-kpi-value"><span>${summary.counts.waitingReview} 条</span></div>
-          <span class="pc-kpi-sub">文案 / Gemini 关键帧待确认放行</span>
+      </section>
+
+      <div class="pc-status-bar">
+        <div class="pc-status-pills" role="group" aria-label="状态筛选">
+          <button type="button" class="pc-funnel-pill" aria-pressed="${statusFilter === ''}" data-pc-status="">全部 (${centerList.length})</button>
+          <button type="button" class="pc-funnel-pill" aria-pressed="${statusFilter === 'processing'}" data-pc-status="processing">加工中 (${summary.counts.processing})</button>
+          <button type="button" class="pc-funnel-pill" aria-pressed="${statusFilter === 'waiting_review'}" data-pc-status="waiting_review">待定稿 (${summary.counts.waitingReview})</button>
+          <button type="button" class="pc-funnel-pill" aria-pressed="${statusFilter === 'completed'}" data-pc-status="completed">已出片 (${summary.counts.completed})</button>
         </div>
-        <div class="pc-kpi-card">
-          <span class="pc-kpi-label">已直出内容预览</span>
-          <div class="pc-kpi-value"><span>${summary.counts.completed} 条</span></div>
-          <span class="pc-kpi-sub">已入「内容预览」审片，定版后再同步飞书</span>
-        </div>
+        <input type="search" id="pc-search-input" class="pc-search-compact" value="${esc(searchQuery)}" placeholder="搜片号 / 标题 / 模型 / API…">
       </div>
 
-      <section class="pc-slots-panel">
-        <div class="pc-section-head">
-          <h2>实时并发槽位监控（当前同时加工 ${summary.activeConcurrency} 个视频）</h2>
-          <span style="font-size:12px;color:#52695b;">共 ${summary.counts.total} 条任务 · 点击下方步骤可按阶段筛选</span>
-        </div>
-        ${summary.activeItems.length ? `
-          <div class="pc-active-slots">
-            ${summary.activeItems.map((item, idx) => `
-              <div class="pc-slot-item">
-                <div class="pc-slot-top">
-                  <span class="pc-slot-badge">并发 #${idx + 1}</span>
-                  <span style="font-weight:700;color:#176334;">${item.pct}%</span>
+      <div class="pc-queue-list">
+        ${filtered.length ? filtered.map((p, idx) => {
+          const qs = U.deriveQueueStatus(p);
+          const step = U.deriveStep(p);
+          const nextStep = U.nextStepOf(step);
+          const isCompleted = qs === 'completed';
+          const res = U.resolveStepResource(p, step);
+          return `
+            <article class="pc-card" data-project-id="${esc(p.id)}" data-qstatus="${esc(qs)}">
+              <div class="pc-card-top">
+                <div class="pc-card-title-row">
+                  <span class="pc-order-no">#${String(idx + 1).padStart(2, '0')}</span>
+                  <span class="pc-status-pill" data-qstatus="${esc(qs)}">${esc(U.QUEUE_STATUS_LABELS[qs] || qs)}</span>
+                  <h3 class="pc-card-title">${esc(p.title)}</h3>
+                  <span class="pc-pct-pill">${U.stepProgressPercent(step)}%</span>
                 </div>
-                <div class="pc-slot-title" title="${esc(item.title)}">${esc(item.title)}</div>
-                <div class="pc-slot-step">当前到达：${esc(item.stepLabel)}</div>
-                ${item.stepNote ? `<div class="pc-slot-note">${esc(item.stepNote)}</div>` : ''}
-                <div style="display:flex;gap:6px;margin-top:2px;">
-                  <button type="button" class="pc-btn" data-pc-advance="${esc(item.id)}">推进下一步 →</button>
-                  <button type="button" class="pc-btn" data-pc-open-canvas="${esc(item.id)}">打开画布</button>
-                </div>
-              </div>
-            `).join('')}
-          </div>
-        ` : '<div class="empty">当前没有处于「并发加工中」的视频<small>可在下方队列中点击「▶ 开始加工」，或在「抓取看板」点击「送入加工中心」</small></div>'}
-
-        <div class="pc-funnel-strip" role="group" aria-label="按当前加工步骤筛选">
-          <button type="button" class="pc-funnel-pill" aria-pressed="${stepFilter === ''}" data-pc-step-filter="">全部步骤 (${summary.counts.total})</button>
-          ${U.STEPS.map(s => `
-            <button type="button" class="pc-funnel-pill" aria-pressed="${stepFilter === s.key}" data-pc-step-filter="${esc(s.key)}">
-              ${esc(s.shortLabel)} · ${summary.byStep[s.key] || 0}
-            </button>
-          `).join('')}
-        </div>
-      </section>
-
-      <details class="pc-workflow-card" open>
-        <summary>当前视频工业化工作流与并发节奏说明（抓取看板 → 加工中心 → 内容预览）</summary>
-        <div class="pc-workflow-grid">
-          <div class="pc-wf-step">
-            <strong>0 · 竞品抓取入队</strong>
-            <p>在「抓取看板」挑选爆款/对标作品，一键「送入加工中心」排队（自动按原作链接去重）。</p>
-          </div>
-          <div class="pc-wf-step">
-            <strong>① 0 积分拉片 + 1:1 脚本</strong>
-            <p>本地 ffprobe 拆镜抽帧与听原声，写出逐镜 1:1 脚本与钩子台词，过「文案定稿」硬闸门。</p>
-          </div>
-          <div class="pc-wf-step">
-            <strong>② Gemini 1:1 生图预检</strong>
-            <p>按脚本生成首尾帧关键图，跑叠图/明暗/无悬空手 8 项预检，锁「图片定稿」闸门防抽卡。</p>
-          </div>
-          <div class="pc-wf-step">
-            <strong>③ Google Flow 动态出片</strong>
-            <p>直接用定稿关键帧驱动 Google Flow（Veo Fast 9:16）生成真实动态镜头。</p>
-          </div>
-          <div class="pc-wf-step">
-            <strong>④ 后期合成 → ⑤ 直出内容预览</strong>
-            <p>叠加 MiniMax 音色（Hi Creator）+ BGM + 安全区字幕 + 1.00s 封面，直出「内容预览」审片改片，定版后再同步飞书。</p>
-          </div>
-        </div>
-        <p class="pc-workflow-rhythm">
-          <strong>推荐并发节奏（默认上限 ${summary.maxConcurrency} 条错峰并行）：</strong>
-          1 条在跑 Google Flow 视频渲染等待时，第 2 条同步做 Gemini 1:1 关键帧生图预检，第 3 条推进 0 积分拉片与 1:1 脚本定稿——三段错峰不抢资源、不盲生废片；每完成 1 条直接落库「内容预览」，后续队列自动顶上。
-        </p>
-      </details>
-
-      <section class="pc-queue-panel">
-        <div class="pc-section-head">
-          <h2>依次加工队列（${filtered.length} / ${projects.length}）</h2>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;">
-            <button type="button" class="pc-btn" id="pc-refresh-btn">${loading ? '载入中…' : '刷新队列'}</button>
-            <button type="button" class="pc-btn" id="pc-import-posts-btn">从作品资料批量入队</button>
-            <button type="button" class="pc-btn primary" id="pc-add-btn">+ 手动加入竞品任务</button>
-          </div>
-        </div>
-
-        <div class="pc-filters">
-          <select id="pc-status-filter" aria-label="按排队状态筛选">
-            <option value="">全部排队状态</option>
-            ${Object.entries(U.QUEUE_STATUS_LABELS).map(([k, label]) => `<option value="${esc(k)}" ${statusFilter === k ? 'selected' : ''}>${esc(label)}</option>`).join('')}
-          </select>
-          <select id="pc-step-select" aria-label="按当前步骤筛选">
-            <option value="">全部加工步骤</option>
-            ${U.STEPS.map(s => `<option value="${esc(s.key)}" ${stepFilter === s.key ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}
-          </select>
-          <input type="search" id="pc-search-input" value="${esc(searchQuery)}" placeholder="搜索片号、标题、对标作者或进展备注…">
-        </div>
-
-        <div class="pc-queue-list">
-          ${filtered.length ? filtered.map((p, idx) => {
-            const qs = U.deriveQueueStatus(p);
-            const step = U.deriveStep(p);
-            const curIdx = U.stepIndexOf(step);
-            const nextStep = U.nextStepOf(step);
-            const isCompleted = qs === 'completed';
-            return `
-              <article class="pc-card" data-project-id="${esc(p.id)}" data-qstatus="${esc(qs)}">
-                <div class="pc-card-top">
-                  <div>
-                    <div class="pc-card-title-row">
-                      <span class="pc-order-no">#${String(idx + 1).padStart(2, '0')}</span>
-                      <span class="pc-status-pill" data-qstatus="${esc(qs)}">${esc(U.QUEUE_STATUS_LABELS[qs] || qs)}</span>
-                      <h3 class="pc-card-title">${esc(p.title)}</h3>
-                    </div>
-                    <div class="pc-card-meta" style="margin-top:5px;">
-                      <span>日期：${esc(p.workDate || '未标注')}</span>
-                      <span>分组：${esc(p.groupName || '竞品复刻')}</span>
-                      <span>当前步骤：<strong>${esc(U.stepMeta(step).label)}（${U.stepProgressPercent(step)}%）</strong></span>
-                      ${p.sourcePlatform || p.sourceAuthor ? `<span>对标：${esc([p.sourcePlatform, p.sourceAuthor].filter(Boolean).join(' · '))}</span>` : ''}
-                      ${p.sourceUrl ? `<a href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">查看竞品原作 ↗</a>` : ''}
-                      ${p.linkedVideoId ? `<span>关联片号：<code>${esc(p.linkedVideoId)}</code></span>` : ''}
-                    </div>
-                  </div>
-                  <div style="display:flex;gap:6px;">
-                    ${!isCompleted ? `<button type="button" class="pc-btn" data-pc-move="${esc(p.id)}:up" title="优先加工">↑</button><button type="button" class="pc-btn" data-pc-move="${esc(p.id)}:down" title="延后加工">↓</button>` : ''}
-                  </div>
-                </div>
-
-                <div class="pc-stepper" aria-label="加工步骤进度">
-                  ${U.STEPS.map((s, sIdx) => {
-                    const state = isCompleted || sIdx < curIdx ? 'done' : sIdx === curIdx ? 'current' : 'pending';
-                    return `<div class="pc-step-node" data-state="${state}" title="${esc(s.desc)}">${state === 'done' ? '✓ ' : ''}${esc(s.shortLabel)}</div>`;
-                  }).join('')}
-                </div>
-
-                <div class="pc-note-row">
-                  <input type="text" data-pc-note-input="${esc(p.id)}" value="${esc(p.stepNote || '')}" maxlength="240" placeholder="填写当前步骤卡点或进展备注（如：第2镜首帧待换景别）…">
-                  <button type="button" class="pc-btn" data-pc-save-note="${esc(p.id)}">保存备注</button>
-                </div>
-
                 <div class="pc-card-actions">
                   ${!isCompleted ? `
+                    ${step !== 'done' ? `<button type="button" class="pc-btn primary" data-pc-advance="${esc(p.id)}">推进 ${esc(nextStep.shortName)} →</button>` : ''}
                     ${qs === 'processing'
-                      ? `<button type="button" class="pc-btn warn" data-pc-qstatus="${esc(p.id)}:waiting_review">✋ 标为待定稿</button>
-                         <button type="button" class="pc-btn" data-pc-qstatus="${esc(p.id)}:paused">⏸ 暂停回队</button>`
-                      : `<button type="button" class="pc-btn primary" data-pc-start="${esc(p.id)}">▶ 开始加工</button>`}
-                    ${step !== 'done'
-                      ? `<button type="button" class="pc-btn" data-pc-advance="${esc(p.id)}">推进到 ${esc(nextStep.shortLabel)} →</button>`
-                      : ''}
+                      ? `<button type="button" class="pc-btn warn" data-pc-qstatus="${esc(p.id)}:waiting_review">待定稿</button>`
+                      : `<button type="button" class="pc-btn primary" data-pc-start="${esc(p.id)}">▶ 恢复加工</button>`}
+                    <button type="button" class="pc-btn" data-pc-qstatus="${esc(p.id)}:queued">退回待加工库</button>
                     ${p.linkedVideoId
-                      ? `<button type="button" class="pc-btn primary" data-pc-goto-preview="${esc(p.linkedVideoId)}">去内容预览审片 →</button>`
-                      : `<button type="button" class="pc-btn primary" data-pc-complete="${esc(p.id)}">↗ 完成并直出内容预览</button>`}
+                      ? `<button type="button" class="pc-btn" data-pc-goto-preview="${esc(p.linkedVideoId)}">预览 →</button>`
+                      : `<button type="button" class="pc-btn" data-pc-complete="${esc(p.id)}">直出预览</button>`}
                   ` : `
-                    <button type="button" class="pc-btn primary" data-pc-goto-preview="${esc(p.linkedVideoId || '')}">去内容预览审片 →</button>
-                    <button type="button" class="pc-btn" data-pc-reopen="${esc(p.id)}">↺ 重新加入加工</button>
+                    <button type="button" class="pc-btn primary" data-pc-goto-preview="${esc(p.linkedVideoId || '')}">内容预览 →</button>
+                    <button type="button" class="pc-btn" data-pc-reopen="${esc(p.id)}">重做</button>
                   `}
-                  <button type="button" class="pc-btn" data-pc-open-canvas="${esc(p.id)}">打开节点画布</button>
-                  <button type="button" class="pc-btn" data-pc-copy-cmd="${esc(p.id)}">复制加工指令</button>
-                  <button type="button" class="pc-btn danger" style="margin-left:auto;" data-pc-delete="${esc(p.id)}">移除</button>
+                  <button type="button" class="pc-btn" data-pc-open-canvas="${esc(p.id)}">画布</button>
+                  <button type="button" class="pc-btn danger" data-pc-delete="${esc(p.id)}">移除</button>
                 </div>
-              </article>
-            `;
-          }).join('') : `<div class="empty">${loaded ? '暂无匹配的加工任务，点击右上角「+ 手动加入竞品任务」或在「抓取看板」送入对标作品。' : '正在载入加工中心队列…'}</div>`}
-        </div>
-      </section>
+              </div>
+
+              <div class="pc-resource-row">
+                <span class="pc-chip ${res.isConsuming ? 'is-live' : ''}">
+                  ${res.isConsuming ? '<i class="pc-dot"></i>' : ''}
+                  <span class="pc-chip-k">模型</span>${esc(res.model)}
+                </span>
+                <span class="pc-chip ${res.isConsuming ? 'is-api' : ''}">
+                  ${res.isConsuming ? '<i class="pc-dot"></i>' : ''}
+                  <span class="pc-chip-k">API</span><code>${esc(res.api)}</code>
+                  <span class="pc-bill-tag">${esc(res.billingTag)}</span>
+                </span>
+                ${p.linkedVideoId ? `<span class="pc-chip"><span class="pc-chip-k">片号</span><code>${esc(p.linkedVideoId)}</code></span>` : ''}
+                ${p.sourceUrl ? `<a class="pc-mini-link" href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">原作 ↗</a>` : ''}
+              </div>
+
+              ${renderFlowDiagram(p)}
+            </article>
+          `;
+        }).join('') : `<div class="empty">${loaded ? '加工中心暂无任务，可从「待加工库」送入。' : '正在载入加工中心…'}</div>`}
+      </div>
     `;
 
-    bindEvents(summary, ordered);
+    bindCenterEvents(summary);
 
     if (prevFocus) {
       const input = queuePane.querySelector('#pc-search-input');
@@ -679,47 +837,14 @@
     }
   }
 
-  function bindEvents(summary, ordered) {
-    root.querySelector('#pc-conc-dec')?.addEventListener('click', () => {
-      saveMaxConcurrency(maxConcurrency - 1);
-      render();
-    });
-    root.querySelector('#pc-conc-inc')?.addEventListener('click', () => {
-      saveMaxConcurrency(maxConcurrency + 1);
-      render();
-    });
-    root.querySelectorAll('[data-pc-step-filter]').forEach(btn => {
+  function bindCenterEvents(summary) {
+    root.querySelectorAll('[data-pc-status]').forEach(btn => {
       btn.onclick = () => {
-        const next = btn.dataset.pcStepFilter;
-        stepFilter = stepFilter === next ? '' : next;
-        render();
+        statusFilter = btn.dataset.pcStatus;
+        renderCenter();
       };
     });
-    root.querySelector('#pc-refresh-btn').onclick = () => void loadProjects(true);
-    root.querySelector('#pc-add-btn').onclick = () => ensureDialogs().addDialog.showModal();
-    root.querySelector('#pc-import-posts-btn').onclick = async () => {
-      const posts = globalThis.state?.referencePosts || [];
-      if (!posts.length) {
-        toast('作品资料暂无可导入记录，请先在「抓取看板」保存作品');
-        return;
-      }
-      let added = 0;
-      for (const post of posts.slice(0, 10)) {
-        const res = await enqueueFromCapture({
-          title: post.title || '对标复刻',
-          sourceUrl: post.sourceUrl || '',
-          sourcePlatform: post.platform || '',
-          sourceAuthor: post.account || '',
-          stepNote: post.materialText ? String(post.materialText).slice(0, 100) : '从作品资料批量入队'
-        }, { autoStart: false });
-        if (!res.duplicate) added += 1;
-      }
-      toast(added ? `已批量导入 ${added} 条竞品到加工队列` : '作品资料中的竞品均已在加工队列中');
-    };
-
-    root.querySelector('#pc-status-filter').onchange = e => { statusFilter = e.target.value; render(); };
-    root.querySelector('#pc-step-select').onchange = e => { stepFilter = e.target.value; render(); };
-    root.querySelector('#pc-search-input').oninput = e => { searchQuery = e.target.value; render(); };
+    root.querySelector('#pc-search-input').oninput = e => { searchQuery = e.target.value; renderCenter(); };
 
     root.querySelectorAll('[data-pc-open-canvas]').forEach(btn => {
       btn.onclick = () => void openProjectCanvas(btn.dataset.pcOpenCanvas);
@@ -733,12 +858,12 @@
         const proj = projects.find(p => p.id === btn.dataset.pcStart);
         if (!proj) return;
         if (U.deriveQueueStatus(proj) !== 'processing' && summary.activeConcurrency >= maxConcurrency) {
-          if (!confirm(`当前并发已达 ${summary.activeConcurrency}/${maxConcurrency} 条上限，确定仍要同时开跑这条视频吗？`)) return;
+          if (!confirm(`当前并发已达 ${summary.activeConcurrency}/${maxConcurrency} 条上限，确定仍要继续吗？`)) return;
         }
         proj.queueStatus = 'processing';
         if (U.deriveStep(proj) === 'queued') applyStepState(proj, 'script');
         if (!proj.startedAt) proj.startedAt = new Date().toISOString();
-        await saveProject(proj, `已开始加工：${proj.title}`);
+        await saveProject(proj, `已恢复加工：${proj.title}`);
       };
     });
 
@@ -748,7 +873,8 @@
         const proj = projects.find(p => p.id === pid);
         if (!proj) return;
         proj.queueStatus = nextStatus;
-        await saveProject(proj, `已更新状态为：${U.QUEUE_STATUS_LABELS[nextStatus] || nextStatus}`);
+        if (nextStatus === 'queued') applyStepState(proj, 'queued');
+        await saveProject(proj, nextStatus === 'queued' ? '已退回待加工库' : `状态已更新：${U.QUEUE_STATUS_LABELS[nextStatus] || nextStatus}`);
       };
     });
 
@@ -771,7 +897,7 @@
           completeDialog.showModal();
           return;
         }
-        await saveProject(proj, `已推进至：${next.label}`);
+        await saveProject(proj, `已推进至：${next.shortName}`);
       };
     });
 
@@ -799,81 +925,37 @@
       btn.onclick = async () => {
         const proj = projects.find(p => p.id === btn.dataset.pcReopen);
         if (!proj) return;
-        proj.queueStatus = 'queued';
+        proj.queueStatus = 'processing';
         proj.status = '进行中';
         applyStepState(proj, 'post');
-        proj.queueStatus = 'queued';
-        await saveProject(proj, '已重新加入加工队列');
-      };
-    });
-
-    root.querySelectorAll('[data-pc-save-note]').forEach(btn => {
-      btn.onclick = async () => {
-        const pid = btn.dataset.pcSaveNote;
-        const proj = projects.find(p => p.id === pid);
-        const input = root.querySelector(`[data-pc-note-input="${CSS.escape(pid)}"]`);
-        if (!proj || !input) return;
-        proj.stepNote = input.value.trim().slice(0, 240);
-        await saveProject(proj, '步骤备注已保存');
-      };
-    });
-
-    root.querySelectorAll('[data-pc-move]').forEach(btn => {
-      btn.onclick = async () => {
-        const [pid, dir] = btn.dataset.pcMove.split(':');
-        const activeList = ordered.filter(p => U.deriveQueueStatus(p) !== 'completed');
-        const idx = activeList.findIndex(p => p.id === pid);
-        const targetIdx = dir === 'up' ? idx - 1 : idx + 1;
-        if (idx < 0 || targetIdx < 0 || targetIdx >= activeList.length) return;
-        activeList.forEach((p, i) => { p.queueOrder = (i + 1) * 10; });
-        const tmp = activeList[idx].queueOrder;
-        activeList[idx].queueOrder = activeList[targetIdx].queueOrder;
-        activeList[targetIdx].queueOrder = tmp;
-        await saveProject(activeList[idx]);
-        await saveProject(activeList[targetIdx], '队列顺序已更新');
-      };
-    });
-
-    root.querySelectorAll('[data-pc-copy-cmd]').forEach(btn => {
-      btn.onclick = async () => {
-        const pid = btn.dataset.pcCopyCmd;
-        const pos = ordered.findIndex(p => p.id === pid) + 1;
-        const proj = projects.find(p => p.id === pid);
-        if (!proj) return;
-        const cmd = U.buildQueueInstruction(proj, pos, summary);
-        try {
-          await navigator.clipboard.writeText(cmd);
-          toast('已复制加工中心指令');
-        } catch {
-          toast('复制失败，请检查剪贴板权限');
-        }
+        await saveProject(proj, '已重开加工');
       };
     });
 
     root.querySelectorAll('[data-pc-delete]').forEach(btn => {
-      btn.onclick = async () => {
-        const pid = btn.dataset.pcDelete;
-        const proj = projects.find(p => p.id === pid);
-        if (!proj || !confirm(`确定从加工中心移除「${proj.title}」？`)) return;
-        const res = await fetch('/api/canvas/projects/' + encodeURIComponent(pid), { method: 'DELETE' });
-        if (res.ok || res.status === 404) {
-          projects = projects.filter(p => p.id !== pid);
-          if (globalThis.VideoCanvas?.reload) void globalThis.VideoCanvas.reload();
-          toast('已从加工中心移除');
-          render();
-        }
-      };
+      btn.onclick = () => void deleteProjectById(btn.dataset.pcDelete);
     });
   }
 
-  document.querySelector('.nav[data-view="processing-center"]')?.addEventListener('click', () => {
-    render();
-    void loadProjects(!loaded);
-  });
+  function renderAll() {
+    renderBacklog();
+    renderCenter();
+  }
+
+  for (const view of ['processing-center', 'processing-backlog']) {
+    document.querySelector(`.nav[data-view="${view}"]`)?.addEventListener('click', () => {
+      renderAll();
+      void loadProjects(!loaded);
+    });
+  }
   document.addEventListener('workspace-loaded', () => {
-    if (!root.hidden) void loadProjects(true);
+    if ((root && !root.hidden) || (backlogRoot && !backlogRoot.hidden)) {
+      void loadProjects(true);
+    }
   });
-  if (!root.hidden) void loadProjects(true);
+  if ((root && !root.hidden) || (backlogRoot && !backlogRoot.hidden)) {
+    void loadProjects(true);
+  }
 
   globalThis.ProcessingCenter = {
     enqueueFromCapture,

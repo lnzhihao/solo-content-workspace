@@ -2,44 +2,74 @@
   const STEPS = [
     {
       key: 'queued',
+      shortName: '入队',
       shortLabel: '0 · 排队待拉片',
       label: '0 · 排队待拉片',
-      desc: '竞品链接已从抓取看板入队，待执行 0 积分 ffprobe 抽帧与音轨拆解',
+      desc: '竞品链接已入队，待启动 0 积分拉片',
+      defaultModel: '—',
+      defaultApi: '无消耗',
+      apiShort: '待启动',
+      billingTag: '0 消耗',
       pct: 0
     },
     {
       key: 'script',
+      shortName: '脚本',
       shortLabel: '① 1:1 复刻脚本',
       label: '① 1:1 复刻脚本',
-      desc: '0 积分拉片拆镜 → Agent 写出逐镜 1:1 脚本与钩子台词 → 文案定稿闸门',
+      desc: '0 积分 ffprobe 抽帧拆镜 + 1:1 逐镜脚本',
+      defaultModel: 'Gemini 2.5 Pro',
+      defaultApi: 'POST generativelanguage.googleapis.com',
+      apiShort: 'ffprobe + Gemini',
+      billingTag: 'Token',
       pct: 20
     },
     {
       key: 'image',
+      shortName: '生图',
       shortLabel: '② Gemini 生图',
       label: '② Gemini 1:1 生图',
-      desc: '逐镜生成关键帧/首尾帧 → 叠图/明暗/无悬空手预检 → 图片定稿闸门',
+      desc: '逐镜生成首尾关键帧并预检',
+      defaultModel: 'Gemini 2.5 Flash Image',
+      defaultApi: 'POST generativelanguage.googleapis.com/v1beta',
+      apiShort: 'Gemini Image',
+      billingTag: '生图消耗',
       pct: 40
     },
     {
       key: 'video',
+      shortName: '出片',
       shortLabel: '③ Flow 出片',
       label: '③ Google Flow 出片',
-      desc: '将 Gemini 关键帧送入 Google Flow（Frames to Video / Veo Fast 9:16）生成动态镜头',
+      desc: '关键帧驱动生成动态镜头',
+      defaultModel: 'Veo 3.1 Fast',
+      defaultApi: 'POST labs.google/fx/tools/flow',
+      apiShort: 'Google Flow',
+      billingTag: 'Ultra 额度',
       pct: 60
     },
     {
       key: 'post',
+      shortName: '配音合成',
       shortLabel: '④ 后期合成配音',
       label: '④ 后期合成配音',
-      desc: '裁首尾废帧 + MiniMax 音色（Hi Creator）+ BGM（-14~-16 LUFS）+ 安全区字幕 + 1.00s 封面',
+      desc: 'MiniMax 克隆配音 + BGM + 字幕封面合成',
+      defaultModel: 'MiniMax speech-2.8-turbo',
+      defaultApi: 'POST api.minimaxi.com/v1/t2a_v2',
+      apiShort: 'MiniMax TTS',
+      billingTag: 'TTS 消耗',
       pct: 80
     },
     {
       key: 'done',
+      shortName: '内容预览',
       shortLabel: '⑤ 已直出内容预览',
       label: '⑤ 已直出内容预览',
-      desc: '已上传 Google Drive 并直出「内容预览」看板审片改片，定版后再同步飞书',
+      desc: '已落库「内容预览」待审片定版',
+      defaultModel: 'Google Drive',
+      defaultApi: 'POST /api/media/videos',
+      apiShort: 'Drive 预览',
+      billingTag: '已完成',
       pct: 100
     }
   ];
@@ -55,11 +85,12 @@
   };
   const QUEUE_STATUS_LABELS = {
     queued: '排队中',
-    processing: '并发加工中',
-    waiting_review: '待人工定稿',
+    processing: '加工中',
+    waiting_review: '待定稿',
     paused: '已暂停',
-    completed: '已直出预览'
+    completed: '已出片'
   };
+  const CONSUMING_STEPS = new Set(['script', 'image', 'video', 'post']);
 
   function clampConcurrency(value, fallback = 3) {
     if (value === null || value === undefined || String(value).trim() === '') return fallback;
@@ -106,6 +137,129 @@
   function nextStepOf(step) {
     const idx = stepIndexOf(step);
     return STEPS[Math.min(STEPS.length - 1, idx + 1)] || STEPS[STEPS.length - 1];
+  }
+
+  function extractClipModelSpec(project) {
+    const clip = (project?.nodes || []).find(n => n && n.kind === 'clip' && n.modelSpec);
+    return String(clip?.modelSpec || '').trim();
+  }
+
+  function resolveStepResource(project, stepKey) {
+    const key = stepKey || deriveStep(project);
+    const meta = stepMeta(key);
+    const activeStep = deriveStep(project);
+    const qs = deriveQueueStatus(project);
+    const isConsuming = qs === 'processing' && CONSUMING_STEPS.has(key);
+
+    let model = meta.defaultModel;
+    let api = meta.defaultApi;
+    let apiShort = meta.apiShort;
+    let billingTag = meta.billingTag;
+
+    if (key === 'video') {
+      const spec = extractClipModelSpec(project);
+      if (/蝉镜/.test(spec)) {
+        model = '蝉镜数字人';
+        api = 'POST api.chanjing.cc/open/v1/create_video';
+        apiShort = '蝉镜 API';
+        billingTag = '时长消耗';
+      } else if (/seedance|libtv/i.test(spec)) {
+        const match = spec.match(/Seedance[^·|+]*/i);
+        model = match ? match[0].trim() : 'Seedance 2.5 Flash';
+        api = 'POST libtv.ai/api/generate';
+        apiShort = 'LibTV API';
+        billingTag = '积分消耗';
+      } else if (spec) {
+        const veoMatch = spec.match(/Veo[^·|+]*/i);
+        if (veoMatch) model = veoMatch[0].trim();
+        else {
+          const clean = spec.split(/[·|+]/).map(s => s.trim()).filter(Boolean);
+          model = clean[1] || clean[0] || meta.defaultModel;
+        }
+      }
+    } else if (key === 'post') {
+      const voiceSpec = String(project?.voiceSpec || '').trim();
+      if (voiceSpec && !/minimax/i.test(voiceSpec)) {
+        model = 'ffmpeg 本地合成';
+        api = 'local://ffmpeg';
+        apiShort = '本地 ffmpeg';
+        billingTag = '0 消耗';
+      }
+    }
+
+    if (key === activeStep) {
+      const explicitModel = String(project?.activeModel || '').trim();
+      const explicitApi = String(project?.activeApi || '').trim();
+      if (explicitModel) model = explicitModel;
+      if (explicitApi) {
+        api = explicitApi;
+        apiShort = explicitApi.replace(/^(?:GET|POST|PUT|DELETE)\s+/i, '').slice(0, 26);
+      }
+    }
+
+    return { model, api, apiShort, billingTag, isConsuming };
+  }
+
+  function summarizeActiveConsumption(projects = []) {
+    const modelMap = new Map();
+    const apiMap = new Map();
+    let activeCount = 0;
+    let backlogCount = 0;
+    let completedCount = 0;
+
+    for (const p of projects) {
+      const qs = deriveQueueStatus(p);
+      if (qs === 'queued' || qs === 'paused') {
+        backlogCount += 1;
+        continue;
+      }
+      if (qs === 'completed') {
+        completedCount += 1;
+        continue;
+      }
+      if (qs !== 'processing') continue;
+
+      activeCount += 1;
+      const step = deriveStep(p);
+      const res = resolveStepResource(p, step);
+      if (res.model && res.model !== '—') {
+        const prev = modelMap.get(res.model) || { name: res.model, count: 0 };
+        prev.count += 1;
+        modelMap.set(res.model, prev);
+      }
+      if (res.isConsuming && res.api && res.api !== '无消耗') {
+        const prevApi = apiMap.get(res.api) || {
+          api: res.api,
+          apiShort: res.apiShort,
+          billingTag: res.billingTag,
+          count: 0
+        };
+        prevApi.count += 1;
+        apiMap.set(res.api, prevApi);
+      }
+    }
+
+    return {
+      activeModels: [...modelMap.values()],
+      activeApis: [...apiMap.values()],
+      activeCount,
+      backlogCount,
+      completedCount
+    };
+  }
+
+  function partitionProjects(projects = []) {
+    const ordered = sortQueue(projects);
+    const backlog = [];
+    const active = [];
+    const completed = [];
+    for (const p of ordered) {
+      const qs = deriveQueueStatus(p);
+      if (qs === 'queued' || qs === 'paused') backlog.push(p);
+      else if (qs === 'completed') completed.push(p);
+      else active.push(p);
+    }
+    return { backlog, active, completed };
   }
 
   function sortQueue(projects = []) {
@@ -167,6 +321,7 @@
     const activeItems = sortQueue(activeRaw).map(p => {
       const step = deriveStep(p);
       const meta = stepMeta(step);
+      const res = resolveStepResource(p, step);
       return {
         id: p.id,
         title: p.title,
@@ -174,6 +329,9 @@
         stepLabel: meta.label,
         shortLabel: meta.shortLabel,
         pct: meta.pct,
+        model: res.model,
+        api: res.api,
+        apiShort: res.apiShort,
         stepNote: p.stepNote || '',
         workDate: p.workDate || '',
         sourcePlatform: p.sourcePlatform || ''
@@ -195,6 +353,7 @@
     const step = deriveStep(project);
     const meta = stepMeta(step);
     const qs = deriveQueueStatus(project);
+    const res = resolveStepResource(project, step);
     const g = project.gates || {};
     return [
       '[加工中心 · 1:1 流水线任务]',
@@ -202,7 +361,7 @@
       `队列顺位：#${String(queuePos || 1).padStart(2, '0')} · 状态：${QUEUE_STATUS_LABELS[qs] || qs}`,
       `当前并发槽位：${summary ? `${summary.activeConcurrency}/${summary.maxConcurrency}` : '1/3'}`,
       `当前步骤：${meta.label}（${meta.pct}%）`,
-      project.stepNote ? `步骤进展：${project.stepNote}` : '',
+      `模型：${res.model} | API：${res.api}`,
       `标题：${project.title}`,
       `生产日期：${project.workDate || ''} | 分组：${project.groupName || '竞品复刻'} | 画幅：${project.aspect || '9:16'}`,
       project.sourceUrl ? `对标原作：${[project.sourcePlatform, project.sourceAuthor, project.sourceUrl].filter(Boolean).join(' · ')}` : '',
@@ -221,6 +380,9 @@
     stepIndexOf,
     stepProgressPercent,
     nextStepOf,
+    resolveStepResource,
+    summarizeActiveConsumption,
+    partitionProjects,
     sortQueue,
     summarizePipeline,
     buildQueueInstruction

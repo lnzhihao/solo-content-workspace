@@ -89,7 +89,8 @@
       <div class="pa-nav-section" role="group" aria-labelledby="site-nav-dashboard">
         <h2 class="pa-nav-title" id="site-nav-dashboard">数据看板</h2>
         <div class="pa-nav-items">
-          <button type="button" data-view="data" aria-current="page">抓取看板</button>
+          <button type="button" data-view="data" aria-current="page">爆款素材榜</button>
+          <button type="button" data-view="processing-backlog">待加工库</button>
           <button type="button" data-view="processing-center">加工中心</button>
           <button type="button" data-view="video-preview">内容预览</button>
           <button type="button" data-view="materials">素材数据</button>
@@ -112,7 +113,7 @@
           <button type="button" data-view="handoffs">对话记录</button>
         </div>
       </div>
-      <small>v2026.12.08.8</small>
+      <small>v2026.12.08.9</small>
     </nav>
   </aside>
   <section id="pa-portal-gate" aria-label="选择入口" hidden>
@@ -138,7 +139,7 @@
           <span class="pa-portal-cta">进入林志豪作品集 →</span>
         </button>
       </div>
-      <div class="pa-portal-foot">v2026.12.08.8 · 直达作品集链接：suishouji.wang/portfolio</div>
+      <div class="pa-portal-foot">v2026.12.08.9 · 直达作品集链接：suishouji.wang/portfolio</div>
     </div>
   </section>
   <iframe id="workspace" title="内容工作台" src="/ip/index.html?view=data&amp;embed=1&amp;shell=1"></iframe>
@@ -164,7 +165,7 @@
     const {open:openPage}=createWorkspaceNavigation({frame, origin:location.origin, views:new Set([...buttons.map(b=>b.dataset.view),'portfolio']), defaultView:'data',
       display(view) {
         document.body.classList.toggle('pa-portfolio-standalone', view === 'portfolio');
-        menu.textContent=(buttons.find(b=>b.dataset.view===view)?.textContent || '抓取看板')+' · 导航';
+        menu.textContent=(buttons.find(b=>b.dataset.view===view)?.textContent || '爆款素材榜')+' · 导航';
         for(const b of buttons) {if(b.dataset.view===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}
       }
     });

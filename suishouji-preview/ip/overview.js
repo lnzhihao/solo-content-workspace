@@ -22,7 +22,7 @@
     }
     const flow = [['pending','待发布'],['published','已发布'],['failed','失败'],['cancelled','已取消']];
     const bound=window.MatrixDispatch?.count() ?? null;
-    const assets = [['抓取看板','去重素材',samples],['内容生成','工作区草稿',state.drafts.length],
+    const assets = [['爆款素材榜','去重素材',samples],['内容生成','工作区草稿',state.drafts.length],
       ['技能与工作流','目录条目',AssistantSkills.length + AssistantAgents.length],['我的产品','已登记产品',state.resources.filter(r=>r.type==='产品').length]];
     overview.innerHTML = `
       <div class="overview-metrics">

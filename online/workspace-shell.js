@@ -23,7 +23,8 @@
   const origin = document.currentScript.dataset?.workspaceOrigin || new URL(document.currentScript.src).origin;
   navigation.innerHTML = `<div class="pa-nav-links">
     ${group('dashboard', '数据看板', [
-      ['data', '抓取看板'],
+      ['data', '爆款素材榜'],
+      ['processing-backlog', '待加工库'],
       ['processing-center', '加工中心'],
       ['video-preview', '内容预览'],
       ['materials', '素材数据'],
@@ -39,7 +40,7 @@
       ['profile', '我的画像'],
       ['handoffs', '对话记录']
     ])}
-    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.08.8</small></div>`;
+    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.08.9</small></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
@@ -336,7 +337,7 @@
 
   function highlight(view) {
     const active = navigation.querySelector('[data-workspace-view="'+view+'"]');
-    menuToggle.textContent = (active?.textContent || '抓取看板') + ' · 导航';
+    menuToggle.textContent = (active?.textContent || '爆款素材榜') + ' · 导航';
     for (const button of navigation.querySelectorAll('button')) {
       if (button.dataset.workspaceView === view) button.setAttribute('aria-current','page');
       else button.removeAttribute('aria-current');
@@ -400,14 +401,14 @@
         <span class="pa-portal-cta">进入林志豪作品集 →</span>
       </button>
     </div>
-    <div class="pa-portal-foot">v2026.12.08.8 · 直达作品集链接：suishouji.wang/portfolio</div>
+    <div class="pa-portal-foot">v2026.12.08.9 · 直达作品集链接：suishouji.wang/portfolio</div>
   </div>`;
   const initialHash = location.hash;
   portal.hidden = initialHash !== '#portal';
   document.body.append(portal);
 
   const views = new Set([...navigation.querySelectorAll('[data-workspace-view]')].map(b=>b.dataset.workspaceView));
-  for (const v of ['data', 'processing-center', 'video-preview', 'materials', 'products', 'portfolio']) views.add(v);
+  for (const v of ['data', 'processing-backlog', 'processing-center', 'video-preview', 'materials', 'products', 'portfolio']) views.add(v);
   const dateViews = new Set([...oldNav.querySelectorAll('button[data-tab]')].map(b=>b.dataset.tab));
   const {open:select,back} = createWorkspaceNavigation({frame,origin,views,display,defaultView:'data',
     legacy:view=>view==='schedule'||dateViews.has(view),

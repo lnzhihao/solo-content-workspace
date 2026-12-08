@@ -165,7 +165,7 @@
         sendBtn.type = 'button';
         sendBtn.className = 'primary';
         sendBtn.dataset.refSendProcessing = work.id;
-        sendBtn.textContent = '送入加工中心';
+        sendBtn.textContent = '送入待加工库';
         sendBtn.onclick = () => {
           if (globalThis.ProcessingCenter?.enqueueFromCapture) {
             void globalThis.ProcessingCenter.enqueueFromCapture({
@@ -173,8 +173,8 @@
               sourceUrl: work.sourceUrl || '',
               sourcePlatform: work.platform || '',
               sourceAuthor: work.account || '',
-              stepNote: work.materialText ? String(work.materialText).slice(0, 120) : '从抓取看板「作品资料」送入加工中心'
-            });
+              stepNote: '来自爆款素材榜'
+            }, { autoStart: false });
           }
         };
         rowActions.prepend(sendBtn);

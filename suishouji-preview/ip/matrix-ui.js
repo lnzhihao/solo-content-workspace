@@ -31,7 +31,7 @@ globalThis.MatrixBoard = (() => {
       '<div class="row-actions"><a class="secondary" href="' + esc(row.url) + '" target="_blank" rel="noopener noreferrer">原作</a>',
       profileLink, '<button type="button" class="secondary" data-save-sample="' + esc(row.batchId+':'+row.id) + '">保存到作品资料</button>',
       '<button type="button" class="secondary" data-use-sample="'+esc(row.batchId+':'+row.id)+'">用作选题</button>',
-      '<button type="button" class="primary" data-send-processing="'+esc(row.batchId+':'+row.id)+'">送入加工中心</button></div></div></article>',
+      '<button type="button" class="primary" data-send-processing="'+esc(row.batchId+':'+row.id)+'">送入待加工库</button></div></div></article>',
     ].join('');
   }
 
@@ -113,8 +113,8 @@ globalThis.MatrixBoard = (() => {
             sourceUrl: row.url,
             sourcePlatform: row.platform,
             sourceAuthor: row.author || '',
-            stepNote: '从抓取看板「爆款素材」送入加工中心'
-          });
+            stepNote: '来自爆款素材榜'
+          }, { autoStart: false });
         }
         return;
       }
