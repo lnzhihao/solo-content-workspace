@@ -23,7 +23,7 @@ function parseArgs(argv) {
   return out;
 }
 
-async function runGdrive(args, retries = 5) {
+async function runGdrive(args, retries = 7) {
   let lastErr;
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
@@ -80,6 +80,7 @@ async function uploadToDrive(filePath, folderId, existingMap) {
   const id = m[1];
   existingMap.set(name, { id, name, size: String(st.size) });
   console.log(`  [gdrive uploaded] ${name} (${(st.size / 1048576).toFixed(2)} MB) -> ${id}`);
+  await new Promise(r => setTimeout(r, 1200));
   return { id, sizeBytes: st.size, name };
 }
 
