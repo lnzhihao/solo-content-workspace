@@ -79,21 +79,30 @@ async function uploadFile(base, filePath, mimeType, stableFileId) {
     })
   });
   const { fileId, chunkSize, chunkCount } = init;
-  for (let i = 0; i < chunkCount; i++) {
-    const slice = bytes.subarray(i * chunkSize, Math.min(bytes.length, (i + 1) * chunkSize));
-    await fetchJsonWithRetry(`${base}/api/media/upload/chunk`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-workspace-id': WORKSPACE_ID },
-      body: JSON.stringify({
-        fileId,
-        chunkIndex: i,
-        dataB64: slice.toString('base64')
-      })
-    });
-    if ((i + 1) % 10 === 0 || i + 1 === chunkCount) {
-      process.stdout.write(`  [${basename(filePath)}] ${i + 1}/${chunkCount} chunks\n`);
+  let nextIdx = 0;
+  let completed = 0;
+  const concurrency = 4;
+  async function worker() {
+    while (true) {
+      const i = nextIdx++;
+      if (i >= chunkCount) return;
+      const slice = bytes.subarray(i * chunkSize, Math.min(bytes.length, (i + 1) * chunkSize));
+      await fetchJsonWithRetry(`${base}/api/media/upload/chunk`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-workspace-id': WORKSPACE_ID },
+        body: JSON.stringify({
+          fileId,
+          chunkIndex: i,
+          dataB64: slice.toString('base64')
+        })
+      }, 5);
+      completed++;
+      if (completed % 10 === 0 || completed === chunkCount) {
+        process.stdout.write(`  [${basename(filePath)}] ${completed}/${chunkCount} chunks\n`);
+      }
     }
   }
+  await Promise.all(Array.from({ length: Math.min(concurrency, chunkCount) }, () => worker()));
   return fileId;
 }
 
@@ -152,7 +161,16 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const base = (args.base || DEFAULT_BASE).replace(/\/$/, '');
   if (args.manifest) {
     const list = JSON.parse(await readFile(args.manifest, 'utf8'));
+    let existingIds = new Set();
+    if (args['skip-existing']) {
+      const existing = await fetchJsonWithRetry(`${base}/api/media/videos`, { method: 'GET' });
+      existingIds = new Set((existing.videos || []).map(v => v.id));
+    }
     for (const item of list) {
+      if (item.id && existingIds.has(item.id)) {
+        console.log(`Skipping already uploaded: ${item.id}`);
+        continue;
+      }
       console.log(`Uploading ${item.id || item.title}...`);
       const v = await uploadEntry(base, item);
       console.log(`Done: ${v.id} -> ${base}${v.videoUrl}`);
