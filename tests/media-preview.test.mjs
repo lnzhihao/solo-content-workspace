@@ -274,10 +274,25 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(jsText.includes('vp-gdrive-el'));
   assert.ok(jsText.includes('vp-index-badge'));
   assert.ok(jsText.includes('vp-card-no'));
+  assert.ok(jsText.includes('pa-video-preview-swr-v1'));
+  assert.ok(jsText.includes('/api/media/gdrive-stream/'));
+  assert.ok(jsText.includes('/api/media/gdrive-thumb/'));
+  assert.ok(jsText.includes('云端在线直连'));
+  assert.ok(jsText.includes('Google 套餐直出'));
+  assert.ok(jsText.includes('下一条 [J]'));
   const cssRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/video-preview.css`), {});
   assert.equal(cssRes.status, 200);
   const cssText = await cssRes.text();
   assert.ok(cssText.includes('.vp-index-badge'));
+  assert.ok(cssText.includes('.vp-accel-pill'));
+  const memberRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/ai-memberships-utils.js`), {});
+  assert.equal(memberRes.status, 200);
+  const memberText = await memberRes.text();
+  assert.ok(memberText.includes('Veo 3.1 / Omni 1.2 视频直出'));
+  const updatesRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/assistant-pages.js`), {});
+  assert.equal(updatesRes.status, 200);
+  const updatesText = await updatesRes.text();
+  assert.ok(updatesText.includes('v2026.12.08.11'));
   const html = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/index.html`), {})).text();
   assert.ok(html.includes('data-view="video-preview"'));
   assert.ok(html.includes('id="video-preview"'));
@@ -288,5 +303,10 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(shell.includes("'video-preview', '内容预览'"));
   assert.ok(shell.includes("'materials', '手机操控'"));
   assert.ok(shell.includes('pa-nav-section'));
-  assert.ok(shell.includes('v2026.12.08.10'));
+  assert.ok(shell.includes('v2026.12.08.11'));
+
+  const badStream = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/gdrive-stream/bad`), {});
+  assert.equal(badStream.status, 400);
+  const badThumb = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/gdrive-thumb/bad`), {});
+  assert.equal(badThumb.status, 400);
 });

@@ -407,6 +407,196 @@
     return totals;
   }
 
+  const GOOGLE_ULTRA_RE = /google\s*flow|veo\s*\d*|omni\s*1\.2|gemini.*image|nano\s*banana|google\s*(?:ai\s*)?ultra|google\s*套餐|猫狗bd/i;
+
+  function isGoogleUltraDirect(item, linkedProject = null) {
+    if (!item && !linkedProject) return false;
+    if (item?.usageMetrics?.googleUltraIncluded === true || linkedProject?.usageMetrics?.googleUltraIncluded === true) {
+      return true;
+    }
+    const collect = obj => {
+      if (!obj || typeof obj !== 'object') return [];
+      return [
+        obj.activeModel,
+        obj.activeApi,
+        obj.groupName,
+        obj.specText,
+        obj.stepNote,
+        obj.title,
+        ...(Array.isArray(obj.nodes) ? obj.nodes.map(n => n?.modelSpec || '') : [])
+      ];
+    };
+    const hay = [...collect(item), ...collect(linkedProject)].filter(Boolean).join(' ');
+    return GOOGLE_ULTRA_RE.test(hay);
+  }
+
+  function parseBacklogTitle(rawTitle = '') {
+    let text = String(rawTitle || '').trim();
+    let slotLabel = '';
+    const prefixMatch = /^SCH-(\d{2})(\d{2})-(AM|PM)\s*[·•]\s*/i.exec(text);
+    if (prefixMatch) {
+      slotLabel = `${prefixMatch[1]}-${prefixMatch[2]} ${prefixMatch[3].toUpperCase() === 'AM' ? '早场' : '晚场'}`;
+      text = text.slice(prefixMatch[0].length).trim();
+    }
+    const tailMatch = /[（(](\d{4}-(\d{2}-\d{2})\s+(早场|晚场)\s+[\d:]+)[）)]\s*$/.exec(text);
+    if (tailMatch) {
+      slotLabel = `${tailMatch[2]} ${tailMatch[3]} ${tailMatch[1].split(/\s+/).pop()}`;
+      text = text.slice(0, tailMatch.index).trim();
+    }
+    const codeMatch = /^([A-Z]{2,4}-?\d{2,3}(?:延伸|复盘)?)\s*[_\s·-]\s*/i.exec(text);
+    const topicCode = codeMatch ? codeMatch[1] : '';
+    return {
+      cleanTitle: text || String(rawTitle || '').trim() || '未命名任务',
+      slotLabel,
+      topicCode
+    };
+  }
+
+  function formatLikesCompact(likes) {
+    if (!Number.isSafeInteger(likes) || likes < 0) return '';
+    if (likes >= 10000) {
+      return (likes / 10000).toFixed(1).replace(/\.0$/, '') + '万';
+    }
+    return likes.toLocaleString('zh-CN');
+  }
+
+  function normalizeSampleUrl(url) {
+    const raw = String(url || '').trim();
+    if (!raw) return '';
+    return raw.split('?')[0].replace(/\/+$/, '');
+  }
+
+  function resolveBacklogVisual(project = {}, ctx = {}) {
+    const videosById = typeof ctx.videosById?.get === 'function' ? ctx.videosById : new Map();
+    const samplesByUrl = typeof ctx.samplesByUrl?.get === 'function' ? ctx.samplesByUrl : new Map();
+    const sampleList = Array.isArray(ctx.sampleList) ? ctx.sampleList : [];
+    const frameIds = typeof ctx.frameIds?.has === 'function' ? ctx.frameIds : new Set();
+
+    const cleanUrl = normalizeSampleUrl(project.sourceUrl);
+    let matchedSample = cleanUrl ? (samplesByUrl.get(String(project.sourceUrl || '').trim()) || samplesByUrl.get(cleanUrl) || null) : null;
+    if (!matchedSample && cleanUrl && sampleList.length) {
+      matchedSample = sampleList.find(s => s?.id && cleanUrl.includes(String(s.id))) || null;
+    }
+
+    const linkedVideo = project.linkedVideoId ? videosById.get(project.linkedVideoId) : null;
+    let nodeCover = '';
+    for (const n of project.nodes || []) {
+      if (n && (n.kind === 'final' || n.kind === 'image') && (n.coverUrl || n.imageUrl)) {
+        nodeCover = n.coverUrl || n.imageUrl;
+        break;
+      }
+    }
+    const sampleCover = matchedSample && frameIds.has(matchedSample.id)
+      ? `/ip/frames/${encodeURIComponent(matchedSample.id)}.webp`
+      : '';
+
+    const coverUrl = String(project.sourceCoverUrl || linkedVideo?.coverUrl || sampleCover || nodeCover || '').trim();
+    const sourceLikes = Number.isSafeInteger(project.sourceLikes) && project.sourceLikes >= 0
+      ? project.sourceLikes
+      : (Number.isSafeInteger(matchedSample?.likes) && matchedSample.likes >= 0 ? matchedSample.likes : null);
+
+    return { coverUrl, sourceLikes, matchedSample };
+  }
+
+  function summarizeApiLedgerTokens(resources = []) {
+    const reports = (Array.isArray(resources) ? resources : [])
+      .filter(r => r && r.type === 'API 核账' && r.report && Array.isArray(r.report.models))
+      .map(r => r.report)
+      .sort((a, b) => Date.parse(b.asOf || 0) - Date.parse(a.asOf || 0));
+
+    const seenProviderCurrency = new Set();
+    let input = 0;
+    let output = 0;
+    let calls = 0;
+    for (const rep of reports) {
+      const key = `${rep.provider || ''}:${rep.currency || ''}`;
+      if (seenProviderCurrency.has(key)) continue;
+      seenProviderCurrency.add(key);
+      for (const m of rep.models || []) {
+        if (!m) continue;
+        input += Number(m.input) || 0;
+        output += Number(m.output) || 0;
+        calls += Number(m.calls) || 0;
+      }
+    }
+    return { input, output, total: input + output, calls };
+  }
+
+  function summarizeWorkbenchOverview(projects = [], videos = [], opts = {}) {
+    const selectedDate = String(opts.selectedDate || '').trim();
+    const maxConcurrency = clampConcurrency(opts.maxConcurrency, 3);
+    const synced = opts.syncedUsage || {};
+    const projectMapByVid = new Map();
+    const dateSet = new Set();
+    for (const p of projects) {
+      if (p?.workDate) dateSet.add(p.workDate);
+      if (p?.linkedVideoId) projectMapByVid.set(p.linkedVideoId, p);
+    }
+    for (const v of videos) {
+      if (v?.workDate) dateSet.add(v.workDate);
+    }
+    const dates = [...dateSet].sort((a, b) => b.localeCompare(a));
+
+    const scopedProjects = selectedDate ? projects.filter(p => p.workDate === selectedDate) : projects;
+    const scopedVideos = selectedDate ? videos.filter(v => v.workDate === selectedDate) : videos;
+
+    const pipeline = summarizePipeline(scopedProjects, maxConcurrency);
+    const usageTotals = summarizeUsageTotals(scopedProjects);
+    const ledgerTokens = summarizeApiLedgerTokens(opts.resources || []);
+
+    const googleUltraProjects = scopedProjects.filter(p => isGoogleUltraDirect(p)).length;
+    const googleUltraVideos = scopedVideos.filter(v => isGoogleUltraDirect(v, projectMapByVid.get(v.id) || null)).length;
+
+    const totalProjectTokens = usageTotals.totalTokens || (usageTotals.tokensIn + usageTotals.tokensOut);
+    const combinedTokens = totalProjectTokens + ledgerTokens.total;
+
+    return {
+      selectedDate,
+      dates,
+      output: {
+        totalVideos: scopedVideos.length || (selectedDate ? 0 : (synced.liveVideos || 0)),
+        completedProjects: pipeline.counts.completed,
+        totalProjects: scopedProjects.length,
+        googleUltraProjects,
+        googleUltraVideos
+      },
+      schedule: {
+        activeConcurrency: pipeline.activeConcurrency,
+        maxConcurrency: pipeline.maxConcurrency,
+        availableSlots: pipeline.availableSlots,
+        isOverCapacity: pipeline.isOverCapacity,
+        backlogCount: pipeline.counts.queued + pipeline.counts.paused,
+        queuedCount: pipeline.counts.queued,
+        pausedCount: pipeline.counts.paused,
+        waitingReviewCount: pipeline.counts.waitingReview
+      },
+      tokens: {
+        projectTokensIn: usageTotals.tokensIn,
+        projectTokensOut: usageTotals.tokensOut,
+        projectTotalTokens: totalProjectTokens,
+        ledgerInputTokens: ledgerTokens.input,
+        ledgerOutputTokens: ledgerTokens.output,
+        ledgerTotalTokens: ledgerTokens.total,
+        totalTokens: combinedTokens,
+        apiCalls: usageTotals.apiCalls + ledgerTokens.calls,
+        minimaxChars: usageTotals.minimaxChars,
+        antigravity7dTokens: Number(synced.antigravity7dTokens || 0),
+        codex7dTokens: Number(synced.codex7dTokens || 0)
+      },
+      billing: {
+        chanjingBeans: usageTotals.chanjingBeans || (selectedDate ? 0 : Number(synced.chanjingSpentBeansToday || 0)),
+        chanjingRemainingBeans: synced.chanjingRemainingBeans ?? 1008,
+        everyinfraBalanceUsd: Number(synced.everyinfraBalanceUsd ?? 99.4414),
+        everyinfraSpent24hUsd: Number(synced.everyinfraSpent24hUsd ?? 0),
+        flowCredits: usageTotals.flowCredits,
+        ultraDirectProjects: googleUltraProjects,
+        ultraDirectVideos: googleUltraVideos,
+        costUsd: usageTotals.costUsd,
+        costCny: usageTotals.costCny
+      }
+    };
+  }
+
   globalThis.ProcessingUtils = {
     STEPS,
     QUEUE_STATUS_LABELS,
@@ -420,6 +610,12 @@
     resolveStepResource,
     summarizeActiveConsumption,
     summarizeUsageTotals,
+    isGoogleUltraDirect,
+    parseBacklogTitle,
+    formatLikesCompact,
+    resolveBacklogVisual,
+    summarizeApiLedgerTokens,
+    summarizeWorkbenchOverview,
     partitionProjects,
     sortQueue,
     summarizePipeline,

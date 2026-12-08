@@ -59,11 +59,13 @@ export default {async fetch(request,env){
     const page = html
       .replace(/<title>[^<]*<\/title>/i, '<title>个人助理</title>')
       .replace('</head>', () => '<style id="workspace-sidebar-style">'+styles+'</style></head>')
-      .replace('</body>', () => '<script data-workspace-origin="'+DOUYIN_WORKER_ORIGIN+'">'+script+'</script></body>');
+      .replace('</body>', () => '<script data-workspace-origin="'+WORKSPACE_FRAME_ORIGIN+'">'+script+'</script></body>');
     return new Response(page,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
   }
   if(!url.pathname.startsWith('/api/'))return serveAsset(request,ASSETS[url.pathname==='/'?'/index.html':url.pathname]);
   if(url.pathname.startsWith('/api/v2/'))return response({error:'IDENTITY_NOT_CONFIGURED',message:'可信登录与实体存储尚未配置'},503);
+  if(url.pathname.startsWith('/api/media/gdrive-stream/')) return handleGdriveStream(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-stream/'.length)));
+  if(url.pathname.startsWith('/api/media/gdrive-thumb/')) return handleGdriveThumb(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-thumb/'.length)));
   if(!env.DB)return response({error:'STORAGE_NOT_CONFIGURED',message:'云端数据库尚未接入'},503);
   if(url.pathname === DOUYIN_PREFIX + '/callback' && request.method === 'GET') return handleDouyinCallback(request,env);
   if(url.pathname.startsWith('/api/media/')) return handleMedia(request,env,url);
@@ -100,6 +102,7 @@ const DOUYIN_PREFIX = '/api/distribution/douyin';
 const DOUYIN_SCOPE = 'video.create.bind';
 const DOUYIN_LIMIT = 12 * 1024 * 1024;
 const DOUYIN_WORKER_ORIGIN = 'https://solo-content-workspace.duibiao-ads.workers.dev';
+const WORKSPACE_FRAME_ORIGIN = 'https://work.suishouji.wang';
 const DOUYIN_DEFAULT_CALLBACK = 'https://suishouji.wang' + DOUYIN_PREFIX + '/callback';
 function dyAppOrigin(env) {
   const callback = new URL(env.DOUYIN_REDIRECT_URI || DOUYIN_DEFAULT_CALLBACK);
@@ -573,9 +576,96 @@ async function mediaCleanupFileIfUnused(db, fileId) {
   ]);
 }
 
+const GDRIVE_ID_RE = /^[A-Za-z0-9_-]{15,80}$/;
+
+async function handleGdriveStream(request, driveId) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+  }
+  if (!GDRIVE_ID_RE.test(driveId)) {
+    return new Response('Invalid Drive ID', { status: 400 });
+  }
+  const target = `https://drive.usercontent.google.com/download?id=${encodeURIComponent(driveId)}&export=download&confirm=t`;
+  const reqHeaders = new Headers({ 'user-agent': 'Mozilla/5.0' });
+  const range = request.headers.get('range');
+  if (range) reqHeaders.set('range', range);
+
+  let upstream;
+  try {
+    upstream = await fetch(target, { method: request.method, headers: reqHeaders, redirect: 'follow' });
+  } catch {
+    return response({ error: 'UPSTREAM_FETCH_FAILED', message: '云端视频流连接失败' }, 502);
+  }
+  const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+  if ((upstream.status !== 200 && upstream.status !== 206) || ct.startsWith('text/html')) {
+    return response({ error: 'UPSTREAM_UNAVAILABLE', message: '云端视频未开放只读权限或暂不可直连' }, 502);
+  }
+
+  const outHeaders = new Headers({
+    'content-type': (!ct || ct === 'application/binary' || ct === 'application/octet-stream') ? 'video/mp4' : ct,
+    'accept-ranges': upstream.headers.get('accept-ranges') || 'bytes',
+    'cache-control': 'public, max-age=86400',
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    'access-control-allow-origin': '*'
+  });
+  for (const h of ['content-length', 'content-range', 'etag', 'last-modified']) {
+    const val = upstream.headers.get(h);
+    if (val) outHeaders.set(h, val);
+  }
+  return new Response(request.method === 'HEAD' ? null : upstream.body, {
+    status: upstream.status,
+    headers: outHeaders
+  });
+}
+
+async function handleGdriveThumb(request, driveId) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+  }
+  if (!GDRIVE_ID_RE.test(driveId)) {
+    return new Response('Invalid Drive ID', { status: 400 });
+  }
+  const target = `https://drive.google.com/thumbnail?id=${encodeURIComponent(driveId)}&sz=w800`;
+  let upstream;
+  try {
+    upstream = await fetch(target, { method: request.method, headers: { 'user-agent': 'Mozilla/5.0' }, redirect: 'follow' });
+  } catch {
+    return new Response(null, { status: 502 });
+  }
+  const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+  if (!upstream.ok || !ct.startsWith('image/')) {
+    return new Response(null, { status: 502 });
+  }
+  const outHeaders = new Headers({
+    'content-type': ct,
+    'cache-control': 'public, max-age=604800',
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    'access-control-allow-origin': '*'
+  });
+  const cl = upstream.headers.get('content-length');
+  if (cl) outHeaders.set('content-length', cl);
+  return new Response(request.method === 'HEAD' ? null : upstream.body, {
+    status: 200,
+    headers: outHeaders
+  });
+}
+
 async function handleMedia(request, env, url) {
-  await mediaSchema(env.DB);
   const route = url.pathname.slice(MEDIA_PREFIX.length);
+
+  if (route.startsWith('/gdrive-stream/')) {
+    const driveId = decodeURIComponent(route.slice('/gdrive-stream/'.length));
+    return handleGdriveStream(request, driveId);
+  }
+
+  if (route.startsWith('/gdrive-thumb/')) {
+    const driveId = decodeURIComponent(route.slice('/gdrive-thumb/'.length));
+    return handleGdriveThumb(request, driveId);
+  }
+
+  await mediaSchema(env.DB);
 
   if (route.startsWith('/file/')) {
     const fileId = decodeURIComponent(route.slice('/file/'.length));

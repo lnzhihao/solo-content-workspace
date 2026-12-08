@@ -231,6 +231,9 @@ test('built online worker bundles animated flowchart, backlog view, and updated 
 
   const css = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/processing-center.css`), {})).text();
   assert.ok(css.includes('.pc-flow'));
+  assert.ok(css.includes('.pb-card-grid'));
+  assert.ok(css.includes('.pc-overview-board'));
+  assert.ok(css.includes('.pc-sys-card'));
   assert.ok(css.includes('@keyframes pc-flow-dash'));
   assert.ok(css.includes('@keyframes pc-pulse-ring'));
 
@@ -238,6 +241,11 @@ test('built online worker bundles animated flowchart, backlog view, and updated 
   assert.ok(js.includes('processing-backlog'));
   assert.ok(js.includes('消耗中 API'));
   assert.ok(js.includes('运行模型'));
+  assert.ok(js.includes('日期操控总览工作台'));
+  assert.ok(js.includes('本机运行内存与算力'));
+  assert.ok(js.includes('一键送入加工中心'));
+  assert.ok(js.includes('Google 套餐直出'));
+  assert.ok(js.includes('127.0.0.1:8769/system'));
 
   const html = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/index.html`), {})).text();
   const dataPos = html.indexOf('data-view="data"');
@@ -250,4 +258,111 @@ test('built online worker bundles animated flowchart, backlog view, and updated 
   assert.ok(html.includes('待加工库'));
   assert.ok(html.includes('id="processing-backlog"'));
   assert.ok(html.includes('id="processing-center"'));
+});
+
+test('ProcessingUtils handles backlog card parsing, visual fallback, Google Ultra detection, and workbench overview', async () => {
+  const utilsCode = await readFile(new URL('../suishouji-preview/ip/processing-utils.js', import.meta.url), 'utf8');
+  const sandbox = { globalThis: {} };
+  runInNewContext(utilsCode, sandbox);
+  const U = sandbox.globalThis.ProcessingUtils;
+
+  // parseBacklogTitle
+  const parsed = U.parseBacklogTitle('SCH-1210-PM · TP-004_2026美区TK美妆家居真实报价红黑榜（2026-12-10 晚场 19:00）');
+  assert.equal(parsed.cleanTitle, 'TP-004_2026美区TK美妆家居真实报价红黑榜');
+  assert.equal(parsed.slotLabel, '12-10 晚场 19:00');
+  assert.equal(parsed.topicCode, 'TP-004');
+  assert.equal(U.formatLikesCompact(143196), '14.3万');
+  assert.equal(U.formatLikesCompact(8780), '8,780');
+  assert.equal(U.formatLikesCompact(null), '');
+
+  // resolveBacklogVisual: fallback from sourceUrl -> MatrixSamples -> MaterialFrameIds
+  const sample = { id: '7713489318777605419', url: 'https://www.douyin.com/video/7713489318777605419', likes: 143196 };
+  const visFallback = U.resolveBacklogVisual(
+    { id: 'p1', sourceUrl: 'https://www.douyin.com/video/7713489318777605419?from=share' },
+    {
+      samplesByUrl: new Map([[sample.url, sample]]),
+      sampleList: [sample],
+      frameIds: new Set(['7713489318777605419']),
+      videosById: new Map()
+    }
+  );
+  assert.equal(visFallback.coverUrl, '/ip/frames/7713489318777605419.webp');
+  assert.equal(visFallback.sourceLikes, 143196);
+
+  // isGoogleUltraDirect
+  assert.equal(U.isGoogleUltraDirect({ activeModel: 'Veo 3.1 Fast', activeApi: 'Google Flow' }), true);
+  assert.equal(U.isGoogleUltraDirect({ groupName: '猫狗BD系列' }), true);
+  assert.equal(U.isGoogleUltraDirect({ usageMetrics: { googleUltraIncluded: true } }), true);
+  assert.equal(U.isGoogleUltraDirect({ activeModel: 'MiniMax speech-2.8-turbo', activeApi: 'Google Drive' }), false);
+
+  // summarizeWorkbenchOverview (with API 核账 input/output & date filter)
+  const overview = U.summarizeWorkbenchOverview(
+    [
+      {
+        id: 'p1',
+        workDate: '2026-12-08',
+        stage: 'done',
+        queueStatus: 'completed',
+        linkedVideoId: 'v1',
+        activeModel: 'Veo 3.1 Fast',
+        usageMetrics: { tokensIn: 1000, tokensOut: 500, chanjingBeans: 80, googleUltraIncluded: true }
+      },
+      {
+        id: 'p2',
+        workDate: '2026-12-09',
+        stage: 'queued',
+        queueStatus: 'queued',
+        usageMetrics: { tokensIn: 200, tokensOut: 100 }
+      }
+    ],
+    [
+      { id: 'v1', workDate: '2026-12-08', groupName: '猫狗BD系列', specText: 'Google Flow Veo 3.1 Fast' },
+      { id: 'v2', workDate: '2026-12-09', groupName: '日更排期', specText: '蝉镜数字人' }
+    ],
+    {
+      selectedDate: '2026-12-08',
+      maxConcurrency: 3,
+      resources: [
+        {
+          type: 'API 核账',
+          report: {
+            provider: 'DeepSeek',
+            currency: 'CNY',
+            asOf: '2026-12-08T12:00:00+08:00',
+            models: [{ name: 'deepseek-chat', calls: 10, input: 4000, output: 1500, cost: 0.1 }]
+          }
+        }
+      ],
+      syncedUsage: { chanjingRemainingBeans: 1008, everyinfraBalanceUsd: 99.44 }
+    }
+  );
+  assert.deepEqual(Array.from(overview.dates), ['2026-12-09', '2026-12-08']);
+  assert.equal(overview.output.totalVideos, 1);
+  assert.equal(overview.output.googleUltraVideos, 1);
+  assert.equal(overview.tokens.projectTokensIn, 1000);
+  assert.equal(overview.tokens.projectTokensOut, 500);
+  assert.equal(overview.tokens.ledgerInputTokens, 4000);
+  assert.equal(overview.tokens.ledgerOutputTokens, 1500);
+  assert.equal(overview.tokens.totalTokens, 7000);
+  assert.equal(overview.billing.chanjingBeans, 80);
+});
+
+test('local-media-accelerator validates safe paths, range headers, and macOS memory parsers', async () => {
+  const mod = await import('../scripts/local-media-accelerator.mjs');
+  assert.deepEqual(mod.parseRangeHeader('bytes=0-1023', 5000), { start: 0, end: 1023 });
+  assert.deepEqual(mod.parseRangeHeader('bytes=4000-', 5000), { start: 4000, end: 4999 });
+  assert.deepEqual(mod.parseRangeHeader('bytes=-500', 5000), { start: 4500, end: 4999 });
+  assert.deepEqual(mod.parseRangeHeader('bytes=6000-7000', 5000), { invalid: true });
+
+  await assert.rejects(() => mod.validateSafeMediaPath('/etc/passwd'), /UNSUPPORTED_EXTENSION|PATH_OUTSIDE_WHITELIST/);
+  await assert.rejects(() => mod.validateSafeMediaPath('/Users/linzhihao/Desktop/视频生成/../../.ssh/id_rsa'), /UNSUPPORTED_EXTENSION|PATH_OUTSIDE_WHITELIST/);
+  await assert.rejects(() => mod.validateSafeMediaPath('/tmp/evil.mp4'), /PATH_OUTSIDE_WHITELIST/);
+
+  const vm = mod.parseVmStat('Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages active: 200000.\nPages wired down: 100000.\nPages occupied by compressor: 50000.');
+  assert.equal(vm.pageSize, 16384);
+  assert.equal(vm.active, 200000);
+  assert.equal(vm.wired, 100000);
+  assert.equal(vm.compressor, 50000);
+  assert.equal(mod.parseSwapUsage('vm.swapusage: total = 1024.00M  used = 77.50M  free = 946.50M'), 77.5);
+  assert.equal(mod.parseSwapUsage('vm.swapusage: total = 2.00G  used = 1.50G  free = 0.50G'), 1536);
 });

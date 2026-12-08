@@ -4,17 +4,123 @@
 
   const STATUS_OPTIONS = ['待审片', '已通过', '需修改', '已发布'];
   const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  const SWR_CACHE_KEY = 'pa-video-preview-swr-v1';
+  const ACCEL_BASE = 'http://127.0.0.1:8769';
+  const ACCEL_START_CMD = 'nohup node /Users/linzhihao/Desktop/codex/solo-content-workspace/scripts/local-media-accelerator.mjs </dev/null >/tmp/local-media-accelerator.log 2>&1 &';
+  const ULTRA_FALLBACK_RE = /google\s*flow|veo\s*\d*|omni\s*1\.2|gemini.*image|nano\s*banana|google\s*(?:ai\s*)?ultra|google\s*套餐|猫狗bd/i;
+
   let videos = [];
   let storageInfo = { storage: 'd1', totalBytes: 0, d1Bytes: 0, storageLimitBytes: 500 * 1024 * 1024 };
   let loaded = false;
+  let networkFetched = false;
   let loading = false;
   let dateFilter = '';
   let groupFilter = '';
   let statusFilter = '';
+  let ultraOnly = false;
   let searchQuery = '';
   let activeVideoId = '';
-  let activeMode = 'gallery';
+  let playbackRate = 1;
+  let searchTimer = null;
+  let localAccelOnline = false;
+  let lastAccelProbeAt = 0;
+  let accelProbing = false;
+  const prewarmedIds = new Set();
   const collapsedDates = new Set();
+
+  function isGoogleUltraVideo(v) {
+    if (globalThis.ProcessingUtils?.isGoogleUltraDirect) {
+      return globalThis.ProcessingUtils.isGoogleUltraDirect(v);
+    }
+    return ULTRA_FALLBACK_RE.test([v?.groupName, v?.title, v?.specText].filter(Boolean).join(' '));
+  }
+
+  function cloudThumbUrl(v) {
+    const driveId = extractDriveId(v?.coverUrl);
+    return driveId ? `/api/media/gdrive-thumb/${encodeURIComponent(driveId)}` : '';
+  }
+
+  function cloudStreamUrl(v) {
+    const isGdrive = v?.storageProvider === 'gdrive' || /drive\.google\.com/i.test(v?.videoUrl || '');
+    if (!isGdrive) return '';
+    const driveId = extractDriveId(v?.videoUrl);
+    return driveId ? `/api/media/gdrive-stream/${encodeURIComponent(driveId)}` : '';
+  }
+
+  function localThumbUrl(v) {
+    if (!localAccelOnline || !v?.sourcePath) return '';
+    return `${ACCEL_BASE}/thumb?path=${encodeURIComponent(v.sourcePath)}`;
+  }
+
+  function localStreamUrl(v) {
+    if (!localAccelOnline || !v?.sourcePath) return '';
+    return `${ACCEL_BASE}/stream?path=${encodeURIComponent(v.sourcePath)}`;
+  }
+
+  function hydrateFromCache() {
+    try {
+      const raw = localStorage.getItem(SWR_CACHE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed?.videos) && parsed.videos.length) {
+        videos = parsed.videos;
+        if (parsed.storageInfo && typeof parsed.storageInfo === 'object') {
+          storageInfo = { ...storageInfo, ...parsed.storageInfo };
+        }
+        loaded = true;
+      }
+    } catch {
+      /* Ignore corrupted SWR cache. */
+    }
+  }
+
+  function persistSwrCache() {
+    try {
+      localStorage.setItem(SWR_CACHE_KEY, JSON.stringify({
+        videos,
+        storageInfo,
+        cachedAt: Date.now()
+      }));
+    } catch {
+      /* Ignore quota errors. */
+    }
+  }
+
+  async function probeLocalAccelerator(force = false) {
+    if (accelProbing) return localAccelOnline;
+    if (!force && Date.now() - lastAccelProbeAt < 15000) return localAccelOnline;
+    accelProbing = true;
+    const prev = localAccelOnline;
+    try {
+      const res = await fetch(`${ACCEL_BASE}/health`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(1500)
+      });
+      const data = res.ok ? await res.json().catch(() => null) : null;
+      localAccelOnline = Boolean(res.ok && data?.ok);
+    } catch {
+      localAccelOnline = false;
+    } finally {
+      lastAccelProbeAt = Date.now();
+      accelProbing = false;
+    }
+    if (prev !== localAccelOnline && !root.hidden) {
+      render();
+    }
+    return localAccelOnline;
+  }
+
+  function prewarmVideo(video) {
+    const url = cloudStreamUrl(video) || localStreamUrl(video);
+    if (!url || prewarmedIds.has(video.id)) return;
+    prewarmedIds.add(video.id);
+    void fetch(url, {
+      headers: { Range: 'bytes=0-131071' },
+      signal: AbortSignal.timeout(1500)
+    }).catch(() => {});
+  }
+
+  hydrateFromCache();
 
   const formatMB = bytes => (Number(bytes || 0) / 1048576).toFixed(1) + ' MB';
 
@@ -179,8 +285,14 @@
       playerDialog.className = 'vp-dialog';
       playerDialog.innerHTML = `
         <div class="vp-dialog-head">
-          <h2 id="vp-player-title">视频预览</h2>
-          <div style="display:flex;gap:8px;align-items:center;">
+          <div class="vp-dialog-title-wrap">
+            <h2 id="vp-player-title">视频预览</h2>
+            <div class="vp-nav-btns">
+              <button type="button" class="secondary vp-mini-btn" id="vp-prev-btn" title="快捷键 K">← 上一条 [K]</button>
+              <button type="button" class="secondary vp-mini-btn" id="vp-next-btn" title="快捷键 J">下一条 [J] →</button>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <a id="vp-drive-open-link" class="secondary" target="_blank" rel="noopener noreferrer" hidden style="text-decoration:none;">在 Drive 打开 ↗</a>
             <a id="vp-download-link" class="secondary" download style="text-decoration:none;">下载成片</a>
             <button type="button" class="secondary" id="vp-player-close">关闭</button>
@@ -190,15 +302,46 @@
           <div class="vp-player-stage">
             <video id="vp-video-el" class="vp-video-player" controls playsinline preload="metadata"></video>
             <iframe id="vp-gdrive-el" class="vp-gdrive-player" allow="autoplay; fullscreen" allowfullscreen hidden></iframe>
+            <div class="vp-stage-bar">
+              <div class="vp-speed-bar" id="vp-speed-bar" role="group" aria-label="倍速播放">
+                ${[1, 1.25, 1.5, 2].map(r => `<button type="button" class="vp-speed-btn" data-vp-rate="${r}" aria-pressed="${r === 1}">${r}×</button>`).join('')}
+              </div>
+              <span class="vp-accel-mode-tag" id="vp-player-mode"></span>
+            </div>
             <small id="vp-player-spec" style="color:#5b6e62;"></small>
           </div>
           <div class="vp-review-panel" id="vp-review-panel"></div>
         </div>`;
       document.body.append(playerDialog);
       playerDialog.querySelector('#vp-player-close').onclick = () => playerDialog.close();
+      playerDialog.querySelector('#vp-prev-btn').onclick = () => stepActiveVideo(-1);
+      playerDialog.querySelector('#vp-next-btn').onclick = () => stepActiveVideo(1);
+      playerDialog.querySelectorAll('[data-vp-rate]').forEach(btn => {
+        btn.onclick = () => {
+          playbackRate = Number(btn.dataset.vpRate) || 1;
+          const vEl = document.getElementById('vp-video-el');
+          if (vEl) vEl.playbackRate = playbackRate;
+          playerDialog.querySelectorAll('[data-vp-rate]').forEach(b => {
+            b.setAttribute('aria-pressed', String(Number(b.dataset.vpRate) === playbackRate));
+          });
+        };
+      });
+      playerDialog.addEventListener('keydown', event => {
+        const tag = event.target?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (event.key === 'k' || event.key === 'K' || event.key === 'ArrowLeft') {
+          event.preventDefault();
+          stepActiveVideo(-1);
+        } else if (event.key === 'j' || event.key === 'J' || event.key === 'ArrowRight') {
+          event.preventDefault();
+          stepActiveVideo(1);
+        }
+      });
       playerDialog.addEventListener('close', () => {
         const videoEl = document.getElementById('vp-video-el');
         if (videoEl) {
+          videoEl.onerror = null;
+          videoEl.ontimeupdate = null;
           videoEl.pause();
           videoEl.removeAttribute('src');
           videoEl.load();
@@ -359,12 +502,38 @@
       if (dateFilter && getVideoDate(v) !== dateFilter) return false;
       if (groupFilter && v.groupName !== groupFilter) return false;
       if (statusFilter && v.status !== statusFilter) return false;
+      if (ultraOnly && !isGoogleUltraVideo(v)) return false;
       if (!q) return true;
       const code = getVideoCode(v.id, codeMap);
       const numOnly = code.replace(/^#/, '');
       return [code, numOnly, v.id, getVideoDate(v), v.title, v.groupName, v.specText, v.sourcePath, v.douyinTitle, v.douyinBody, v.xhsTitle, v.xhsBody, v.notes]
         .join(' ').toLowerCase().includes(q);
     });
+  }
+
+  function stepActiveVideo(delta) {
+    const list = filteredVideos();
+    const pool = list.length ? list : videos;
+    if (!pool.length) return;
+    const idx = pool.findIndex(v => v.id === activeVideoId);
+    const nextIdx = idx < 0 ? 0 : (idx + delta + pool.length) % pool.length;
+    openPlayer(pool[nextIdx].id);
+  }
+
+  async function saveVideoReview(video, nextStatus, nextNotes, nextDate, okMsg = '审片状态与日期已保存') {
+    const res = await fetch('/api/media/videos/' + encodeURIComponent(video.id), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: nextStatus, notes: nextNotes, workDate: nextDate })
+    });
+    const data = await res.json();
+    if (!res.ok) { toast(data.message || '保存失败'); return null; }
+    const idx = videos.findIndex(v => v.id === video.id);
+    if (idx >= 0) videos[idx] = data.video;
+    persistSwrCache();
+    render();
+    toast(okMsg);
+    return data.video;
   }
 
   function openPlayer(videoId) {
@@ -379,16 +548,27 @@
     const driveOpenEl = document.getElementById('vp-drive-open-link');
     const dlEl = document.getElementById('vp-download-link');
     const specEl = document.getElementById('vp-player-spec');
+    const modeEl = document.getElementById('vp-player-mode');
     const reviewEl = document.getElementById('vp-review-panel');
+    const speedBar = document.getElementById('vp-speed-bar');
 
     const isGdrive = video.storageProvider === 'gdrive' || /drive\.google\.com/i.test(video.videoUrl || '');
+    const cloudStream = cloudStreamUrl(video);
+    const cloudThumb = cloudThumbUrl(video);
+    const localStream = localStreamUrl(video);
+    const localThumb = localThumbUrl(video);
     titleEl.textContent = `${code} · ${video.title}`;
-    if (isGdrive) {
+
+    function activateDriveFallback() {
+      videoEl.onerror = null;
+      videoEl.ontimeupdate = null;
       videoEl.pause();
       videoEl.removeAttribute('src');
       videoEl.hidden = true;
       gdriveEl.hidden = false;
       gdriveEl.src = video.videoUrl;
+      if (speedBar) speedBar.hidden = true;
+      if (modeEl) modeEl.textContent = 'Google Drive 预览';
       const driveId = extractDriveId(video.videoUrl);
       if (driveId) {
         driveOpenEl.hidden = false;
@@ -400,14 +580,67 @@
       dlEl.removeAttribute('download');
       dlEl.target = '_blank';
       dlEl.rel = 'noopener noreferrer';
+    }
+
+    function playNativeStream(nextStreamUrl, nextThumbUrl, modeLabel, onErrorFallback) {
+      gdriveEl.src = 'about:blank';
+      gdriveEl.hidden = true;
+      videoEl.hidden = false;
+      if (speedBar) speedBar.hidden = false;
+      if (modeEl) modeEl.textContent = modeLabel;
+      if (nextThumbUrl || video.coverUrl) videoEl.poster = nextThumbUrl || video.coverUrl;
+      else videoEl.removeAttribute('poster');
+      videoEl.preload = 'auto';
+      videoEl.src = nextStreamUrl;
+      videoEl.playbackRate = playbackRate;
+      videoEl.onerror = onErrorFallback || null;
+      void videoEl.play().catch(() => {});
+      const driveId = extractDriveId(video.videoUrl);
+      if (driveId) {
+        driveOpenEl.hidden = false;
+        driveOpenEl.href = `https://drive.google.com/file/d/${driveId}/view`;
+      } else {
+        driveOpenEl.hidden = true;
+      }
+      dlEl.href = nextStreamUrl;
+      dlEl.download = video.title + '.mp4';
+      dlEl.removeAttribute('target');
+    }
+
+    if (cloudStream) {
+      playNativeStream(
+        cloudStream,
+        cloudThumb || localThumb,
+        '☁️ 云端在线直连（跨设备可看）',
+        () => {
+          const fallbackLocal = localStreamUrl(video);
+          if (fallbackLocal) {
+            playNativeStream(fallbackLocal, localThumbUrl(video) || cloudThumb, '⚡ 本地兜底直连 (<30ms)', () => {
+              if (isGdrive && video.videoUrl) activateDriveFallback();
+            });
+          } else if (isGdrive && video.videoUrl) {
+            activateDriveFallback();
+          }
+        }
+      );
+    } else if (localStream) {
+      playNativeStream(localStream, localThumb, '⚡ 本地极速直连 (<30ms)', () => {
+        if (isGdrive && video.videoUrl) activateDriveFallback();
+      });
+    } else if (isGdrive) {
+      activateDriveFallback();
     } else {
       gdriveEl.src = 'about:blank';
       gdriveEl.hidden = true;
       driveOpenEl.hidden = true;
       videoEl.hidden = false;
+      if (speedBar) speedBar.hidden = false;
+      if (modeEl) modeEl.textContent = '原生播放';
       if (video.coverUrl) videoEl.poster = video.coverUrl;
       else videoEl.removeAttribute('poster');
+      videoEl.onerror = null;
       videoEl.src = video.videoUrl;
+      videoEl.playbackRate = playbackRate;
       dlEl.href = video.videoUrl;
       dlEl.download = video.title + '.mp4';
       dlEl.removeAttribute('target');
@@ -423,6 +656,7 @@
         <div class="vp-id-row">
           <span class="vp-mono-pill">片号：${esc(video.id)}</span>
           <span class="vp-mono-pill">日期：${esc(videoDate)}</span>
+          ${isGoogleUltraVideo(video) ? '<span class="vp-ultra-badge">✨ Google 套餐直出</span>' : ''}
         </div>
         ${video.sourcePath ? `<div class="vp-source-line" title="${esc(video.sourcePath)}">源文件：${esc(video.sourcePath)}</div>` : ''}
       </div>
@@ -445,7 +679,9 @@
           <textarea id="vp-review-notes" rows="3" placeholder="点击「+ 插入当前时间码」定位画面，记录具体修改要求…">${esc(video.notes || '')}</textarea>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-          <button type="button" class="primary" id="vp-review-save">保存审片状态</button>
+          <button type="button" class="primary" id="vp-quick-pass">✓ 通过</button>
+          <button type="button" class="secondary vp-warn-btn" id="vp-quick-fix">🔧 需修改</button>
+          <button type="button" class="secondary" id="vp-review-save">保存审片状态</button>
           <button type="button" class="secondary" id="vp-copy-revision">复制点对点改片指令</button>
           <button type="button" class="secondary" id="vp-open-canvas">打开画布</button>
           <button type="button" class="secondary" id="vp-review-delete" style="margin-left:auto;color:#b91c1c;">删除</button>
@@ -469,13 +705,23 @@
         </div>` : ''}
     `;
 
+    const tcBtn = reviewEl.querySelector('#vp-insert-tc');
+    const syncTcLabel = () => {
+      if (!tcBtn) return;
+      tcBtn.textContent = videoEl.hidden
+        ? '+ 插入当前时间码'
+        : `+ 插入当前时间码 ${formatTimecode(videoEl.currentTime)}`;
+    };
+    videoEl.ontimeupdate = syncTcLabel;
+    syncTcLabel();
+
     reviewEl.querySelectorAll('[data-vp-copy]').forEach(btn => {
       btn.onclick = () => copyText(btn.dataset.vpCopy === 'dy' ? dyPackage : xhsPackage, '已复制发布文案');
     });
 
-    reviewEl.querySelector('#vp-insert-tc').onclick = () => {
+    tcBtn.onclick = () => {
       const notesEl = reviewEl.querySelector('#vp-review-notes');
-      const tc = isGdrive ? '[00:00] ' : (formatTimecode(videoEl.currentTime) + ' ');
+      const tc = videoEl.hidden ? '[00:00] ' : (formatTimecode(videoEl.currentTime) + ' ');
       const cur = notesEl.value;
       notesEl.value = cur && !cur.endsWith('\n') ? `${cur}\n${tc}` : `${cur}${tc}`;
       notesEl.focus();
@@ -494,21 +740,25 @@
       void openInCanvas(video);
     };
 
+    reviewEl.querySelector('#vp-quick-pass').onclick = async () => {
+      reviewEl.querySelector('#vp-review-status').value = '已通过';
+      const nextNotes = reviewEl.querySelector('#vp-review-notes').value;
+      const nextDate = reviewEl.querySelector('#vp-review-date').value;
+      await saveVideoReview(video, '已通过', nextNotes, nextDate, `已标为通过：${video.title}`);
+    };
+
+    reviewEl.querySelector('#vp-quick-fix').onclick = async () => {
+      reviewEl.querySelector('#vp-review-status').value = '需修改';
+      const nextNotes = reviewEl.querySelector('#vp-review-notes').value;
+      const nextDate = reviewEl.querySelector('#vp-review-date').value;
+      await saveVideoReview(video, '需修改', nextNotes, nextDate, `已标为需修改：${video.title}`);
+    };
+
     reviewEl.querySelector('#vp-review-save').onclick = async () => {
       const nextStatus = reviewEl.querySelector('#vp-review-status').value;
       const nextNotes = reviewEl.querySelector('#vp-review-notes').value;
       const nextDate = reviewEl.querySelector('#vp-review-date').value;
-      const res = await fetch('/api/media/videos/' + encodeURIComponent(video.id), {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: nextStatus, notes: nextNotes, workDate: nextDate })
-      });
-      const data = await res.json();
-      if (!res.ok) { toast(data.message || '保存失败'); return; }
-      const idx = videos.findIndex(v => v.id === video.id);
-      if (idx >= 0) videos[idx] = data.video;
-      render();
-      toast('审片状态与日期已保存');
+      await saveVideoReview(video, nextStatus, nextNotes, nextDate);
     };
 
     reviewEl.querySelector('#vp-review-delete').onclick = async () => {
@@ -517,22 +767,32 @@
       if (!res.ok) { toast('删除失败'); return; }
       playerDialog.close();
       videos = videos.filter(v => v.id !== video.id);
+      persistSwrCache();
       render();
       toast('已删除');
     };
 
-    playerDialog.showModal();
+    if (!playerDialog.open) playerDialog.showModal();
   }
 
   function renderCard(v, codeMap) {
     const code = getVideoCode(v.id, codeMap);
+    const cloudCover = cloudThumbUrl(v);
+    const localCover = localThumbUrl(v);
+    const primaryCover = cloudCover || v.coverUrl || localCover || '';
+    const fallbackCover = (cloudCover && v.coverUrl) ? v.coverUrl : (localCover || '');
+    const isUltra = isGoogleUltraVideo(v);
+    const thumbImg = primaryCover
+      ? `<img src="${esc(primaryCover)}" alt="${esc(v.title)}" loading="lazy" decoding="async" ${fallbackCover ? `data-fallback="${esc(fallbackCover)}"` : ''} onerror="if(this.dataset.fallback){const f=this.dataset.fallback;delete this.dataset.fallback;this.src=f;}else{this.style.display='none';this.nextElementSibling.hidden=false;}"><div class="vp-thumb-placeholder" hidden>暂无封面</div>`
+      : `<div class="vp-thumb-placeholder">暂无封面</div>`;
     return `
       <article class="vp-card">
         <button type="button" class="vp-card-trigger" data-vp-open="${esc(v.id)}" aria-label="播放预览：${esc(code)} ${esc(v.title)}">
           <div class="vp-thumb">
-            ${v.coverUrl ? `<img src="${esc(v.coverUrl)}" alt="${esc(v.title)}" loading="lazy">` : `<div class="vp-thumb-placeholder">暂无封面</div>`}
+            ${thumbImg}
             <span class="vp-index-badge">${esc(code)}</span>
             <span class="vp-status-badge" data-status="${esc(v.status)}">${esc(v.status)}</span>
+            ${isUltra ? '<span class="vp-ultra-badge vp-thumb-ultra">✨ Google 套餐直出</span>' : ''}
             ${v.durationText ? `<span class="vp-duration-badge">${esc(v.durationText)}</span>` : ''}
             <span class="vp-play-badge" aria-hidden="true">▶</span>
           </div>
@@ -608,6 +868,10 @@
         ? `R2 存储 · 已存 ${formatMB(storageInfo.totalBytes)}`
         : `D1 媒体库 · 已用 ${formatMB(storageInfo.totalBytes)} / ${formatMB(storageInfo.storageLimitBytes)}`;
 
+    const accelBadge = `<span class="vp-accel-pill is-online">☁️ 云端在线直连 · 跨设备免登录可看</span>`;
+
+    const ultraCount = videos.filter(isGoogleUltraVideo).length;
+
     galleryPane.innerHTML = `
       <div class="panel">
         <div class="vp-toolbar">
@@ -616,6 +880,7 @@
             <div class="vp-summary">
               <span>共 ${videos.length} 条成片 · ${allDates.length} 个生产日</span>
               <span class="vp-storage-pill">${esc(storageLabel)}</span>
+              ${accelBadge}
             </div>
           </div>
           <div class="actions" style="margin:0;">
@@ -649,7 +914,8 @@
 
         <div class="vp-filters">
           <div class="vp-chips" role="group" aria-label="按系列分组筛选">
-            <button type="button" class="vp-chip" aria-pressed="${groupFilter === ''}" data-vp-group="">全部 (${videos.length})</button>
+            <button type="button" class="vp-chip" aria-pressed="${groupFilter === '' && !ultraOnly}" data-vp-group="">全部 (${videos.length})</button>
+            <button type="button" class="vp-chip is-ultra" aria-pressed="${ultraOnly}" data-vp-ultra="1">✨ Google 套餐直出 (${ultraCount})</button>
             ${groups.map(g => {
               const count = videos.filter(v => v.groupName === g).length;
               return `<button type="button" class="vp-chip" aria-pressed="${groupFilter === g}" data-vp-group="${esc(g)}">${esc(g)} (${count})</button>`;
@@ -693,7 +959,14 @@
     galleryPane.querySelector('#vp-goto-processing').onclick = () => {
       document.querySelector('aside .nav[data-view="processing-center"]')?.click();
     };
-    galleryPane.querySelector('#vp-refresh-btn').onclick = () => loadVideos(true);
+    galleryPane.querySelector('#vp-accel-copy')?.addEventListener('click', () => {
+      void copyText(ACCEL_START_CMD, '已复制本地加速服务启动命令');
+      void probeLocalAccelerator(true);
+    });
+    galleryPane.querySelector('#vp-refresh-btn').onclick = () => {
+      void probeLocalAccelerator(true);
+      void loadVideos(true);
+    };
     galleryPane.querySelector('#vp-upload-open').onclick = () => {
       const { uploadDialog } = ensureDialogs();
       const dateIn = uploadDialog.querySelector('#vp-in-date');
@@ -716,12 +989,30 @@
       };
     });
     galleryPane.querySelectorAll('[data-vp-group]').forEach(btn => {
-      btn.onclick = () => { groupFilter = btn.dataset.vpGroup; render(); };
+      btn.onclick = () => {
+        groupFilter = btn.dataset.vpGroup;
+        if (groupFilter === '') ultraOnly = false;
+        render();
+      };
+    });
+    galleryPane.querySelectorAll('[data-vp-ultra]').forEach(btn => {
+      btn.onclick = () => {
+        ultraOnly = !ultraOnly;
+        render();
+      };
     });
     galleryPane.querySelector('#vp-status-filter').onchange = event => { statusFilter = event.target.value; render(); };
-    galleryPane.querySelector('#vp-search-input').oninput = event => { searchQuery = event.target.value; render(); };
+    galleryPane.querySelector('#vp-search-input').oninput = event => {
+      searchQuery = event.target.value;
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => render(), 120);
+    };
     galleryPane.querySelectorAll('[data-vp-open]').forEach(btn => {
       btn.onclick = () => openPlayer(btn.dataset.vpOpen);
+      btn.addEventListener('pointerenter', () => {
+        const video = videos.find(v => v.id === btn.dataset.vpOpen);
+        if (video) prewarmVideo(video);
+      }, { passive: true });
     });
     galleryPane.querySelectorAll('[data-vp-open-canvas]').forEach(btn => {
       btn.onclick = event => {
@@ -747,11 +1038,14 @@
   }
 
   async function loadVideos(force = false) {
-    if (loading || (loaded && !force)) return;
+    if (loading || (networkFetched && !force)) return;
     loading = true;
     render();
     try {
-      const res = await fetch('/api/media/videos', { cache: 'no-store' });
+      const [res] = await Promise.all([
+        fetch('/api/media/videos', { cache: 'no-store' }),
+        probeLocalAccelerator(force)
+      ]);
       const data = await res.json();
       if (res.ok && Array.isArray(data.videos)) {
         videos = data.videos;
@@ -762,6 +1056,8 @@
           storageLimitBytes: Number(data.storageLimitBytes || 500 * 1024 * 1024)
         };
         loaded = true;
+        networkFetched = true;
+        persistSwrCache();
       }
     } catch {
       /* Ignore offline / preview fallback. */
@@ -772,8 +1068,9 @@
   }
 
   document.querySelector('.nav[data-view="video-preview"]')?.addEventListener('click', () => {
+    void probeLocalAccelerator();
     render();
-    void loadVideos(!loaded);
+    void loadVideos(!networkFetched);
   });
   document.addEventListener('workspace-loaded', () => {
     if (!root.hidden) void loadVideos(true);

@@ -5,16 +5,68 @@
 
   const U = globalThis.ProcessingUtils;
   const CONCURRENCY_KEY = 'pa-processing-max-concurrency';
+  const ACCEL_BASE = 'http://127.0.0.1:8769';
+  const ACCEL_START_CMD = 'nohup node /Users/linzhihao/Desktop/codex/solo-content-workspace/scripts/local-media-accelerator.mjs </dev/null >/tmp/local-media-accelerator.log 2>&1 &';
 
   let projects = [];
+  let videos = [];
   let loaded = false;
   let loading = false;
   let activeTab = 'queue';
   let statusFilter = '';
+  let ultraOnly = false;
+  let centerDateFilter = '';
   let searchQuery = '';
+  let backlogDateFilter = '';
   let backlogFilter = '';
   let backlogQuery = '';
   let maxConcurrency = loadMaxConcurrency();
+  let systemState = { online: false, data: null, checkedAt: 0 };
+  let systemTimer = null;
+
+  let cachedSampleIndex = null;
+  function getVisualContext() {
+    if (!cachedSampleIndex) {
+      const sampleList = [];
+      const samplesByUrl = new Map();
+      for (const batch of globalThis.MatrixSamples || []) {
+        for (const item of batch?.items || []) {
+          if (!item) continue;
+          sampleList.push(item);
+          if (item.url) {
+            const raw = String(item.url).trim();
+            samplesByUrl.set(raw, item);
+            samplesByUrl.set(raw.split('?')[0].replace(/\/+$/, ''), item);
+          }
+        }
+      }
+      cachedSampleIndex = { sampleList, samplesByUrl };
+    }
+    const videosById = new Map((videos || []).map(v => [v.id, v]));
+    const frameIds = globalThis.MaterialFrameIds instanceof Set ? globalThis.MaterialFrameIds : new Set();
+    return {
+      ...cachedSampleIndex,
+      videosById,
+      frameIds
+    };
+  }
+
+  function formatCompactTokens(val) {
+    const n = Number(val || 0);
+    if (!Number.isFinite(n) || n <= 0) return '0';
+    if (n >= 1e8) return (n / 1e8).toFixed(2) + ' 亿';
+    if (n >= 1e4) return (n / 1e4).toFixed(1) + ' 万';
+    return n.toLocaleString('zh-CN');
+  }
+
+  async function copyAccelCommand() {
+    try {
+      await navigator.clipboard.writeText(ACCEL_START_CMD);
+      toast('已复制本地加速器启动命令');
+    } catch {
+      toast('复制失败，请手动运行 scripts/local-media-accelerator.mjs');
+    }
+  }
 
   function loadMaxConcurrency() {
     try {
@@ -93,17 +145,29 @@
     loading = true;
     renderAll();
     try {
-      const res = await fetch('/api/canvas/projects', { cache: 'no-store' });
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.projects)) {
-        projects = data.projects;
-        loaded = true;
+      const [projRes, vidRes] = await Promise.allSettled([
+        fetch('/api/canvas/projects', { cache: 'no-store' }),
+        fetch('/api/media/videos', { cache: 'no-store' })
+      ]);
+      if (projRes.status === 'fulfilled' && projRes.value.ok) {
+        const data = await projRes.value.json();
+        if (Array.isArray(data.projects)) {
+          projects = data.projects;
+          loaded = true;
+        }
+      }
+      if (vidRes.status === 'fulfilled' && vidRes.value.ok) {
+        const vData = await vidRes.value.json();
+        if (Array.isArray(vData.videos)) {
+          videos = vData.videos;
+        }
       }
     } catch {
       /* Keep fallback state. */
     } finally {
       loading = false;
       renderAll();
+      void pollSystemMetrics();
     }
   }
 
@@ -124,6 +188,8 @@
           currentStep: initialStep,
           stepNote: item.stepNote || (autoStart ? '1:1 复刻脚本' : '待加工库排队中'),
           sourceUrl: item.sourceUrl || '',
+          sourceCoverUrl: item.sourceCoverUrl || '',
+          sourceLikes: Number.isSafeInteger(item.sourceLikes) && item.sourceLikes >= 0 ? item.sourceLikes : null,
           sourcePlatform: item.sourcePlatform || '',
           sourceAuthor: item.sourceAuthor || ''
         })
@@ -140,6 +206,8 @@
           currentStep: initialStep,
           stepNote: item.stepNote || '',
           sourceUrl: item.sourceUrl || '',
+          sourceCoverUrl: item.sourceCoverUrl || '',
+          sourceLikes: Number.isSafeInteger(item.sourceLikes) && item.sourceLikes >= 0 ? item.sourceLikes : null,
           sourcePlatform: item.sourcePlatform || '',
           sourceAuthor: item.sourceAuthor || '',
           gates: { scriptApproved: false, imagesApproved: false, videoReady: false },
@@ -455,11 +523,16 @@
       toast('作品资料暂无可导入记录，请先在「爆款素材榜」保存作品');
       return;
     }
+    const ctx = getVisualContext();
     let added = 0;
     for (const post of posts.slice(0, 10)) {
+      const frameId = post.sourceWorkId && ctx.frameIds.has(post.sourceWorkId) ? post.sourceWorkId : '';
+      const sourceCoverUrl = post.coverPath || post.sourceCoverUrl || (frameId ? `/ip/frames/${encodeURIComponent(frameId)}.webp` : '');
       const res = await enqueueFromCapture({
         title: post.title || '对标复刻',
         sourceUrl: post.sourceUrl || '',
+        sourceCoverUrl,
+        sourceLikes: Number.isSafeInteger(post.likes) && post.likes >= 0 ? post.likes : null,
         sourcePlatform: post.platform || '',
         sourceAuthor: post.account || '',
         stepNote: '来自爆款素材榜'
@@ -564,6 +637,132 @@
     `;
   }
 
+  function renderSystemCardHtml() {
+    if (!systemState.online || !systemState.data) {
+      return `
+        <div class="pc-sys-card is-offline">
+          <div class="pc-sys-head">
+            <div>
+              <strong>🖥 本机运行内存与算力</strong>
+              <span class="pc-sys-badge is-offline">本地加速器未启动</span>
+            </div>
+            <div class="pc-sys-actions">
+              <button type="button" class="pc-btn" data-pc-copy-accel="1">复制启动命令</button>
+              <button type="button" class="pc-btn" data-pc-recheck-sys="1">重新检测</button>
+            </div>
+          </div>
+          <p class="pc-sys-desc">检测 <code>127.0.0.1:8769/system</code> 离线。启动本机加速服务后，可实时查看 macOS 内存占用、Swap 与 ffmpeg/python 渲染进程，并解锁 1000x 本地视频秒开。</p>
+        </div>
+      `;
+    }
+    const d = systemState.data;
+    const pressureMap = { normal: '正常', warn: '偏高', critical: '高压' };
+    const pressureLabel = pressureMap[d.pressure] || d.pressure || '正常';
+    const pct = Math.max(0, Math.min(100, Number(d.usedPct || 0)));
+    return `
+      <div class="pc-sys-card is-online" data-pressure="${esc(d.pressure || 'normal')}">
+        <div class="pc-sys-head">
+          <div>
+            <strong>🖥 本机运行内存与算力</strong>
+            <span class="pc-sys-badge is-online">● 127.0.0.1:8769 在线</span>
+            <span class="pc-sys-pressure" data-pressure="${esc(d.pressure || 'normal')}">内存压力 · ${esc(pressureLabel)}</span>
+          </div>
+          <div class="pc-sys-metrics">
+            <span>总内存 <b>${esc(String(d.totalGb))} GB</b></span>
+            <span>已用 <b>${esc(String(d.usedGb))} GB</b>（${esc(String(pct))}%）</span>
+            <span>可用 <b>${esc(String(d.freeGb))} GB</b></span>
+            <span>Swap <b>${esc(String(d.swapUsedMb ?? 0))} MB</b></span>
+            <span>渲染进程（ffmpeg/python）<b>${esc(String(d.activeRenderProcs ?? 0))}</b></span>
+          </div>
+        </div>
+        <div class="pc-sys-meter" aria-hidden="true">
+          <div class="pc-sys-meter-fill" style="width:${pct}%"></div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderToolMemHtml(compact = false) {
+    if (!systemState.online || !systemState.data) {
+      return `
+        <span class="pc-mem-status is-offline">○ 本机加速器离线</span>
+        <button type="button" class="pc-btn pc-mem-copy" data-pc-copy-accel="1">${compact ? '复制启动命令' : '复制加速器启动命令'}</button>
+      `;
+    }
+    const d = systemState.data;
+    return `
+      <span class="pc-mem-status is-online">● 内存 ${esc(String(d.usedGb))}/${esc(String(d.totalGb))} GB（${esc(String(d.usedPct))}%）· 可用 ${esc(String(d.freeGb))} GB · Swap ${esc(String(d.swapUsedMb))} MB · 渲染 ${esc(String(d.activeRenderProcs ?? 0))}</span>
+      <button type="button" class="pc-btn pc-mem-copy" data-pc-copy-accel="1">复制命令</button>
+    `;
+  }
+
+  function syncSystemMounts() {
+    const centerMount = document.getElementById('pc-sys-card-mount');
+    if (centerMount) {
+      centerMount.innerHTML = renderSystemCardHtml();
+      bindSystemActionButtons(centerMount);
+    }
+
+    const aside = document.querySelector('aside');
+    if (aside) {
+      let sideBox = aside.querySelector('.pc-sidebar-mem');
+      if (!sideBox) {
+        sideBox = document.createElement('div');
+        sideBox.className = 'pc-sidebar-mem';
+        aside.append(sideBox);
+      }
+      sideBox.innerHTML = `<div class="pc-sidebar-mem-title">本机算力 / 加速器</div><div class="pc-sidebar-mem-body">${renderToolMemHtml(true)}</div>`;
+      bindSystemActionButtons(sideBox);
+    }
+
+    for (const targetId of ['skills', 'apis']) {
+      const viewEl = document.getElementById(targetId);
+      if (!viewEl) continue;
+      let bar = viewEl.querySelector('.pc-tool-mem-bar');
+      if (!bar) {
+        bar = document.createElement('div');
+        bar.className = 'pc-tool-mem-bar';
+        viewEl.prepend(bar);
+      }
+      bar.innerHTML = `<span class="pc-tool-mem-label">🖥 本机运行内存</span><div class="pc-tool-mem-right">${renderToolMemHtml(false)}</div>`;
+      bindSystemActionButtons(bar);
+    }
+  }
+
+  function bindSystemActionButtons(scope) {
+    scope.querySelectorAll('[data-pc-copy-accel]').forEach(btn => {
+      btn.onclick = () => void copyAccelCommand();
+    });
+    scope.querySelectorAll('[data-pc-recheck-sys]').forEach(btn => {
+      btn.onclick = () => void pollSystemMetrics();
+    });
+  }
+
+  async function pollSystemMetrics() {
+    try {
+      const res = await fetch(`${ACCEL_BASE}/system`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(1500)
+      });
+      if (!res.ok) throw new Error('offline');
+      const data = await res.json();
+      if (!data || !data.ok) throw new Error('invalid');
+      systemState = { online: true, data, checkedAt: Date.now() };
+    } catch {
+      systemState = { online: false, data: null, checkedAt: Date.now() };
+    }
+    syncSystemMounts();
+  }
+
+  function ensureSystemPolling() {
+    if (systemTimer) return;
+    void pollSystemMetrics();
+    systemTimer = setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      void pollSystemMetrics();
+    }, 5000);
+  }
+
   function renderBacklog() {
     if (!backlogRoot || backlogRoot.hidden) return;
     const prevFocus = document.activeElement?.id === 'pb-search-input';
@@ -572,10 +771,19 @@
 
     const { backlog } = U.partitionProjects(projects);
     const summary = U.summarizePipeline(projects, maxConcurrency);
+    const dateCounts = new Map();
+    for (const p of backlog) {
+      const d = p.workDate || '未标日期';
+      dateCounts.set(d, (dateCounts.get(d) || 0) + 1);
+    }
+    const backlogDates = [...dateCounts.keys()].sort((a, b) => b.localeCompare(a));
+
+    const ctx = getVisualContext();
     const q = backlogQuery.trim().toLowerCase();
     const filtered = backlog.filter(p => {
       const qs = U.deriveQueueStatus(p);
       if (backlogFilter && qs !== backlogFilter) return false;
+      if (backlogDateFilter && (p.workDate || '未标日期') !== backlogDateFilter) return false;
       if (q) {
         const hay = [p.id, p.title, p.groupName, p.sourcePlatform, p.sourceAuthor].join(' ').toLowerCase();
         if (!hay.includes(q)) return false;
@@ -598,6 +806,19 @@
           </div>
         </div>
 
+        ${backlogDates.length ? `
+          <div class="pb-date-strip" role="group" aria-label="待加工日期总览">
+            <button type="button" class="pb-date-pill" aria-pressed="${backlogDateFilter === ''}" data-pb-date="">
+              全部日期 (${backlog.length})
+            </button>
+            ${backlogDates.map(d => `
+              <button type="button" class="pb-date-pill" aria-pressed="${backlogDateFilter === d}" data-pb-date="${esc(d)}">
+                📅 ${esc(d)} (${dateCounts.get(d)})
+              </button>
+            `).join('')}
+          </div>
+        ` : ''}
+
         <div class="pc-filters">
           <select id="pb-status-filter" aria-label="筛选状态">
             <option value="">全部状态 (${backlog.length})</option>
@@ -607,38 +828,69 @@
           <input type="search" id="pb-search-input" value="${esc(backlogQuery)}" placeholder="搜索标题、来源平台或作者…">
         </div>
 
-        <div class="pc-queue-list">
+        <div class="pb-card-grid">
           ${filtered.length ? filtered.map((p, idx) => {
             const qs = U.deriveQueueStatus(p);
-            const imgRes = U.resolveStepResource(p, 'image');
-            const vidRes = U.resolveStepResource(p, 'video');
-            const postRes = U.resolveStepResource(p, 'post');
+            const parsed = U.parseBacklogTitle(p.title);
+            const vis = U.resolveBacklogVisual(p, ctx);
+            const likesText = U.formatLikesCompact(vis.sourceLikes);
+            const metricBadge = likesText
+              ? `<span class="pb-metric-badge is-likes">♥ ${esc(likesText)}</span>`
+              : parsed.slotLabel
+                ? `<span class="pb-metric-badge is-slot">📅 ${esc(parsed.slotLabel)}</span>`
+                : p.sourcePlatform
+                  ? `<span class="pb-metric-badge">${esc(p.sourcePlatform)}</span>`
+                  : '';
+
+            const posterHtml = `
+              <div class="pb-poster">
+                <span class="pb-poster-group">${esc(p.groupName || '排期选题')}</span>
+                ${parsed.topicCode ? `<strong class="pb-poster-code">${esc(parsed.topicCode)}</strong>` : ''}
+                <span class="pb-poster-text">${esc(parsed.cleanTitle)}</span>
+                <span class="pb-poster-foot">${esc(parsed.slotLabel || p.workDate || '待加工')}</span>
+              </div>
+            `;
+
+            const coverInner = vis.coverUrl
+              ? `<img src="${esc(vis.coverUrl)}" alt="${esc(parsed.cleanTitle)}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.hidden=false;">${posterHtml.replace('<div class="pb-poster">', '<div class="pb-poster" hidden>')}`
+              : posterHtml;
+
+            const coverWrap = p.sourceUrl
+              ? `<a class="pb-cover" href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer" title="新标签页打开原作链接">${coverInner}</a>`
+              : `<button type="button" class="pb-cover pb-cover-btn" data-pc-open-canvas="${esc(p.id)}" title="打开画布预览">${coverInner}</button>`;
+
+            const titleNode = p.sourceUrl
+              ? `<a class="pb-card-title-link" href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer"><h3 class="pb-card-title">${esc(parsed.cleanTitle)}</h3></a>`
+              : `<h3 class="pb-card-title">${esc(parsed.cleanTitle)}</h3>`;
+
+            const subMeta = [p.sourcePlatform, p.sourceAuthor].filter(Boolean).join(' · ') || [p.groupName, p.workDate].filter(Boolean).join(' · ');
+
             return `
-              <article class="pc-card" data-project-id="${esc(p.id)}" data-qstatus="${esc(qs)}">
-                <div class="pc-card-top">
-                  <div class="pc-card-title-row">
+              <article class="pb-card" data-project-id="${esc(p.id)}" data-qstatus="${esc(qs)}">
+                <div class="pb-media-wrap">
+                  ${coverWrap}
+                  <div class="pb-overlay-top">
                     <span class="pc-order-no">#${String(idx + 1).padStart(2, '0')}</span>
                     <span class="pc-status-pill" data-qstatus="${esc(qs)}">${esc(U.QUEUE_STATUS_LABELS[qs] || qs)}</span>
-                    <h3 class="pc-card-title">${esc(p.title)}</h3>
-                    ${p.sourcePlatform || p.sourceAuthor ? `<span class="pc-mini-meta">${esc([p.sourcePlatform, p.sourceAuthor].filter(Boolean).join(' · '))}</span>` : ''}
-                    ${p.sourceUrl ? `<a class="pc-mini-link" href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">原作 ↗</a>` : ''}
                   </div>
-                  <div class="pc-card-actions">
+                  ${metricBadge ? `<div class="pb-overlay-bottom">${metricBadge}</div>` : ''}
+                </div>
+                <div class="pb-card-body">
+                  ${titleNode}
+                  ${subMeta ? `<div class="pb-card-sub">${esc(subMeta)}</div>` : ''}
+                </div>
+                <div class="pb-card-foot">
+                  <button type="button" class="pc-btn primary pb-start-btn" data-pb-start="${esc(p.id)}">▶ 一键送入加工中心</button>
+                  <div class="pb-mini-actions">
                     <button type="button" class="pc-btn" data-pb-move="${esc(p.id)}:up" title="上移">↑</button>
                     <button type="button" class="pc-btn" data-pb-move="${esc(p.id)}:down" title="下移">↓</button>
-                    <button type="button" class="pc-btn primary" data-pb-start="${esc(p.id)}">▶ 送入加工中心</button>
                     <button type="button" class="pc-btn" data-pc-open-canvas="${esc(p.id)}">画布</button>
                     <button type="button" class="pc-btn danger" data-pc-delete="${esc(p.id)}">移除</button>
                   </div>
                 </div>
-                <div class="pc-resource-row">
-                  <span class="pc-chip"><span class="pc-chip-k">生图</span>${esc(imgRes.model)}</span>
-                  <span class="pc-chip"><span class="pc-chip-k">出片</span>${esc(vidRes.model)}</span>
-                  <span class="pc-chip"><span class="pc-chip-k">配音</span>${esc(postRes.model)}</span>
-                </div>
               </article>
             `;
-          }).join('') : `<div class="empty">${loaded ? '待加工库为空，可从「爆款素材榜」送入或手动入库。' : '正在载入待加工库…'}</div>`}
+          }).join('') : `<div class="empty pb-empty">${loaded ? '待加工库为空，可从「爆款素材榜」送入或手动入库。' : '正在载入待加工库…'}</div>`}
         </div>
       </div>
     `;
@@ -651,6 +903,13 @@
       addDialog.querySelector('#pc-in-autostart').checked = false;
       addDialog.showModal();
     };
+    backlogRoot.querySelectorAll('[data-pb-date]').forEach(btn => {
+      btn.onclick = () => {
+        const next = btn.dataset.pbDate;
+        backlogDateFilter = backlogDateFilter === next ? '' : next;
+        renderBacklog();
+      };
+    });
     backlogRoot.querySelector('#pb-status-filter').onchange = e => { backlogFilter = e.target.value; renderBacklog(); };
     backlogRoot.querySelector('#pb-search-input').oninput = e => { backlogQuery = e.target.value; renderBacklog(); };
 
@@ -694,10 +953,17 @@
     const consumption = U.summarizeActiveConsumption(projects);
     const usageTotals = U.summarizeUsageTotals ? U.summarizeUsageTotals(projects) : null;
     const syncedUsage = globalThis.SyncedCatalog?.usageSummary || {};
-    const cjSpent = (usageTotals?.chanjingBeans || 0) || syncedUsage.chanjingSpentBeansToday || 1002;
-    const cjRem = syncedUsage.chanjingRemainingBeans ?? 1008;
-    const eiBal = Number(syncedUsage.everyinfraBalanceUsd ?? 99.4414);
-    const liveVideosCount = syncedUsage.liveVideos ?? 43;
+    const overview = U.summarizeWorkbenchOverview(projects, videos, {
+      selectedDate: centerDateFilter,
+      maxConcurrency,
+      resources: globalThis.state?.resources || [],
+      syncedUsage
+    });
+
+    const cjSpent = overview.billing.chanjingBeans;
+    const cjRem = overview.billing.chanjingRemainingBeans;
+    const eiBal = overview.billing.everyinfraBalanceUsd;
+    const liveVideosCount = overview.output.totalVideos;
 
     topControls.innerHTML = `
       <span class="pc-conc-pill ${summary.isOverCapacity ? 'is-over' : ''}">
@@ -733,11 +999,14 @@
     const selEnd = prevFocus ? document.activeElement.selectionEnd : null;
 
     const { active, completed } = U.partitionProjects(projects);
-    const centerList = [...active, ...completed];
+    const centerList = [...active, ...completed].filter(p => !centerDateFilter || p.workDate === centerDateFilter);
+    const scopedSummary = U.summarizePipeline(centerList, maxConcurrency);
+    const ultraCount = centerList.filter(p => U.isGoogleUltraDirect(p)).length;
     const q = searchQuery.trim().toLowerCase();
     const filtered = centerList.filter(p => {
       const qs = U.deriveQueueStatus(p);
       if (statusFilter && qs !== statusFilter) return false;
+      if (ultraOnly && !U.isGoogleUltraDirect(p)) return false;
       if (q) {
         const res = U.resolveStepResource(p);
         const hay = [p.id, p.title, p.linkedVideoId, res.model, res.api].join(' ').toLowerCase();
@@ -747,6 +1016,60 @@
     });
 
     queuePane.innerHTML = `
+      <section class="pc-overview-board" aria-label="日期操控总览工作台">
+        <div class="pc-overview-head">
+          <div class="pc-overview-title-wrap">
+            <h2 class="pc-overview-title">📅 日期操控总览工作台</h2>
+            <span class="pc-overview-sub">${centerDateFilter ? `当前日期：${esc(centerDateFilter)}` : '全周期实时总览'}</span>
+          </div>
+          <div class="pc-date-pills" role="group" aria-label="按日期切换总览">
+            <button type="button" class="pc-date-pill" aria-pressed="${centerDateFilter === ''}" data-pc-date="">全部日期</button>
+            ${overview.dates.map(d => `<button type="button" class="pc-date-pill" aria-pressed="${centerDateFilter === d}" data-pc-date="${esc(d)}">${esc(d)}</button>`).join('')}
+          </div>
+        </div>
+
+        <div class="pc-kpi-grid">
+          <article class="pc-kpi-card">
+            <span class="pc-kpi-label">① 成片产出</span>
+            <strong class="pc-kpi-val">${overview.output.totalVideos} 条成片</strong>
+            <div class="pc-kpi-detail">
+              <span>已出片 ${overview.output.completedProjects} / 任务 ${overview.output.totalProjects}</span>
+              <span class="pc-kpi-ultra">✨ Google 套餐直出 ${overview.output.googleUltraVideos} 条（画布 ${overview.output.googleUltraProjects}）</span>
+            </div>
+          </article>
+
+          <article class="pc-kpi-card">
+            <span class="pc-kpi-label">② 排期与并发控制</span>
+            <strong class="pc-kpi-val">${overview.schedule.activeConcurrency} / ${overview.schedule.maxConcurrency} 并发</strong>
+            <div class="pc-kpi-detail">
+              <span>空闲槽位 ${overview.schedule.availableSlots} · 待定稿 ${overview.schedule.waitingReviewCount}</span>
+              <span>待加工排队 ${overview.schedule.backlogCount}（排队 ${overview.schedule.queuedCount} / 暂停 ${overview.schedule.pausedCount}）</span>
+            </div>
+          </article>
+
+          <article class="pc-kpi-card">
+            <span class="pc-kpi-label">③ Token 消耗统计</span>
+            <strong class="pc-kpi-val">${esc(formatCompactTokens(overview.tokens.totalTokens))}</strong>
+            <div class="pc-kpi-detail">
+              <span>项目 usageMetrics：入 ${esc(formatCompactTokens(overview.tokens.projectTokensIn))} / 出 ${esc(formatCompactTokens(overview.tokens.projectTokensOut))}</span>
+              <span>API 核账：input ${esc(formatCompactTokens(overview.tokens.ledgerInputTokens))} / output ${esc(formatCompactTokens(overview.tokens.ledgerOutputTokens))}</span>
+              ${overview.tokens.antigravity7dTokens ? `<span>Antigravity 7d：${esc(formatCompactTokens(overview.tokens.antigravity7dTokens))}</span>` : ''}
+            </div>
+          </article>
+
+          <article class="pc-kpi-card">
+            <span class="pc-kpi-label">④ API 与 Google AI Ultra 消耗明细</span>
+            <strong class="pc-kpi-val">蝉镜 ${esc(String(cjSpent))} 豆 · 万有 $${esc(eiBal.toFixed(2))}</strong>
+            <div class="pc-kpi-detail">
+              <span>蝉镜余 ${esc(String(cjRem))} 豆 · MiniMax ${esc(formatCompactTokens(overview.tokens.minimaxChars))} 字</span>
+              <span>Google AI Ultra（$99.99/月）：Gemini 1:1 生图 + Flow Veo 3.1/Omni 1.2 直出 ${overview.billing.ultraDirectVideos} 条</span>
+            </div>
+          </article>
+        </div>
+
+        <div id="pc-sys-card-mount">${renderSystemCardHtml()}</div>
+      </section>
+
       <section class="pc-telemetry-bar" aria-label="运行模型与API消耗">
         <div class="pc-telemetry-row">
           <span class="pc-telemetry-label">运行模型</span>
@@ -778,10 +1101,11 @@
 
       <div class="pc-status-bar">
         <div class="pc-status-pills" role="group" aria-label="状态筛选">
-          <button type="button" class="pc-funnel-pill" aria-pressed="${statusFilter === ''}" data-pc-status="">全部 (${centerList.length})</button>
-          <button type="button" class="pc-funnel-pill" aria-pressed="${statusFilter === 'processing'}" data-pc-status="processing">加工中 (${summary.counts.processing})</button>
-          <button type="button" class="pc-funnel-pill" aria-pressed="${statusFilter === 'waiting_review'}" data-pc-status="waiting_review">待定稿 (${summary.counts.waitingReview})</button>
-          <button type="button" class="pc-funnel-pill" aria-pressed="${statusFilter === 'completed'}" data-pc-status="completed">已出片 (${summary.counts.completed})</button>
+          <button type="button" class="pc-funnel-pill" aria-pressed="${statusFilter === '' && !ultraOnly}" data-pc-status="">全部 (${centerList.length})</button>
+          <button type="button" class="pc-funnel-pill" aria-pressed="${statusFilter === 'processing'}" data-pc-status="processing">加工中 (${scopedSummary.counts.processing})</button>
+          <button type="button" class="pc-funnel-pill" aria-pressed="${statusFilter === 'waiting_review'}" data-pc-status="waiting_review">待定稿 (${scopedSummary.counts.waitingReview})</button>
+          <button type="button" class="pc-funnel-pill" aria-pressed="${statusFilter === 'completed'}" data-pc-status="completed">已出片 (${scopedSummary.counts.completed})</button>
+          <button type="button" class="pc-funnel-pill is-ultra" aria-pressed="${ultraOnly}" data-pc-ultra="1">✨ Google 套餐直出 (${ultraCount})</button>
         </div>
         <input type="search" id="pc-search-input" class="pc-search-compact" value="${esc(searchQuery)}" placeholder="搜片号 / 标题 / 模型 / API…">
       </div>
@@ -793,12 +1117,14 @@
           const nextStep = U.nextStepOf(step);
           const isCompleted = qs === 'completed';
           const res = U.resolveStepResource(p, step);
+          const isUltra = U.isGoogleUltraDirect(p);
           return `
             <article class="pc-card" data-project-id="${esc(p.id)}" data-qstatus="${esc(qs)}">
               <div class="pc-card-top">
                 <div class="pc-card-title-row">
                   <span class="pc-order-no">#${String(idx + 1).padStart(2, '0')}</span>
                   <span class="pc-status-pill" data-qstatus="${esc(qs)}">${esc(U.QUEUE_STATUS_LABELS[qs] || qs)}</span>
+                  ${isUltra ? '<span class="pc-ultra-badge">✨ Google 套餐直出</span>' : ''}
                   <h3 class="pc-card-title">${esc(p.title)}</h3>
                   <span class="pc-pct-pill">${U.stepProgressPercent(step)}%</span>
                 </div>
@@ -838,11 +1164,12 @@
               ${renderFlowDiagram(p)}
             </article>
           `;
-        }).join('') : `<div class="empty">${loaded ? '加工中心暂无任务，可从「待加工库」送入。' : '正在载入加工中心…'}</div>`}
+        }).join('') : `<div class="empty">${loaded ? '加工中心暂无符合条件的任务。' : '正在载入加工中心…'}</div>`}
       </div>
     `;
 
     bindCenterEvents(summary);
+    bindSystemActionButtons(queuePane);
 
     if (prevFocus) {
       const input = queuePane.querySelector('#pc-search-input');
@@ -857,9 +1184,23 @@
     root.querySelector('#pc-goto-apis')?.addEventListener('click', () => {
       document.querySelector('aside .nav[data-view="apis"]')?.click();
     });
+    root.querySelectorAll('[data-pc-date]').forEach(btn => {
+      btn.onclick = () => {
+        const next = btn.dataset.pcDate;
+        centerDateFilter = centerDateFilter === next ? '' : next;
+        renderCenter();
+      };
+    });
     root.querySelectorAll('[data-pc-status]').forEach(btn => {
       btn.onclick = () => {
         statusFilter = btn.dataset.pcStatus;
+        if (statusFilter === '' && btn.dataset.pcStatus === '') ultraOnly = false;
+        renderCenter();
+      };
+    });
+    root.querySelectorAll('[data-pc-ultra]').forEach(btn => {
+      btn.onclick = () => {
+        ultraOnly = !ultraOnly;
         renderCenter();
       };
     });
@@ -965,13 +1306,23 @@
     document.querySelector(`.nav[data-view="${view}"]`)?.addEventListener('click', () => {
       renderAll();
       void loadProjects(!loaded);
+      void pollSystemMetrics();
+    });
+  }
+  for (const view of ['skills', 'apis']) {
+    document.querySelector(`.nav[data-view="${view}"]`)?.addEventListener('click', () => {
+      syncSystemMounts();
+      void pollSystemMetrics();
     });
   }
   document.addEventListener('workspace-loaded', () => {
+    syncSystemMounts();
     if ((root && !root.hidden) || (backlogRoot && !backlogRoot.hidden)) {
       void loadProjects(true);
     }
   });
+  syncSystemMounts();
+  ensureSystemPolling();
   if ((root && !root.hidden) || (backlogRoot && !backlogRoot.hidden)) {
     void loadProjects(true);
   }
@@ -980,6 +1331,7 @@
     enqueueFromCapture,
     openProjectCanvas,
     openProjectByVideo,
-    reload: () => loadProjects(true)
+    reload: () => loadProjects(true),
+    refreshSystem: () => pollSystemMetrics()
   };
 })();

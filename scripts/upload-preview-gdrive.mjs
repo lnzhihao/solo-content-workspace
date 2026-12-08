@@ -45,14 +45,30 @@ async function runGdrive(args, retries = 7) {
   throw lastErr;
 }
 
+async function shareAnyoneReader(fileId) {
+  if (!fileId) return;
+  try {
+    await runGdrive(['mutate', 'share', fileId, '--type', 'anyone', '--role', 'reader', '--notify=false'], 4);
+  } catch (err) {
+    console.warn(`  [gdrive share warn] ${fileId}: ${err.message || err}`);
+  }
+}
+
 async function resolveFolderId(folderId, folderName) {
-  if (folderId) return folderId;
+  if (folderId) {
+    await shareAnyoneReader(folderId);
+    return folderId;
+  }
   const { stdout } = await runGdrive(['readonly', 'search', '--name-exact', folderName, '--json']);
   const found = JSON.parse(stdout || '[]').find(x => x.mimeType === 'application/vnd.google-apps.folder');
-  if (found?.id) return found.id;
+  if (found?.id) {
+    await shareAnyoneReader(found.id);
+    return found.id;
+  }
   const created = await runGdrive(['mutate', 'mkdir', folderName]);
   const m = created.stdout.match(/ID:\s*([A-Za-z0-9_-]+)/);
   if (!m) throw new Error('Failed to parse created folder ID: ' + created.stdout);
+  await shareAnyoneReader(m[1]);
   return m[1];
 }
 
@@ -78,6 +94,7 @@ async function uploadToDrive(filePath, folderId, existingMap) {
   const m = stdout.match(/ID:\s*([A-Za-z0-9_-]+)/);
   if (!m) throw new Error(`Failed to parse Drive ID from upload output: ${stdout}`);
   const id = m[1];
+  await shareAnyoneReader(id);
   existingMap.set(name, { id, name, size: String(st.size) });
   console.log(`  [gdrive uploaded] ${name} (${(st.size / 1048576).toFixed(2)} MB) -> ${id}`);
   await new Promise(r => setTimeout(r, 1200));

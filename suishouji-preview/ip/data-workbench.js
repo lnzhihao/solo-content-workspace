@@ -168,9 +168,13 @@
         sendBtn.textContent = '送入待加工库';
         sendBtn.onclick = () => {
           if (globalThis.ProcessingCenter?.enqueueFromCapture) {
+            const frameId = work.sourceWorkId && globalThis.MaterialFrameIds?.has(work.sourceWorkId) ? work.sourceWorkId : '';
+            const sourceCoverUrl = work.coverPath || work.sourceCoverUrl || (frameId ? '/ip/frames/' + encodeURIComponent(frameId) + '.webp' : '');
             void globalThis.ProcessingCenter.enqueueFromCapture({
               title: work.title || '对标作品复刻',
               sourceUrl: work.sourceUrl || '',
+              sourceCoverUrl,
+              sourceLikes: Number.isSafeInteger(work.likes) && work.likes >= 0 ? work.likes : null,
               sourcePlatform: work.platform || '',
               sourceAuthor: work.account || '',
               stepNote: '来自爆款素材榜'

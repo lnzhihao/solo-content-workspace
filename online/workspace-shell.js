@@ -40,7 +40,7 @@
       ['profile', '我的画像'],
       ['handoffs', '对话记录']
     ])}
-    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.08.10</small></div>`;
+    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.08.11</small></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
@@ -49,7 +49,7 @@
     <span aria-current="page">日期安排</span></div>`;
   const frame = document.createElement('iframe');
   frame.id = 'content-workspace-frame';
-  frame.allow = 'clipboard-write ' + origin + '; web-share ' + origin;
+  frame.allow = 'clipboard-write ' + origin + '; web-share ' + origin + '; local-network-access ' + origin + '; loopback-network ' + origin;
   frame.title = '个人助理工作台';
   frame.hidden = true;
 
@@ -401,7 +401,7 @@
         <span class="pa-portal-cta">进入林志豪作品集 →</span>
       </button>
     </div>
-    <div class="pa-portal-foot">v2026.12.08.10 · 直达作品集链接：suishouji.wang/portfolio</div>
+    <div class="pa-portal-foot">v2026.12.08.11 · 直达作品集链接：suishouji.wang/portfolio</div>
   </div>`;
   const initialHash = location.hash;
   portal.hidden = initialHash !== '#portal';

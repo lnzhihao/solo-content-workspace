@@ -108,9 +108,14 @@ globalThis.MatrixBoard = (() => {
       if (button.dataset.sendProcessing) {
         const row = results.find(r => r.batchId + ':' + r.id === button.dataset.sendProcessing);
         if (row && globalThis.ProcessingCenter?.enqueueFromCapture) {
+          const sourceCoverUrl = MaterialFrameIds.has(row.id)
+            ? '/ip/frames/' + encodeURIComponent(row.id) + '.webp'
+            : '';
           void globalThis.ProcessingCenter.enqueueFromCapture({
             title: row.title || row.text || '爆款复刻视频',
             sourceUrl: row.url,
+            sourceCoverUrl,
+            sourceLikes: Number.isSafeInteger(row.likes) && row.likes >= 0 ? row.likes : null,
             sourcePlatform: row.platform,
             sourceAuthor: row.author || '',
             stepNote: '来自爆款素材榜'

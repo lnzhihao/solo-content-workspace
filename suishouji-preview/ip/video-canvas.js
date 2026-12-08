@@ -107,6 +107,8 @@
       currentStep,
       stepNote: opts.stepNote || '',
       sourceUrl: opts.sourceUrl || '',
+      sourceCoverUrl: opts.sourceCoverUrl || '',
+      sourceLikes: Number.isSafeInteger(opts.sourceLikes) && opts.sourceLikes >= 0 ? opts.sourceLikes : null,
       sourcePlatform: opts.sourcePlatform || '',
       sourceAuthor: opts.sourceAuthor || '',
       aspect,
