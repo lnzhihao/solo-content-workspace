@@ -62,6 +62,7 @@
   };
 
   function clampConcurrency(value, fallback = 3) {
+    if (value === null || value === undefined || String(value).trim() === '') return fallback;
     const num = Number(value);
     if (!Number.isFinite(num)) return fallback;
     return Math.max(1, Math.min(8, Math.round(num)));

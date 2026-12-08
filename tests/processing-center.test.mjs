@@ -44,6 +44,9 @@ test('ProcessingUtils summarizes concurrency, step distribution, queue ordering,
   const U = sandbox.globalThis.ProcessingUtils;
   assert.ok(U, 'ProcessingUtils exported');
   assert.equal(U.STEPS.length, 6);
+  assert.equal(U.clampConcurrency(null, 3), 3);
+  assert.equal(U.clampConcurrency(undefined, 3), 3);
+  assert.equal(U.clampConcurrency('', 3), 3);
 
   const items = [
     { id: 'p-done', title: '已交付视频', workDate: '2026-12-08', stage: 'done', status: '已出片', queueStatus: 'completed', currentStep: 'done', queueOrder: 10 },
