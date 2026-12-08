@@ -22,17 +22,23 @@
     </div>`;
   const origin = document.currentScript.dataset?.workspaceOrigin || new URL(document.currentScript.src).origin;
   navigation.innerHTML = `<div class="pa-nav-links">
-    <div class="pa-nav-section pa-nav-flat" role="group" aria-label="数据看板">
-      <div class="pa-nav-items">
-        ${[
-          ['data', '抓取看板'],
-          ['video-preview', '内容预览'],
-          ['materials', '素材数据'],
-          ['products', '我的产品']
-        ].map(destination).join('')}
-      </div>
-    </div>
-    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.08.6</small></div>`;
+    ${group('dashboard', '数据看板', [
+      ['data', '抓取看板'],
+      ['video-preview', '内容预览'],
+      ['materials', '素材数据'],
+      ['products', '我的产品']
+    ])}
+    ${group('skills', '技能中心', [
+      ['skills', '技能与工作流'],
+      ['projects', '代码仓库'],
+      ['apis', 'API 接口']
+    ])}
+    ${group('system', '系统记录', [
+      ['updates', '系统日志'],
+      ['profile', '我的画像'],
+      ['handoffs', '对话记录']
+    ])}
+    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.08.7</small></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
@@ -393,7 +399,7 @@
         <span class="pa-portal-cta">进入林志豪作品集 →</span>
       </button>
     </div>
-    <div class="pa-portal-foot">v2026.12.08.5 · 直达作品集链接：suishouji.wang/portfolio</div>
+    <div class="pa-portal-foot">v2026.12.08.7 · 直达作品集链接：suishouji.wang/portfolio</div>
   </div>`;
   const initialHash = location.hash;
   portal.hidden = initialHash !== '#portal';

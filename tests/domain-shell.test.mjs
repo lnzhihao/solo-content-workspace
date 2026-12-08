@@ -127,15 +127,22 @@ test('bare root shows 2-option entry portal and #portfolio enters standalone ful
   assert.equal(document.body.classList.contains('pa-portfolio-standalone'), true);
 });
 
-test('sidebar navigation is streamlined to the 4 requested dashboard items', async () => {
+test('sidebar navigation retains dashboard 4 items plus skills and system-records groups', async () => {
+  const expectedLabels = [
+    '抓取看板', '内容预览', '素材数据', '我的产品',
+    '技能中心', '技能与工作流', '代码仓库', 'API 接口',
+    '系统记录', '系统日志', '我的画像', '对话记录'
+  ];
+  const excludedLabels = ['选题排期', '分步合成', '内容生成', '平台分发'];
+
   const shellSource = await readFile(new URL('../online/workspace-shell.js', import.meta.url), 'utf8');
   const navMatch = shellSource.match(/navigation\.innerHTML = `([\s\S]*?)`;/);
   assert.ok(navMatch, 'workspace-shell navigation template found');
   const navHtml = navMatch[1];
-  for (const label of ['抓取看板', '内容预览', '素材数据', '我的产品']) {
+  for (const label of expectedLabels) {
     assert.ok(navHtml.includes(label), `workspace-shell includes ${label}`);
   }
-  for (const removed of ['选题排期', '分步合成', '内容生成', '平台分发', '技能中心', '系统记录']) {
+  for (const removed of excludedLabels) {
     assert.equal(navHtml.includes(removed), false, `workspace-shell excludes ${removed}`);
   }
 
@@ -143,10 +150,10 @@ test('sidebar navigation is streamlined to the 4 requested dashboard items', asy
   const siteNavMatch = indexHtml.match(/<nav id="site-nav"[\s\S]*?<\/nav>/);
   assert.ok(siteNavMatch, 'online index site-nav found');
   const siteNav = siteNavMatch[0];
-  for (const label of ['抓取看板', '内容预览', '素材数据', '我的产品']) {
+  for (const label of expectedLabels) {
     assert.ok(siteNav.includes(label), `online/index.html includes ${label}`);
   }
-  for (const removed of ['选题排期', '分步合成', '内容生成', '平台分发', '技能中心', '系统记录']) {
+  for (const removed of excludedLabels) {
     assert.equal(siteNav.includes(removed), false, `online/index.html excludes ${removed}`);
   }
 });

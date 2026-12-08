@@ -6,12 +6,29 @@
 <link rel="stylesheet" href="projects.css">
 <link rel="stylesheet" href="handoffs.css"><link rel="stylesheet" href="board-layout.css"><link rel="stylesheet" href="sidebar.css"><link rel="stylesheet" href="api-quota.css"><link rel="stylesheet" href="ai-memberships.css"><link rel="stylesheet" href="portfolio.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="video-preview.css"><link rel="stylesheet" href="video-canvas.css"></head>
 <body><div class="shell"><aside><div class="brand"><span class="brand-icon">●</span><span>个人助理</span></div><nav>
-<div class="pa-nav-section pa-nav-flat" role="group" aria-label="数据看板">
+<div class="pa-nav-section" role="group" aria-labelledby="ip-nav-dashboard">
+  <h2 class="pa-nav-title" id="ip-nav-dashboard">数据看板</h2>
   <div class="pa-nav-items">
     <button class="nav active" data-view="data">抓取看板</button>
     <button class="nav" data-view="video-preview">内容预览</button>
     <button class="nav" data-view="materials">素材数据</button>
     <button class="nav" data-view="products">我的产品</button>
+  </div>
+</div>
+<div class="pa-nav-section" role="group" aria-labelledby="ip-nav-skills">
+  <h2 class="pa-nav-title" id="ip-nav-skills">技能中心</h2>
+  <div class="pa-nav-items">
+    <button class="nav" data-view="skills">技能与工作流</button>
+    <button class="nav" data-view="projects">代码仓库</button>
+    <button class="nav" data-view="apis">API 接口</button>
+  </div>
+</div>
+<div class="pa-nav-section" role="group" aria-labelledby="ip-nav-system">
+  <h2 class="pa-nav-title" id="ip-nav-system">系统记录</h2>
+  <div class="pa-nav-items">
+    <button class="nav" data-view="updates">系统日志</button>
+    <button class="nav" data-view="profile">我的画像</button>
+    <button class="nav" data-view="handoffs">对话记录</button>
   </div>
 </div>
 <div hidden aria-hidden="true">
@@ -21,12 +38,6 @@
   <button class="nav" data-view="studio" hidden>分步合成</button>
   <button class="nav" data-view="generate" hidden>内容生成</button>
   <button class="nav" data-view="distribution" hidden>平台分发</button>
-  <button class="nav" data-view="skills" hidden>技能与工作流</button>
-  <button class="nav" data-view="projects" hidden>代码仓库</button>
-  <button class="nav" data-view="apis" hidden>API 接口</button>
-  <button class="nav" data-view="updates" hidden>系统日志</button>
-  <button class="nav" data-view="profile" hidden>我的画像</button>
-  <button class="nav" data-view="handoffs" hidden>对话记录</button>
   <button class="nav" data-view="notes" hidden>随手记录</button>
   <button class="nav" data-view="preview" hidden>批量预览</button>
   <button class="nav" data-view="portfolio" hidden>作品集</button>
