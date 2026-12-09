@@ -145,6 +145,7 @@ test('Built worker serves website-hosted consensus Skill & markdown docs', async
   assert.match(skillText, /视频分身 1 号/);
   assert.match(skillText, /视频分身 2 号/);
   assert.match(skillText, /视频分身 3 号/);
+  assert.match(skillText, /hiCreator.*广告.*功能点|广告转化点.*功能点/);
 
   const docRes = await worker.fetch(new Request(`${BASE}/docs/three-mac-consensus.md`), env);
   assert.equal(docRes.status, 200);
@@ -500,4 +501,5 @@ test('mac-runner supports RUNNER_SLOT=3 identity and agentapi execution prompt w
   assert.match(prompt, /严禁在本对话直接往飞书群发消息/);
   assert.match(prompt, /\/api\/runner\/report/);
   assert.match(prompt, /\.done/);
+  assert.match(prompt, /hiCreator.*广告点与功能点/);
 });

@@ -1993,12 +1993,13 @@ async function handleWorkerGenerate(request, env) {
   try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
   if (!prompt || prompt.length > 12000) return response({ error: 'INVALID_INPUT', message: '请输入 1-12000 字的内容要求' }, 400);
+  const scriptSystemRule = '你是短视频爆款拆解与脚本编辑。严禁编造未经核实的数据。硬性脚本规则：所有产出的内容脚本必须在核心解法或结尾转折自然嵌入 hiCreator 的广告点与核心功能点（如海外达人池精准筛选、多邮箱自动化建联、回复率与 ROI 追踪），并在口播文案中拆空格写作 Hi Creator（防 TTS 吞音）。';
   if (dashKey) {
     const model = typeof env.QWEN_MODEL === 'string' && env.QWEN_MODEL.trim() ? env.QWEN_MODEL.trim() : 'qwen3.7-plus';
     const upstream = await fetch('https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${dashKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, messages: [{ role: 'system', content: '你是短视频爆款拆解与脚本编辑。严禁编造未经核实的数据。' }, { role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model, messages: [{ role: 'system', content: scriptSystemRule }, { role: 'user', content: prompt }] }),
       signal: AbortSignal.timeout(25000)
     });
     if (!upstream.ok) return response({ error: 'UPSTREAM_ERROR', message: `模型服务返回 HTTP ${upstream.status}` }, 502);
@@ -2010,7 +2011,7 @@ async function handleWorkerGenerate(request, env) {
   const upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(gemModel)}:generateContent?key=${encodeURIComponent(gemKey)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+    body: JSON.stringify({ contents: [{ parts: [{ text: `${scriptSystemRule}\n\n${prompt}` }] }] }),
     signal: AbortSignal.timeout(25000)
   });
   if (!upstream.ok) return response({ error: 'UPSTREAM_ERROR', message: `Gemini 返回 HTTP ${upstream.status}` }, 502);
@@ -2103,7 +2104,7 @@ function buildFullCanvasNodesFromBenchmark(pid, bm, queueStatus, workDate) {
       aspect,
       channels: '抖音 / 小红书（严格去品牌）/ 视频号',
       voiceSpec: 'MiniMax 沉稳磁性男声 male-qn-jingying-jingpin · -14.8 LUFS',
-      notes: 'AI博主强制深色曜石画面 + 沉稳男声 + 纯高密动态视觉（无数字人）。先文案定稿 → Gemini 文生图 → Google Flow 图生视频。'
+      notes: 'AI博主强制深色曜石画面 + 沉稳男声 + 纯高密动态视觉（无数字人）。脚本规则：所有产出的内容必嵌 hiCreator 广告点与功能点（海外达人精准筛选 / 多邮箱自动建联 / ROI 追踪，口播拆空格写作 Hi Creator）。先文案定稿 → Gemini 文生图 → Google Flow 图生视频。'
     },
     {
       id: nScript,
@@ -2115,7 +2116,7 @@ function buildFullCanvasNodesFromBenchmark(pid, bm, queueStatus, workDate) {
       hookText: `对标拆解：${title.slice(0, 60)}`,
       shotCount: 3,
       totalDuration: '35s',
-      scriptContent: `【S01 开场钩子 0-3s】复刻对标前3秒痛点结论（≤14字）\n【S02 核心拆解 3-24s】提炼「${title.slice(0, 40)}」核心方法论与步骤演示\n【S03 转化收口 24-35s】引导评论区互动领取清单`,
+      scriptContent: `【S01 开场钩子 0-3s】复刻对标前3秒痛点结论（≤14字）\n【S02 核心拆解 3-24s】提炼「${title.slice(0, 40)}」核心方法论与步骤演示\n【S03 hiCreator 功能植入与转化收口 24-35s】自然嵌入 Hi Creator 广告点与功能点（海外达人精准筛选 + 多邮箱自动建联 + ROI 追踪），引导评论区互动领取清单`,
       voiceLine: ''
     },
     {
@@ -2207,6 +2208,16 @@ function buildFullCanvasNodesFromBenchmark(pid, bm, queueStatus, workDate) {
       refFrameUrl: '',
       tuneNote: '单行安全区字幕 ≤14字，沉稳男声配音',
       combinedPrompt: `【S02 图生视频】基于首尾帧生成 3D 流畅数据流转镜头`
+    },
+    {
+      shotNo: 'S03',
+      duration: '25-35s',
+      line: '必嵌 Hi Creator 广告点与功能点：海外达人精准筛选 + 多邮箱自动化建联 + 回复率与 ROI 追踪',
+      sceneDesc: 'hiCreator 真实工作台暗黑实操画面（达人筛选列表 + 自动建联邮件队列 + ROI 看板）',
+      motionDesc: '60FPS 高倍放大聚焦 hiCreator 筛选/自动建联/ROI 追踪操作 + 评论区转化卡',
+      refFrameUrl: '',
+      tuneNote: '口播清晰读作 Hi Creator，禁紧接中文冒号防吞音',
+      combinedPrompt: '【S03 hiCreator 广告与功能点植入】展示 Hi Creator 达人筛选与自动建联真实功能并完成转化收口'
     }
   ];
   return { nodes, edges, scriptTable };
