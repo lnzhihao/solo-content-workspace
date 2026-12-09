@@ -3367,6 +3367,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261209-19',
+    ts: '2026-12-09T20:42:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.19 · 内容预览横图防裁切适配与 9:16 封面上传强制校验门禁',
+    detail: '1) video-preview 前端对横图自动附加 .is-landscape 类以防 9:16 容器强裁切，无显式封面条目显示「待补封面」角标；2) upload-preview-gdrive.mjs 新增 9:16 竖版封面尺寸校验门禁（缺失或横图直接拦截，除非显式传 allowLandscapeCover）并同步完善单测。'
+  },
+  {
     id: 'log-20261209-18',
     ts: '2026-12-09T19:40:00+08:00',
     category: '版本发布',
@@ -3472,7 +3479,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.09.18',
+    version: 'v2026.12.09.19',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -3487,7 +3494,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.09.18',
+      version: 'v2026.12.09.19',
       endToEndFlow: [
         {
           step: '01 · 我发起需求',
