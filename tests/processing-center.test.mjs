@@ -477,3 +477,50 @@ test('worker supports excludeDrama filter, 5-stage benchmark enqueue, system cat
   assert.equal(profGet.profile.goal, '日更 AI 博主精品视频');
   assert.equal(profGet.profile.markdownDocs[0].filename, 'prefs.md');
 });
+
+test('benchmarks & creators support category/likes/scraped-time filtering and frontend null-DOM safety', async () => {
+  const db = createSqliteD1();
+  const env = { DB: db };
+  const ORIGIN = 'https://work.suishouji.wang';
+  const WORKSPACE_ID = 'a0000000-0000-4000-8000-000000000001';
+  const writeHeaders = {
+    'content-type': 'application/json',
+    'x-workspace-id': WORKSPACE_ID,
+    'origin': ORIGIN
+  };
+
+  const today = new Date().toISOString().slice(0, 10);
+  await worker.fetch(new Request(`${ORIGIN}/api/benchmarks/batch`, {
+    method: 'POST',
+    headers: writeHeaders,
+    body: JSON.stringify({
+      items: [
+        { id: 'bm-a1', platform: '抖音', author: '甲博主', title: 'Agent 工作流实战', likes: 80000, collects: 12000, category: 'Agent工作流', publishDate: '2026-12-01' },
+        { id: 'bm-a2', platform: '抖音', author: '甲博主', title: 'Claude 自动化看板', likes: 25000, collects: 4000, category: 'AI效率工具', publishDate: today },
+        { id: 'bm-b1', platform: '小红书', author: '乙博主', title: '一人公司出海变现', likes: 5000, collects: 900, category: '一人公司', publishDate: '2025-01-01' }
+      ]
+    })
+  }), env);
+
+  const scrapedBm = await (await worker.fetch(new Request(`${ORIGIN}/api/benchmarks?sort=scraped&days=30&author=${encodeURIComponent('甲博主')}`), env)).json();
+  assert.equal(scrapedBm.ok, true);
+  assert.equal(scrapedBm.total, 2);
+  assert.ok(Array.isArray(scrapedBm.categories) && scrapedBm.categories.some(c => c.name === 'Agent工作流'));
+
+  const creatorsRes = await (await worker.fetch(new Request(`${ORIGIN}/api/benchmarks/creators?sort=scraped&category=${encodeURIComponent('Agent工作流')}&minLikes=50000`), env)).json();
+  assert.equal(creatorsRes.ok, true);
+  assert.equal(creatorsRes.total, 1);
+  assert.equal(creatorsRes.items[0].author, '甲博主');
+  assert.equal(creatorsRes.items[0].topVideos.length, 2);
+  assert.ok(creatorsRes.items[0].latestScrapedAt.length >= 10);
+  assert.ok(creatorsRes.items[0].categories.includes('Agent工作流'));
+
+  const dwSrc = await readFile(new URL('../suishouji-preview/ip/data-workbench.js', import.meta.url), 'utf8');
+  assert.ok(dwSrc.includes("['accounts','对标账号库']"));
+  assert.equal(dwSrc.includes('data-legacy-cat-details'), false);
+
+  const vnSrc = await readFile(new URL('../suishouji-preview/ip/view-navigation.js', import.meta.url), 'utf8');
+  assert.ok(vnSrc.includes('if (libEl) observer.observe'));
+  const cdSrc = await readFile(new URL('../suishouji-preview/ip/content-desk.js', import.meta.url), 'utf8');
+  assert.ok(cdSrc.includes('if (log)'));
+});

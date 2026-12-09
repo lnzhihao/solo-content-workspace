@@ -3,7 +3,10 @@
     projects:'data-projects-tab', handoffs:'data-handoffs-tab', skills:'data-skill-pane', notes:'data-note-kind',
     portfolio:'data-portfolio-tab'};
   const nav = [...document.querySelectorAll('aside .nav[data-view]')];
-  const pageTabs = view => tabs[view] ? [...document.getElementById(view).querySelectorAll('button[' + tabs[view] + ']')] : [];
+  const pageTabs = view => {
+    const root = document.getElementById(view);
+    return root ? [...root.querySelectorAll('button[' + tabs[view] + ']')] : [];
+  };
   const selected = button => button.matches('[aria-current="page"],[aria-pressed="true"],[aria-selected="true"]');
   const origin = new URLSearchParams(location.search).get('host') === 'assistant' && !['127.0.0.1','localhost'].includes(location.hostname)
     ? 'https://suishouji.wang' : location.origin;
@@ -32,11 +35,11 @@
     const buttons = pageTabs(view), active = buttons.find(selected);
     let tab = active && active !== buttons[0] ? active.getAttribute(tabs[view]) : '';
     const catalog = catalogs[view];
-    if (!tab && catalog && document.getElementById(catalog+'-library').classList.contains('reading-skill')) {
+    if (!tab && catalog && document.getElementById(catalog+'-library')?.classList.contains('reading-skill')) {
       const item = document.querySelector('#'+catalog+'-results [aria-pressed="true"]');
       if (item) tab = item.dataset.agent ? 'workflow-'+item.dataset.agent : 'item-'+item.dataset.skill;
     }
-    if (!tab && catalog) tab = {agent:'workflows',skill:'skills-only'}[document.getElementById('catalog-kind').value] || '';
+    if (!tab && catalog) tab = {agent:'workflows',skill:'skills-only'}[document.getElementById('catalog-kind')?.value] || '';
     const toList = returningToList;
     returningToList = false;
     const key = JSON.stringify([view,tab]);
@@ -73,18 +76,20 @@
     const catalog = catalogs[view];
     if (catalog) {
       const library = document.getElementById(catalog+'-library');
-      const workflow = tab?.startsWith('workflow-');
-      const code = workflow ? tab.slice(9) : tab?.startsWith('item-') ? tab.slice(5) : '';
-      const known = (workflow ? AssistantAgents : AssistantSkills).some(entry => entry.code === code);
-      if (known) {
-        const selector = '[data-'+(workflow ? 'agent' : 'skill')+'="'+CSS.escape(code)+'"]';
-        if (!library.querySelector(selector)) document.getElementById('skill-reset').click();
-        library.querySelector(selector)?.click();
-      } else {
-        library.classList.remove('reading-skill');
-        const filter = document.getElementById('catalog-kind');
-        const kind = tab === 'workflows' ? 'agent' : tab === 'skills-only' ? 'skill' : '';
-        if (kind !== filter.value) { filter.value = kind; filter.onchange(); }
+      if (library) {
+        const workflow = tab?.startsWith('workflow-');
+        const code = workflow ? tab.slice(9) : tab?.startsWith('item-') ? tab.slice(5) : '';
+        const known = (workflow ? AssistantAgents : AssistantSkills).some(entry => entry.code === code);
+        if (known) {
+          const selector = '[data-'+(workflow ? 'agent' : 'skill')+'="'+CSS.escape(code)+'"]';
+          if (!library.querySelector(selector)) document.getElementById('skill-reset')?.click();
+          library.querySelector(selector)?.click();
+        } else {
+          library.classList.remove('reading-skill');
+          const filter = document.getElementById('catalog-kind');
+          const kind = tab === 'workflows' ? 'agent' : tab === 'skills-only' ? 'skill' : '';
+          if (filter && kind !== filter.value) { filter.value = kind; filter.onchange?.(); }
+        }
       }
     }
     report(true);
@@ -109,8 +114,10 @@
   }
   const observer = new MutationObserver(() => report());
   for (const catalog of Object.values(catalogs)) {
-    observer.observe(document.getElementById(catalog+'-library'),{attributes:true,attributeFilter:['class']});
-    observer.observe(document.getElementById(catalog+'-results'),{subtree:true,childList:true,attributes:true,attributeFilter:['aria-pressed']});
+    const libEl = document.getElementById(catalog+'-library');
+    const resEl = document.getElementById(catalog+'-results');
+    if (libEl) observer.observe(libEl,{attributes:true,attributeFilter:['class']});
+    if (resEl) observer.observe(resEl,{subtree:true,childList:true,attributes:true,attributeFilter:['aria-pressed']});
   }
   for (const button of nav) observer.observe(button,{attributes:true,attributeFilter:['class']});
   for (const view of Object.keys(tabs)) for (const button of pageTabs(view))

@@ -11,7 +11,7 @@
   const navigation = document.createElement('nav');
   navigation.className = 'data-tabs';
   navigation.setAttribute('aria-label', '爆款素材二级导航');
-  navigation.innerHTML = [['materials','系统抓取爆款'],['user-sent','我发给你的爆款']].map(([key,label]) => `<button type="button" class="data-tab" data-data-tab="${key}" aria-controls="data-${key}">${label}</button>`).join('');
+  navigation.innerHTML = [['materials','系统抓取爆款'],['accounts','对标账号库'],['user-sent','我发给你的爆款']].map(([key,label]) => `<button type="button" class="data-tab" data-data-tab="${key}" aria-controls="data-${key}">${label}</button>`).join('');
   const materialsPage = document.createElement('div');
   materialsPage.id = 'data-materials';
   const userSentPage = document.createElement('div');
@@ -19,7 +19,7 @@
   const accountsPage = document.createElement('div');
   accountsPage.id = 'data-accounts';
   accountsPage.hidden = true;
-  accountsPage.innerHTML = `<div class="panel"><div class="panel-head"><div><h2>对标账号</h2><p>自动聚合云端 AI 爆款池里的真实头部博主，并支持收藏为手动对标账号或一键送入待加工队列。</p></div><button class="primary" id="data-account-add">添加对标账号</button></div><div class="data-filters"><label>搜索账号<input id="data-account-search" type="search" placeholder="名称、平台或研究方向"></label><label>平台<select id="data-account-platform-filter"><option value="">全部平台</option><option>抖音</option><option>小红书</option><option>视频号</option><option>其他</option></select></label></div><div id="data-cloud-creators-summary" role="status" style="margin:6px 0 8px;font-weight:600;color:#14532d;">正在加载云端 AI 对标账号榜…</div><div id="data-cloud-creators-list" class="list" style="margin-bottom:18px;"></div><div id="data-account-summary" role="status"></div><div id="data-account-list" class="list"></div></div>`;
+  accountsPage.innerHTML = `<div class="panel"><div class="panel-head"><div><h2>对标账号库</h2><p>聚合云端真实 AI 博主，按标签分类、抓取时间与点赞筛选排序，直接查看高赞代表视频或查看该账号全部收录视频。</p></div><button class="primary" id="data-account-add">添加对标账号</button></div><div class="data-filters"><label>搜索账号或视频<input id="data-account-search" type="search" placeholder="博主名、分类标签或视频标题"></label><label>平台<select id="data-account-platform-filter"><option value="">全部平台</option><option>抖音</option><option>小红书</option><option>视频号</option><option>其他</option></select></label><label>标签分类<select id="data-account-category-filter"><option value="">全部分类</option></select></label><label>累计点赞<select id="data-account-min-likes"><option value="0">全部点赞</option><option value="10000">1万+ 赞</option><option value="100000">10万+ 赞</option><option value="500000">50万+ 赞</option></select></label><label>排序<select id="data-account-sort"><option value="likes">按点赞最高</option><option value="scraped">按抓取时间最新</option><option value="posts">按收录视频最多</option></select></label></div><div id="data-cloud-creators-summary" role="status" style="margin:6px 0 8px;font-weight:600;color:#14532d;">正在加载云端 AI 对标账号榜…</div><div id="data-cloud-creators-list" class="list" style="margin-bottom:18px;"></div><div id="data-account-summary" role="status"></div><div id="data-account-list" class="list"></div></div>`;
   const postsPage = document.createElement('div'); postsPage.id = 'data-posts'; postsPage.hidden = true;
   const sourcesPage = document.createElement('div'); sourcesPage.id = 'data-sources'; sourcesPage.hidden = true;
   sourcesPage.innerHTML = `<div class="panel"><div class="panel-head"><div><h2>采集服务</h2><p>手动作品资料可直接使用；自动采集需完成服务配置与费用授权。</p></div><button class="secondary" id="data-status-refresh">检查接入状态</button></div><p id="data-service-status" role="status">尚未检查接入状态，不会自动调用采集接口。</p></div>`;
@@ -192,8 +192,7 @@
   function mountMaterialsView() {
     if (!materialsMounted) {
       materialsMounted = true;
-      materialsPage.innerHTML = `<div id="data-benchmark-pool-mount"></div><details class="panel matrix-method" id="data-legacy-cat-details" style="margin-top:16px;"><summary>早期萌宠测试样本存档（86 条，点击展开）</summary><div id="data-legacy-cat-mount" style="margin-top:10px;"></div></details>`;
-      MatrixBoard.mountMaterials(materialsPage.querySelector('#data-legacy-cat-mount'));
+      materialsPage.innerHTML = `<div id="data-benchmark-pool-mount"></div>`;
     }
     const poolHost = materialsPage.querySelector('#data-benchmark-pool-mount');
     if (poolHost && globalThis.ProcessingCenter?.mountBenchmarkPool) {
@@ -248,13 +247,33 @@
     } else state.resources.push({id:id(),...record});
     save(); renderAccounts(); renderReferences(); accountDialog.close(); toast('对标账号已保存');
   };
-  let cloudCreatorsCache = { loaded: false, total: 0, items: [] };
+  let cloudCreatorsCache = { loaded: false, total: 0, categories: [], items: [] };
   async function loadCloudCreators() {
     try {
-      const res = await fetch('/api/benchmarks/creators?limit=120', { cache: 'no-store' });
+      const qs = new URLSearchParams({ limit: '120', sort: $('#data-account-sort')?.value || 'likes' });
+      const query = $('#data-account-search')?.value.trim() || '';
+      const platform = $('#data-account-platform-filter')?.value || '';
+      const category = $('#data-account-category-filter')?.value || '';
+      const minLikes = Number($('#data-account-min-likes')?.value || 0) || 0;
+      if (query) qs.set('q', query);
+      if (platform) qs.set('platform', platform);
+      if (category) qs.set('category', category);
+      if (minLikes > 0) qs.set('minLikes', String(minLikes));
+      const res = await fetch('/api/benchmarks/creators?' + qs.toString(), { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
-      cloudCreatorsCache = { loaded: true, total: Number(data.total || 0), items: Array.isArray(data.items) ? data.items : [] };
+      cloudCreatorsCache = {
+        loaded: true,
+        total: Number(data.total || 0),
+        categories: Array.isArray(data.categories) ? data.categories : cloudCreatorsCache.categories,
+        items: Array.isArray(data.items) ? data.items : []
+      };
+      const catSelect = $('#data-account-category-filter');
+      if (catSelect && cloudCreatorsCache.categories.length) {
+        const cur = catSelect.value;
+        catSelect.innerHTML = '<option value="">全部分类</option>' + cloudCreatorsCache.categories.map(c => `<option value="${esc(c.name)}">${esc(c.name)} (${esc(String(c.count))})</option>`).join('');
+        catSelect.value = cur;
+      }
       renderAccounts();
     } catch { /* ignore offline */ }
   }
@@ -264,25 +283,61 @@
     return String(v);
   }
   function renderAccounts() {
-    const query = $('#data-account-search').value.trim().toLocaleLowerCase(), platform = $('#data-account-platform-filter').value;
-    const cloudRows = cloudCreatorsCache.items.filter(c => (!platform || c.platform === platform) && [c.author, c.platform, c.category, c.sampleTitle].some(v => String(v || '').toLocaleLowerCase().includes(query)));
+    const query = $('#data-account-search').value.trim().toLocaleLowerCase();
+    const platform = $('#data-account-platform-filter').value;
+    const category = $('#data-account-category-filter')?.value || '';
+    const minLikes = Number($('#data-account-min-likes')?.value || 0) || 0;
+    const sortMode = $('#data-account-sort')?.value || 'likes';
+    const cloudRows = cloudCreatorsCache.items
+      .filter(c => (!platform || c.platform === platform)
+        && (!category || (Array.isArray(c.categories) && c.categories.includes(category)) || c.category === category)
+        && (!minLikes || Number(c.totalLikes || 0) >= minLikes)
+        && (!query || [c.author, c.platform, c.category, ...(c.categories || []), c.sampleTitle, ...(c.topVideos || []).map(v => v.title)].some(v => String(v || '').toLocaleLowerCase().includes(query))))
+      .slice()
+      .sort((a, b) => {
+        if (sortMode === 'scraped') return String(b.latestScrapedAt || b.latestDate || '').localeCompare(String(a.latestScrapedAt || a.latestDate || '')) || (Number(b.totalLikes || 0) - Number(a.totalLikes || 0));
+        if (sortMode === 'posts') return (Number(b.postCount || 0) - Number(a.postCount || 0)) || (Number(b.totalLikes || 0) - Number(a.totalLikes || 0));
+        return (Number(b.totalLikes || 0) - Number(a.totalLikes || 0)) || (Number(b.postCount || 0) - Number(a.postCount || 0));
+      });
     const cloudSummaryEl = $('#data-cloud-creators-summary');
     const cloudListEl = $('#data-cloud-creators-list');
     if (cloudSummaryEl && cloudListEl) {
+      const sortLabel = sortMode === 'scraped' ? '按抓取时间最新' : sortMode === 'posts' ? '按收录视频最多' : '按累计点赞最高';
       cloudSummaryEl.textContent = cloudCreatorsCache.loaded
-        ? `☁️ 云端 AI 对标账号榜：显示 ${cloudRows.length} / 共 ${cloudCreatorsCache.total} 位真实 AI 博主（按累计点赞排序）`
+        ? `☁️ 云端 AI 对标账号库：显示 ${cloudRows.length} / 共 ${cloudCreatorsCache.total} 位真实 AI 博主（${sortLabel}）`
         : '☁️ 正在同步云端 AI 对标账号榜…';
-      cloudListEl.innerHTML = cloudRows.slice(0, 60).map((c, idx) => `<article class="row"><div><div class="row-title">#${idx + 1} ${esc(c.author)}</div><small>${esc(c.platform || '抖音')} · 收录 ${esc(String(c.postCount || 0))} 条爆款 · 累计 ${esc(fmtLikesShort(c.totalLikes))} 赞（最高 ${esc(fmtLikesShort(c.maxLikes))} 赞）· ${esc(c.category || 'AI博主')}</small><p>代表作：${esc(c.sampleTitle || '暂无标题')}</p>${utils.safeURL(c.sampleUrl) ? `<a href="${esc(utils.safeURL(c.sampleUrl))}" target="_blank" rel="noopener noreferrer">查看最高赞代表作 ↗</a>` : ''}</div><div class="row-actions">${c.sampleId ? `<button class="primary" data-cloud-enqueue="${esc(c.sampleId)}">⚡ 代表作送待加工</button>` : ''}<button class="secondary" data-cloud-save="${esc(c.platform)}::${esc(c.author)}">⭐ 收藏为我的对标</button></div></article>`).join('') || (cloudCreatorsCache.loaded ? '<div class="empty">当前筛选条件下暂无云端 AI 博主</div>' : '');
+      cloudListEl.innerHTML = cloudRows.slice(0, 60).map((c, idx) => {
+        const cats = (Array.isArray(c.categories) && c.categories.length ? c.categories : [c.category || 'AI博主']).slice(0, 4);
+        const topVids = Array.isArray(c.topVideos) && c.topVideos.length
+          ? c.topVideos
+          : (c.sampleTitle ? [{ id: c.sampleId, title: c.sampleTitle, likes: c.maxLikes, publishDate: c.latestDate, updatedAt: c.latestScrapedAt, sourceUrl: c.sampleUrl }] : []);
+        const latestStr = String(c.latestScrapedAt || c.latestDate || '').slice(0, 16).replace('T', ' ');
+        return `<article class="row"><div><div class="row-title">#${idx + 1} ${esc(c.author)} ${cats.map(cat => `<span class="badge" style="margin-left:6px;font-size:11px;">${esc(cat)}</span>`).join('')}</div><small>${esc(c.platform || '抖音')} · 收录 <b>${esc(String(c.postCount || 0))}</b> 条视频 · 累计 ${esc(fmtLikesShort(c.totalLikes))} 赞（最高 ${esc(fmtLikesShort(c.maxLikes))} 赞）${latestStr ? ` · 最新抓取/发布 ${esc(latestStr)}` : ''}</small>${topVids.length ? `<ul style="margin:6px 0 4px;padding-left:18px;font-size:13px;line-height:1.6;">${topVids.map(v => `<li>${utils.safeURL(v.sourceUrl) ? `<a href="${esc(utils.safeURL(v.sourceUrl))}" target="_blank" rel="noopener noreferrer">${esc(v.title || '代表视频')}</a>` : esc(v.title || '代表视频')} <small>（♥ ${esc(fmtLikesShort(v.likes))} · ${esc(String(v.updatedAt || v.publishDate || '').slice(0, 10) || '近期')}）</small>${v.id ? ` <button type="button" class="secondary" style="min-height:24px;padding:1px 8px;font-size:11px;margin-left:4px;" data-cloud-enqueue="${esc(v.id)}">+ 送待加工</button>` : ''}</li>`).join('')}</ul>` : ''}</div><div class="row-actions"><button type="button" class="primary" data-cloud-view-videos="${esc(c.author)}">查看全部 ${esc(String(c.postCount || 0))} 条视频</button><button class="secondary" data-cloud-save="${esc(c.platform)}::${esc(c.author)}">⭐ 收藏为我的对标</button></div></article>`;
+      }).join('') || (cloudCreatorsCache.loaded ? '<div class="empty">当前筛选条件下暂无云端 AI 博主</div>' : '');
     }
     const rows = utils.referenceAccounts(state.resources).filter(x => (!platform || x.platform === platform) && [x.name,x.platform,x.focus].some(v => String(v || '').toLocaleLowerCase().includes(query)));
     $('#data-account-summary').textContent = `⭐ 已收藏手动对标账号：显示 ${rows.length} / ${utils.referenceAccounts(state.resources).length} 个`;
     $('#data-account-list').innerHTML = rows.map(x => `<article class="row"><div><div class="row-title">${esc(x.name)}</div><small>${esc(x.platform || '未填平台')} · ${utils.postCount(state.referencePosts,x)} 条作品 · 手动记录</small><p>${esc(x.focus || '尚未填写研究方向')}</p>${utils.safeURL(x.purpose) ? `<a href="${esc(utils.safeURL(x.purpose))}" target="_blank" rel="noopener noreferrer">查看主页</a>` : '<small>主页链接需重新填写</small>'}</div><div class="row-actions"><button class="secondary" data-data-posts="${esc(x.id)}">查看作品</button><button class="secondary" data-data-edit="${esc(x.id)}">编辑</button><button class="secondary" data-data-delete="${esc(x.id)}">删除</button></div></article>`).join('') || '<div class="empty">暂无手动收藏对标账号<small>可点击上方「⭐ 收藏为我的对标」或「添加对标账号」</small></div>';
   }
   void loadCloudCreators();
-  $('#data-account-search').oninput = renderAccounts;
-  $('#data-account-platform-filter').onchange = renderAccounts;
+  let creatorSearchTimer = null;
+  $('#data-account-search').oninput = () => {
+    renderAccounts();
+    clearTimeout(creatorSearchTimer);
+    creatorSearchTimer = setTimeout(() => void loadCloudCreators(), 240);
+  };
+  $('#data-account-platform-filter').onchange = () => { renderAccounts(); void loadCloudCreators(); };
+  $('#data-account-category-filter').onchange = () => { renderAccounts(); void loadCloudCreators(); };
+  $('#data-account-min-likes').onchange = () => { renderAccounts(); void loadCloudCreators(); };
+  $('#data-account-sort').onchange = () => { renderAccounts(); void loadCloudCreators(); };
   accountsPage.addEventListener('click', async event => {
     const button = event.target.closest('button');if (!button) return;
+    if (button.dataset.cloudViewVideos) {
+      const targetAuthor = button.dataset.cloudViewVideos;
+      selectTab('materials');
+      globalThis.ProcessingCenter?.filterBenchmarkByAuthor?.(targetAuthor);
+      return;
+    }
     if (button.dataset.cloudEnqueue) {
       button.disabled = true;
       try {

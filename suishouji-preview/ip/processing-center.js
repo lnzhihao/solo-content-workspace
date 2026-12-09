@@ -35,12 +35,16 @@
     totalPages: 1,
     q: '',
     platform: '',
+    category: '',
+    author: '',
     track: '',
     recommended: false,
     excludeDrama: true,
     dramaExcludedCount: 0,
     minLikes: 0,
+    days: 0,
     sort: 'likes',
+    categories: [],
     stats: { total: 0, executableTotal: 0, douyin: 0, xiaohongshu: 0, tenK: 0 },
     insights: { loaded: false, recommendedCount: 0, dramaExcludedCount: 0, tracks: [], hotTags: [] },
     items: [],
@@ -1181,9 +1185,12 @@
       });
       if (bmState.q.trim()) qs.set('q', bmState.q.trim());
       if (bmState.platform) qs.set('platform', bmState.platform);
+      if (bmState.category) qs.set('category', bmState.category);
+      if (bmState.author.trim()) qs.set('author', bmState.author.trim());
       if (bmState.track) qs.set('track', bmState.track);
       if (bmState.recommended) qs.set('recommended', '1');
       if (bmState.minLikes > 0) qs.set('minLikes', String(bmState.minLikes));
+      if (bmState.days > 0) qs.set('days', String(bmState.days));
       const res = await fetch('/api/benchmarks?' + qs.toString(), { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
@@ -1191,6 +1198,7 @@
       bmState.loading = false;
       bmState.total = Number(data.total || 0);
       bmState.totalPages = Number(data.totalPages || 1);
+      if (Array.isArray(data.categories)) bmState.categories = data.categories;
       bmState.stats = data.stats || bmState.stats;
       bmState.items = Array.isArray(data.items) ? data.items : [];
       bmState.error = '';
@@ -1280,6 +1288,15 @@
             <option value="抖音" ${bmState.platform === '抖音' ? 'selected' : ''}>抖音</option>
             <option value="小红书" ${bmState.platform === '小红书' ? 'selected' : ''}>小红书</option>
           </select>
+          <select id="pb-pool-category">
+            <option value="">全部分类标签</option>
+            ${(bmState.categories || []).map(c => `<option value="${esc(c.name)}" ${bmState.category === c.name ? 'selected' : ''}>${esc(c.name)} (${esc(String(c.count))})</option>`).join('')}
+          </select>
+          <select id="pb-pool-days">
+            <option value="0" ${bmState.days === 0 ? 'selected' : ''}>全部抓取时间</option>
+            <option value="7" ${bmState.days === 7 ? 'selected' : ''}>近 7 天</option>
+            <option value="30" ${bmState.days === 30 ? 'selected' : ''}>近 30 天</option>
+          </select>
           <select id="pb-pool-likes">
             <option value="0" ${bmState.minLikes === 0 ? 'selected' : ''}>全部点赞</option>
             <option value="1000" ${bmState.minLikes === 1000 ? 'selected' : ''}>1,000+ 赞</option>
@@ -1288,10 +1305,12 @@
           </select>
           <select id="pb-pool-sort">
             <option value="likes" ${bmState.sort === 'likes' ? 'selected' : ''}>按点赞最高</option>
+            <option value="scraped" ${bmState.sort === 'scraped' ? 'selected' : ''}>按抓取时间最新</option>
             <option value="saves" ${bmState.sort === 'saves' ? 'selected' : ''}>按收藏最高（干货）</option>
             <option value="recent" ${bmState.sort === 'recent' ? 'selected' : ''}>按最新发布</option>
           </select>
         </div>
+        ${bmState.author ? `<div style="display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:6px 12px;border-radius:8px;background:#eef7f0;border:1px solid #c6e0cd;font-size:13px;color:#14532d;"><span>当前仅看对标账号：<strong>@${esc(bmState.author)}</strong></span><button type="button" class="pc-btn" id="pb-clear-author">× 查看全部</button></div>` : ''}
         ${bmState.error ? `<div class="empty">${esc(bmState.error)}</div>` : ''}
         <div class="pb-pool-grid">
           ${bmState.items.length ? bmState.items.map(it => {
@@ -1388,8 +1407,11 @@
       };
     }
     host.querySelector('#pb-pool-platform')?.addEventListener('change', e => { bmState.platform = e.target.value; bmState.page = 1; void loadBenchmarkPool(true); });
+    host.querySelector('#pb-pool-category')?.addEventListener('change', e => { bmState.category = e.target.value; bmState.page = 1; void loadBenchmarkPool(true); });
+    host.querySelector('#pb-pool-days')?.addEventListener('change', e => { bmState.days = Number(e.target.value || 0); bmState.page = 1; void loadBenchmarkPool(true); });
     host.querySelector('#pb-pool-likes')?.addEventListener('change', e => { bmState.minLikes = Number(e.target.value || 0); bmState.page = 1; void loadBenchmarkPool(true); });
     host.querySelector('#pb-pool-sort')?.addEventListener('change', e => { bmState.sort = e.target.value; bmState.page = 1; void loadBenchmarkPool(true); });
+    host.querySelector('#pb-clear-author')?.addEventListener('click', () => { bmState.author = ''; bmState.page = 1; void loadBenchmarkPool(true); });
     host.querySelector('#pb-pool-prev')?.addEventListener('click', () => { if (bmState.page > 1) { bmState.page--; void loadBenchmarkPool(true); } });
     host.querySelector('#pb-pool-next')?.addEventListener('click', () => { if (bmState.page < bmState.totalPages) { bmState.page++; void loadBenchmarkPool(true); } });
     host.querySelectorAll('[data-bm-enqueue]').forEach(btn => {
@@ -2218,9 +2240,16 @@
     void loadProjects(true);
   }
 
+  function filterBenchmarkByAuthor(author) {
+    bmState.author = String(author || '').trim();
+    bmState.page = 1;
+    void loadBenchmarkPool(true);
+  }
+
   globalThis.ProcessingCenter = {
     enqueueFromCapture,
     mountBenchmarkPool,
+    filterBenchmarkByAuthor,
     openProjectCanvas,
     openProjectByVideo,
     reload: () => loadProjects(true),

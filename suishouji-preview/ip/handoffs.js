@@ -1,6 +1,7 @@
 /* Handoffs enhancement: preserve the existing knowledge model and editor. */
 (()=>{
- const root=$('#handoffs'), originalList=$('#handoff-list').closest('.panel');
+ const root=$('#handoffs'), originalList=$('#handoff-list')?.closest('.panel');
+ if (!root || !originalList) return;
  originalList.hidden=true;
  const board=document.createElement('div'); board.className='handoffs-board';
  board.innerHTML=`<nav class="handoffs-tabs" aria-label="交接工作页"><button type="button" data-handoffs-tab="overview" aria-current="page">交接概览</button><button type="button" data-handoffs-tab="next">下一步</button><button type="button" data-handoffs-tab="history">历史查找</button></nav><div class="panel-head"><button class="primary" id="handoffs-new">新增交接</button></div><div class="panel handoffs-filters"><label>所属项目<select id="handoffs-filter"></select></label><label>查找交接<input id="handoffs-query" type="search" placeholder="项目名、标题、版本或内容"></label></div><p id="handoffs-count" role="status"></p><div id="handoffs-results"></div>`;
@@ -42,7 +43,7 @@
  const oldTitle=document.title,eyebrow=document.querySelector('.eyebrow'),oldEyebrow=eyebrow?.innerHTML;
  const syncTheme=()=>{const active=!root.hidden;document.body.classList.toggle('handoffs-active',active);document.title=active?'Coders 交接记录 · 个人助理':oldTitle;if(eyebrow)eyebrow.innerHTML=active?'个人助理 <span>/</span> Coders 交接记录':oldEyebrow;};
  new MutationObserver(syncTheme).observe(root,{attributes:true,attributeFilter:['hidden']});syncTheme();draw();
- $('#handoff-form').addEventListener('submit',draw);
+ $('#handoff-form')?.addEventListener('submit',draw);
 })();
 // Later-loaded work pages must be selected after knowledge markup exists.
 if(new URLSearchParams(location.search).get('view')==='handoffs')document.querySelector('.nav[data-view="handoffs"]').click();

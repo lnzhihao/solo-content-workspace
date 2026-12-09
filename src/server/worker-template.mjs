@@ -1691,23 +1691,33 @@ async function handleBenchmarks(request, env, url) {
     const q = (url.searchParams.get('q') || '').trim().slice(0, 80);
     const platform = (url.searchParams.get('platform') || '').trim().slice(0, 30);
     const category = (url.searchParams.get('category') || '').trim().slice(0, 40);
+    const author = (url.searchParams.get('author') || '').trim().slice(0, 80);
     const track = (url.searchParams.get('track') || '').trim().slice(0, 24);
     const recommended = url.searchParams.get('recommended') === '1';
     const minLikes = Math.max(0, Number(url.searchParams.get('minLikes') || 0) || 0);
+    const days = Math.max(0, Math.min(3650, Number(url.searchParams.get('days') || 0) || 0));
     const sortParam = url.searchParams.get('sort') || 'likes';
-    const sort = sortParam === 'recent'
-      ? 'publish_date DESC, likes DESC'
-      : sortParam === 'saves'
-        ? 'collects DESC, likes DESC'
-        : recommended
-          ? '(collects * 2 + likes) DESC, publish_date DESC'
-          : 'likes DESC, publish_date DESC';
+    const sort = sortParam === 'scraped'
+      ? "COALESCE(NULLIF(updated_at,''), publish_date) DESC, likes DESC"
+      : sortParam === 'recent'
+        ? 'publish_date DESC, likes DESC'
+        : sortParam === 'saves'
+          ? 'collects DESC, likes DESC'
+          : recommended
+            ? '(collects * 2 + likes) DESC, publish_date DESC'
+            : 'likes DESC, publish_date DESC';
 
     const where = [];
     const binds = [];
     if (platform) { where.push('platform = ?'); binds.push(platform); }
     if (category) { where.push('category = ?'); binds.push(category); }
+    if (author) { where.push('author LIKE ?'); binds.push(`%${author}%`); }
     if (minLikes > 0) { where.push('likes >= ?'); binds.push(minLikes); }
+    if (days > 0) {
+      const cutoffDay = new Date(Date.now() - days * 86400 * 1000).toISOString().slice(0, 10);
+      where.push("SUBSTR(COALESCE(NULLIF(updated_at,''), publish_date), 1, 10) >= ?");
+      binds.push(cutoffDay);
+    }
     if (track) {
       const tw = buildTrackWhereSql(track);
       if (tw) { where.push(tw.sql); binds.push(...tw.binds); }
@@ -1732,6 +1742,13 @@ async function handleBenchmarks(request, env, url) {
       "SELECT COUNT(*) AS total, SUM(CASE WHEN platform='抖音' THEN 1 ELSE 0 END) AS douyin, SUM(CASE WHEN platform='小红书' THEN 1 ELSE 0 END) AS xiaohongshu, SUM(CASE WHEN likes >= 10000 THEN 1 ELSE 0 END) AS tenK FROM ai_benchmark_pool"
     ).first();
 
+    const catMap = new Map();
+    for (const r of matchedRows) {
+      const cat = r.category || 'AI博主';
+      catMap.set(cat, (catMap.get(cat) || 0) + 1);
+    }
+    const categories = [...catMap.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+
     return response({
       ok: true,
       total,
@@ -1739,6 +1756,7 @@ async function handleBenchmarks(request, env, url) {
       limit,
       totalPages: Math.max(1, Math.ceil(total / limit)),
       excludeDrama,
+      categories,
       stats: {
         total: Number(statsRow?.total || 0),
         executableTotal: total,
@@ -1767,52 +1785,73 @@ async function handleBenchmarks(request, env, url) {
   }
 
   if (route === '/creators' && request.method === 'GET') {
-    const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit') || 80) || 80));
-    const q = (url.searchParams.get('q') || '').trim().slice(0, 80);
+    const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit') || 120) || 120));
+    const q = (url.searchParams.get('q') || '').trim().toLowerCase().slice(0, 80);
     const platform = (url.searchParams.get('platform') || '').trim().slice(0, 30);
-    const where = ["author != ''"];
-    const binds = [];
-    if (platform) { where.push('platform = ?'); binds.push(platform); }
-    if (q) {
-      where.push('(author LIKE ? OR title LIKE ? OR category LIKE ?)');
-      const pat = `%${q}%`;
-      binds.push(pat, pat, pat);
-    }
-    const whereSql = `WHERE ${where.join(' AND ')}`;
-    const countRow = await env.DB.prepare(
-      `SELECT COUNT(*) AS cnt FROM (SELECT 1 FROM ai_benchmark_pool ${whereSql} GROUP BY platform, author)`
-    ).bind(...binds).first();
+    const category = (url.searchParams.get('category') || '').trim().slice(0, 40);
+    const minLikes = Math.max(0, Number(url.searchParams.get('minLikes') || 0) || 0);
+    const sortParam = url.searchParams.get('sort') || 'likes';
     const rowsRes = await env.DB.prepare(
-      `WITH ranked AS (` +
-      `  SELECT id, platform, author, author_id, title, source_url, cover_url, likes, category, publish_date, ` +
-      `    ROW_NUMBER() OVER (PARTITION BY platform, author ORDER BY likes DESC, id DESC) AS rn ` +
-      `  FROM ai_benchmark_pool ${whereSql}` +
-      `) ` +
-      `SELECT platform, author, MAX(author_id) AS author_id, COUNT(*) AS post_count, SUM(likes) AS total_likes, MAX(likes) AS max_likes, MAX(category) AS category, MAX(publish_date) AS latest_date, ` +
-      `MAX(CASE WHEN rn = 1 THEN title END) AS sample_title, ` +
-      `MAX(CASE WHEN rn = 1 THEN source_url END) AS sample_url, ` +
-      `MAX(CASE WHEN rn = 1 THEN cover_url END) AS sample_cover, ` +
-      `MAX(CASE WHEN rn = 1 THEN id END) AS sample_id ` +
-      `FROM ranked GROUP BY platform, author ORDER BY total_likes DESC, post_count DESC LIMIT ?`
-    ).bind(...binds, limit).all();
-    return response({
-      ok: true,
-      total: Number(countRow?.cnt || 0),
-      items: (rowsRes.results || []).map(r => ({
-        platform: r.platform,
-        author: r.author,
-        authorId: r.author_id || '',
-        postCount: Number(r.post_count || 0),
-        totalLikes: Number(r.total_likes || 0),
-        maxLikes: Number(r.max_likes || 0),
-        category: r.category || 'AI博主',
-        latestDate: r.latest_date || '',
-        sampleId: r.sample_id || '',
-        sampleTitle: r.sample_title || '',
-        sampleUrl: r.sample_url || '',
-        sampleCover: r.sample_cover || ''
-      }))
+      'SELECT id,platform,author,author_id,title,source_url,cover_url,likes,collects,category,publish_date,updated_at FROM ai_benchmark_pool WHERE author != \'\''
+    ).all();
+    const byCreator = new Map();
+    const catCount = new Map();
+    for (const r of rowsRes.results || []) {
+      const cat = r.category || 'AI博主';
+      catCount.set(cat, (catCount.get(cat) || 0) + 1);
+      if (platform && r.platform !== platform) continue;
+      const key = `${r.platform}::${r.author}`;
+      let c = byCreator.get(key);
+      if (!c) {
+        c = {
+          platform: r.platform, author: r.author, authorId: r.author_id || '',
+          postCount: 0, totalLikes: 0, maxLikes: -1, category: cat,
+          categories: [], _catSet: new Set(), latestDate: '', latestScrapedAt: '',
+          sampleId: '', sampleTitle: '', sampleUrl: '', sampleCover: '', topVideos: []
+        };
+        byCreator.set(key, c);
+      }
+      c.postCount++;
+      const likes = Number(r.likes || 0);
+      c.totalLikes += likes;
+      c._catSet.add(cat);
+      if (r.author_id && !c.authorId) c.authorId = r.author_id;
+      const scrapedAt = String(r.updated_at || r.publish_date || '');
+      if (String(r.publish_date || '') > c.latestDate) c.latestDate = r.publish_date || '';
+      if (scrapedAt > c.latestScrapedAt) c.latestScrapedAt = scrapedAt;
+      c.topVideos.push({
+        id: r.id, title: r.title, likes, collects: Number(r.collects || 0),
+        publishDate: r.publish_date || '', updatedAt: r.updated_at || '',
+        category: cat, sourceUrl: r.source_url || '', coverUrl: r.cover_url || ''
+      });
+      if (likes > c.maxLikes) {
+        c.maxLikes = likes;
+        c.category = cat;
+        c.sampleId = r.id;
+        c.sampleTitle = r.title;
+        c.sampleUrl = r.source_url || '';
+        c.sampleCover = r.cover_url || '';
+      }
+    }
+    const filtered = [...byCreator.values()].map(c => {
+      c.categories = [...c._catSet].slice(0, 4);
+      delete c._catSet;
+      c.topVideos.sort((a, b) => b.likes - a.likes);
+      c.topVideos = c.topVideos.slice(0, 3);
+      return c;
+    }).filter(c => {
+      if (category && !c.categories.includes(category) && c.category !== category) return false;
+      if (minLikes > 0 && c.totalLikes < minLikes) return false;
+      if (q && !`${c.author} ${c.category} ${c.categories.join(' ')} ${c.sampleTitle} ${c.topVideos.map(v => v.title).join(' ')}`.toLowerCase().includes(q)) return false;
+      return true;
     });
+    filtered.sort((a, b) => {
+      if (sortParam === 'scraped') return String(b.latestScrapedAt || b.latestDate).localeCompare(String(a.latestScrapedAt || a.latestDate)) || (b.totalLikes - a.totalLikes);
+      if (sortParam === 'posts') return (b.postCount - a.postCount) || (b.totalLikes - a.totalLikes);
+      return (b.totalLikes - a.totalLikes) || (b.postCount - a.postCount);
+    });
+    const categories = [...catCount.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+    return response({ ok: true, total: filtered.length, categories, items: filtered.slice(0, limit) });
   }
 
   const authError = mediaAuthorizeWrite(request, url);
@@ -2603,22 +2642,30 @@ async function handleBenchmarksGdrive(request, env, url) {
     const q = (url.searchParams.get('q') || '').trim().toLowerCase().slice(0, 80);
     const platform = (url.searchParams.get('platform') || '').trim().slice(0, 30);
     const category = (url.searchParams.get('category') || '').trim().slice(0, 40);
+    const author = (url.searchParams.get('author') || '').trim().toLowerCase().slice(0, 80);
     const trackId = (url.searchParams.get('track') || '').trim().slice(0, 24);
     const trackObj = trackId ? BENCHMARK_TRACKS.find(t => t.id === trackId) : null;
     const recommended = url.searchParams.get('recommended') === '1';
     const minLikes = Math.max(0, Number(url.searchParams.get('minLikes') || 0) || 0);
+    const days = Math.max(0, Math.min(3650, Number(url.searchParams.get('days') || 0) || 0));
+    const cutoffDay = days > 0 ? new Date(Date.now() - days * 86400 * 1000).toISOString().slice(0, 10) : '';
     const sortParam = url.searchParams.get('sort') || 'likes';
     const recTerms = ['智能体', 'agent', '工作流', '一人公司', '出海', '提效'];
 
     let douyin = 0, xiaohongshu = 0, tenK = 0;
+    const catCount = new Map();
     const filtered = [];
     for (const r of all) {
       if (r.platform === '抖音') douyin++;
       if (r.platform === '小红书') xiaohongshu++;
       if ((r.likes || 0) >= 10000) tenK++;
+      const cat = r.category || 'AI博主';
+      catCount.set(cat, (catCount.get(cat) || 0) + 1);
       if (platform && r.platform !== platform) continue;
-      if (category && r.category !== category) continue;
+      if (category && cat !== category) continue;
+      if (author && !String(r.author || '').toLowerCase().includes(author)) continue;
       if (minLikes > 0 && (r.likes || 0) < minLikes) continue;
+      if (cutoffDay && String(r.updatedAt || r.publishDate || '').slice(0, 10) < cutoffDay) continue;
       if (trackObj && !matchTrackRow(r, trackObj)) continue;
       if (recommended) {
         const lk = r.likes || 0;
@@ -2627,19 +2674,21 @@ async function handleBenchmarksGdrive(request, env, url) {
         if (!(lk >= 3000 && ((cl * 100 >= lk * 30) || recTerms.some(k => lowT.includes(k))))) continue;
       }
       if (q) {
-        const hay = `${r.title || ''} ${r.author || ''} ${r.keyword || ''}`.toLowerCase();
+        const hay = `${r.title || ''} ${r.author || ''} ${r.keyword || ''} ${cat}`.toLowerCase();
         if (!hay.includes(q)) continue;
       }
       filtered.push(r);
     }
 
     filtered.sort((a, b) => {
+      if (sortParam === 'scraped') return String(b.updatedAt || b.publishDate || '').localeCompare(String(a.updatedAt || a.publishDate || '')) || (b.likes - a.likes);
       if (sortParam === 'recent') return String(b.publishDate || '').localeCompare(String(a.publishDate || '')) || (b.likes - a.likes);
       if (sortParam === 'saves') return (b.collects - a.collects) || (b.likes - a.likes);
       if (recommended) return ((b.collects * 2 + b.likes) - (a.collects * 2 + a.likes)) || String(b.publishDate || '').localeCompare(String(a.publishDate || ''));
       return (b.likes - a.likes) || String(b.publishDate || '').localeCompare(String(a.publishDate || ''));
     });
 
+    const categories = [...catCount.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
     const total = filtered.length;
     return response({
       ok: true,
@@ -2648,45 +2697,81 @@ async function handleBenchmarksGdrive(request, env, url) {
       limit,
       totalPages: Math.max(1, Math.ceil(total / limit)),
       excludeDrama,
+      categories,
       stats: { total: rawAll.length, executableTotal: all.length, douyin, xiaohongshu, tenK },
       items: filtered.slice(offset, offset + limit)
     });
   }
 
   if (route === '/creators' && request.method === 'GET') {
-    const { items: all } = await loadMergedBenchmarksGdrive(env);
-    const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit') || 80) || 80));
+    const excludeDrama = url.searchParams.get('excludeDrama') !== '0';
+    const { items: rawAll } = await loadMergedBenchmarksGdrive(env);
+    const all = excludeDrama ? rawAll.filter(r => !isDramaBenchmarkRow(r)) : rawAll;
+    const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit') || 120) || 120));
     const q = (url.searchParams.get('q') || '').trim().toLowerCase().slice(0, 80);
     const platform = (url.searchParams.get('platform') || '').trim().slice(0, 30);
+    const category = (url.searchParams.get('category') || '').trim().slice(0, 40);
+    const minLikes = Math.max(0, Number(url.searchParams.get('minLikes') || 0) || 0);
+    const sortParam = url.searchParams.get('sort') || 'likes';
     const byCreator = new Map();
+    const catCount = new Map();
     for (const r of all) {
       if (!r.author) continue;
+      const cat = r.category || 'AI博主';
+      catCount.set(cat, (catCount.get(cat) || 0) + 1);
       if (platform && r.platform !== platform) continue;
-      if (q && !`${r.author} ${r.title} ${r.category}`.toLowerCase().includes(q)) continue;
       const key = `${r.platform}::${r.author}`;
       let c = byCreator.get(key);
       if (!c) {
         c = {
           platform: r.platform, author: r.author, authorId: r.authorId || '',
-          postCount: 0, totalLikes: 0, maxLikes: -1, category: r.category || 'AI博主',
-          latestDate: '', sampleId: '', sampleTitle: '', sampleUrl: '', sampleCover: ''
+          postCount: 0, totalLikes: 0, maxLikes: -1, category: cat,
+          categories: [], _catSet: new Set(), latestDate: '', latestScrapedAt: '',
+          sampleId: '', sampleTitle: '', sampleUrl: '', sampleCover: '', topVideos: []
         };
         byCreator.set(key, c);
       }
       c.postCount++;
-      c.totalLikes += Number(r.likes || 0);
+      const likes = Number(r.likes || 0);
+      c.totalLikes += likes;
+      c._catSet.add(cat);
       if (r.authorId && !c.authorId) c.authorId = r.authorId;
+      const scrapedAt = String(r.updatedAt || r.publishDate || '');
       if (String(r.publishDate || '') > c.latestDate) c.latestDate = r.publishDate || '';
-      if (Number(r.likes || 0) > c.maxLikes) {
-        c.maxLikes = Number(r.likes || 0);
+      if (scrapedAt > c.latestScrapedAt) c.latestScrapedAt = scrapedAt;
+      c.topVideos.push({
+        id: r.id, title: r.title, likes, collects: Number(r.collects || 0),
+        publishDate: r.publishDate || '', updatedAt: r.updatedAt || '',
+        category: cat, sourceUrl: r.sourceUrl || '', coverUrl: r.coverUrl || ''
+      });
+      if (likes > c.maxLikes) {
+        c.maxLikes = likes;
+        c.category = cat;
         c.sampleId = r.id;
         c.sampleTitle = r.title;
         c.sampleUrl = r.sourceUrl || '';
         c.sampleCover = r.coverUrl || '';
       }
     }
-    const sorted = [...byCreator.values()].sort((a, b) => b.totalLikes - a.totalLikes || b.postCount - a.postCount);
-    return response({ ok: true, total: sorted.length, items: sorted.slice(0, limit) });
+    const filtered = [...byCreator.values()].map(c => {
+      c.categories = [...c._catSet].slice(0, 4);
+      delete c._catSet;
+      c.topVideos.sort((a, b) => b.likes - a.likes);
+      c.topVideos = c.topVideos.slice(0, 3);
+      return c;
+    }).filter(c => {
+      if (category && !c.categories.includes(category) && c.category !== category) return false;
+      if (minLikes > 0 && c.totalLikes < minLikes) return false;
+      if (q && !`${c.author} ${c.category} ${c.categories.join(' ')} ${c.sampleTitle} ${c.topVideos.map(v => v.title).join(' ')}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    filtered.sort((a, b) => {
+      if (sortParam === 'scraped') return String(b.latestScrapedAt || b.latestDate).localeCompare(String(a.latestScrapedAt || a.latestDate)) || (b.totalLikes - a.totalLikes);
+      if (sortParam === 'posts') return (b.postCount - a.postCount) || (b.totalLikes - a.totalLikes);
+      return (b.totalLikes - a.totalLikes) || (b.postCount - a.postCount);
+    });
+    const categories = [...catCount.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+    return response({ ok: true, total: filtered.length, categories, items: filtered.slice(0, limit) });
   }
 
   const authError = mediaAuthorizeWrite(request, url);

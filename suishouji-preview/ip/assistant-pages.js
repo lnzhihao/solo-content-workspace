@@ -305,7 +305,7 @@
     if (pane === 'research') { research.append(methods); methods.hidden = false; }
   }
   for (const button of skills.querySelectorAll('[data-skill-pane]')) button.onclick = () => showSkills(button.dataset.skillPane);
-  document.querySelector('.nav[data-view="skills"]').addEventListener('click', () => showSkills(research.hidden ? 'library' : 'research'));
+  document.querySelector('.nav[data-view="skills"]')?.addEventListener('click', () => showSkills(research.hidden ? 'library' : 'research'));
   const favoriteKey='personal-assistant.favorite-skills.v1';
   let favorites;
   try {const value=JSON.parse(localStorage.getItem(favoriteKey)||'[]');favorites=new Set(Array.isArray(value)?value:[]);}catch{favorites=new Set();}
@@ -415,10 +415,10 @@
     starred.setAttribute('aria-pressed','false');get('skill-search').value = ''; get('skill-category').value = ''; get('catalog-kind').value = '';
     renderSkills(); get('skill-search').focus();
   };
-  document.querySelector('.nav[data-view="skills"]').addEventListener('click', renderSkills);
+  document.querySelector('.nav[data-view="skills"]')?.addEventListener('click', renderSkills);
   showSkills(window.ScysResearch?.openInitially ? 'research' : 'library');
   renderSkills();
-  get('skill-detail').addEventListener('click', event => {
+  get('skill-detail')?.addEventListener('click', event => {
     const link = event.target.closest('[data-related-skill]');
     if (!link) return;
     const code = link.dataset.relatedSkill;
@@ -598,8 +598,8 @@
       get('material-count').textContent='载入失败，请重新打开素材数据';editionLoad=null;get('preview-count').textContent='载入失败，请重新点开批量预览。';
     }
   }
-  document.querySelector('.nav[data-view="preview"]').addEventListener('click',openPreview);
-  document.querySelector('.nav[data-view="materials"]').addEventListener('click',openPreview);
+  document.querySelector('.nav[data-view="preview"]')?.addEventListener('click',openPreview);
+  document.querySelector('.nav[data-view="materials"]')?.addEventListener('click',openPreview);
   if(!preview.hidden||!materials.hidden)openPreview();
   const logRoot = get('updates');
   let sysLogs = [];

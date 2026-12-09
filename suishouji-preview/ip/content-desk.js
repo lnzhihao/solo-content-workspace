@@ -41,15 +41,17 @@
   document.addEventListener('workspace-loaded',renderDesk);
   renderDesk();
   const log=document.querySelector('#updates .panel');
-  const versions=[...log.querySelectorAll('article')];
-  const filter=document.createElement('label');filter.textContent='查找系统更新';
-  const input=document.createElement('input');input.type='search';input.id='desk-log-search';input.placeholder='版本号或功能名称';
-  filter.append(input);log.prepend(filter);
-  const summary=document.createElement('p');summary.className='desk-empty';summary.setAttribute('role','status');filter.after(summary);
-  input.oninput=()=>{
-    const q=input.value.trim().toLowerCase();let n=0;
-    for(const article of versions){article.hidden=!article.textContent.toLowerCase().includes(q);if(!article.hidden)n++;
-      if(article.nextElementSibling?.tagName==='HR')article.nextElementSibling.hidden=article.hidden;}
-    summary.textContent=q?'找到 '+n+' 条更新':'';
-  };
+  if (log) {
+    const versions=[...log.querySelectorAll('article')];
+    const filter=document.createElement('label');filter.textContent='查找系统更新';
+    const input=document.createElement('input');input.type='search';input.id='desk-log-search';input.placeholder='版本号或功能名称';
+    filter.append(input);log.prepend(filter);
+    const summary=document.createElement('p');summary.className='desk-empty';summary.setAttribute('role','status');filter.after(summary);
+    input.oninput=()=>{
+      const q=input.value.trim().toLowerCase();let n=0;
+      for(const article of versions){article.hidden=!article.textContent.toLowerCase().includes(q);if(!article.hidden)n++;
+        if(article.nextElementSibling?.tagName==='HR')article.nextElementSibling.hidden=article.hidden;}
+      summary.textContent=q?'找到 '+n+' 条更新':'';
+    };
+  }
 })();
