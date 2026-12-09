@@ -1,7 +1,7 @@
 /* Data-only composition; retains referencePosts and existing resource persistence. */
 (() => {
   const utils = DataWorkbenchUtils;
-  titles.data = ['爆款素材榜','抓取并分类可复刻 AI 爆款视频（默认隐藏暂不可做的短剧/漫剧），选好后直接送入剧本加工厂完成 6 板块拆解。'];
+  titles.data = ['爆款素材榜','抓取并分类可复刻 AI 爆款视频（默认隐藏暂不可做的短剧/漫剧），选好后先放入待加工库或直接放入剧本加工厂。'];
   if (!$('#data').hidden) {$('#page-title').textContent=titles.data[0];$('#page-subtitle').textContent=titles.data[1];}
   const root = $('#data');
   // Remove static screenshot-derived placeholders; no observed account is prefilled.
@@ -180,8 +180,9 @@
         businessCategory: item.category || '对标爆款',
         note: item.note || '',
         linkedVideoId: item.linkedVideoId || '',
-        onEnqueue: (queueStatus) => {
+        onEnqueue: (queueStatus, targetFactory) => {
           if (globalThis.ProcessingCenter?.enqueueFromCapture) {
+            const tf = targetFactory || (queueStatus === 'processing' ? 'script' : 'backlog');
             void globalThis.ProcessingCenter.enqueueFromCapture({
               title: item.title,
               sourceUrl: item.url,
@@ -190,7 +191,7 @@
               sourcePlatform: item.platform || '抖音',
               sourceAuthor: item.author || '飞书发来',
               stepNote: '来自「我发给你的爆款」'
-            }, { autoStart: queueStatus === 'processing' });
+            }, { targetFactory: tf, autoStart: tf !== 'backlog' });
           }
         }
       });
@@ -207,7 +208,7 @@
         <div class="panel-head">
           <div>
             <h2>我发给你的爆款（${items.length}）</h2>
-            <p>集中收纳飞书发来的全部对标爆款（9:16 实图封面 + 全量预览 + 一键送入剧本加工厂复刻）。</p>
+            <p>集中收纳飞书发来的全部对标爆款（9:16 实图封面 + 全量预览 + 一键放入待加工库或剧本加工厂）。</p>
           </div>
           <button type="button" class="primary" id="us-add-toggle">+ 粘贴新爆款链接</button>
         </div>
@@ -248,7 +249,8 @@
                 <small class="matrix-note">${esc(item.note || '')}</small>
                 <div class="row-actions">
                   <a class="secondary" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">看原作</a>
-                  <button type="button" class="primary" data-us-send="${esc(item.id)}">送入剧本加工厂</button>
+                  <button type="button" class="secondary" data-us-backlog="${esc(item.id)}">+ 待加工库</button>
+                  <button type="button" class="primary" data-us-send="${esc(item.id)}">放入剧本加工</button>
                 </div>
               </div>
             </article>
@@ -280,6 +282,22 @@
         if (item) openUserSentPreview(item);
       };
     });
+    userSentPage.querySelectorAll('[data-us-backlog]').forEach(btn => {
+      btn.onclick = () => {
+        const item = loadUserSentItems().find(x => x.id === btn.dataset.usBacklog);
+        if (item && globalThis.ProcessingCenter?.enqueueFromCapture) {
+          void globalThis.ProcessingCenter.enqueueFromCapture({
+            title: item.title,
+            sourceUrl: item.url,
+            sourceCoverUrl: item.coverUrl || '',
+            sourceLikes: item.likes || null,
+            sourcePlatform: item.platform || '抖音',
+            sourceAuthor: item.author || '飞书发来',
+            stepNote: '来自「我发给你的爆款」'
+          }, { targetFactory: 'backlog', autoStart: false });
+        }
+      };
+    });
     userSentPage.querySelectorAll('[data-us-send]').forEach(btn => {
       btn.onclick = () => {
         const item = loadUserSentItems().find(x => x.id === btn.dataset.usSend);
@@ -292,7 +310,7 @@
             sourcePlatform: item.platform || '抖音',
             sourceAuthor: item.author || '飞书发来',
             stepNote: '来自「我发给你的爆款」'
-          }, { autoStart: false });
+          }, { targetFactory: 'script', autoStart: true });
         }
       };
     });
@@ -455,7 +473,7 @@
                   <div class="creator-mini-title" title="${esc(v.title || '代表视频')}">${utils.safeURL(v.sourceUrl) ? `<a href="${esc(utils.safeURL(v.sourceUrl))}" target="_blank" rel="noopener noreferrer">${esc(v.title || '代表视频')}</a>` : esc(v.title || '代表视频')}</div>
                   <div class="creator-mini-meta">
                     <span>♥ ${esc(fmtLikesShort(v.likes))} · ${esc(String(v.updatedAt || v.publishDate || '').slice(0, 10) || '近期')}</span>
-                    ${v.id ? `<button type="button" class="secondary creator-mini-enqueue" data-cloud-enqueue="${esc(v.id)}">+ 送待加工</button>` : ''}
+                    ${v.id ? `<button type="button" class="secondary creator-mini-enqueue" data-cloud-enqueue="${esc(v.id)}">+ 放入待加工库</button>` : ''}
                   </div>
                 </div>
               </div>`;
@@ -504,10 +522,17 @@
     if (button.dataset.cloudEnqueue) {
       button.disabled = true;
       try {
-        const res = await fetch('/api/benchmarks/enqueue', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001' }, body: JSON.stringify({ ids: [button.dataset.cloudEnqueue] }) });
+        const res = await fetch('/api/benchmarks/enqueue', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001' }, body: JSON.stringify({ ids: [button.dataset.cloudEnqueue], targetFactory: 'backlog', queueStatus: 'queued' }) });
         if (!res.ok) throw new Error('HTTP ' + res.status);
-        toast('已送入剧本加工厂与视频加工厂队列');
-        button.textContent = '✓ 已送待加工';
+        const enqData = await res.json().catch(() => ({}));
+        if (enqData?.skipped && !enqData?.enqueued && Array.isArray(enqData.existingLocations) && enqData.existingLocations[0]) {
+          toast(`该素材已在「${enqData.existingLocations[0].location}」`);
+          button.textContent = `✓ 已在${enqData.existingLocations[0].location}`;
+        } else {
+          toast('已放入待加工库');
+          button.textContent = '✓ 已入待加工库';
+        }
+        void globalThis.ProcessingCenter?.reload?.();
       } catch {
         button.disabled = false;
         toast('送入待加工失败，请稍后重试');
@@ -603,7 +628,7 @@
         sendBtn.type = 'button';
         sendBtn.className = 'primary';
         sendBtn.dataset.refSendProcessing = work.id;
-        sendBtn.textContent = '送入剧本加工厂';
+        sendBtn.textContent = '+ 放入待加工库';
         sendBtn.onclick = () => {
           if (globalThis.ProcessingCenter?.enqueueFromCapture) {
             const frameId = work.sourceWorkId && globalThis.MaterialFrameIds?.has(work.sourceWorkId) ? work.sourceWorkId : '';
@@ -616,7 +641,7 @@
               sourcePlatform: work.platform || '',
               sourceAuthor: work.account || '',
               stepNote: '来自爆款素材榜'
-            }, { autoStart: false });
+            }, { targetFactory: 'backlog', autoStart: false });
           }
         };
         rowActions.prepend(sendBtn);

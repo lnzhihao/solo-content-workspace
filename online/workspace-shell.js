@@ -24,7 +24,8 @@
   navigation.innerHTML = `<div class="pa-nav-links">
     ${group('dashboard', '数据看板', [
       ['data', '爆款素材榜'],
-      ['processing-backlog', '剧本加工厂'],
+      ['processing-backlog', '待加工库'],
+      ['script-factory', '剧本加工厂'],
       ['processing-center', '视频加工厂'],
       ['video-preview', '内容预览'],
       ['materials', '手机操控']
@@ -38,7 +39,7 @@
       ['updates', '系统日志'],
       ['profile', '我的画像']
     ])}
-    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.09.26</small></div>`;
+    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.09.27</small></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
@@ -392,8 +393,8 @@
       <button type="button" class="pa-portal-card" data-portal-enter="workspace">
         <span class="pa-portal-badge">日常办公 · AI 工具中枢</span>
         <h2>进入工作站</h2>
-        <p>聚合爆款素材榜、剧本加工厂（6板块Excel剧本）、视频加工厂（短切片锁图+整条连贯音轨）、Google Drive 内容预览、技能中心与代码/API 中台。</p>
-        <div class="pa-portal-chips"><span>爆款素材榜</span><span>剧本加工厂</span><span>视频加工厂</span><span>内容预览</span></div>
+        <p>聚合爆款素材榜、待加工库（原料排期分流）、剧本加工厂（6板块Excel剧本）、视频加工厂（短切片锁图+整条连贯音轨）、Google Drive 内容预览与技能/API 中台。</p>
+        <div class="pa-portal-chips"><span>爆款素材榜</span><span>待加工库</span><span>剧本加工厂</span><span>视频加工厂</span><span>内容预览</span></div>
         <span class="pa-portal-cta">进入内容中台工作站 →</span>
       </button>
       <button type="button" class="pa-portal-card" data-portal-enter="portfolio">
@@ -411,7 +412,7 @@
   document.body.append(portal);
 
   const views = new Set([...navigation.querySelectorAll('[data-workspace-view]')].map(b=>b.dataset.workspaceView));
-  for (const v of ['data', 'processing-backlog', 'processing-center', 'video-preview', 'materials', 'portfolio']) views.add(v);
+  for (const v of ['data', 'processing-backlog', 'script-factory', 'processing-center', 'video-preview', 'materials', 'portfolio']) views.add(v);
   const dateViews = new Set([...oldNav.querySelectorAll('button[data-tab]')].map(b=>b.dataset.tab));
   const {open:select,back} = createWorkspaceNavigation({frame,origin,views,display,defaultView:'data',
     legacy:view=>view==='schedule'||dateViews.has(view),

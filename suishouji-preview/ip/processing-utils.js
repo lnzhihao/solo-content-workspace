@@ -25,6 +25,10 @@
   const MANDATORY_GRAPHIC_STEP_KEYS = GRAPHIC_STEPS.map(s => s.key);
   const STAGE1_STEP_KEYS = ['queued', 'deconstruct', 'script'];
   const STAGE2_STEP_KEYS = ['image', 'video', 'voice', 'bgm', 'post', 'qa', 'done'];
+  const SCRIPT_FACTORY_STEP_KEYS = ['queued', 'deconstruct', 'script'];
+  const VIDEO_FACTORY_STEP_KEYS = ['image', 'video', 'voice', 'bgm', 'post', 'qa', 'done'];
+  const GRAPHIC_SCRIPT_STEP_KEYS = ['queued', 'deconstruct', 'copy'];
+  const GRAPHIC_VIDEO_STEP_KEYS = ['image', 'excel', 'done'];
   const STAGE1_STEP_SET = new Set(STAGE1_STEP_KEYS);
   const GRAPHIC_STAGE1_SET = new Set(['queued', 'deconstruct', 'copy']);
   const PHASE_LABELS = {
@@ -218,6 +222,8 @@
     const apiMap = new Map();
     let activeCount = 0;
     let backlogCount = 0;
+    let scriptFactoryCount = 0;
+    let videoFactoryCount = 0;
     let completedCount = 0;
 
     for (const p of projects) {
@@ -230,6 +236,9 @@
         completedCount += 1;
         continue;
       }
+      const phase = deriveWorkflowPhase(p);
+      if (phase === 'stage1' || phase === 'handoff_ready') scriptFactoryCount += 1;
+      else videoFactoryCount += 1;
       if (qs !== 'processing') continue;
 
       activeCount += 1;
@@ -257,8 +266,39 @@
       activeApis: [...apiMap.values()],
       activeCount,
       backlogCount,
+      scriptFactoryCount,
+      videoFactoryCount,
       completedCount
     };
+  }
+
+  function partitionFactories(projects = []) {
+    const ordered = sortQueue(projects);
+    const backlog = [];
+    const scriptFactory = [];
+    const videoFactory = [];
+    const activeVideo = [];
+    const completed = [];
+    for (const p of ordered) {
+      const qs = deriveQueueStatus(p);
+      if (qs === 'queued' || qs === 'paused') {
+        backlog.push(p);
+        continue;
+      }
+      if (qs === 'completed') {
+        completed.push(p);
+        videoFactory.push(p);
+        continue;
+      }
+      const phase = deriveWorkflowPhase(p);
+      if (phase === 'stage1' || phase === 'handoff_ready') {
+        scriptFactory.push(p);
+      } else {
+        activeVideo.push(p);
+        videoFactory.push(p);
+      }
+    }
+    return { backlog, scriptFactory, videoFactory, activeVideo, completed };
   }
 
   function partitionProjects(projects = []) {
@@ -939,6 +979,10 @@
     MANDATORY_GRAPHIC_STEP_KEYS,
     STAGE1_STEP_KEYS,
     STAGE2_STEP_KEYS,
+    SCRIPT_FACTORY_STEP_KEYS,
+    VIDEO_FACTORY_STEP_KEYS,
+    GRAPHIC_SCRIPT_STEP_KEYS,
+    GRAPHIC_VIDEO_STEP_KEYS,
     PHASE_LABELS,
     QUEUE_STATUS_LABELS,
     CREDIT_ROUTES,
@@ -971,6 +1015,7 @@
     summarizeApiLedgerTokens,
     summarizeWorkbenchOverview,
     partitionProjects,
+    partitionFactories,
     sortQueue,
     summarizePipeline,
     buildStage1Instruction,

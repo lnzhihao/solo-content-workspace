@@ -305,12 +305,13 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(html.includes('id="video-preview"'));
   const shell = await (await builtWorker.fetch(new Request(`${ORIGIN}/workspace-shell.js`), {})).text();
   assert.ok(shell.includes("'data', '爆款素材榜'"));
-  assert.ok(shell.includes("'processing-backlog', '剧本加工厂'"));
+  assert.ok(shell.includes("'processing-backlog', '待加工库'"));
+  assert.ok(shell.includes("'script-factory', '剧本加工厂'"));
   assert.ok(shell.includes("'processing-center', '视频加工厂'"));
   assert.ok(shell.includes("'video-preview', '内容预览'"));
   assert.ok(shell.includes("'materials', '手机操控'"));
   assert.ok(shell.includes('pa-nav-section'));
-  assert.ok(shell.includes('v2026.12.09.26'));
+  assert.ok(shell.includes('v2026.12.09.27'));
 
   const libRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/prompt-skill-library.js`), {});
   assert.equal(libRes.status, 200);

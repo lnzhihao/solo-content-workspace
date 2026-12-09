@@ -1,11 +1,17 @@
 (() => {
   const KIND_LABELS = {
-    brief: '① 拆解对标脚本',
-    script: '② 卡点与动效截图',
-    image: '③ 脚本微调 + Gemini 生图',
-    clip: '④ 图文提示词 + 视频生成',
-    final: '⑤ 首秒封面合成与交付'
+    brief: '对标输入',
+    script: '剧本交接',
+    image: '04 Gemini 锁图关键帧',
+    clip: '05 Flow ≤15s 短切片出片',
+    final: '08-10 整条音轨终混 & 预览交付'
   };
+
+  function getVisibleProductionNodes(project) {
+    const all = Array.isArray(project?.nodes) ? project.nodes : [];
+    const prod = all.filter(n => n && n.kind !== 'brief' && n.kind !== 'script');
+    return prod.length ? prod : all;
+  }
 
   const COLUMN_X = {
     brief: 44,
@@ -266,11 +272,12 @@
 
   function fitCanvas(project) {
     const vp = hostEl?.querySelector('#vc-viewport');
-    if (!vp || !project?.nodes?.length) return;
-    const minX = Math.min(...project.nodes.map(n => n.x));
-    const minY = Math.min(...project.nodes.map(n => n.y));
-    const maxX = Math.max(...project.nodes.map(n => n.x + NODE_W));
-    const maxY = Math.max(...project.nodes.map(n => n.y + 340));
+    const visNodes = getVisibleProductionNodes(project);
+    if (!vp || !visNodes.length) return;
+    const minX = Math.min(...visNodes.map(n => n.x));
+    const minY = Math.min(...visNodes.map(n => n.y));
+    const maxX = Math.max(...visNodes.map(n => n.x + NODE_W));
+    const maxY = Math.max(...visNodes.map(n => n.y + 340));
     const spanW = Math.max(400, maxX - minX + 80);
     const spanH = Math.max(320, maxY - minY + 80);
     const rect = vp.getBoundingClientRect();
@@ -528,7 +535,9 @@
   }
 
   function renderEdgePaths(project) {
+    const visSet = new Set(getVisibleProductionNodes(project).map(n => n.id));
     return (project.edges || []).map(edge => {
+      if (!visSet.has(edge.from) || !visSet.has(edge.to)) return '';
       const from = project.nodes.find(n => n.id === edge.from);
       const to = project.nodes.find(n => n.id === edge.to);
       if (!from || !to) return '';
@@ -744,10 +753,17 @@
       return;
     }
 
-    const selectedNode = project.nodes.find(n => n.id === selectedNodeId) || null;
+    const visNodes = getVisibleProductionNodes(project);
+    const selectedNode = visNodes.find(n => n.id === selectedNodeId) || null;
     const g = project.gates || {};
     const imgLocked = !g.scriptApproved;
     const vidLocked = !g.scriptApproved || !g.imagesApproved;
+    const sliceRule = globalThis.ProcessingUtils?.computeSliceRule
+      ? globalThis.ProcessingUtils.computeSliceRule(project?.sliceSpec?.totalDurationSec || 30)
+      : { sliceSec: 5, totalDurationSec: 30, label: '5秒/镜' };
+    const scriptRows = Array.isArray(project.scriptTable) ? project.scriptTable : [];
+    const castText = project?.characterSpec?.mode === 'dual' ? '双人对话（独立嘴型）' : '单人旁白（沉稳男声）';
+    const audioText = project?.audioTrackMode === 'per_shot' ? '分镜配音' : '整条完整音轨直出';
 
     hostEl.innerHTML = `
       <div class="vc-shell">
@@ -766,31 +782,35 @@
             <button type="button" class="vc-btn" id="vc-zoom-in" title="放大">＋</button>
             <button type="button" class="vc-btn" id="vc-fit-btn">适应画布</button>
             <button type="button" class="vc-btn" id="vc-arrange-btn">自动整理</button>
-            <button type="button" class="vc-btn" id="vc-add-img-btn">+ 图片节点</button>
-            <button type="button" class="vc-btn" id="vc-add-clip-btn">+ 视频镜头</button>
+            <button type="button" class="vc-btn" id="vc-add-img-btn">+ 锁图节点</button>
+            <button type="button" class="vc-btn" id="vc-add-clip-btn">+ 视频切片</button>
             <button type="button" class="vc-btn" id="vc-pick-voice-btn">🎙️ 音色选择</button>
             <button type="button" class="vc-btn" id="vc-pick-bgm-btn">🎵 音乐选择</button>
-            <button type="button" class="vc-btn" id="vc-copy-all-btn">复制全流程指令</button>
+            <button type="button" class="vc-btn" id="vc-copy-all-btn">复制出片指令</button>
             <button type="button" class="vc-btn primary" id="vc-save-btn">${saving ? '保存中…' : '保存画布'}</button>
           </div>
         </div>
 
         <div class="vc-gates-bar">
           <div class="vc-gates-steps">
-            <button type="button" class="vc-gate-pill" id="vc-gate-script" data-approved="${Boolean(g.scriptApproved)}">
-              <span>${g.scriptApproved ? '✅' : '①'}</span> 文案定稿
+            <button type="button" class="vc-gate-pill" id="vc-gate-script" data-approved="${Boolean(g.scriptApproved)}" title="前往剧本加工厂查看或编辑 6 板块剧本">
+              <span>${g.scriptApproved ? '✅' : '⏳'}</span> ${g.scriptApproved ? '剧本已定稿（交接包）' : '剧本待定稿（去剧本加工厂 ↗）'}
             </button>
             <span class="vc-gate-arrow">→</span>
             <button type="button" class="vc-gate-pill" id="vc-gate-image" data-approved="${Boolean(g.imagesApproved)}" data-locked="${imgLocked}">
-              <span>${g.imagesApproved ? '✅' : imgLocked ? '🔒' : '②'}</span> 图片定稿（Gemini 1:1）
+              <span>${g.imagesApproved ? '✅' : imgLocked ? '🔒' : '①'}</span> 图片锁图定稿（Gemini 1:1）
             </button>
             <span class="vc-gate-arrow">→</span>
             <button type="button" class="vc-gate-pill" id="vc-gate-video" data-approved="${Boolean(g.videoReady)}" data-locked="${vidLocked}">
-              <span>${g.videoReady ? '✅' : vidLocked ? '🔒' : '③'}</span> 视频出片（Google Flow）
+              <span>${g.videoReady ? '✅' : vidLocked ? '🔒' : '②'}</span> 视频短切片出片（Google Flow ≤15s）
             </button>
+            <span class="vc-gate-arrow">→</span>
+            <span class="vc-gate-pill" data-approved="${Boolean(project.linkedVideoId || project.queueStatus === 'completed')}">
+              <span>${project.linkedVideoId ? '✅' : '③'}</span> 终混预览
+            </span>
           </div>
           <div class="vc-gates-meta">
-            <span>共 ${project.nodes.length} 个节点 · ${(project.edges || []).length} 条连线</span>
+            <span>生产节点 ${visNodes.length} 个</span>
             <span class="vp-mono-pill">🎙️ ${esc(project.voiceTrack?.name || '固定男声 · 精英青年-beta')}</span>
             <span class="vp-mono-pill">🎵 ${esc(project.bgmTrack?.title || '未选音乐')}</span>
             ${project.linkedVideoId ? `<span class="vp-mono-pill">关联片号：${esc(project.linkedVideoId)}</span>` : ''}
@@ -814,12 +834,12 @@
                 </defs>
                 ${renderEdgePaths(project)}
               </svg>
-              ${project.nodes.map(node => `
+              ${visNodes.map(node => `
                 <article class="vc-node ${selectedNodeId === node.id ? 'is-selected' : ''}"
                   data-node-id="${esc(node.id)}"
                   data-kind="${esc(node.kind)}"
                   style="left:${Math.round(node.x)}px;top:${Math.round(node.y)}px;">
-                  ${node.kind !== 'brief' ? '<span class="vc-port vc-port-in" aria-hidden="true"></span>' : ''}
+                  <span class="vc-port vc-port-in" aria-hidden="true"></span>
                   ${node.kind !== 'final' ? '<span class="vc-port vc-port-out" aria-hidden="true"></span>' : ''}
                   <div class="vc-node-head" data-vc-drag="${esc(node.id)}">
                     <span class="vc-kind-badge">${esc(KIND_LABELS[node.kind] || node.kind)}</span>
@@ -832,121 +852,39 @@
                 </article>
               `).join('')}
             </div>
-            <div class="vc-hud">拖拽节点调整位置 · 拖拽空白区平移 · 滚轮缩放 · 下方为多维逐镜脚本规划表</div>
+            <div class="vc-hud">专注 Stage 2 视频生产（04 锁图 → 05 短切片 → 08-10 终混预览）· 拖拽节点调整位置 · 滚轮缩放</div>
           </div>
           ${renderInspector(project, selectedNode)}
         </div>
 
-        <section class="vc-bitable-card" id="vc-script-bitable">
-          <div class="vc-director-bar">
-            <div class="vc-director-block">
-              <strong>🎙️ 人物限定与整条音轨模式（防撞音/防断层红线）</strong>
-              <div class="vc-framework-controls">
-                <label class="vc-inline-field">人物模式
-                  <select id="vc-cast-mode">
-                    <option value="single" ${(project.characterSpec?.mode || 'single') === 'single' ? 'selected' : ''}>单人旁白（仅 1 个旁白 · 无多余嘴型）</option>
-                    <option value="dual" ${project.characterSpec?.mode === 'dual' ? 'selected' : ''}>双人对话（角色 A + 角色 B 各自独立嘴型与音色）</option>
-                  </select>
-                </label>
-                <label class="vc-inline-field">预计总时长（秒）
-                  <input type="number" id="vc-total-duration" min="5" max="600" value="${Number(project.sliceSpec?.totalDurationSec || 30)}" style="width:76px;">
-                </label>
-                <label class="vc-inline-field">音轨模式
-                  <select id="vc-audio-track-mode">
-                    <option value="continuous_full_track" ${(project.audioTrackMode || 'continuous_full_track') === 'continuous_full_track' ? 'selected' : ''}>整条完整音轨直出（视频对齐音轨 · 推荐）</option>
-                    <option value="per_shot" ${project.audioTrackMode === 'per_shot' ? 'selected' : ''}>分镜独立配音（仅特殊对话）</option>
-                  </select>
-                </label>
-              </div>
-              <div class="vc-voice-chips" style="margin-top:6px;">
-                ${(Array.isArray(project.voiceCast) && project.voiceCast.length ? project.voiceCast : [
-                  { role: '主讲 / 旁白', voiceId: 'male-qn-jingying-jingpin', lang: '沉稳男声' },
-                  { role: '切片规格', voiceId: (globalThis.ProcessingUtils?.computeSliceRule ? globalThis.ProcessingUtils.computeSliceRule(project.sliceSpec?.totalDurationSec || 30).label : '5秒/镜（硬上限≤15s）'), lang: '每3秒截图' }
-                ]).map(v => `<span class="vc-voice-chip"><b>${esc(v.role)}</b>：${esc(v.voiceId)}（${esc(v.lang)}）</span>`).join('')}
-              </div>
-            </div>
-            <div class="vc-director-block">
-              <strong>🎬 剧本加工厂 6 大板块门禁（≤15s 短切片锁图 · 视觉优先）</strong>
-              <div class="vc-checks-row">
-                ${[
-                  ['noStaticTemplate', '画面比例 70% 主场景 + 远近景明确'],
-                  ['realMotion', '每3s截图 + Google Flow ≤15s 锁图不发散'],
-                  ['distinctVoices', '人物嘴型限定 + 整条连贯音轨直出'],
-                  ['firstSecCover', '第1秒高清 9:16 极简封面就位'],
-                  ['rhythmSync', 'UI 由上及下动效 1:1 复刻对齐'],
-                  ['audioClean', '-14.8 LUFS 轻快纯器乐 BGM']
-                ].map(([k, label]) => `<label class="vc-chk-pill"><input type="checkbox" data-director-chk="${k}" ${project.directorChecks?.[k] ? 'checked' : ''}><span>${label}</span></label>`).join('')}
-              </div>
-            </div>
-          </div>
-          <div class="vc-bitable-head">
+        <section class="vc-handoff-readonly" id="vc-handoff-readonly">
+          <div class="vc-handoff-head">
             <div>
-              <h3>📑 剧本加工厂 · 6 大板块结构化分镜表（Excel 框架）</h3>
-              <p>固定顺序：①画面比例与时间裁剪 → ②每3秒截图 → ③画面文字描述 → ④口播/人物嘴型 → ⑤音乐 → ⑥UI由上及下动效（≤15s切片防Flow发散）。</p>
+              <h3>✅ 定稿剧本交接包（只读参考）</h3>
+              <p>切片规格：<b>${esc(project?.sliceSpec?.label || `${sliceRule.sliceSec}秒/镜（硬上限≤15s）`)}</b> · 共 <b>${scriptRows.length}</b> 镜 · 人物：<b>${esc(castText)}</b> · 音轨：<b>${esc(audioText)}</b>${project.handoffJsonPath ? ` · <code>${esc(project.handoffJsonPath)}</code>` : ''}</p>
             </div>
-            <div class="vc-bitable-actions">
-              <button type="button" class="vc-btn" id="vc-auto-slice">⚡ 按时长自动切片</button>
-              <button type="button" class="vc-btn" id="vc-export-csv">📥 导出 Excel (.csv)</button>
-              <button type="button" class="vc-btn" id="vc-shot-add">+ 新增一镜</button>
-              <button type="button" class="vc-btn primary" id="vc-shot-save">保存规划表</button>
-            </div>
+            <button type="button" class="vc-btn primary" id="vc-goto-script-editor">去剧本加工厂编辑剧本 ↗</button>
           </div>
-          <div class="vc-bitable-wrap">
-            <table class="vc-bitable">
-              <thead>
-                <tr>
-                  <th style="min-width:155px;">1. 画面比例与时间裁剪</th>
-                  <th style="width:136px;">2. 画面截图（每3秒）</th>
-                  <th style="min-width:170px;">3. 画面文字描述</th>
-                  <th style="min-width:180px;">4. 口播内容与嘴型</th>
-                  <th style="min-width:130px;">5. 音乐与音效</th>
-                  <th style="min-width:215px;">6. UI 与由上及下动效</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${(Array.isArray(project.scriptTable) && project.scriptTable.length ? project.scriptTable : [
-                  { shotNo: 'S01', duration: '0-5s', shotScale: '近景钩子 · 70%场景+30%主体', sampleTimeSec: '0s / 3s', refFrameUrl: project.sourceCoverUrl || '', sceneDesc: '锁死首帧景别、70%背景留白与30%主体位置', speakerRole: '单人旁白（沉稳男声）', line: '【钩子台词】整条连贯音轨对齐…', lipSyncNote: '单旁白无多余数字人嘴型', musicCue: '轻快纯器乐 BGM 切入', uiMotionDesc: '顶部标题/指标由上及下弹簧动效入场', motionDesc: '顶部标题/指标由上及下弹簧动效入场', tuneNote: '5s切片锁图', combinedPrompt: '' }
-                ]).map((row, idx) => {
-                  const refImg = row.refFrameUrl ? driveImageUrls(row.refFrameUrl).primary : '';
-                  const uiMotion = row.uiMotionDesc || row.motionDesc || '';
-                  const autoPrompt = row.combinedPrompt || `【${row.shotNo || 'S' + String(idx + 1).padStart(2, '0')} ${row.duration || ''} | ${row.shotScale || row.frameRatioDesc || '70%主场景'}】场景：${row.sceneDesc || ''}；动效：${uiMotion}；口播(${row.speakerRole || '旁白'})：${row.line || ''}`;
-                  return `
-                    <tr data-shot-idx="${idx}">
-                      <td>
-                        <div style="display:flex;gap:4px;">
-                          <input class="vc-cell-in" data-shot-field="shotNo" value="${esc(row.shotNo || 'S' + String(idx + 1).padStart(2, '0'))}" placeholder="S01" style="width:54px;">
-                          <input class="vc-cell-in" data-shot-field="duration" value="${esc(row.duration || '')}" placeholder="0-5s">
-                        </div>
-                        <input class="vc-cell-in" data-shot-field="shotScale" value="${esc(row.shotScale || row.frameRatioDesc || '70%主场景 + 30%主体')}" placeholder="远/中/近景 · 70%占比" style="margin-top:4px;">
-                      </td>
-                      <td class="vc-cell-ref">
-                        ${refImg ? `<a href="${esc(refImg)}" target="_blank" rel="noopener noreferrer"><img class="vc-ref-thumb" src="${esc(globalThis.ProcessingUtils?.toProxyCoverUrl ? globalThis.ProcessingUtils.toProxyCoverUrl(refImg) : refImg)}" referrerpolicy="no-referrer" alt="每3s参考截图" loading="lazy"></a>` : '<div class="vc-ref-empty">待填每3s截图</div>'}
-                        <input class="vc-cell-in" data-shot-field="sampleTimeSec" value="${esc(row.sampleTimeSec || '')}" placeholder="采样点如 3s" style="margin-top:4px;">
-                        <input class="vc-cell-in" data-shot-field="refFrameUrl" value="${esc(row.refFrameUrl || '')}" placeholder="截图 URL / Drive ID" style="margin-top:4px;">
-                      </td>
-                      <td><textarea class="vc-cell-ta" rows="4" data-shot-field="sceneDesc" placeholder="基于画面比例锁死场景描述（防 Flow 发散）">${esc(row.sceneDesc || '')}</textarea></td>
-                      <td>
-                        <input class="vc-cell-in" data-shot-field="speakerRole" value="${esc(row.speakerRole || '单人旁白')}" placeholder="单人旁白 / 角色A·B" style="margin-bottom:4px;">
-                        <textarea class="vc-cell-ta" rows="2" data-shot-field="line" placeholder="口播台词（整条连贯音轨对应句）">${esc(row.line || row.adaptedLine || '')}</textarea>
-                        <input class="vc-cell-in" data-shot-field="lipSyncNote" value="${esc(row.lipSyncNote || '')}" placeholder="嘴型限定说明" style="margin-top:4px;">
-                      </td>
-                      <td>
-                        <textarea class="vc-cell-ta" rows="3" data-shot-field="musicCue" placeholder="音乐与音效卡点">${esc(row.musicCue || '')}</textarea>
-                        <input class="vc-cell-in" data-shot-field="tuneNote" value="${esc(row.tuneNote || '')}" placeholder="微调备注" style="margin-top:4px;">
-                      </td>
-                      <td>
-                        <textarea class="vc-cell-ta" rows="2" data-shot-field="uiMotionDesc" placeholder="UI 由上及下动效与字幕节奏">${esc(uiMotion)}</textarea>
-                        <textarea class="vc-cell-ta" rows="2" data-shot-field="combinedPrompt" placeholder="综合图文/Flow启动词" style="margin-top:4px;">${esc(autoPrompt)}</textarea>
-                        <div class="vc-shot-row-btns">
-                          <button type="button" class="vc-btn" data-shot-copy="${idx}">复制启动词</button>
-                          <button type="button" class="vc-btn" data-shot-del="${idx}" style="color:#b91c1c;">删</button>
-                        </div>
-                      </td>
-                    </tr>
-                  `;
-                }).join('')}
-              </tbody>
-            </table>
+          <div class="vc-handoff-shots">
+            ${scriptRows.length ? scriptRows.map((row, idx) => {
+              const shotNo = row.shotNo || `S${String(idx + 1).padStart(2, '0')}`;
+              const uiMotion = row.uiMotionDesc || row.motionDesc || '由上及下 UI 弹簧动效';
+              const copyPrompt = row.combinedPrompt || `【${shotNo} ${row.duration || ''} | ${row.shotScale || row.frameRatioDesc || '70%主场景'}】场景：${row.sceneDesc || ''}；动效：${uiMotion}；口播(${row.speakerRole || '旁白'})：${row.line || ''}`;
+              return `
+                <article class="vc-handoff-shot-card">
+                  <div class="vc-handoff-shot-top">
+                    <strong>${esc(shotNo)} · ${esc(row.duration || '')}</strong>
+                    <span>${esc(row.shotScale || row.frameRatioDesc || '70%主场景')}</span>
+                  </div>
+                  <p class="vc-handoff-shot-scene">${esc(row.sceneDesc || '按锁图参考帧执行场景生成')}</p>
+                  ${row.line ? `<p class="vc-handoff-shot-line">🎙️ ${esc(row.speakerRole || '旁白')}：${esc(row.line)}</p>` : ''}
+                  <div class="vc-handoff-shot-foot">
+                    <small>${esc(uiMotion)}</small>
+                    <button type="button" class="vc-btn" data-vc-copy-shot="${idx}" data-vc-prompt="${esc(copyPrompt)}">复制生图/Flow提示词</button>
+                  </div>
+                </article>
+              `;
+            }).join('') : '<div class="vc-handoff-empty">暂无分镜明细，点击右上角「去剧本加工厂编辑剧本 ↗」完成 6 板块定稿。</div>'}
           </div>
         </section>
       </div>
@@ -960,7 +898,7 @@
     hostEl.querySelector('#vc-project-select').onchange = event => {
       activeProjectId = event.target.value;
       const next = getActiveProject();
-      selectedNodeId = next?.nodes?.[1]?.id || next?.nodes?.[0]?.id || '';
+      selectedNodeId = getVisibleProductionNodes(next)[0]?.id || '';
       fitCanvas(next);
       render();
     };
@@ -989,127 +927,17 @@
     hostEl.querySelector('#vc-save-btn').onclick = () => void saveActiveProject(false);
     hostEl.querySelector('#vc-copy-all-btn').onclick = () => void copyText(buildAgentWorkflowMarkdown(project), '已复制完整画布流程指令');
 
-    const ensureScriptTable = () => {
-      if (!Array.isArray(project.scriptTable) || !project.scriptTable.length) {
-        project.scriptTable = [{ shotNo: 'S01', duration: '0-5s', shotScale: '近景钩子 · 70%场景+30%主体', frameRatioDesc: '近景钩子 · 70%场景+30%主体', sampleTimeSec: '0s', refFrameUrl: project.sourceCoverUrl || '', sceneDesc: '', speakerRole: '单人旁白', line: '', lipSyncNote: '', musicCue: '', uiMotionDesc: '', motionDesc: '', tuneNote: '', combinedPrompt: '' }];
+    hostEl.querySelector('#vc-goto-script-editor')?.addEventListener('click', () => {
+      if (globalThis.ProcessingCenter?.openScriptEditor) {
+        globalThis.ProcessingCenter.openScriptEditor(project.id);
+      } else {
+        document.querySelector('aside .nav[data-view="script-factory"]')?.click();
       }
-      return project.scriptTable;
-    };
-    const syncFrameworkMeta = () => {
-      const castMode = hostEl.querySelector('#vc-cast-mode')?.value || 'single';
-      const dur = Number(hostEl.querySelector('#vc-total-duration')?.value || 30) || 30;
-      const audioMode = hostEl.querySelector('#vc-audio-track-mode')?.value || 'continuous_full_track';
-      const rule = globalThis.ProcessingUtils?.computeSliceRule
-        ? globalThis.ProcessingUtils.computeSliceRule(dur)
-        : { totalDurationSec: dur, sliceSec: dur <= 15 ? 3 : dur > 60 ? 10 : 5, sampleSec: 3, maxSliceSec: 15, label: '5秒/镜（硬上限≤15s）' };
-      project.characterSpec = {
-        mode: castMode,
-        castCount: castMode === 'dual' ? 2 : 1,
-        lipSyncRule: castMode === 'dual' ? '双人对话各自独立音色与嘴型' : '单人旁白限定嘴型'
-      };
-      project.sliceSpec = rule;
-      project.audioTrackMode = audioMode;
-      dirty = true;
-    };
-    const syncTableFromDom = () => {
-      syncFrameworkMeta();
-      const rows = [...hostEl.querySelectorAll('#vc-script-bitable tbody tr[data-shot-idx]')];
-      project.scriptTable = rows.map((tr, i) => {
-        const read = field => tr.querySelector(`[data-shot-field="${field}"]`)?.value || '';
-        const shotScale = read('shotScale');
-        const uiMotion = read('uiMotionDesc');
-        return {
-          shotNo: read('shotNo') || `S${String(i + 1).padStart(2, '0')}`,
-          duration: read('duration'),
-          shotScale,
-          frameRatioDesc: shotScale,
-          sampleTimeSec: read('sampleTimeSec'),
-          refFrameUrl: read('refFrameUrl'),
-          sceneDesc: read('sceneDesc'),
-          speakerRole: read('speakerRole'),
-          line: read('line'),
-          lipSyncNote: read('lipSyncNote'),
-          musicCue: read('musicCue'),
-          uiMotionDesc: uiMotion,
-          motionDesc: uiMotion,
-          tuneNote: read('tuneNote'),
-          combinedPrompt: read('combinedPrompt')
-        };
-      });
-      dirty = true;
-    };
-    hostEl.querySelector('#vc-cast-mode')?.addEventListener('change', () => { syncFrameworkMeta(); render(); });
-    hostEl.querySelector('#vc-total-duration')?.addEventListener('change', () => { syncFrameworkMeta(); render(); });
-    hostEl.querySelector('#vc-audio-track-mode')?.addEventListener('change', () => { syncFrameworkMeta(); render(); });
-    hostEl.querySelector('#vc-auto-slice')?.addEventListener('click', () => {
-      syncFrameworkMeta();
-      const dur = project.sliceSpec?.totalDurationSec || 30;
-      const built = globalThis.ProcessingUtils?.buildAutoSlicedScriptTable
-        ? globalThis.ProcessingUtils.buildAutoSlicedScriptTable(dur, {
-            castMode: project.characterSpec?.mode || 'single',
-            refFrameUrl: project.sourceCoverUrl || '',
-            bgmTitle: project.bgmTrack?.title || ''
-          })
-        : ensureScriptTable();
-      project.scriptTable = built;
-      dirty = true;
-      render();
-      toast(`已按 ${dur}s 自动生成 ${built.length} 镜短切片（${project.sliceSpec?.sliceSec || 5}s/镜 · 每3s截参考帧）`);
     });
-    hostEl.querySelector('#vc-export-csv')?.addEventListener('click', () => {
-      syncTableFromDom();
-      const csv = globalThis.ProcessingUtils?.exportScriptTableCsv
-        ? globalThis.ProcessingUtils.exportScriptTableCsv(project)
-        : '';
-      if (!csv) return;
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${(project.title || project.id || 'script').replace(/[^\w\u4e00-\u9fa5-]+/g, '_')}_6板块剧本表.csv`;
-      document.body.append(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast('已导出 6 大板块 Excel CSV 剧本表');
-    });
-    hostEl.querySelector('#vc-shot-add')?.addEventListener('click', () => {
-      syncTableFromDom();
-      const tbl = ensureScriptTable();
-      const nextNo = `S${String(tbl.length + 1).padStart(2, '0')}`;
-      tbl.push({ shotNo: nextNo, duration: '', shotScale: '中景 · 70%主场景+30%主体', frameRatioDesc: '中景 · 70%主场景+30%主体', sampleTimeSec: '', refFrameUrl: '', sceneDesc: '', speakerRole: project.characterSpec?.mode === 'dual' ? '角色A/B' : '单人旁白', line: '', lipSyncNote: '', musicCue: '', uiMotionDesc: '', motionDesc: '', tuneNote: '', combinedPrompt: '' });
-      render();
-    });
-    hostEl.querySelector('#vc-shot-save')?.addEventListener('click', () => {
-      syncTableFromDom();
-      void saveActiveProject(false);
-    });
-    hostEl.querySelectorAll('#vc-script-bitable [data-shot-field]').forEach(el => {
-      el.addEventListener('change', syncTableFromDom);
-    });
-    hostEl.querySelectorAll('[data-director-chk]').forEach(el => {
-      el.addEventListener('change', () => {
-        if (!project.directorChecks || typeof project.directorChecks !== 'object') project.directorChecks = {};
-        project.directorChecks[el.dataset.directorChk] = el.checked;
-        dirty = true;
-      });
-    });
-    hostEl.querySelectorAll('[data-shot-copy]').forEach(btn => {
+    hostEl.querySelectorAll('[data-vc-copy-shot]').forEach(btn => {
       btn.addEventListener('click', () => {
-        syncTableFromDom();
-        const row = project.scriptTable[Number(btn.dataset.shotCopy)];
-        if (!row) return;
-        const promptText = row.combinedPrompt || `【${row.shotNo} ${row.duration}】场景：${row.sceneDesc}；动画：${row.motionDesc}；台词：${row.line}；对标图：${row.refFrameUrl}；微调：${row.tuneNote}`;
-        void copyText(promptText, `已复制 ${row.shotNo} 图文生成提示词`);
-      });
-    });
-    hostEl.querySelectorAll('[data-shot-del]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        syncTableFromDom();
-        const idx = Number(btn.dataset.shotDel);
-        if (project.scriptTable.length <= 1) return toast('至少保留 1 行分镜');
-        project.scriptTable.splice(idx, 1);
-        render();
+        const promptText = btn.dataset.vcPrompt || '';
+        void copyText(promptText, '已复制该镜生图/Flow提示词');
       });
     });
 
@@ -1200,21 +1028,13 @@
       render();
     };
 
-    const toggleScriptGate = () => {
-      project.gates.scriptApproved = !project.gates.scriptApproved;
-      if (!project.gates.scriptApproved) {
-        project.gates.imagesApproved = false;
-        project.gates.videoReady = false;
+    hostEl.querySelector('#vc-gate-script').onclick = () => {
+      if (globalThis.ProcessingCenter?.openScriptEditor) {
+        globalThis.ProcessingCenter.openScriptEditor(project.id);
+      } else {
+        document.querySelector('aside .nav[data-view="script-factory"]')?.click();
       }
-      const scriptNode = project.nodes.find(n => n.kind === 'script');
-      if (scriptNode) scriptNode.status = project.gates.scriptApproved ? '已定稿' : '待定稿';
-      dirty = true;
-      render();
     };
-    hostEl.querySelector('#vc-gate-script').onclick = toggleScriptGate;
-    hostEl.querySelectorAll('[data-vc-toggle-script]').forEach(btn => {
-      btn.onclick = event => { event.stopPropagation(); toggleScriptGate(); };
-    });
 
     hostEl.querySelector('#vc-gate-image').onclick = () => {
       if (!project.gates.scriptApproved) {
@@ -1475,7 +1295,7 @@
     const existing = projects.find(p => p.id === projectId);
     if (!existing) return false;
     activeProjectId = existing.id;
-    selectedNodeId = existing.nodes[1]?.id || existing.nodes[0]?.id || '';
+    selectedNodeId = getVisibleProductionNodes(existing)[0]?.id || '';
     fitCanvas(existing);
     render();
     return true;
@@ -1486,7 +1306,7 @@
     const existing = projects.find(p => p.linkedVideoId === video.id);
     if (existing) {
       activeProjectId = existing.id;
-      selectedNodeId = existing.nodes[1]?.id || existing.nodes[0]?.id || '';
+      selectedNodeId = getVisibleProductionNodes(existing)[0]?.id || '';
       fitCanvas(existing);
       render();
       return;
@@ -1504,7 +1324,7 @@
     });
     projects.unshift(created);
     activeProjectId = created.id;
-    selectedNodeId = created.nodes[1]?.id || '';
+    selectedNodeId = getVisibleProductionNodes(created)[0]?.id || '';
     dirty = true;
     fitCanvas(created);
     render();

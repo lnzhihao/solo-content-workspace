@@ -253,17 +253,22 @@ test('built online worker bundles animated flowchart, backlog view, and updated 
 
   const js = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/processing-center.js`), {})).text();
   assert.ok(js.includes('processing-backlog'));
+  assert.ok(js.includes('script-factory'));
   assert.ok(js.includes('免费轻音乐库'));
   assert.ok(js.includes('全库素材总览'));
   assert.ok(js.includes('强相关过滤'));
-  assert.ok(js.includes('启动对话1剧本'));
+  assert.ok(js.includes('放入剧本加工'));
+  assert.ok(js.includes('放入视频加工'));
+  assert.ok(js.includes('待加工库'));
   assert.ok(js.includes('剧本加工厂'));
+  assert.ok(js.includes('视频加工厂'));
+  assert.ok(js.includes('6板块 Excel 剧本工作台'));
   assert.ok(js.includes('支持拖拽排序'));
   assert.ok(js.includes('Google 套餐直出'));
   assert.ok(js.includes('renderWorkflowDetailDrawer'));
   assert.ok(js.includes('pc-ring-stadium'));
   assert.ok(js.includes('pc-ring-node'));
-  assert.ok(js.includes('10步全节点必走'));
+  assert.ok(js.includes('视频生产 7 步闭环'));
   assert.ok(js.includes('盲审&lt;88打回'));
   assert.ok(js.includes('FFmpeg -14.8 LUFS'));
   assert.ok(js.includes('pc-skills-used-row'));
@@ -271,14 +276,17 @@ test('built online worker bundles animated flowchart, backlog view, and updated 
   const html = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/index.html`), {})).text();
   const dataPos = html.indexOf('data-view="data"');
   const pbPos = html.indexOf('data-view="processing-backlog"');
+  const sfPos = html.indexOf('data-view="script-factory"');
   const pcPos = html.indexOf('data-view="processing-center"');
   const vpPos = html.indexOf('data-view="video-preview"');
-  assert.ok(dataPos !== -1 && pbPos !== -1 && pcPos !== -1 && vpPos !== -1);
-  assert.ok(dataPos < pbPos && pbPos < pcPos && pcPos < vpPos, '爆款素材榜 -> 剧本加工厂 -> 视频加工厂 -> 内容预览');
+  assert.ok(dataPos !== -1 && pbPos !== -1 && sfPos !== -1 && pcPos !== -1 && vpPos !== -1);
+  assert.ok(dataPos < pbPos && pbPos < sfPos && sfPos < pcPos && pcPos < vpPos, '爆款素材榜 -> 待加工库 -> 剧本加工厂 -> 视频加工厂 -> 内容预览');
   assert.ok(html.includes('爆款素材榜'));
+  assert.ok(html.includes('待加工库'));
   assert.ok(html.includes('剧本加工厂'));
   assert.ok(html.includes('视频加工厂'));
   assert.ok(html.includes('id="processing-backlog"'));
+  assert.ok(html.includes('id="script-factory"'));
   assert.ok(html.includes('id="processing-center"'));
 });
 
@@ -666,7 +674,7 @@ test('relevant business filtering, BGM 2000 library, GitHub skills, leaderboard 
 
   const catRes = await (await worker.fetch(new Request(`${ORIGIN}/api/system/catalog`), env)).json();
   assert.equal(catRes.ok, true);
-  assert.equal(catRes.version, 'v2026.12.09.26');
+  assert.equal(catRes.version, 'v2026.12.09.27');
   assert.ok(Array.isArray(catRes.architectureBlueprint?.layers) && catRes.architectureBlueprint.layers.length >= 4);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.endToEndFlow) && catRes.architectureBlueprint.endToEndFlow.length >= 6);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.storageZones) && catRes.architectureBlueprint.storageZones.length === 4);
@@ -772,6 +780,72 @@ test('two-stage workflow phase derivation, handoff instructions, canvas persiste
   for (const hook of ['pc-ring-handoff-gate', 'data-pc-finish-stage1', 'data-pc-start-stage2', 'data-pc-copy-stage1', 'data-pc-copy-stage2', '21:00']) {
     assert.ok(pcSrc.includes(hook), `processing-center.js includes ${hook}`);
   }
+  // 校验视频加工厂已彻底剥离剧本阶段筛选与编辑表
+  const renderCenterSrc = pcSrc.slice(pcSrc.indexOf('function renderCenter()'), pcSrc.indexOf('function bindCenterEvents('));
+  assert.equal(renderCenterSrc.includes('① 编导定稿'), false, 'video factory must not contain Stage 1 script filter');
+  assert.equal(renderCenterSrc.includes('✓ 编导已定稿·待生成'), false, 'video factory must not contain Stage 1 handoff filter');
+  assert.ok(pcSrc.includes('6板块 Excel 剧本工作台'), 'script factory owns 6-part Excel editor');
+
+  const vcSrc = await readFile(new URL('../suishouji-preview/ip/video-canvas.js', import.meta.url), 'utf8');
+  assert.equal(vcSrc.includes('id="vc-script-bitable"'), false, 'video-canvas must not render editable script bitable');
+  assert.ok(vcSrc.includes('vc-handoff-readonly'), 'video-canvas renders read-only handoff summary');
+
+  // 校验 U.partitionFactories 互斥完备性与 /api/benchmarks/enqueue targetFactory 升级闭环
+  const parts = U.partitionFactories([
+    { id: 'f-q', queueStatus: 'queued', currentStep: 'queued', stage: 'queued' },
+    { id: 'f-p', queueStatus: 'paused', currentStep: 'queued', stage: 'queued' },
+    { id: 'f-s1', queueStatus: 'processing', currentStep: 'deconstruct', stage: 'deconstruct' },
+    { id: 'f-ho', queueStatus: 'waiting_review', currentStep: 'script', stage: 'script', gates: { scriptApproved: true } },
+    { id: 'f-s2', queueStatus: 'processing', currentStep: 'image', stage: 'image', gates: { scriptApproved: true } },
+    { id: 'f-dn', queueStatus: 'completed', currentStep: 'done', stage: 'done' }
+  ]);
+  assert.deepEqual(Array.from(parts.backlog.map(x => x.id)), ['f-q', 'f-p']);
+  assert.deepEqual(Array.from(parts.scriptFactory.map(x => x.id)), ['f-s1', 'f-ho']);
+  assert.deepEqual(Array.from(parts.videoFactory.map(x => x.id)), ['f-s2', 'f-dn']);
+  assert.equal(parts.backlog.length + parts.scriptFactory.length + parts.videoFactory.length, 6);
+
+  const builtForEnq = (await import(`../build/online-worker.mjs?enq=${Date.now()}`)).default;
+  const enqEnv = { DB: createSqliteD1() };
+  await builtForEnq.fetch(new Request(`${ORIGIN}/api/benchmarks/batch`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-workspace-id': WORKSPACE_ID },
+    body: JSON.stringify({
+      items: [
+        { id: 'bm-tf-1', platform: '抖音', title: 'Agent 待加工转剧本测试', author: 'test-a', category: 'AI Agent与工作流', likes: 9900, sourceUrl: 'https://www.douyin.com/video/9001' },
+        { id: 'bm-tf-2', platform: '抖音', title: '直达视频加工测试', author: 'test-b', category: 'AI工具与提效教程', likes: 8800, sourceUrl: 'https://www.douyin.com/video/9002' }
+      ]
+    })
+  }), enqEnv);
+
+  const b1 = await (await builtForEnq.fetch(new Request(`${ORIGIN}/api/benchmarks/enqueue`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-workspace-id': WORKSPACE_ID },
+    body: JSON.stringify({ ids: ['bm-tf-1'], targetFactory: 'backlog' })
+  }), enqEnv)).json();
+  assert.equal(b1.enqueued, 1);
+
+  const up1 = await (await builtForEnq.fetch(new Request(`${ORIGIN}/api/benchmarks/enqueue`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-workspace-id': WORKSPACE_ID },
+    body: JSON.stringify({ ids: ['bm-tf-1'], targetFactory: 'script' })
+  }), enqEnv)).json();
+  assert.equal(up1.upgraded, 1);
+  assert.equal(up1.enqueued, 0);
+
+  const v2 = await (await builtForEnq.fetch(new Request(`${ORIGIN}/api/benchmarks/enqueue`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-workspace-id': WORKSPACE_ID },
+    body: JSON.stringify({ ids: ['bm-tf-2'], targetFactory: 'video' })
+  }), enqEnv)).json();
+  assert.equal(v2.enqueued, 1);
+
+  const listAfter = await (await builtForEnq.fetch(new Request(`${ORIGIN}/api/canvas/projects`), enqEnv)).json();
+  const p1After = listAfter.projects.find(p => p.id === b1.createdIds[0]);
+  const p2After = listAfter.projects.find(p => p.id === v2.createdIds[0]);
+  assert.equal(p1After.currentStep, 'deconstruct');
+  assert.equal(p1After.queueStatus, 'processing');
+  assert.equal(p2After.currentStep, 'image');
+  assert.equal(p2After.gates.scriptApproved, true);
 });
 
 test('kvWriteJson falls back to single-row D1 kv_overlay_store on KV quota error and runner prevents 25s duplicate claims', async () => {

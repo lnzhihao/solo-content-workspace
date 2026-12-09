@@ -2212,6 +2212,121 @@ function buildFullCanvasNodesFromBenchmark(pid, bm, queueStatus, workDate) {
   return { nodes, edges, scriptTable };
 }
 
+function resolveEnqueueFactoryTarget(body = {}) {
+  const targetFactory = ['backlog', 'script', 'video'].includes(body?.targetFactory)
+    ? body.targetFactory
+    : (body?.queueStatus === 'processing' ? 'script' : 'backlog');
+  if (targetFactory === 'video') {
+    return {
+      targetFactory,
+      queueStatus: 'processing',
+      currentStep: 'image',
+      stage: 'image',
+      statusLabel: '视频加工中',
+      gates: { scriptApproved: true, imagesApproved: false, videoReady: false }
+    };
+  }
+  if (targetFactory === 'script') {
+    return {
+      targetFactory,
+      queueStatus: 'processing',
+      currentStep: 'deconstruct',
+      stage: 'deconstruct',
+      statusLabel: '剧本加工中',
+      gates: { scriptApproved: false, imagesApproved: false, videoReady: false }
+    };
+  }
+  return {
+    targetFactory: 'backlog',
+    queueStatus: 'queued',
+    currentStep: 'queued',
+    stage: 'queued',
+    statusLabel: '待加工',
+    gates: { scriptApproved: false, imagesApproved: false, videoReady: false }
+  };
+}
+
+function describeProjectFactoryLocation(p = {}) {
+  if (p.queueStatus === 'completed' || p.stage === 'done' || p.status === '已出片' || p.status === '已交付') return '视频加工厂';
+  if (p.queueStatus === 'queued' || p.queueStatus === 'paused' || p.stage === 'queued') return '待加工库';
+  const step = p.currentStep || p.stage || 'script';
+  if (['image', 'video', 'voice', 'bgm', 'post', 'qa', 'excel', 'done'].includes(step)) return '视频加工厂';
+  return '剧本加工厂';
+}
+
+function buildUpgradedBenchmarkPayload(existing, bm, spec, defaultBgm, nowIso = new Date().toISOString()) {
+  const { targetFactory, queueStatus, currentStep, stage, statusLabel, gates } = spec;
+  const nextNodes = targetFactory === 'video' && Array.isArray(existing.nodes)
+    ? existing.nodes.map(n => (n && n.kind === 'script' ? { ...n, status: '已定稿' } : n))
+    : existing.nodes;
+  return {
+    ...existing,
+    stage,
+    status: statusLabel,
+    queueStatus,
+    currentStep,
+    gates: { ...(existing.gates || {}), ...gates },
+    voiceTrack: existing.voiceTrack || DEFAULT_PINNED_VOICE_TRACK,
+    bgmTrack: defaultBgm,
+    startedAt: existing.startedAt || nowIso,
+    updatedAt: nowIso,
+    nodes: nextNodes,
+    stepNote: targetFactory === 'video'
+      ? `已从待加工库放入视频加工厂（04 锁图起步） · 配乐「${defaultBgm?.title || '轻音乐'}」`
+      : `已从待加工库放入剧本加工厂（02 每3s截帧拉片） · 配乐「${defaultBgm?.title || '轻音乐'}」`
+  };
+}
+
+function buildBenchmarkCanvasPayload(pid, bm, spec, maxOrder, workDate, defaultBgm, nowIso = '') {
+  const { targetFactory, queueStatus, currentStep, stage, statusLabel, gates } = spec;
+  const sourceUrl = bm.source_url ?? bm.sourceUrl ?? '';
+  const coverUrl = bm.cover_url ?? bm.coverUrl ?? '';
+  const publishDate = bm.publish_date ?? bm.publishDate ?? '近期';
+  const title = (bm.author ? `@${bm.author} · ${bm.title}` : bm.title).slice(0, 160);
+  const fullCanvas = buildFullCanvasNodesFromBenchmark(pid, bm, queueStatus, workDate);
+  if (targetFactory === 'video' && Array.isArray(fullCanvas.nodes)) {
+    fullCanvas.nodes = fullCanvas.nodes.map(n => (n && n.kind === 'script' ? { ...n, status: '已定稿' } : n));
+  }
+  const stepNote = targetFactory === 'video'
+    ? `已直接放入视频加工厂 · 已预置配乐「${defaultBgm?.title || '轻音乐'}」`
+    : targetFactory === 'script'
+      ? `已放入剧本加工厂（02 每3s截帧拉片） · 已预置配乐「${defaultBgm?.title || '轻音乐'}」`
+      : `排队待加工 · ♥ ${Number(bm.likes || 0).toLocaleString('en-US')}`;
+  const out = {
+    id: pid,
+    title,
+    workDate,
+    groupName: bm.category || 'AI对标爆款',
+    stage,
+    status: statusLabel,
+    linkedVideoId: '',
+    queueStatus,
+    queueOrder: maxOrder,
+    currentStep,
+    stepNote,
+    sourceUrl,
+    sourceCoverUrl: coverUrl,
+    sourceLikes: Number(bm.likes || 0),
+    sourcePlatform: bm.platform || '抖音',
+    sourceAuthor: bm.author || '',
+    aspect: '9:16',
+    benchmark: `${bm.platform} @${bm.author} (${publishDate})`,
+    voiceSpec: 'MiniMax 固定男声 male-qn-jingying-jingpin（精英青年音色-beta）· 1.14x · -14.8 LUFS',
+    voiceTrack: DEFAULT_PINNED_VOICE_TRACK,
+    bgmTrack: defaultBgm,
+    notes: `来源：AI爆款素材库 (${bm.keyword || bm.category})\n原链接：${sourceUrl}\n点赞：${bm.likes} 评论：${bm.comments} 转发：${bm.shares}`,
+    gates,
+    scriptTable: fullCanvas.scriptTable,
+    nodes: fullCanvas.nodes,
+    edges: fullCanvas.edges
+  };
+  if (nowIso) {
+    out.createdAt = nowIso;
+    out.updatedAt = nowIso;
+  }
+  return out;
+}
+
 function matchTrackRow(row, track) {
   const titleLow = String(row?.title || '').toLowerCase();
   if (track.terms.some(t => titleLow.includes(t))) return true;
@@ -2542,74 +2657,75 @@ async function handleBenchmarks(request, env, url) {
     try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
     const ids = Array.isArray(body?.ids) ? body.ids.map(x => String(x || '').trim()).filter(Boolean).slice(0, 50) : [];
     if (!ids.length) return response({ error: 'INVALID_IDS', message: '请提供要送入待加工库的素材 ID' }, 400);
-    const queueStatus = body.queueStatus === 'processing' ? 'processing' : 'queued';
-    const currentStep = queueStatus === 'processing' ? 'script' : 'queued';
-    const statusLabel = queueStatus === 'processing' ? '进行中' : '待加工';
+    const spec = resolveEnqueueFactoryTarget(body);
+    const { targetFactory, stage, statusLabel } = spec;
     const workDate = typeof body.workDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.workDate) ? body.workDate : mediaDeriveWorkDate('', '', null);
 
     const existingRows = await env.DB.prepare('SELECT id, payload_json FROM canvas_projects').all();
-    const existingUrls = new Set();
+    const existingByUrl = new Map();
+    const existingById = new Map();
     let maxOrder = 0;
     for (const r of (existingRows.results || [])) {
       try {
         const p = JSON.parse(r.payload_json || '{}');
-        if (p.sourceUrl) existingUrls.add(String(p.sourceUrl).split('?')[0].replace(/\/+$/, ''));
+        if (p.id) existingById.set(p.id, p);
+        if (p.sourceUrl) {
+          const nu = String(p.sourceUrl).split('?')[0].replace(/\/+$/, '');
+          if (nu) existingByUrl.set(nu, p);
+        }
         if (Number.isSafeInteger(p.queueOrder) && p.queueOrder > maxOrder) maxOrder = p.queueOrder;
       } catch { /* ignore */ }
     }
 
     let enqueued = 0;
+    let upgraded = 0;
     let skipped = 0;
     const createdIds = [];
+    const upgradedIds = [];
+    const existingLocations = [];
     for (const bmId of ids) {
       const bm = await env.DB.prepare('SELECT * FROM ai_benchmark_pool WHERE id=?').bind(bmId).first();
       if (!bm) { skipped++; continue; }
       const normUrl = String(bm.source_url || '').split('?')[0].replace(/\/+$/, '');
-      if (normUrl && existingUrls.has(normUrl)) { skipped++; continue; }
-      const pid = ('cp-bm-' + bm.id.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 60)) || ('cp-' + crypto.randomUUID());
+      const fallbackPid = 'cp-bm-' + bm.id.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 60);
+      const existing = (normUrl && existingByUrl.get(normUrl)) || existingById.get(fallbackPid) || null;
+      if (existing) {
+        const exIsBacklog = existing.queueStatus === 'queued' || existing.queueStatus === 'paused' || existing.stage === 'queued';
+        if (exIsBacklog && (targetFactory === 'script' || targetFactory === 'video')) {
+          const defaultBgm = existing.bgmTrack?.title ? existing.bgmTrack : pickDefaultBgmTrack(null, `${existing.title || bm.title} ${bm.category || ''}`);
+          const upgradedPayload = buildUpgradedBenchmarkPayload(existing, bm, spec, defaultBgm);
+          await env.DB.prepare(
+            'UPDATE canvas_projects SET stage=?,status=?,payload_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?'
+          ).bind(stage, statusLabel, JSON.stringify(upgradedPayload), existing.id).run();
+          if (normUrl) existingByUrl.set(normUrl, upgradedPayload);
+          existingById.set(existing.id, upgradedPayload);
+          upgradedIds.push(existing.id);
+          upgraded++;
+          continue;
+        }
+        existingLocations.push({
+          id: existing.id,
+          title: existing.title || bm.title,
+          location: describeProjectFactoryLocation(existing)
+        });
+        skipped++;
+        continue;
+      }
+      const pid = fallbackPid || ('cp-' + crypto.randomUUID());
       maxOrder += 10;
       const title = (bm.author ? `@${bm.author} · ${bm.title}` : bm.title).slice(0, 160);
-      const fullCanvas = buildFullCanvasNodesFromBenchmark(pid, bm, queueStatus, workDate);
       const defaultBgm = pickDefaultBgmTrack(null, `${title} ${bm.category || ''}`);
-      const payload = {
-        id: pid,
-        title,
-        workDate,
-        groupName: bm.category || 'AI对标爆款',
-        stage: queueStatus === 'processing' ? 'script' : 'queued',
-        status: statusLabel,
-        linkedVideoId: '',
-        queueStatus,
-        queueOrder: maxOrder,
-        currentStep,
-        stepNote: queueStatus === 'processing'
-          ? `已进入加工中心 · 已预置配乐「${defaultBgm?.title || '轻音乐'}」`
-          : `排队待制作 · ♥ ${Number(bm.likes || 0).toLocaleString('en-US')}`,
-        sourceUrl: bm.source_url || '',
-        sourceCoverUrl: bm.cover_url || '',
-        sourceLikes: Number(bm.likes || 0),
-        sourcePlatform: bm.platform || '抖音',
-        sourceAuthor: bm.author || '',
-        aspect: '9:16',
-        benchmark: `${bm.platform} @${bm.author} (${bm.publish_date || '近期'})`,
-        voiceSpec: 'MiniMax 固定男声 male-qn-jingying-jingpin（精英青年音色-beta）· 1.14x · -14.8 LUFS',
-        voiceTrack: DEFAULT_PINNED_VOICE_TRACK,
-        bgmTrack: defaultBgm,
-        notes: `来源：AI爆款素材库 (${bm.keyword || bm.category})\n原链接：${bm.source_url || ''}\n点赞：${bm.likes} 评论：${bm.comments} 转发：${bm.shares}`,
-        gates: { scriptApproved: false, imagesApproved: false, videoReady: false },
-        scriptTable: fullCanvas.scriptTable,
-        nodes: fullCanvas.nodes,
-        edges: fullCanvas.edges
-      };
+      const payload = buildBenchmarkCanvasPayload(pid, bm, spec, maxOrder, workDate, defaultBgm);
       await env.DB.prepare(
         'INSERT INTO canvas_projects(id,title,work_date,group_name,stage,status,linked_video_id,payload_json) VALUES(?,?,?,?,?,?,?,?) ' +
         'ON CONFLICT(id) DO UPDATE SET title=excluded.title,payload_json=excluded.payload_json,updated_at=CURRENT_TIMESTAMP'
-      ).bind(pid, title, workDate, payload.groupName, 'script', statusLabel, '', JSON.stringify(payload)).run();
-      if (normUrl) existingUrls.add(normUrl);
+      ).bind(pid, payload.title, workDate, payload.groupName, stage, statusLabel, '', JSON.stringify(payload)).run();
+      if (normUrl) existingByUrl.set(normUrl, payload);
+      existingById.set(pid, payload);
       createdIds.push(pid);
       enqueued++;
     }
-    return response({ ok: true, enqueued, skipped, createdIds });
+    return response({ ok: true, enqueued, upgraded, skipped, createdIds, upgradedIds, existingLocations });
   }
 
   return response({ error: 'NOT_FOUND' }, 404);
@@ -4200,9 +4316,8 @@ async function handleBenchmarksGdrive(request, env, url) {
     try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
     const ids = Array.isArray(body?.ids) ? body.ids.map(x => String(x || '').trim()).filter(Boolean).slice(0, 50) : [];
     if (!ids.length) return response({ error: 'INVALID_IDS', message: '请提供要送入待加工库的素材 ID' }, 400);
-    const queueStatus = body.queueStatus === 'processing' ? 'processing' : 'queued';
-    const currentStep = queueStatus === 'processing' ? 'script' : 'queued';
-    const statusLabel = queueStatus === 'processing' ? '进行中' : '待加工';
+    const spec = resolveEnqueueFactoryTarget(body);
+    const { targetFactory } = spec;
     const workDate = typeof body.workDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.workDate) ? body.workDate : mediaDeriveWorkDate('', '', null);
 
     const [{ items: allBm }, { projects, overlay: canvasOverlay }, bgmDoc] = await Promise.all([
@@ -4211,53 +4326,64 @@ async function handleBenchmarksGdrive(request, env, url) {
       gdriveLoadJson(env, 'bgm', 600000, null)
     ]);
     const bmMap = new Map(allBm.map(x => [x.id, x]));
-    const existingUrls = new Set();
+    const existingByUrl = new Map();
+    const existingById = new Map();
     let maxOrder = 0;
     for (const p of projects) {
-      if (p.sourceUrl) existingUrls.add(String(p.sourceUrl).split('?')[0].replace(/\/+$/, ''));
+      if (p.id) existingById.set(p.id, p);
+      if (p.sourceUrl) {
+        const nu = String(p.sourceUrl).split('?')[0].replace(/\/+$/, '');
+        if (nu) existingByUrl.set(nu, p);
+      }
       if (Number.isSafeInteger(p.queueOrder) && p.queueOrder > maxOrder) maxOrder = p.queueOrder;
     }
 
-    let enqueued = 0, skipped = 0;
+    let enqueued = 0, upgraded = 0, skipped = 0;
     const createdIds = [];
+    const upgradedIds = [];
+    const existingLocations = [];
     const nowIso = new Date().toISOString();
     for (const bmId of ids) {
       const bm = bmMap.get(bmId);
       if (!bm) { skipped++; continue; }
       const normUrl = String(bm.sourceUrl || '').split('?')[0].replace(/\/+$/, '');
-      if (normUrl && existingUrls.has(normUrl)) { skipped++; continue; }
-      const pid = ('cp-bm-' + bm.id.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 60)) || ('cp-' + crypto.randomUUID());
+      const fallbackPid = 'cp-bm-' + bm.id.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 60);
+      const existing = (normUrl && existingByUrl.get(normUrl)) || existingById.get(fallbackPid) || null;
+      if (existing) {
+        const exIsBacklog = existing.queueStatus === 'queued' || existing.queueStatus === 'paused' || existing.stage === 'queued';
+        if (exIsBacklog && (targetFactory === 'script' || targetFactory === 'video')) {
+          const defaultBgm = existing.bgmTrack?.title ? existing.bgmTrack : pickDefaultBgmTrack(bgmDoc, `${existing.title || bm.title} ${bm.category || ''}`);
+          const upgradedPayload = formatGdriveCanvasItem(buildUpgradedBenchmarkPayload(existing, bm, spec, defaultBgm, nowIso));
+          canvasOverlay.upserts[existing.id] = upgradedPayload;
+          canvasOverlay.deletes = canvasOverlay.deletes.filter(x => x !== existing.id);
+          if (normUrl) existingByUrl.set(normUrl, upgradedPayload);
+          existingById.set(existing.id, upgradedPayload);
+          upgradedIds.push(existing.id);
+          upgraded++;
+          continue;
+        }
+        existingLocations.push({
+          id: existing.id,
+          title: existing.title || bm.title,
+          location: describeProjectFactoryLocation(existing)
+        });
+        skipped++;
+        continue;
+      }
+      const pid = fallbackPid || ('cp-' + crypto.randomUUID());
       maxOrder += 10;
       const title = (bm.author ? `@${bm.author} · ${bm.title}` : bm.title).slice(0, 160);
-      const fullCanvas = buildFullCanvasNodesFromBenchmark(pid, bm, queueStatus, workDate);
       const defaultBgm = pickDefaultBgmTrack(bgmDoc, `${title} ${bm.category || ''}`);
-      const payload = formatGdriveCanvasItem({
-        id: pid, title, workDate, groupName: bm.category || 'AI对标爆款',
-        stage: queueStatus === 'processing' ? 'script' : 'queued',
-        status: statusLabel, linkedVideoId: '', queueStatus, queueOrder: maxOrder, currentStep,
-        stepNote: queueStatus === 'processing' ? `已进入加工中心 · 已预置配乐「${defaultBgm?.title || '轻音乐'}」` : `排队待制作 · ♥ ${Number(bm.likes || 0).toLocaleString('en-US')}`,
-        sourceUrl: bm.sourceUrl || '', sourceCoverUrl: bm.coverUrl || '',
-        sourceLikes: Number(bm.likes || 0), sourcePlatform: bm.platform || '抖音', sourceAuthor: bm.author || '',
-        aspect: '9:16',
-        benchmark: `${bm.platform} @${bm.author} (${bm.publishDate || '近期'})`,
-        voiceSpec: 'MiniMax 固定男声 male-qn-jingying-jingpin（精英青年音色-beta）· 1.14x · -14.8 LUFS',
-        voiceTrack: DEFAULT_PINNED_VOICE_TRACK,
-        bgmTrack: defaultBgm,
-        notes: `来源：AI爆款素材库 (${bm.keyword || bm.category})\n原链接：${bm.sourceUrl || ''}\n点赞：${bm.likes} 评论：${bm.comments} 转发：${bm.shares}`,
-        gates: { scriptApproved: false, imagesApproved: false, videoReady: false },
-        scriptTable: fullCanvas.scriptTable,
-        nodes: fullCanvas.nodes,
-        edges: fullCanvas.edges,
-        createdAt: nowIso, updatedAt: nowIso
-      });
+      const payload = formatGdriveCanvasItem(buildBenchmarkCanvasPayload(pid, bm, spec, maxOrder, workDate, defaultBgm, nowIso));
       canvasOverlay.upserts[pid] = payload;
       canvasOverlay.deletes = canvasOverlay.deletes.filter(x => x !== pid);
-      if (normUrl) existingUrls.add(normUrl);
+      if (normUrl) existingByUrl.set(normUrl, payload);
+      existingById.set(pid, payload);
       createdIds.push(pid);
       enqueued++;
     }
-    if (enqueued) await kvWriteJson(env, 'canvas_overlay', canvasOverlay);
-    return response({ ok: true, enqueued, skipped, createdIds });
+    if (enqueued || upgraded) await kvWriteJson(env, 'canvas_overlay', canvasOverlay);
+    return response({ ok: true, enqueued, upgraded, skipped, createdIds, upgradedIds, existingLocations });
   }
 
   return response({ error: 'NOT_FOUND' }, 404);
@@ -4683,6 +4809,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261209-27',
+    ts: '2026-12-09T22:04:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.27 · 恢复「待加工库」+ 纯化「剧本加工厂」与「视频加工厂」全链路闭环',
+    detail: '1) 侧栏闭环恢复：爆款素材榜 → 待加工库 → 剧本加工厂 → 视频加工厂 → 内容预览；2) 待加工库专职原料暂存与分流（提供「▶ 放入剧本加工」与「🎬 放入视频加工」双入口）；3) 剧本加工厂独立成页（专职 01-03 每3s截帧+6板块 Excel 剧本工作台与定稿交接）；4) 视频加工厂与生产画布彻底移除剧本环节，专职 04 锁图→10 预览出片；5) /api/benchmarks/enqueue 支持目标工厂直达与待加工库原地升级闭环。'
+  },
+  {
     id: 'log-20261209-26',
     ts: '2026-12-09T22:02:00+08:00',
     category: '版本发布',
@@ -4844,7 +4977,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.09.26',
+    version: 'v2026.12.09.27',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -4859,28 +4992,28 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.09.26',
+      version: 'v2026.12.09.27',
       endToEndFlow: [
         {
-          step: '01 · 我发起需求',
-          actor: '飞书发帖 / 1.1 爆款素材榜点「立即开跑」',
+          step: '01 · 爆款选片入库',
+          actor: '飞书发帖 / 1.1 爆款素材榜「+ 放入待加工库 / 放入剧本加工」',
           storage: '飞书话题消息 + STATE_KV (v2db:canvas_overlay)',
           tone: 'feishu',
-          detail: '你在飞书「视频制作分身」群发帖，或在爆款榜选中对标点「立即开跑」，系统幂等生成加工任务卡。'
+          detail: '在爆款素材榜挑选素材放入「待加工库」或直接送入「剧本加工厂」；重复点击时待加工库素材自动升级流转。'
         },
         {
-          step: '02 · 巡检派单 / 入队',
-          actor: 'patrol_board_gate.py / 1.2 待加工库',
+          step: '02 · 待加工库分流与剧本定稿',
+          actor: '1.2 待加工库 → 1.3 剧本加工厂（01-03 + 6板块 Excel 剧本表）',
           storage: '本机 patrol_board_state.json + STATE_KV',
           tone: 'kv',
-          detail: '飞书每 10 分钟一帖一对话并行拉起，或本机执行器每 25s 从 /api/runner/claim 认领落盘任务单。'
+          detail: '待加工库统一排期分流；剧本加工厂专职 0 积分每3s截帧拉片、人物限定与 6 板块 Excel 结构化剧本定稿。'
         },
         {
-          step: '03 · 10步加工与渲染',
-          actor: '02 拉片 → 03 脚本 → 04 Gemini生图 → 05 Flow/60FPS → 06-09 配音混剪盲审',
+          step: '03 · 视频加工厂出片（04-10）',
+          actor: '1.4 视频加工厂（04 Gemini锁图 → 05 Flow≤15s切片 → 06-09 整条音轨/BGM/盲审）',
           storage: '本机 ~/Desktop/视频生成/ & ~/Desktop/视频/runner-inbox/',
           tone: 'local',
-          detail: '脚本、Gemini 首尾帧、Flow Veo 3.1 / Remotion 60FPS、MiniMax 男声与 FFmpeg -14.8 LUFS 终混在本机完成，盲审 <88 分打回重修。'
+          detail: '视频加工厂专注 04-10 生产出片，不再混杂剧本编辑；Gemini 锁图 + Flow ≤15s 切片 + 整条连贯音轨 + -14.8 LUFS 终混，盲审 <88 分打回重修。'
         },
         {
           step: '04 · 上传云端与索引',
@@ -4953,9 +5086,9 @@ async function handleSystemCatalog(request, env) {
         },
         {
           id: 'video-pipeline',
-          name: '3. 10 步长方形圆环强制闭环与 Skill / BGM 挂载',
-          summary: '1.1 爆款筛选（过滤短剧与无关实拍）→ 1.2 待加工排队 → 1.3 10 步长方形圆环全节点闭环 → 1.4 内容预览定版后入飞书留存表。',
-          specs: ['10 步链路：入队 → 0积分拉片 → 脚本 → Gemini生图 → Flow/60FPS → 男声配音 → 2000首BGM → 混剪-14.8LUFS → 封面盲审≥88(不达标打回) → 预览', 'Skill 留痕：每片记录运用 Skill 并汇总至 /api/skills/leaderboard', 'BGM 硬规则：严禁程序合成杂乱音效，统一从 2000 首 CC 免费库选曲']
+          name: '3. 四段闭环产线（待加工库 → 剧本加工厂 → 视频加工厂 → 内容预览）',
+          summary: '爆款素材榜 → 待加工库（排期分流）→ 剧本加工厂（01-03 6板块Excel剧本）→ 视频加工厂（04-10 锁图切片与整条音轨直出）→ 内容预览定版入飞书。',
+          specs: ['剧本加工厂：01 入厂 → 02 每3s截帧拉片 → 03 6板块Excel剧本表与定稿交接', '视频加工厂：04 Gemini锁图 → 05 Flow≤15s切片 → 06 整条连贯音轨 → 07 2000首BGM → 08 混剪-14.8LUFS → 09 封面盲审≥88 → 10 预览', 'BGM 硬规则：严禁程序合成杂乱音效，统一从 2000 首 CC 免费库选曲']
         },
         {
           id: 'compute-patrol',
@@ -5093,7 +5226,7 @@ async function handleUserProfile(request, env, url) {
     updatedAt: '2026-12-09T11:05:00+08:00',
     goal: '打造高完播 AI 博主矩阵与自动化 1:1 复刻产线，优先跑通 AI 工具/Agent/出海等可量产赛道（暂不做短剧/漫剧）。',
     style: '工作台保持清爽白绿浅色；AI 博主成片强制沉稳磁性男声 + 深色曜石画面 + 纯高密动态（无数字人）；回复直给结果少废话。',
-    correction: '1.1 爆款素材榜、1.2 剧本加工厂与 1.3 视频加工厂双工厂已归位；焊死 6 板块 Excel 剧本框架、≤15s 短切片锁图与整条连贯音轨直出；移除我的产品与对话记录；代码仓库与 API 去假数据重构。',
+    correction: '爆款素材榜 → 待加工库 → 剧本加工厂 → 视频加工厂 → 内容预览 全链路闭环已重构；剧本加工厂专职 6 板块 Excel 剧本，视频加工厂专职 04-10 锁图切片与整条连贯音轨出片（无剧本冗余环节）。',
     preferences: [
       '工作台 UI：白色/浅色白绿风格，禁黑底重工程块',
       '固定男声：male-qn-jingying-jingpin（精英青年音色-beta，#64标杆实测认可）为主力固定男声之一，配沉稳高管/播报男声',
@@ -5115,7 +5248,7 @@ async function handleUserProfile(request, env, url) {
         title: '个人工作台协同约定',
         filename: 'workspace-workflow.md',
         updatedAt: '2026-12-09T11:05:00+08:00',
-        content: '# 个人工作台协同约定\n\n1. **1.1 爆款素材榜**：抓取并分类可做的 AI 话题爆款，一键选入剧本加工厂。\n2. **1.2 剧本加工厂**：完成每 3 秒截图、人物限定、画面比例拆解与 6 板块 Excel 结构化分镜表（≤15s 短切片）。\n3. **1.3 视频加工厂**：基于锁图参考帧生成短切片并拼接，配合整条连贯音轨对齐与 UI 由上及下动效。\n4. **1.4 内容预览**：成片走 Google Drive + Cloudflare 边缘流跨设备秒播，支持标重点置顶，审片打点定版后再入飞书。'
+        content: '# 个人工作台协同约定\n\n1. **爆款素材榜**：抓取并分类可做的 AI 话题爆款，一键「+ 放入待加工库」或「放入剧本加工」。\n2. **待加工库**：统一暂存原料、日期排期与拖拽排序，支持「▶ 放入剧本加工」与「🎬 放入视频加工」双入口分流。\n3. **剧本加工厂**：完成每 3 秒截图、人物限定、画面比例拆解与 6 板块 Excel 结构化分镜表（≤15s 短切片）并定稿交接。\n4. **视频加工厂**：专注 04 Gemini 锁图 → 05 Flow 短切片 → 整条连贯音轨对齐 → BGM/终混/盲审出片（不含剧本编辑）。\n5. **内容预览**：成片走 Google Drive + Cloudflare 边缘流跨设备秒播，支持标重点置顶，审片打点定版后再入飞书。'
       }
     ]
   };
