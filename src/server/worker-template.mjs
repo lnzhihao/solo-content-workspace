@@ -5224,6 +5224,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261209-31',
+    ts: '2026-12-09T22:35:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.31 · 修复待加工库/加工厂部分素材无封面问题（补齐 feishutaolu07.webp + 前后端兜底映射）',
+    detail: '1) 补齐 assets/material-frames/feishutaolu07.webp 关键帧资产；2) 完善待加工库与加工厂前后端封面兜底映射、rednotecdn.com 代理白名单与 POST 防丢封面保护。'
+  },
+  {
     id: 'log-20261209-30',
     ts: '2026-12-09T22:30:00+08:00',
     category: '版本发布',
@@ -5413,7 +5420,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.09.30',
+    version: 'v2026.12.09.31',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -5428,7 +5435,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.09.30',
+      version: 'v2026.12.09.31',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',
