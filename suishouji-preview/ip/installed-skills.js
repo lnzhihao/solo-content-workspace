@@ -186,7 +186,7 @@ globalThis.AssistantSkills = [
     "version": "2026.12.09.21",
     "mountStatus": "✅ 3 机共识已挂载",
     "usedIn": "1.2 待加工库 & 1.3 加工中心（视频分身 1/2/3 号并发协同）",
-    "summary": "规范视频分身 1 号（家里 Air，含社交发布权限）、视频分身 2 号（本机 MBP）、视频分身 3 号（家里 Mac #2）并发认领视频与图文任务，强制 SHA-256 无损派发包、租约 epoch 防双扣、以及新开对话 5 步上岗 SOP。",
+    "summary": "规范视频分身 1 号（家里 Air，含社交发布权限）、视频分身 2 号（公司 MBP）、视频分身 3 号（Ruby 电脑）并发认领视频与图文任务，强制 SHA-256 无损派发包、租约 epoch 防双扣、以及新开对话 5 步上岗 SOP。",
     "inputs": "工作台云端 /skills/three-mac-cluster/SKILL.md、任务类型（video/graphic）与派发指纹包",
     "outputs": "本地 ~/.gemini/config/skills/suishouji-three-mac-cluster/SKILL.md 与原子认领无损任务单",
     "module": "集群调度",

@@ -21,11 +21,11 @@ version: 2026.12.09.24
 | 分身编号 | 节点 ID / 主机名 | 看板显示别名 | 建议并发 | 允许任务 | 专属职责 / 风控红线 |
 | :--- | :--- | :--- | :---: | :---: | :--- |
 | **视频分身 1 号** | `linzhihaodeMacBook-Air.local` | `视频分身 1 号 · 家里 Air` | `2`~`3` | `video`, `graphic` | **唯一飞书单口收发 + 唯一 `home-publish` 标签**：负责飞书巡检拆解入队与完工统一 1 条回帖，以及社媒平台固定家庭宽带 IP 定时分发 |
-| **视频分身 2 号** | `macdeMacBook-Pro.local` | `视频分身 2 号 · 本机 MBP` | `2` | `video`, `graphic` | 纯线上抢单 + `agentapi` 自动执行（日间开发、图文裂变、脚本编导与 Google Flow），**严禁开启飞书巡检或直回飞书群** |
-| **视频分身 3 号** | `mac-home-2.local` | `视频分身 3 号 · 家里 Mac #2` | `2` | `video`, `graphic` | 纯线上抢单 + `agentapi` 自动执行（`RUNNER_SLOT=3` 一键接入、FFmpeg 终混与批量 3:4 图文），**严禁开启飞书巡检或直回飞书群** |
+| **视频分身 2 号** | `macdeMacBook-Pro.local` | `视频分身 2 号 · 公司 MBP` | `2`~`3` | `video`, `graphic` | 纯线上抢单 + `agentapi` 自动执行（主力开发、图文裂变、脚本编导与 Google Flow），**严禁开启飞书巡检或直回飞书群** |
+| **视频分身 3 号** | `mac-home-2.local` | `视频分身 3 号 · Ruby 电脑` | `2`~`3` | `video`, `graphic` | 纯线上抢单 + `agentapi` 自动执行（`RUNNER_SLOT=3` 一键接入、FFmpeg 终混与批量 3:4 图文），**严禁开启飞书巡检或直回飞书群** |
 
 - **看板热控制**：在 `1.2 剧本加工厂` 与 `1.3 视频加工厂` 顶部集群条上随时可切换任意分身的 `[🎬 视频]`、`[🖼️ 图文]`、`[⏸ 暂停接单 / ▶ 恢复接单]`、`[⏸ 全部暂停]` 和 `[并发 -/+]`；Runner 每 25s 心跳自动同步并服从云端热配置，认领后自动通过本机 `agentapi` 拉起轻对话开跑。
-- **3 号机一键接入（家里第 2 台 Mac 终端执行）**：
+- **3 号机（Ruby 电脑）一键接入（终端执行）**：
   ```bash
   git clone -b codex/ip-workbench-prototype https://github.com/lnzhihao/solo-content-workspace.git ~/solo-content-workspace 2>/dev/null || git -C ~/solo-content-workspace pull --ff-only origin codex/ip-workbench-prototype
   RUNNER_SLOT=3 bash ~/solo-content-workspace/scripts/mac-runner/install.sh

@@ -2,8 +2,8 @@
 /**
  * 随手记工作台 · 3 台 Mac 集群通用跨机执行器（零硬编码本机路径）
  * - 支持 视频分身 1 号（家里 Air · 含 home-publish 社交发布独占）
- * - 支持 视频分身 2 号（本机 MBP · 协同并行生产）
- * - 支持 视频分身 3 号（家里 Mac #2 · 协同并行生产）
+ * - 支持 视频分身 2 号（公司 MBP · 协同并行生产）
+ * - 支持 视频分身 3 号（Ruby 电脑 · 协同并行生产）
  *
  * 特性：
  * 1. 自动从 https://work.suishouji.wang/skills/three-mac-cluster/SKILL.md 同步共识规章到本地 Antigravity skills 目录
@@ -86,7 +86,7 @@ export function detectRunnerIdentity(hostname = os.hostname(), env = process.env
   if (slot === '2' || low.includes('macdemacbook-pro') || low.includes('mac-office-mbp')) {
     return {
       runnerId: explicitId || h || 'macdeMacBook-Pro.local',
-      runnerAlias: explicitAlias || '视频分身 2 号 · 本机 MBP',
+      runnerAlias: explicitAlias || '视频分身 2 号 · 公司 MBP',
       homePublish: false,
       acceptedTypes: ['video', 'graphic'],
       capabilities: ['video', 'graphic'],
@@ -96,7 +96,7 @@ export function detectRunnerIdentity(hostname = os.hostname(), env = process.env
   if (slot === '3' || low.includes('mac-home-2') || low.includes('clone-3')) {
     return {
       runnerId: explicitId || (slot === '3' ? 'mac-home-2.local' : (h || 'mac-home-2.local')),
-      runnerAlias: explicitAlias || '视频分身 3 号 · 家里 Mac #2',
+      runnerAlias: explicitAlias || '视频分身 3 号 · Ruby 电脑',
       homePublish: false,
       acceptedTypes: ['video', 'graphic'],
       capabilities: ['video', 'graphic'],

@@ -6,7 +6,7 @@
 | :--- | :--- | :--- | :--- |
 | **视频分身 1 号** | 家里 Air (`linzhihaodeMacBook-Air.local`) | 视频 + 图文 | `home-publish` + **唯一飞书单口收发**（巡检拆解 & 完工统一回帖） |
 | **视频分身 2 号** | 公司 MBP (`macdeMacBook-Pro.local`) | 视频 + 图文 | 线上统一抢单 + `agentapi` 自动执行，禁止开启飞书巡检/直回飞书群 |
-| **视频分身 3 号** | 家里 Mac #2 (`mac-home-2.local`) | 视频 + 图文 | `RUNNER_SLOT=3` 接入，线上统一抢单 + `agentapi` 自动执行，禁止开启飞书巡检 |
+| **视频分身 3 号** | Ruby 电脑 (`mac-home-2.local`) | 视频 + 图文 | `RUNNER_SLOT=3` 接入，线上统一抢单 + `agentapi` 自动执行，禁止开启飞书巡检 |
 
 ## 一键接入与共识同步
 
@@ -16,7 +16,7 @@ git -C ~/solo-content-workspace pull --ff-only origin codex/ip-workbench-prototy
 bash ~/solo-content-workspace/scripts/mac-runner/install.sh
 ```
 
-### 家里 3 号机（新机器指定 `RUNNER_SLOT=3` 一键接入）
+### 3 号机 · Ruby 电脑（指定 `RUNNER_SLOT=3` 一键接入）
 ```bash
 git clone -b codex/ip-workbench-prototype https://github.com/lnzhihao/solo-content-workspace.git ~/solo-content-workspace
 RUNNER_SLOT=3 bash ~/solo-content-workspace/scripts/mac-runner/install.sh

@@ -3683,3 +3683,36 @@ body:has(#data:not([hidden])) main > header #page-title {
 .pb-diff-chip.is-hard{background:#fef3c7;color:#b45309;border-color:#fcd34d;}
 .pb-diff-chip.is-extreme{background:#fee2e2;color:#b91c1c;border-color:#fca5a5;}
 .pb-pill-switch.pb-diff-btn{font-size:11.5px;padding:4px 9px;}
+
+/* v2026.12.09.33: 实时积分 HUD + 校准表单 + 集群负载条 + 对话与派单健康体检 */
+.pc-credits-dot{width:7px;height:7px;border-radius:999px;background:#16a34a;flex-shrink:0;}
+.pc-credits-dot.is-live{background:#16a34a;box-shadow:0 0 0 3px rgba(22,163,74,.18);}
+.pc-credits-dot.is-stale{background:#d97706;box-shadow:0 0 0 3px rgba(217,119,6,.16);}
+.pc-credits-orb-delta{font-size:10.5px;font-weight:650;padding:1px 6px;border-radius:999px;background:#e5f5eb;color:#15803d;white-space:nowrap;}
+.pc-credits-meter-wrap{padding:10px 14px;background:#f8fcf9;border-bottom:1px solid #e3efe7;}
+.pc-credits-meter-head{display:flex;align-items:center;justify-content:space-between;font-size:11.5px;color:#355642;margin-bottom:5px;}
+.pc-credits-meter-head strong{color:#15803d;}
+.pc-credits-meter-track{height:7px;border-radius:999px;background:#e3efe7;overflow:hidden;}
+.pc-credits-meter-fill{height:100%;border-radius:999px;background:linear-gradient(90deg,#22c55e 0%,#15803d 100%);transition:width .25s ease;}
+.pc-cost-kpi-row.is-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:10px 14px;}
+.pc-cost-kpi strong.is-burn{color:#b45309;}
+.pc-credits-quickform{padding:10px 14px;border-top:1px solid #e7f0ea;border-bottom:1px solid #e7f0ea;background:#fbfefc;display:flex;flex-direction:column;gap:8px;}
+.pc-credits-qf-tabs{display:flex;gap:6px;flex-wrap:wrap;}
+.pc-credits-qf-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;}
+.pc-credits-qf-row select,.pc-credits-qf-row input{height:30px;padding:0 8px;border:1px solid #cce0d2;border-radius:8px;background:#ffffff;color:#143622;font-size:12px;}
+.pc-credits-qf-row input[type="number"]{width:108px;}
+.pc-credits-qf-row input[type="text"]{flex:1;min-width:140px;}
+.pc-node-loadbar{height:5px;border-radius:999px;background:#eaf2ed;overflow:hidden;}
+.pc-node-loadbar-fill{height:100%;border-radius:999px;background:#16a34a;transition:width .25s ease;}
+.pc-node-loadbar-fill.is-paused{background:#d97706;}
+.pc-node-loadbar-fill.is-offline,.pc-node-loadbar-fill.is-pending{background:#94a3b8;}
+.pc-health-strip{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 11px;border-radius:11px;font-size:12px;border:1px solid #d5e6da;background:#ffffff;}
+.pc-health-strip.is-ok{border-color:#bbf7d0;background:#f0fdf4;color:#166534;}
+.pc-health-strip.is-alert{border-color:#fde68a;background:#fffbeb;color:#92400e;}
+.pc-health-badge{font-weight:700;white-space:nowrap;}
+.pc-health-summary{color:#355e44;font-size:12px;}
+.pc-health-chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1;}
+.pc-health-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;background:#ffffff;border:1px solid #fcd34d;color:#92400e;font-size:11.5px;font-weight:600;}
+.pc-health-chip.is-info{border-color:#bfdbfe;color:#1e40af;background:#eff6ff;}
+.pc-pin-btn{border:1px solid #16a34a;background:#176334;color:#ffffff;font-size:11px;font-weight:650;padding:2px 8px;border-radius:999px;cursor:pointer;white-space:nowrap;}
+.pc-pin-btn:hover{background:#14532d;}

@@ -73,6 +73,7 @@ export default {async fetch(request,env){
   if(url.pathname.startsWith('/api/media/')) return handleMedia(request,env,url);
   if(url.pathname.startsWith('/api/canvas/')) return handleCanvas(request,env,url);
   if(url.pathname === '/api/conversations/progress') return handleConversationProgress(request,env,url);
+  if(url.pathname === '/api/credits/live') return handleCreditsLive(request,env,url);
   if(url.pathname === '/api/benchmarks' || url.pathname.startsWith('/api/benchmarks/')) return handleBenchmarks(request,env,url);
   if(url.pathname === '/api/materials/search-images') return handleMaterialImageSearch(request,env,url);
   if(url.pathname.startsWith('/api/runner/')) return handleRunner(request,env,url);
@@ -2262,6 +2263,216 @@ async function handleConversationProgress(request, env, url) {
   return response({ error: 'METHOD_NOT_ALLOWED' }, 405);
 }
 
+async function loadBaseProgressPayload(env) {
+  if (useGdriveStore(env)) {
+    const kv = await kvReadJson(env, 'conversations', null);
+    if (kv && typeof kv === 'object') return kv;
+    const gd = await gdriveLoadJson(env, 'conversations', 45000, null);
+    return gd && typeof gd === 'object' ? gd : {};
+  }
+  if (!env.DB) return {};
+  try {
+    await conversationProgressSchema(env.DB);
+    const row = await env.DB.prepare('SELECT payload_json FROM conversation_progress_snapshots WHERE id=?').bind('latest').first();
+    return row ? JSON.parse(row.payload_json || '{}') : {};
+  } catch {
+    return {};
+  }
+}
+
+function mergeCreditsWithLive(baseCredits = {}, liveState = null) {
+  const base = baseCredits && typeof baseCredits === 'object' ? baseCredits : {};
+  const live = liveState && typeof liveState === 'object' ? liveState : {};
+  const baseMeta = base.googleMeta && typeof base.googleMeta === 'object' ? base.googleMeta : {};
+  const liveMeta = live.googleMeta && typeof live.googleMeta === 'object' ? live.googleMeta : {};
+  const baseSyncMs = Date.parse(baseMeta.syncedAt || base.updatedAt || '');
+  const liveSyncMs = Date.parse(liveMeta.syncedAt || live.updatedAt || '');
+  const useLiveMeta = Number.isFinite(Number(liveMeta.remaining)) && (!Number.isFinite(baseSyncMs) || (Number.isFinite(liveSyncMs) && liveSyncMs >= baseSyncMs));
+  const picked = useLiveMeta ? liveMeta : baseMeta;
+  const remRaw = Number(picked.remaining);
+  const quotaRaw = Number(picked.monthlyQuota || baseMeta.monthlyQuota || 25000);
+  const remaining = Number.isFinite(remRaw) ? Math.max(0, Math.round(remRaw)) : 25000;
+  const monthlyQuota = Math.max(remaining, Number.isFinite(quotaRaw) && quotaRaw > 0 ? Math.round(quotaRaw) : 25000);
+  const mergedMeta = {
+    account: String(liveMeta.account || baseMeta.account || 'lnzhihao01@gmail.com'),
+    remaining,
+    monthlyQuota,
+    dailyRemaining: Number.isFinite(Number(picked.dailyRemaining)) ? Math.max(0, Math.round(Number(picked.dailyRemaining))) : Number(baseMeta.dailyRemaining || 0),
+    dailyQuota: Number.isFinite(Number(picked.dailyQuota)) ? Math.max(0, Math.round(Number(picked.dailyQuota))) : (Number(baseMeta.dailyQuota || 50) || 50),
+    aiCredits: Number(picked.aiCredits || 0),
+    refreshDate: String(liveMeta.refreshDate || baseMeta.refreshDate || ''),
+    syncedAt: String((useLiveMeta ? liveMeta.syncedAt : baseMeta.syncedAt) || live.updatedAt || base.updatedAt || ''),
+    activityUrl: String(liveMeta.activityUrl || baseMeta.activityUrl || 'https://one.google.com/ai/activity')
+  };
+  const shToday = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  const flowBurnToday = live.burnDate === shToday ? Math.max(0, Number(live.flowBurnToday || 0)) : 0;
+  const geminiCallsToday = live.burnDate === shToday ? Math.max(0, Number(live.geminiCallsToday || 0)) : 0;
+  const ledger = Array.isArray(live.ledger) ? live.ledger.slice(0, 40) : [];
+  const baseAct = Array.isArray(base.googleActivity) ? base.googleActivity : [];
+  const seen = new Set();
+  const mergedActivity = [];
+  for (const item of [...ledger, ...baseAct]) {
+    if (!item || typeof item !== 'object') continue;
+    const sig = `${item.time || ''}|${item.source || ''}|${item.delta || ''}|${item.detail || ''}`;
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+    mergedActivity.push(item);
+    if (mergedActivity.length >= 20) break;
+  }
+  const syncMs = Date.parse(mergedMeta.syncedAt || '');
+  const staleMinutes = Number.isFinite(syncMs) ? Math.max(0, Math.round((Date.now() - syncMs) / 60000)) : null;
+  return {
+    ...base,
+    updatedAt: live.updatedAt || base.updatedAt || new Date().toISOString(),
+    ultraCredits: `剩余 ${mergedMeta.remaining.toLocaleString('en-US')} / ${mergedMeta.monthlyQuota.toLocaleString('en-US')}`,
+    flowBurnToday,
+    geminiCallsToday,
+    staleMinutes,
+    googleMeta: mergedMeta,
+    googleActivity: mergedActivity,
+    ledger
+  };
+}
+
+async function applyCreditsMutation(env, mode, body = {}) {
+  const [basePayload, existingLive] = await Promise.all([
+    loadBaseProgressPayload(env),
+    kvReadJson(env, 'credits_live', null)
+  ]);
+  const currentMerged = mergeCreditsWithLive(basePayload?.credits || {}, existingLive);
+  const meta = { ...currentMerged.googleMeta };
+  const nowIso = new Date().toISOString();
+  const shTime = new Date(Date.now() + 8 * 3600 * 1000).toISOString().replace('T', ' ').slice(0, 19);
+  const shToday = shTime.slice(0, 10);
+  const prevBurnToday = existingLive?.burnDate === shToday ? Math.max(0, Number(existingLive.flowBurnToday || 0)) : 0;
+  const prevGeminiToday = existingLive?.burnDate === shToday ? Math.max(0, Number(existingLive.geminiCallsToday || 0)) : 0;
+  const prevLedger = Array.isArray(existingLive?.ledger) ? existingLive.ledger : [];
+  let flowBurnToday = prevBurnToday;
+  let geminiCallsToday = prevGeminiToday;
+  const runnerId = typeof body.runnerId === 'string' ? body.runnerId.trim().slice(0, 80) : '';
+  const projectId = typeof body.projectId === 'string' ? body.projectId.trim().slice(0, 80) : '';
+  const detailText = typeof body.detail === 'string' && body.detail.trim()
+    ? body.detail.trim().slice(0, 160)
+    : (typeof body.note === 'string' && body.note.trim() ? body.note.trim().slice(0, 160) : '');
+
+  let entry = null;
+  if (mode === 'calibrate') {
+    const nextRem = Number(body.remaining);
+    if (!Number.isFinite(nextRem) || nextRem < 0) throw new Error('INVALID_REMAINING');
+    const prevRem = meta.remaining;
+    const nextQuota = Number.isFinite(Number(body.monthlyQuota)) && Number(body.monthlyQuota) > 0
+      ? Math.max(Math.round(nextRem), Math.round(Number(body.monthlyQuota)))
+      : Math.max(Math.round(nextRem), meta.monthlyQuota);
+    meta.remaining = Math.round(nextRem);
+    meta.monthlyQuota = nextQuota;
+    if (body.dailyRemaining !== undefined && Number.isFinite(Number(body.dailyRemaining))) {
+      meta.dailyRemaining = Math.max(0, Math.round(Number(body.dailyRemaining)));
+    }
+    if (body.dailyQuota !== undefined && Number.isFinite(Number(body.dailyQuota))) {
+      meta.dailyQuota = Math.max(0, Math.round(Number(body.dailyQuota)));
+    }
+    if (typeof body.refreshDate === 'string' && body.refreshDate.trim()) meta.refreshDate = body.refreshDate.trim().slice(0, 60);
+    if (typeof body.account === 'string' && body.account.trim()) meta.account = body.account.trim().slice(0, 120);
+    meta.syncedAt = nowIso;
+    const diff = meta.remaining - prevRem;
+    entry = {
+      id: 'cr-' + crypto.randomUUID().slice(0, 8),
+      time: shTime,
+      source: '余额校准',
+      delta: diff === 0 ? '0' : (diff > 0 ? `+${diff}` : String(diff)),
+      projectId,
+      runnerId,
+      detail: detailText || `校准为 ${meta.remaining.toLocaleString('en-US')} / ${meta.monthlyQuota.toLocaleString('en-US')}`
+    };
+  } else {
+    const source = typeof body.source === 'string' && body.source.trim() ? body.source.trim().slice(0, 60) : 'Google Flow credits';
+    const rawDelta = body.delta !== undefined ? Number(body.delta) : -Math.abs(Number(body.flowCreditsUsed || 0));
+    const geminiCalls = Number.isFinite(Number(body.geminiCalls)) && Number(body.geminiCalls) > 0
+      ? Math.round(Number(body.geminiCalls))
+      : (/gemini/i.test(source) ? 1 : 0);
+    const deltaInt = Number.isFinite(rawDelta) ? Math.round(rawDelta) : 0;
+    if (deltaInt === 0 && geminiCalls <= 0) throw new Error('INVALID_DELTA');
+    if (deltaInt < 0 && !/minimax|tts|everyinfra/i.test(source)) {
+      const burn = Math.abs(deltaInt);
+      meta.remaining = Math.max(0, meta.remaining - burn);
+      flowBurnToday += burn;
+    } else if (deltaInt > 0 && !/minimax|tts|everyinfra/i.test(source)) {
+      meta.remaining = Math.min(meta.monthlyQuota, meta.remaining + deltaInt);
+    }
+    if (geminiCalls > 0) geminiCallsToday += geminiCalls;
+    meta.syncedAt = nowIso;
+    entry = {
+      id: 'cr-' + crypto.randomUUID().slice(0, 8),
+      time: shTime,
+      source,
+      delta: deltaInt !== 0 ? (deltaInt > 0 ? `+${deltaInt}` : String(deltaInt)) : `${geminiCalls}次`,
+      projectId,
+      runnerId,
+      detail: detailText || (projectId ? `任务 ${projectId} 实耗记账` : '工作台实时记账')
+    };
+  }
+
+  const nextLive = {
+    updatedAt: nowIso,
+    burnDate: shToday,
+    flowBurnToday,
+    geminiCallsToday,
+    googleMeta: meta,
+    ledger: [entry, ...prevLedger].slice(0, 40)
+  };
+  await kvWriteJson(env, 'credits_live', nextLive);
+  return mergeCreditsWithLive(basePayload?.credits || {}, nextLive);
+}
+
+async function recordRunnerCreditUsage(env, runnerId, projectId, body = {}) {
+  const hasDelta = body.creditsDelta !== undefined && Number.isFinite(Number(body.creditsDelta)) && Number(body.creditsDelta) !== 0;
+  const hasFlow = Number(body.flowCreditsUsed || 0) > 0;
+  const hasGemini = Number(body.geminiCalls || 0) > 0;
+  if (!hasDelta && !hasFlow && !hasGemini) return null;
+  try {
+    return await applyCreditsMutation(env, 'deduct', {
+      source: hasFlow || hasDelta ? 'Google Flow credits' : 'Gemini Ultra',
+      delta: hasDelta ? Number(body.creditsDelta) : -Math.abs(Number(body.flowCreditsUsed || 0)),
+      geminiCalls: Number(body.geminiCalls || 0),
+      runnerId,
+      projectId,
+      detail: typeof body.creditsDetail === 'string' ? body.creditsDetail : `[${runnerId}] 执行 ${body.currentStep || ''} 实耗记账`
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function handleCreditsLive(request, env, url) {
+  if (request.method === 'GET') {
+    const [basePayload, liveState] = await Promise.all([
+      loadBaseProgressPayload(env),
+      kvReadJson(env, 'credits_live', null)
+    ]);
+    const credits = mergeCreditsWithLive(basePayload?.credits || {}, liveState);
+    return response({
+      ok: true,
+      credits,
+      apiCosts: basePayload?.apiCosts || null,
+      serverTime: new Date().toISOString()
+    });
+  }
+  if (request.method === 'POST') {
+    const authError = mediaAuthorizeWrite(request, url);
+    if (authError) return authError;
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const mode = body?.mode === 'calibrate' ? 'calibrate' : 'deduct';
+    try {
+      const credits = await applyCreditsMutation(env, mode, body);
+      return response({ ok: true, mode, credits, serverTime: new Date().toISOString() });
+    } catch (err) {
+      return response({ error: err?.message || 'CREDITS_UPDATE_FAILED', message: '积分参数无效，请检查后重试' }, 400);
+    }
+  }
+  return response({ error: 'METHOD_NOT_ALLOWED' }, 405);
+}
+
 
 async function handleWorkerCollectUserPosts(request, env) {
   const apiKey = typeof env.EVERYINFRA_API_KEY === 'string' ? env.EVERYINFRA_API_KEY.trim() : '';
@@ -3266,12 +3477,20 @@ function resolveDefaultRunnerAlias(runnerId = '', hostname = '') {
     return '视频分身 1 号 · 家里 Air';
   }
   if (hay.includes('macdemacbook-pro') || hay.includes('mac-office-mbp') || hay.includes('clone-2')) {
-    return '视频分身 2 号 · 本机 MBP';
+    return '视频分身 2 号 · 公司 MBP';
   }
   if (hay.includes('mac-home-2') || hay.includes('clone-3')) {
-    return '视频分身 3 号 · 家里 Mac #2';
+    return '视频分身 3 号 · Ruby 电脑';
   }
   return hostname || runnerId;
+}
+
+function normalizeRunnerAliasText(rawName = '', runnerId = '', hostname = '') {
+  const name = String(rawName || '').trim();
+  if (name === '视频分身 3 号 · 家里 Mac #2') return '视频分身 3 号 · Ruby 电脑';
+  if (name === '视频分身 2 号 · 本机 MBP') return '视频分身 2 号 · 公司 MBP';
+  if (name && name !== hostname && name !== runnerId) return name;
+  return resolveDefaultRunnerAlias(runnerId, hostname);
 }
 
 function sanitizeRunnerConfig(raw = {}, runnerId = '') {
@@ -3293,9 +3512,7 @@ function mergeRunnerWithConfig(entry, cfg) {
     ? Math.max(1, Math.min(8, Number(cfg.maxConcurrency)))
     : Math.max(1, Math.min(8, Number(entry.maxConcurrency || 3)));
   const rawName = (cfg && cfg.displayName) || entry.displayName || '';
-  const displayName = rawName && rawName !== entry.hostname && rawName !== entry.runnerId
-    ? rawName
-    : resolveDefaultRunnerAlias(entry.runnerId, entry.hostname);
+  const displayName = normalizeRunnerAliasText(rawName, entry.runnerId, entry.hostname);
   return {
     ...entry,
     displayName,
@@ -3311,6 +3528,11 @@ function computeRunnerClusterStats(runners = [], projects = []) {
   const activeRunners = onlineRunners.filter(r => !r.paused);
   const clusterMax = activeRunners.reduce((sum, r) => sum + Math.max(1, Number(r.maxConcurrency || 3)), 0);
   const activeProjects = projects.filter(p => p.queueStatus === 'processing');
+  const nowMs = Date.now();
+  const claimedActiveCount = activeProjects.filter(p => Boolean(p.claimedBy) && (!p.leaseExpiresAt || Date.parse(p.leaseExpiresAt) > nowMs)).length;
+  const runnersActiveSum = activeRunners.reduce((sum, r) => sum + Math.max(0, Number(r.activeCount || 0)), 0);
+  const runningSlots = Math.max(runnersActiveSum, claimedActiveCount);
+  const waitingClaimCount = Math.max(0, activeProjects.length - runningSlots);
   const countBy = list => ({
     queued: list.filter(p => p.queueStatus === 'queued').length,
     processing: list.filter(p => p.queueStatus === 'processing').length,
@@ -3325,6 +3547,8 @@ function computeRunnerClusterStats(runners = [], projects = []) {
       totalCount: runners.length,
       pausedCount: onlineRunners.filter(r => r.paused).length,
       activeConcurrency: activeProjects.length,
+      runningSlots,
+      waitingClaimCount,
       maxConcurrency: clusterMax || 3
     },
     counts: countBy(projects),
@@ -3701,7 +3925,8 @@ async function handleRunner(request, env, url) {
       envelopeSha256: updated.envelopeSha256,
       payload: { runnerState: updated.runnerState, lastLog: updated.lastLog }
     });
-    return response({ ok: true, project: updated });
+    const credits = await recordRunnerCreditUsage(env, reqRunnerId || updated.claimedBy, id, body);
+    return response({ ok: true, project: updated, ...(credits ? { credits } : {}) });
   }
 
   if (route === '/takeover' && request.method === 'POST') {
@@ -5290,7 +5515,8 @@ async function handleRunnerGdrive(request, env, url) {
       envelopeSha256: updated.envelopeSha256,
       payload: { runnerState: updated.runnerState, lastLog: updated.lastLog }
     });
-    return response({ ok: true, project: updated });
+    const credits = await recordRunnerCreditUsage(env, reqRunnerId || updated.claimedBy, id, body);
+    return response({ ok: true, project: updated, ...(credits ? { credits } : {}) });
   }
 
   if (route === '/takeover' && request.method === 'POST') {
@@ -5400,6 +5626,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 }
 
 const DEFAULT_SYSTEM_LOGS = [
+  {
+    id: 'log-20261209-33',
+    ts: '2026-12-09T23:35:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.33 · 3 号机改名 Ruby 电脑 + Gemini/Flow 实时积分系统 + 看板控台与对话体检重构',
+    detail: '1) 3 号机全站称谓升级为「视频分身 3 号 · Ruby 电脑」（2 号机「公司 MBP」，1 号机「家里 Air」维持暂停）；2) 新增 /api/credits/live 实时积分校准/扣分记账 API（runner/report 自动联动），顶部 HUD 支持 25s 实时刷新、余额进度条与快捷校准/记账；3) 修复集群「总并发」误报，升级为「执行中 X/3 · 待领排队 Y」，新增「一键全部待领派给 2 号机」与「对话与派单健康体检条」；4) 修复历史对话误报 blocked 并完成 Skill 矩阵网格重构。'
+  },
   {
     id: 'log-20261209-32',
     ts: '2026-12-09T23:05:00+08:00',
@@ -5604,7 +5837,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.09.32',
+    version: 'v2026.12.09.33',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -5619,7 +5852,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.09.32',
+      version: 'v2026.12.09.33',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',
