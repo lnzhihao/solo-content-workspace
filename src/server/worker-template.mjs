@@ -4461,6 +4461,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261209-22',
+    ts: '2026-12-09T21:22:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.22 · 爆款素材榜全量升级 9:16 实图封面、防裁切与完整预览弹窗',
+    detail: '合入爆款素材榜（我发给你的爆款/系统抓取爆款/对标账号库）9:16 竖屏封面适配、6 张飞书实拍封面帧资源、横图防裁切适配及与内容预览一致的完整预览弹窗。'
+  },
+  {
     id: 'log-20261209-21',
     ts: '2026-12-09T21:15:00+08:00',
     category: '版本发布',
@@ -4587,7 +4594,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.09.21',
+    version: 'v2026.12.09.22',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -4602,7 +4609,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.09.21',
+      version: 'v2026.12.09.22',
       endToEndFlow: [
         {
           step: '01 · 我发起需求',
