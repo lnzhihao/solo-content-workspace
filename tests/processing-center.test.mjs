@@ -771,3 +771,121 @@ test('two-stage workflow phase derivation, handoff instructions, canvas persiste
     assert.ok(pcSrc.includes(hook), `processing-center.js includes ${hook}`);
   }
 });
+
+test('kvWriteJson falls back to single-row D1 kv_overlay_store on KV quota error and runner prevents 25s duplicate claims', async () => {
+  const builtWorker = (await import('../build/online-worker.mjs')).default;
+  const db = createSqliteD1();
+  const kvStore = new Map();
+  let failKvPut = false;
+  let kvPutCount = 0;
+
+  const kvBinding = {
+    async get(k, type) {
+      if (!kvStore.has(k)) return null;
+      const raw = kvStore.get(k);
+      return type === 'json' ? JSON.parse(raw) : raw;
+    },
+    async put(k, v) {
+      if (failKvPut) throw new Error('KV daily write limit exceeded');
+      kvPutCount += 1;
+      kvStore.set(k, typeof v === 'string' ? v : JSON.stringify(v));
+    }
+  };
+
+  const env = {
+    DB: db,
+    STATE_KV: kvBinding,
+    GDRIVE_FETCH_OVERRIDE: {
+      videos: { videos: [] },
+      canvas: {
+        projects: [
+          {
+            id: 'cp-kv-test-1',
+            title: 'KV防打满与防重复认领测试',
+            workDate: '2026-12-09',
+            stage: 'image',
+            status: '进行中',
+            queueStatus: 'processing',
+            currentStep: 'image',
+            queueOrder: 1,
+            nodes: [],
+            edges: []
+          }
+        ]
+      },
+      benchmarks: { items: [] },
+      conversations: { items: [] }
+    }
+  };
+
+  const headers = { 'content-type': 'application/json', origin: ORIGIN, 'x-workspace-id': WORKSPACE_ID };
+
+  // 1. First claim succeeds (1 KV write)
+  const claim1 = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/runner/claim`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ runnerId: 'mac-mini-1', hostname: 'mac-mini', maxSlots: 3, leaseSec: 240 })
+  }), env)).json();
+  assert.equal(claim1.ok, true);
+  assert.equal(claim1.claimed.length, 1);
+  assert.equal(claim1.claimed[0].claimedBy, 'mac-mini-1');
+  assert.equal(claim1.claimed[0].runnerState, 'claimed');
+  assert.equal(claim1.claimed[0].claimedStep, 'image');
+  assert.equal(kvPutCount, 1);
+
+  // 2. Immediate second claim (25s tick) by SAME runner returns [] and triggers ZERO KV writes
+  const claim2 = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/runner/claim`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ runnerId: 'mac-mini-1', hostname: 'mac-mini', maxSlots: 3, leaseSec: 240 })
+  }), env)).json();
+  assert.equal(claim2.ok, true);
+  assert.equal(claim2.claimed.length, 0);
+  assert.equal(kvPutCount, 1);
+
+  // 3. Even after lease expires, same runnerId at same claimedStep is NOT re-claimed (0 extra KV writes)
+  const overlayBefore = JSON.parse(kvStore.get('v2db:canvas_overlay'));
+  overlayBefore.upserts['cp-kv-test-1'].leaseExpiresAt = '2020-01-01T00:00:00.000Z';
+  kvStore.set('v2db:canvas_overlay', JSON.stringify(overlayBefore));
+
+  const claim3 = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/runner/claim`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ runnerId: 'mac-mini-1', hostname: 'mac-mini', maxSlots: 3, leaseSec: 240 })
+  }), env)).json();
+  assert.equal(claim3.claimed.length, 0);
+  assert.equal(kvPutCount, 1);
+
+  // 4. Different runner CAN take over once lease expired
+  const claimOther = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/runner/claim`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ runnerId: 'mac-mini-2', hostname: 'mac-2', maxSlots: 3, leaseSec: 240 })
+  }), env)).json();
+  assert.equal(claimOther.claimed.length, 1);
+  assert.equal(claimOther.claimed[0].claimedBy, 'mac-mini-2');
+  assert.equal(kvPutCount, 2);
+
+  // 5. Simulate KV daily write quota exhaustion -> writes degrade seamlessly to single-row D1 kv_overlay_store
+  failKvPut = true;
+  const repRes = await builtWorker.fetch(new Request(`${ORIGIN}/api/runner/report`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      id: 'cp-kv-test-1',
+      currentStep: 'video',
+      runnerState: 'running',
+      lastLog: 'D1降级写入成功'
+    })
+  }), env);
+  assert.equal(repRes.status, 200);
+  const repJson = await repRes.json();
+  assert.equal(repJson.project.currentStep, 'video');
+  assert.equal(repJson.project.lastLog, 'D1降级写入成功');
+
+  // Reads MUST see the newer D1 overlay instead of stale pre-quota KV data
+  const listRes = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/canvas/projects`), env)).json();
+  const updatedProj = listRes.projects.find(p => p.id === 'cp-kv-test-1');
+  assert.equal(updatedProj.currentStep, 'video');
+  assert.equal(updatedProj.lastLog, 'D1降级写入成功');
+});

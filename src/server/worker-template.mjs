@@ -1214,6 +1214,7 @@ function canvasFormatProject(row) {
     claimedBy: typeof parsed.claimedBy === 'string' ? parsed.claimedBy.slice(0, 80) : '',
     leaseExpiresAt: typeof parsed.leaseExpiresAt === 'string' ? parsed.leaseExpiresAt.slice(0, 40) : '',
     runnerState: typeof parsed.runnerState === 'string' ? parsed.runnerState.slice(0, 32) : '',
+    claimedStep: typeof parsed.claimedStep === 'string' ? parsed.claimedStep.slice(0, 40) : '',
     lastLog: typeof parsed.lastLog === 'string' ? parsed.lastLog.slice(0, 400) : '',
     needsApproval: Boolean(parsed.needsApproval),
     skillsUsed: canvasSanitizeSkillsUsed(parsed.skillsUsed).length ? canvasSanitizeSkillsUsed(parsed.skillsUsed) : inferDefaultSkillsForProject(parsed),
@@ -1329,6 +1330,7 @@ async function handleCanvas(request, env, url) {
       claimedBy: typeof body.claimedBy === 'string' ? body.claimedBy.slice(0, 80) : '',
       leaseExpiresAt: typeof body.leaseExpiresAt === 'string' ? body.leaseExpiresAt.slice(0, 40) : '',
       runnerState: typeof body.runnerState === 'string' ? body.runnerState.slice(0, 32) : '',
+      claimedStep: typeof body.claimedStep === 'string' ? body.claimedStep.slice(0, 40) : '',
       lastLog: typeof body.lastLog === 'string' ? body.lastLog.slice(0, 400) : '',
       needsApproval: Boolean(body.needsApproval),
       aspect: typeof body.aspect === 'string' ? body.aspect.slice(0, 20) : '9:16',
@@ -2144,6 +2146,30 @@ async function runnerSchema(db) {
   runnerReadyDatabases.add(db);
 }
 
+function canRunnerClaimProject(p, runnerId, nowMs, reclaim = false) {
+  if (!p || p.queueStatus !== 'processing' || p.needsApproval) return false;
+  const expMs = Date.parse(p.leaseExpiresAt || '');
+  // Active lease blocks re-claiming even by the same runnerId (prevents 25s KV write storms)
+  if (p.claimedBy && Number.isFinite(expMs) && expMs > nowMs) return false;
+  if (!reclaim && p.claimedBy === runnerId && p.runnerState === 'claimed' && (!p.claimedStep || p.claimedStep === p.currentStep)) {
+    return false;
+  }
+  return true;
+}
+
+function buildClaimedProjectUpdate(p, runnerId, hostLabel, leaseExpiresAt, updatedAt) {
+  const label = hostLabel || runnerId;
+  return {
+    ...p,
+    claimedBy: runnerId,
+    leaseExpiresAt,
+    runnerState: 'claimed',
+    claimedStep: p.currentStep || '',
+    lastLog: `[${label}] 已认领并落盘任务单，等待「推进」或对话分身执行 ${p.currentStep}`,
+    ...(updatedAt ? { updatedAt } : {})
+  };
+}
+
 async function handleRunner(request, env, url) {
   if (useGdriveStore(env)) return handleRunnerGdrive(request, env, url);
   await runnerSchema(env.DB);
@@ -2214,6 +2240,8 @@ async function handleRunner(request, env, url) {
     try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
     const runnerId = typeof body?.runnerId === 'string' && body.runnerId.trim() ? body.runnerId.trim().slice(0, 80) : '';
     if (!runnerId) return response({ error: 'INVALID_RUNNER', message: '缺少 runnerId' }, 400);
+    const hostLabel = typeof body?.hostname === 'string' && body.hostname.trim() ? body.hostname.trim().slice(0, 80) : runnerId;
+    const reclaim = Boolean(body?.reclaim);
     const maxSlots = Math.max(1, Math.min(5, Number(body.maxSlots || 1) || 1));
     const leaseSec = Math.max(60, Math.min(600, Number(body.leaseSec || 180) || 180));
     const nowMs = Date.now();
@@ -2227,16 +2255,8 @@ async function handleRunner(request, env, url) {
     const claimed = [];
     for (const p of projects) {
       if (claimed.length >= maxSlots) break;
-      const expMs = Date.parse(p.leaseExpiresAt || '');
-      const leasedByOther = p.claimedBy && p.claimedBy !== runnerId && Number.isFinite(expMs) && expMs > nowMs;
-      if (leasedByOther) continue;
-      const updated = {
-        ...p,
-        claimedBy: runnerId,
-        leaseExpiresAt,
-        runnerState: 'claimed',
-        lastLog: `[${runnerId}] 已认领任务，准备执行 ${p.currentStep}`
-      };
+      if (!canRunnerClaimProject(p, runnerId, nowMs, reclaim)) continue;
+      const updated = buildClaimedProjectUpdate(p, runnerId, hostLabel, leaseExpiresAt);
       await env.DB.prepare('UPDATE canvas_projects SET payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?')
         .bind(JSON.stringify(updated), p.id).run();
       claimed.push(updated);
@@ -2316,17 +2336,80 @@ async function gdriveLoadJson(env, fileKey, ttlMs = 45000, fallback = {}) {
   }
 }
 
-async function kvReadJson(env, key, fallback) {
+const _kvD1SchemaReady = new WeakSet();
+const _kvWriteBlockedUntilByKv = new WeakMap();
+
+async function kvD1Ensure(db) {
+  if (!db || _kvD1SchemaReady.has(db)) return;
+  await db.prepare(
+    'CREATE TABLE IF NOT EXISTS kv_overlay_store (k TEXT PRIMARY KEY, v_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)'
+  ).run();
+  _kvD1SchemaReady.add(db);
+}
+
+async function kvD1ReadOverlay(db, fullKey) {
+  if (!db) return { found: false, value: null };
   try {
-    const val = await env.STATE_KV.get('v2db:' + key, 'json');
-    return val ?? fallback;
-  } catch {
-    return fallback;
-  }
+    await kvD1Ensure(db);
+    const row = await db.prepare('SELECT v_json FROM kv_overlay_store WHERE k=?').bind(fullKey).first();
+    if (row && typeof row.v_json === 'string') {
+      return { found: true, value: JSON.parse(row.v_json) };
+    }
+  } catch { /* ignore D1 fallback read error */ }
+  return { found: false, value: null };
+}
+
+async function kvD1WriteOverlay(db, fullKey, encoded) {
+  await kvD1Ensure(db);
+  await db.prepare(
+    'INSERT INTO kv_overlay_store(k, v_json, updated_at) VALUES(?, ?, CURRENT_TIMESTAMP) ' +
+    'ON CONFLICT(k) DO UPDATE SET v_json=excluded.v_json, updated_at=excluded.updated_at'
+  ).bind(fullKey, encoded).run();
+}
+
+async function kvD1DeleteOverlay(db, fullKey) {
+  if (!db) return;
+  try {
+    await kvD1Ensure(db);
+    await db.prepare('DELETE FROM kv_overlay_store WHERE k=?').bind(fullKey).run();
+  } catch { /* ignore */ }
+}
+
+async function kvReadJson(env, key, fallback) {
+  const fullKey = 'v2db:' + key;
+  const [kvVal, d1Res] = await Promise.all([
+    env?.STATE_KV
+      ? env.STATE_KV.get(fullKey, 'json').catch(() => null)
+      : Promise.resolve(null),
+    env?.DB ? kvD1ReadOverlay(env.DB, fullKey) : Promise.resolve({ found: false, value: null })
+  ]);
+  if (d1Res.found) return d1Res.value;
+  return kvVal ?? fallback;
 }
 
 async function kvWriteJson(env, key, value) {
-  await env.STATE_KV.put('v2db:' + key, JSON.stringify(value));
+  const fullKey = 'v2db:' + key;
+  const encoded = JSON.stringify(value);
+  const kv = env?.STATE_KV;
+  const now = Date.now();
+  const blockedUntil = kv ? (_kvWriteBlockedUntilByKv.get(kv) || 0) : Number.MAX_SAFE_INTEGER;
+
+  if (kv && now >= blockedUntil) {
+    try {
+      await kv.put(fullKey, encoded);
+      if (env?.DB) await kvD1DeleteOverlay(env.DB, fullKey);
+      return { backend: 'kv' };
+    } catch (err) {
+      _kvWriteBlockedUntilByKv.set(kv, now + 300_000);
+      if (!env?.DB) throw err;
+    }
+  }
+
+  if (env?.DB) {
+    await kvD1WriteOverlay(env.DB, fullKey, encoded);
+    return { backend: 'd1-overlay' };
+  }
+  throw new Error('STATE_KV write failed and DB fallback unavailable');
 }
 
 function mergeOverlayList(baseList, overlay) {
@@ -2580,6 +2663,7 @@ function formatGdriveCanvasItem(p) {
     claimedBy: typeof p.claimedBy === 'string' ? p.claimedBy.slice(0, 80) : '',
     leaseExpiresAt: typeof p.leaseExpiresAt === 'string' ? p.leaseExpiresAt.slice(0, 40) : '',
     runnerState: typeof p.runnerState === 'string' ? p.runnerState.slice(0, 32) : '',
+    claimedStep: typeof p.claimedStep === 'string' ? p.claimedStep.slice(0, 40) : '',
     lastLog: typeof p.lastLog === 'string' ? p.lastLog.slice(0, 400) : '',
     needsApproval: Boolean(p.needsApproval),
     skillsUsed: canvasSanitizeSkillsUsed(p.skillsUsed).length ? canvasSanitizeSkillsUsed(p.skillsUsed) : inferDefaultSkillsForProject(p),
@@ -3202,6 +3286,8 @@ async function handleRunnerGdrive(request, env, url) {
     try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
     const runnerId = typeof body?.runnerId === 'string' && body.runnerId.trim() ? body.runnerId.trim().slice(0, 80) : '';
     if (!runnerId) return response({ error: 'INVALID_RUNNER', message: '缺少 runnerId' }, 400);
+    const hostLabel = typeof body?.hostname === 'string' && body.hostname.trim() ? body.hostname.trim().slice(0, 80) : runnerId;
+    const reclaim = Boolean(body?.reclaim);
     const maxSlots = Math.max(1, Math.min(5, Number(body.maxSlots || 1) || 1));
     const leaseSec = Math.max(60, Math.min(600, Number(body.leaseSec || 180) || 180));
     const nowMs = Date.now();
@@ -3211,11 +3297,11 @@ async function handleRunnerGdrive(request, env, url) {
       .filter(p => p.queueStatus === 'processing' && !p.needsApproval)
       .sort((a, b) => (a.queueOrder - b.queueOrder) || String(a.updatedAt).localeCompare(String(b.updatedAt)));
     const claimed = [];
+    const nowIso = new Date().toISOString();
     for (const p of eligible) {
       if (claimed.length >= maxSlots) break;
-      const expMs = Date.parse(p.leaseExpiresAt || '');
-      if (p.claimedBy && p.claimedBy !== runnerId && Number.isFinite(expMs) && expMs > nowMs) continue;
-      const updated = { ...p, claimedBy: runnerId, leaseExpiresAt, runnerState: 'claimed', lastLog: `[${runnerId}] 已认领任务，准备执行 ${p.currentStep}`, updatedAt: new Date().toISOString() };
+      if (!canRunnerClaimProject(p, runnerId, nowMs, reclaim)) continue;
+      const updated = buildClaimedProjectUpdate(p, runnerId, hostLabel, leaseExpiresAt, nowIso);
       overlay.upserts[p.id] = updated;
       claimed.push(updated);
     }

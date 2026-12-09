@@ -530,6 +530,8 @@ const runnerState = {
   lastError: ''
 };
 
+const locallyClaimedSteps = new Map();
+
 export function getRunnerSnapshot() {
   return { ...runnerState, activeIds: [...runnerState.activeIds] };
 }
@@ -568,6 +570,7 @@ export async function runRunnerTick() {
     if (slots > 0 && process.env.SOLO_RUNNER_AUTO_CLAIM !== '0') {
       const claimRes = await runnerPost('/api/runner/claim', {
         runnerId: runnerState.runnerId,
+        hostname: runnerState.hostname,
         maxSlots: slots,
         leaseSec: 240
       });
@@ -577,18 +580,25 @@ export async function runRunnerTick() {
       }
       for (const proj of claimed) {
         const manifestPath = resolve(RUNNER_INBOX_DIR, `${proj.id}.json`);
+        if (locallyClaimedSteps.get(proj.id) === proj.currentStep && existsSync(manifestPath)) {
+          continue;
+        }
         await writeFile(manifestPath, JSON.stringify({
           claimedAt: new Date().toISOString(),
           runnerId: runnerState.runnerId,
           project: proj
         }, null, 2), 'utf8');
+        locallyClaimedSteps.set(proj.id, proj.currentStep);
         runnerState.lastLog = `已认领落盘 ${proj.title.slice(0, 24)} → ${manifestPath}（等手动推进或分身接管）`;
-        await runnerPost('/api/runner/report', {
-          id: proj.id,
-          claimedBy: runnerState.runnerId,
-          runnerState: 'claimed',
-          lastLog: `[${runnerState.hostname}] 已落盘任务单至 runner-inbox/${proj.id}.json，当前仅落盘等待「推进」或对话分身执行 ${proj.currentStep}`
-        }).catch(() => {});
+        // 服务端 /api/runner/claim 已一次写入 claimedBy/runnerState/lastLog，避免每轮再额外 /report 写一次 KV
+        if (proj.runnerState !== 'claimed') {
+          await runnerPost('/api/runner/report', {
+            id: proj.id,
+            claimedBy: runnerState.runnerId,
+            runnerState: 'claimed',
+            lastLog: `[${runnerState.hostname}] 已落盘任务单至 runner-inbox/${proj.id}.json，当前仅落盘等待「推进」或对话分身执行 ${proj.currentStep}`
+          }).catch(() => {});
+        }
       }
       // 落盘后不长期占满本地并发槽，避免后续任务被静默阻塞
       runnerState.activeIds = [];
