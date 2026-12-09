@@ -1473,33 +1473,37 @@ const BENCHMARK_TRACKS = [
   { id: 'frontier', name: 'AI 前沿与大模型测评', badge: '最热风口', terms: ['deepseek', 'openai', 'chatgpt', 'gemini', '大模型', '测评', '前沿', '算力', '发布'] }
 ];
 
-const DRAMA_EXCLUDE_RE = /短剧|微短剧|漫剧|连续剧|网剧|小说推文|ai短片|《[^》]{1,24}》/i;
-const LIVE_ACTION_NOISE_RE = /扫墓|万达|周年|相亲|街拍|颜值|穿搭|探店|vlog|生活记录|搞笑|娱乐|情感|吃播|婚礼|明星|综艺|电视剧|子弹要飞|财富觉醒|建鹏|小品|相声|萌娃|夫妻日常/i;
-const RELEVANT_BUSINESS_RE = /ai|gpt|claude|gemini|deepseek|agent|智能体|提示词|prompt|工作流|workflow|coze|扣子|n8n|dify|cursor|codex|mcp|skill|remotion|comfyui|midjourney|flux|sora|veo|runway|seedance|即梦|可灵|豆包|kimi|大模型|算力|编程|代码|github|自动化|一人公司|副业|出海|跨境|外贸|tiktok|kol|达人|建联|网红|红人|带货|种草|营销|教程|实操|提效|excel|ppt|表格|神器|数字人|剪辑|配音|对口型|hicreator|独立站|shopify|saas|aigc/i;
+const DRAMA_EXCLUDE_RE = /短剧|微短剧|漫剧|连续剧|网剧|小说推文|ai短片|ai电影|《[^》]{1,24}》/i;
+const LIVE_ACTION_NOISE_RE = /三星堆|青铜|神明|历史|古风|玄幻|烟花|傻子|扫墓|万达|周年|相亲|街拍|颜值|穿搭|探店|vlog|生活记录|搞笑|娱乐|情感|吃播|婚礼|明星|综艺|电视剧|子弹要飞|财富觉醒|建鹏|小品|相声|萌娃|夫妻日常|手机剪辑|抖音ai创作大赛|ai创作浪潮|未来导演|抖音特效一键开启ai世界|乐队|幕后|好神经的ai|食物驯化/i;
+const RELEVANT_BUSINESS_RE = /(?:^|[^a-z])ai(?:[^a-z]|$)|人工智能|大模型|chatgpt|openai|deepseek|gemini|claude|cursor|codex|agent|智能体|工作流|workflow|n8n|dify|coze|扣子|提示词|prompt|mcp|skill|remotion|kol|达人|建联|海外|出海|跨境|外贸|tiktok|一人公司|副业|变现|comfyui|midjourney|flux|即梦|可灵|豆包|kimi|sora|veo|runway|seedance|数字人|hicreator|独立站|shopify|saas|aigc|excel|ppt|自动化/i;
 
 function isDramaBenchmarkRow(row) {
   if (!row) return false;
   if (row.category === 'AI漫剧与拟人动画' || row.category === 'AI短剧与漫剧') return true;
   const hay = `${row.title || ''} ${row.keyword || ''}`;
   if (DRAMA_EXCLUDE_RE.test(hay)) return true;
-  if (row.category === 'AI视频与短剧特效' && /短剧|剧情|短片|小说|穿越|重生|反转剧/i.test(hay)) return true;
+  if (row.category === 'AI视频与短剧特效' && /短剧|剧情|短片|电影|小说|穿越|重生|反转剧/i.test(hay)) return true;
   return false;
 }
 
 function isOffTopicOrLiveActionRow(row) {
   if (!row) return true;
-  const hay = `${row.title || ''} ${row.author || ''} ${row.keyword || ''} ${row.category || ''}`;
-  if (LIVE_ACTION_NOISE_RE.test(hay)) return true;
-  if (!RELEVANT_BUSINESS_RE.test(hay)) return true;
+  const titleHay = `${row.title || ''} ${row.author || ''}`;
+  if (LIVE_ACTION_NOISE_RE.test(titleHay)) return true;
+  if (!RELEVANT_BUSINESS_RE.test(String(row.title || ''))) return true;
   return false;
 }
 
 function resolveBusinessCategory(row) {
-  const hay = `${row?.title || ''} ${row?.keyword || ''} ${row?.category || ''}`.toLowerCase();
+  const titleLow = String(row?.title || '').toLowerCase();
   for (const t of BENCHMARK_TRACKS) {
-    if (t.terms.some(term => hay.includes(term))) return t.name;
+    if (t.terms.some(term => titleLow.includes(term))) return t.name;
   }
-  return row?.category || 'AI 工具教程与实操';
+  const kwLow = String(row?.keyword || '').toLowerCase();
+  for (const t of BENCHMARK_TRACKS) {
+    if (t.terms.some(term => kwLow.includes(term))) return t.name;
+  }
+  return 'AI 工具教程与实操';
 }
 
 function buildFullCanvasNodesFromBenchmark(pid, bm, queueStatus, workDate) {
@@ -1640,8 +1644,9 @@ function buildFullCanvasNodesFromBenchmark(pid, bm, queueStatus, workDate) {
 }
 
 function matchTrackRow(row, track) {
-  if (row && row.category && row.category === track.name) return true;
-  return matchTrackText(`${row?.title || ''} ${row?.keyword || ''} ${row?.category || ''}`, track);
+  const titleLow = String(row?.title || '').toLowerCase();
+  if (track.terms.some(t => titleLow.includes(t))) return true;
+  return row?.category === track.name && RELEVANT_BUSINESS_RE.test(String(row?.title || ''));
 }
 
 function matchTrackText(text, track) {
@@ -3512,11 +3517,11 @@ async function handleBgmLibrary(request, env, url) {
 }
 
 const GITHUB_SKILL_QUERIES = {
-  all: 'topic:agent-skills OR "claude skills" OR "remotion" OR "mcp server" stars:>200',
-  agent: 'topic:agent-skills OR "claude code" skills OR "codex" skills stars:>150',
-  video: '"remotion" video OR "ffmpeg" automation OR "subtitle" generator stars:>200',
-  outreach: '"tiktok" scraper OR "influencer" outreach OR "creator" analytics stars:>100',
-  workflow: '"n8n" workflow OR "dify" OR "mcp" automation stars:>300'
+  all: 'remotion OR "mcp server" OR "claude skills" OR n8n',
+  agent: '"claude skills" OR "agent skills" OR "codex" OR "cursor rules"',
+  video: 'remotion OR "ffmpeg" OR "video automation" OR "subtitle"',
+  outreach: '"tiktok" scraper OR "influencer" OR "creator" outreach',
+  workflow: '"mcp server" OR n8n OR dify OR coze'
 };
 
 const GITHUB_SKILL_CURATED_FALLBACK = [
@@ -3575,7 +3580,8 @@ async function handleSkillsGithub(request, env, url) {
       };
     });
     const syncedAt = new Date().toISOString();
-    if (useGdriveStore(env) && items.length) {
+    if (!items.length) throw new Error('GitHub 返回空结果');
+    if (useGdriveStore(env)) {
       await kvWriteJson(env, cacheKey, { syncedAt, expiresAt: Date.now() + 1800 * 1000, items }).catch(() => {});
     }
     return response({ ok: true, source: 'github-live', syncedAt, category, items });
