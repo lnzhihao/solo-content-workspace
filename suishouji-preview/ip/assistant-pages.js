@@ -3,115 +3,277 @@
   const profileKey = 'personal-assistant.profile.v1';
   const fields = {goal:'当前目标',style:'表达与工作偏好',correction:'最近纠正过的理解'};
   const profile = get('profile');
-  profile.innerHTML = '<div class="panel assistant-section"><h2>给 AI 的协作说明</h2><p>保存在此浏览器。复制 Skill 任务时，可选择附上已确认的画像。</p><form id="profile-form">'+Object.entries(fields).map(([id,name])=>'<label>'+name+'<textarea name="'+id+'" maxlength="1800"></textarea></label>').join('')+'<button class="primary">保存我的画像</button></form><p role="status" id="profile-status"></p></div>';
-  const form=get('profile-form');
-  function readProfile(){try{return JSON.parse(localStorage.getItem(profileKey)||'{}')||{};}catch{return {};}}
-  const saved=readProfile();
-  for(const key of Object.keys(fields))form.elements[key].value=saved[key]||'';
-  const versionText=p=>p.version?'已保存第 '+p.version+' 版 · '+new Date(p.updatedAt).toLocaleString('zh-CN'):'尚未填写';
-  get('profile-status').textContent=versionText(saved);
-  form.onsubmit=e=>{
-    e.preventDefault();const old=readProfile(), values=Object.fromEntries(new FormData(form));
-    for(const key of Object.keys(fields))values[key]=values[key].trim();
-    if(Object.keys(fields).every(key=>(old[key]||'')===values[key])){get('profile-status').textContent='已是当前版本';return;}
-    const next={...values,version:(Number(old.version)||0)+1,updatedAt:new Date().toISOString()};
-    try{localStorage.setItem(profileKey,JSON.stringify(next));get('profile-status').textContent=versionText(next);}catch{get('profile-status').textContent='保存失败，请检查浏览器存储。';}
-  };
-  const products=get('products');
-  products.innerHTML='<section class="panel"><details class="product-add"><summary>添加产品</summary><form id="product-form"><label>产品名称<input name="name" maxlength="100" required></label><label>产品链接<input type="url" name="url" maxlength="1000" required placeholder="https://"></label><button class="primary">保存产品</button><p role="status" id="product-feedback"></p></form></details><div class="list" id="product-list"></div></section>';
-  function productLink(value){
-    try {const u=new URL(value);return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password ? u.href : '';} catch {return '';}
-  }
-  const BUILTIN_PRODUCTS = [
+  const DEFAULT_PREFS = [
+    '工作台 UI：白色/浅色白绿风格，禁黑底重工程块',
+    'AI 博主视频：沉稳男声（male-qn-jingying-jingpin）+ 深色画面 + 零数字人',
+    '算力策略：优先用满 Google AI Ultra（Gemini / Flow / Drive 20TB），LibTV 必先报价确认',
+    '素材筛选：爆款榜默认隐藏暂不可做的短剧/漫剧',
+    '交付顺序：先上 suishouji.wang 内容预览审片定版，定版后再入飞书留存表'
+  ];
+  const DEFAULT_MD_DOCS = [
     {
-      id: 'builtin-hicreator',
-      name: 'hiCreator（海外达人营销与建联平台）',
-      url: 'https://hicreator.ai/',
-      desc: '主打海外达人搜寻、受众报告核验、建联触达、寄样履约与 ROI 复盘；所有短视频中读音统一为「Hi Creator」，小红书文案严格去品牌。'
-    },
-    {
-      id: 'builtin-suishouji',
-      name: '个人助理内容工厂（suishouji.wang）',
-      url: 'https://suishouji.wang/',
-      desc: '聚合爆款素材榜、待加工库、加工中心（6 节点流水线）、Google Drive 20 TB 内容预览、多机手机操控与 13 家 API 核账中台。'
+      id: 'md-preferences',
+      title: '个人偏好与禁用红线',
+      filename: 'dislikes-blacklist.md',
+      updatedAt: '2026-12-09T11:05:00+08:00',
+      content: '# xisha 核心偏好与禁用红线\n\n- **界面风格**：工作台保持白绿浅色，不要黑灰后台感；列表带封面图与原作直达链接。\n- **AI 博主视频**：一律沉稳磁性男声 + 深色曜石科技画面（#06080F + 香槟金）+ 100% 纯动态视觉（禁女声、禁浅色底板、禁数字人/虚拟人像）。\n- **暂不承接品类**：AI 短剧 / 漫剧 / 多角色剧情短片当前能力不足，爆款榜默认隐藏。\n- **产线标准**：先文案定稿 → Gemini 文生图（首尾帧）→ Google Flow 图生视频 / 60FPS 渲染 → 演播室终混（-14.8 LUFS）→ 内容预览审片定版。'
     }
   ];
-  function renderProducts(){
-    const rows=state.resources.filter(r=>r.type==='产品');
-    const builtinHtml = BUILTIN_PRODUCTS.map(p =>
-      '<div class="row"><div><div class="row-title">'+esc(p.name)+' <span class="badge">核心产品</span></div><small>'+esc(p.desc)+'</small></div><div class="row-actions"><a class="secondary" target="_blank" rel="noopener noreferrer" href="'+esc(p.url)+'">打开产品 ↗</a><button type="button" class="secondary" data-builtin-product="'+esc(p.id)+'">用产品写内容</button></div></div>'
-    ).join('');
-    const customHtml = rows.map(r=>{
-      const url=productLink(r.purpose);
-      return '<div class="row"><strong>'+esc(r.name)+'</strong>'+(url?'<a class="secondary" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">打开产品 ↗</a><button type="button" class="secondary" data-product-brief="'+esc(r.id)+'">用产品写内容</button>':'')+'</div>';
-    }).join('');
-    get('product-list').innerHTML = builtinHtml + customHtml;
+  let profileData = (() => {
+    try {
+      const local = JSON.parse(localStorage.getItem(profileKey) || '{}') || {};
+      return {
+        version: Number(local.version) || 1,
+        updatedAt: local.updatedAt || '',
+        goal: local.goal || '',
+        style: local.style || '',
+        correction: local.correction || '',
+        preferences: Array.isArray(local.preferences) && local.preferences.length ? local.preferences : [...DEFAULT_PREFS],
+        markdownDocs: Array.isArray(local.markdownDocs) && local.markdownDocs.length ? local.markdownDocs : [...DEFAULT_MD_DOCS]
+      };
+    } catch {
+      return { version: 1, updatedAt: '', goal: '', style: '', correction: '', preferences: [...DEFAULT_PREFS], markdownDocs: [...DEFAULT_MD_DOCS] };
+    }
+  })();
+  let activeMdId = profileData.markdownDocs[0]?.id || '';
+  let profileSaving = false;
+
+  function readProfile() { return profileData; }
+
+  async function syncProfileFromCloud() {
+    try {
+      const res = await fetch('/api/profile', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.ok && data.profile) {
+        const p = data.profile;
+        profileData = {
+          version: Number(p.version) || 1,
+          updatedAt: p.updatedAt || '',
+          goal: p.goal || '',
+          style: p.style || '',
+          correction: p.correction || '',
+          preferences: Array.isArray(p.preferences) && p.preferences.length ? p.preferences : [...DEFAULT_PREFS],
+          markdownDocs: Array.isArray(p.markdownDocs) && p.markdownDocs.length ? p.markdownDocs : [...DEFAULT_MD_DOCS]
+        };
+        if (!profileData.markdownDocs.some(d => d.id === activeMdId)) {
+          activeMdId = profileData.markdownDocs[0]?.id || '';
+        }
+        try { localStorage.setItem(profileKey, JSON.stringify(profileData)); } catch { /* ignore */ }
+        renderProfileView();
+      }
+    } catch { /* keep local */ }
   }
-  get('product-list').onclick=e=>{
-    const builtinBtn=e.target.closest('[data-builtin-product]');
-    if(builtinBtn){
-      const p=BUILTIN_PRODUCTS.find(x=>x.id===builtinBtn.dataset.builtinProduct);
-      if(p)document.dispatchEvent(new CustomEvent('compose-with-source',{detail:{productName:p.name,productUrl:p.url}}));
-      return;
+
+  async function persistProfileCloud(nextProfile, statusEl) {
+    profileSaving = true;
+    if (statusEl) statusEl.textContent = '正在同步保存到云端…';
+    try { localStorage.setItem(profileKey, JSON.stringify(nextProfile)); } catch { /* ignore */ }
+    try {
+      const res = await fetch('/api/profile', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001'
+        },
+        body: JSON.stringify(nextProfile)
+      });
+      const data = await res.json();
+      if (res.ok && data?.ok && data.profile) {
+        profileData = data.profile;
+        try { localStorage.setItem(profileKey, JSON.stringify(profileData)); } catch { /* ignore */ }
+        if (statusEl) statusEl.textContent = `已云端同步保存第 ${profileData.version} 版 · ${new Date(profileData.updatedAt).toLocaleString('zh-CN')}`;
+        toast('我的画像与喜好/MD 已同步云端');
+      } else {
+        if (statusEl) statusEl.textContent = `已保存本地第 ${nextProfile.version} 版（云端同步稍后重试）`;
+      }
+    } catch {
+      if (statusEl) statusEl.textContent = `已保存本地第 ${nextProfile.version} 版`;
+    } finally {
+      profileSaving = false;
     }
-    const button=e.target.closest('[data-product-brief]');if(!button)return;
-    const r=state.resources.find(x=>x.type==='产品'&&x.id===button.dataset.productBrief);
-    if(r)document.dispatchEvent(new CustomEvent('compose-with-source',{detail:{productName:r.name,productUrl:r.purpose}}));
-  };
-  get('product-form').onsubmit=e=>{
-    e.preventDefault();const form=e.currentTarget,name=form.elements.name.value.trim(),url=productLink(form.elements.url.value);
-    const feedback=get('product-feedback');
-    if(!name||!url){feedback.textContent='请填写产品名称和有效的网址';return;}
-    if(state.resources.some(r=>r.type==='产品'&&productLink(r.purpose)===url)){feedback.textContent='这个产品链接已保存';return;}
-    state.resources.push({id:crypto.randomUUID(),type:'产品',name,purpose:url,status:'已记录',updatedAt:new Date().toISOString()});
-    save();renderProducts();form.reset();feedback.textContent='已保存产品';
-  };
-  document.querySelector('.nav[data-view="products"]').addEventListener('click',renderProducts);
-  document.addEventListener('workspace-loaded',renderProducts);
-  renderProducts();
-  const endpointGroups=[
-    {
-      title: '工作台核心 & MCP 接口（Cloudflare Worker）',
-      rows: [
-        ['GET','/api/status','已在线','查看服务接入与存储状态'],
-        ['GET','/api/workspace','已在线','按 X-Workspace-Id 读取当前浏览器工作区快照'],
-        ['POST','/api/workspace','已在线','带 revision 乐观锁保存工作区（accounts/drafts/jobs/resources/projects）'],
-        ['POST','/mcp','已在线','个人助理 MCP JSON-RPC 2.0 服务（tools/list · personal_assistant）'],
-        ['GET','/portfolio','已在线','跳转独立全宽履历作品集页 /#portfolio']
-      ]
-    },
-    {
-      title: '内容预览 & 加工中心画布 API（D1 + Google Drive 20 TB）',
-      rows: [
-        ['GET','/api/media/videos','已在线','列出内容预览成片、生产日期 workDate 汇总与 Drive/D1 存储占用'],
-        ['POST / PATCH / DELETE','/api/media/videos(/:id)','已在线','登记 Google Drive 成片/封面、更新审片标态（待审片/已通过/需修改/已发布）与改片批注'],
-        ['POST','/api/media/cleanup-orphans','已在线','清理迁移至 Google Drive 后遗留的 D1 孤儿媒体分片'],
-        ['GET / POST / DELETE','/api/canvas/projects(/:id)','已在线','读写加工中心 6 节点流程、阶段闸门、activeModel/activeApi 与 usageMetrics 消耗明细']
-      ]
-    },
-    {
-      title: '平台分发 & 本机手机操控 / 1000x 媒体加速桥接 API',
-      rows: [
-        ['GET / POST','/api/distribution/douyin/*','待授权配置','抖音 OAuth 授权、回调、确认与视频投稿（status/authorize/callback/confirm/publish）'],
-        ['GET','http://127.0.0.1:8769/health / /system','本机脚本','1000x 本地 NVMe 流式加速（Range 206 + 自动封面）与实时 macOS 内存/算力监控（scripts/local-media-accelerator.mjs）'],
-        ['GET','http://127.0.0.1:18765/health','本机脚本','检测本机 adb / scrcpy / 操控 CLI 工具版本与在线设备数（scripts/phone-bridge.mjs）'],
-        ['GET','http://127.0.0.1:18765/api/devices','本机脚本','枚举 USB / Wi-Fi ADB 手机列表、型号、分辨率与电量'],
-        ['POST','http://127.0.0.1:18765/api/devices/mirror-grid','本机脚本','一键拉起多台手机桌面 scrcpy 平铺窗口'],
-        ['POST','http://127.0.0.1:18765/api/devices/:serial/push-video','本机脚本','安全白名单推片到手机相册并刷新媒体库 + 可选唤起抖音/小红书']
-      ]
-    },
-    {
-      title: '已挂载外部 MCP / CLI 工具链',
-      rows: [
-        ['MCP (43 工具)','chanjing','已接通','蝉镜数字人定制形象/音色/视频合成与蝉豆余额消耗查询（get_user_duration / consume_detail）'],
-        ['MCP (12 工具)','everyinfra','已接通','万有引擎社媒实时采集（抖音/小红书搜索与主页抓取）与余额/流水查询'],
-        ['CLI (v1.0.100)','lark-cli --as user','已接通','飞书 43 项 User Scopes（Bitable 6 表、Sheet 17 表、IM 群聊消息）'],
-        ['CLI + Plugin','gdrive / ego-browser / opentoken','已接通','Google Drive 20 TB 上传检索、Ego Lite 网页自动化（Flow/飞书）、本机 Token 统计']
-      ]
-    }
-  ];
-  get('apis').innerHTML=endpointGroups.map(g=>'<div class="panel"><h2>'+esc(g.title)+'</h2><div class="quota-scroll"><table class="api-table"><thead><tr><th>方法 / 形态</th><th>路径 / 工具名</th><th>状态</th><th>用途</th></tr></thead><tbody>'+
-    g.rows.map(([method,path,status,purpose])=>'<tr><td>'+esc(method)+'</td><td><code>'+esc(path)+'</code></td><td>'+esc(status)+'</td><td>'+esc(purpose)+'</td></tr>').join('')+'</tbody></table></div></div>').join('');
+  }
+
+  function renderProfileView() {
+    const activeDoc = profileData.markdownDocs.find(d => d.id === activeMdId) || profileData.markdownDocs[0] || null;
+    if (activeDoc) activeMdId = activeDoc.id;
+    const versionStr = profileData.updatedAt
+      ? `第 ${profileData.version} 版 · ${new Date(profileData.updatedAt).toLocaleString('zh-CN')}`
+      : '已加载默认基线（修改后自动同步云端）';
+    profile.innerHTML = `
+      <div class="panel assistant-section">
+        <div class="panel-head">
+          <div>
+            <h2>我的画像与偏好红线（云端跨设备同步）</h2>
+            <p>不仅保存 AI 协作画像，还可集中管理所有个人喜好条文与 Markdown（.md）规则文档，全对话通用。</p>
+          </div>
+          <span class="badge">${esc(versionStr)}</span>
+        </div>
+        <form id="profile-form">
+          ${Object.entries(fields).map(([id, name]) => `<label>${name}<textarea name="${id}" maxlength="2000">${esc(profileData[id] || '')}</textarea></label>`).join('')}
+          <button class="primary" type="submit" ${profileSaving ? 'disabled' : ''}>保存基础画像到云端</button>
+        </form>
+        <p role="status" id="profile-status">${esc(versionStr)}</p>
+      </div>
+
+      <div class="panel assistant-section" style="margin-top:14px;">
+        <div class="panel-head">
+          <div>
+            <h3>我的喜好与红线清单（${profileData.preferences.length} 条）</h3>
+            <p>记录界面风格、AI 视频美学、音色、算力与工作流偏好，随时增删。</p>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;margin-bottom:12px;">
+          <input type="text" id="pref-new-input" maxlength="200" placeholder="新增一条喜好或禁用红线（例如：视频字幕必须单行居中）" style="flex:1;margin:0;">
+          <button type="button" class="primary" id="pref-add-btn">+ 添加喜好</button>
+        </div>
+        <div class="list" id="pref-list">
+          ${profileData.preferences.map((pref, idx) => `
+            <div class="row" style="padding:10px 12px;">
+              <div><strong>#${idx + 1}</strong> ${esc(pref)}</div>
+              <button type="button" class="secondary" data-pref-del="${idx}">删除</button>
+            </div>
+          `).join('') || '<div class="empty">暂无喜好条目</div>'}
+        </div>
+      </div>
+
+      <div class="panel assistant-section" style="margin-top:14px;">
+        <div class="panel-head">
+          <div>
+            <h3>喜好与规则 Markdown（.md）文档库（${profileData.markdownDocs.length} 份）</h3>
+            <p>支持直接在线编辑、粘贴或导入本机 <code>.md</code> 文件，跨设备保存到云端并随时复制导出。</p>
+          </div>
+          <div class="row-actions">
+            <label class="secondary" style="display:inline-flex;align-items:center;padding:6px 12px;cursor:pointer;margin:0;">
+              导入 .md 文件
+              <input type="file" id="md-import-input" accept=".md,.markdown,.txt,text/markdown" hidden>
+            </label>
+            <button type="button" class="primary" id="md-new-btn">+ 新建 .md 文档</button>
+          </div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;">
+          ${profileData.markdownDocs.map(d => `
+            <button type="button" class="${d.id === activeMdId ? 'primary' : 'secondary'}" data-md-select="${esc(d.id)}">📄 ${esc(d.title)} (${esc(d.filename)})</button>
+          `).join('')}
+        </div>
+        ${activeDoc ? `
+          <div style="display:grid;gap:10px;padding:12px;border:1px solid #dce6df;border-radius:12px;background:#f9fcfa;">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+              <label>文档标题<input type="text" id="md-doc-title" value="${esc(activeDoc.title)}" maxlength="120"></label>
+              <label>文件名<input type="text" id="md-doc-filename" value="${esc(activeDoc.filename)}" maxlength="120"></label>
+            </div>
+            <label>Markdown 正文内容
+              <textarea id="md-doc-content" rows="12" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;">${esc(activeDoc.content)}</textarea>
+            </label>
+            <div class="actions">
+              <button type="button" class="primary" id="md-save-btn">保存当前 .md 到云端</button>
+              <button type="button" class="secondary" id="md-copy-btn">复制全文</button>
+              <button type="button" class="secondary" id="md-export-btn">下载 .md 文件</button>
+              ${profileData.markdownDocs.length > 1 ? `<button type="button" class="secondary" id="md-del-btn" style="color:#b91c1c;margin-left:auto;">删除此文档</button>` : ''}
+            </div>
+          </div>
+        ` : '<div class="empty">暂无 Markdown 文档，点击右上角新建或导入。</div>'}
+      </div>
+    `;
+
+    const statusEl = get('profile-status');
+    get('profile-form').onsubmit = async e => {
+      e.preventDefault();
+      const values = Object.fromEntries(new FormData(e.currentTarget));
+      for (const key of Object.keys(fields)) values[key] = values[key].trim();
+      const next = { ...profileData, ...values, version: (Number(profileData.version) || 0) + 1, updatedAt: new Date().toISOString() };
+      profileData = next;
+      await persistProfileCloud(next, statusEl);
+    };
+
+    get('pref-add-btn').onclick = async () => {
+      const input = get('pref-new-input');
+      const val = input.value.trim();
+      if (!val) return toast('请输入喜好内容');
+      profileData.preferences = [val, ...profileData.preferences];
+      profileData.version = (Number(profileData.version) || 0) + 1;
+      input.value = '';
+      renderProfileView();
+      await persistProfileCloud(profileData, get('profile-status'));
+    };
+    profile.querySelectorAll('[data-pref-del]').forEach(btn => {
+      btn.onclick = async () => {
+        const idx = Number(btn.dataset.prefDel);
+        profileData.preferences.splice(idx, 1);
+        profileData.version = (Number(profileData.version) || 0) + 1;
+        renderProfileView();
+        await persistProfileCloud(profileData, get('profile-status'));
+      };
+    });
+
+    profile.querySelectorAll('[data-md-select]').forEach(btn => {
+      btn.onclick = () => { activeMdId = btn.dataset.mdSelect; renderProfileView(); };
+    });
+    get('md-new-btn').onclick = () => {
+      const newDoc = {
+        id: 'md-' + Date.now().toString(36),
+        title: '新喜好规范文档',
+        filename: 'preference-note.md',
+        updatedAt: new Date().toISOString(),
+        content: '# 新建偏好与规范\n\n- 在这里记录你的具体喜好、风格参考或执行约束…\n'
+      };
+      profileData.markdownDocs.unshift(newDoc);
+      activeMdId = newDoc.id;
+      renderProfileView();
+    };
+    get('md-import-input').onchange = async e => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const text = await file.text();
+      const doc = {
+        id: 'md-' + Date.now().toString(36),
+        title: file.name.replace(/\.[^.]+$/, ''),
+        filename: file.name,
+        updatedAt: new Date().toISOString(),
+        content: text.slice(0, 30000)
+      };
+      profileData.markdownDocs.unshift(doc);
+      profileData.version = (Number(profileData.version) || 0) + 1;
+      activeMdId = doc.id;
+      renderProfileView();
+      await persistProfileCloud(profileData, get('profile-status'));
+    };
+    get('md-save-btn')?.addEventListener('click', async () => {
+      const doc = profileData.markdownDocs.find(d => d.id === activeMdId);
+      if (!doc) return;
+      doc.title = get('md-doc-title').value.trim() || '未命名文档';
+      doc.filename = get('md-doc-filename').value.trim() || 'note.md';
+      doc.content = get('md-doc-content').value;
+      doc.updatedAt = new Date().toISOString();
+      profileData.version = (Number(profileData.version) || 0) + 1;
+      renderProfileView();
+      await persistProfileCloud(profileData, get('profile-status'));
+    });
+    get('md-copy-btn')?.addEventListener('click', async () => {
+      const text = get('md-doc-content')?.value || '';
+      try { await navigator.clipboard.writeText(text); toast('已复制 Markdown 全文'); } catch { toast('复制失败'); }
+    });
+    get('md-export-btn')?.addEventListener('click', () => {
+      const filename = get('md-doc-filename')?.value.trim() || 'preferences.md';
+      const content = get('md-doc-content')?.value || '';
+      const blobUrl = URL.createObjectURL(new Blob([content], { type: 'text/markdown;charset=utf-8' }));
+      const a = document.createElement('a');
+      a.href = blobUrl; a.download = filename; a.click();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+    });
+    get('md-del-btn')?.addEventListener('click', async () => {
+      profileData.markdownDocs = profileData.markdownDocs.filter(d => d.id !== activeMdId);
+      activeMdId = profileData.markdownDocs[0]?.id || '';
+      profileData.version = (Number(profileData.version) || 0) + 1;
+      renderProfileView();
+      await persistProfileCloud(profileData, get('profile-status'));
+    });
+  }
+
+  renderProfileView();
+  document.querySelector('.nav[data-view="profile"]')?.addEventListener('click', () => void syncProfileFromCloud());
+  void syncProfileFromCloud();
+  /* 我的产品模块已按用户偏好下线移除；API 接口视图由 api-quota.js 实时接管 */
   const skills = get('skills');
   const skillTypes = ['文案', '视频', '图片', '调研与运营', '通用工具'];
   const skillsByType = new Map(skillTypes.map(type => [type, []]));
@@ -171,8 +333,9 @@
     if (!skill) { library.classList.remove('reading-skill'); detail.replaceChildren(); return; }
     detail.innerHTML = `
       <button type="button" class="secondary skill-return">返回目录</button>
-      <div class="skill-meta">${esc(skill.contentType)} · ${skill.links ? '工作流 · '+esc(skill.category) : '技能 · v'+esc(skill.version)}</div>
+      <div class="skill-meta">${esc(skill.contentType)} · ${skill.links ? '工作流 · '+esc(skill.category) : '技能 · v'+esc(skill.version)}${skill.mountStatus ? ' · '+esc(skill.mountStatus) : ''}</div>
       <h2>${esc(skill.name)}</h2><p>${esc(skill.summary)}</p>
+      ${skill.usedIn ? `<p style="padding:7px 10px;border-radius:8px;background:#f0fdf4;border:1px solid #bbf7d0;color:#14532d;font-size:12.5px;font-weight:600;">📌 在工作台生效位置：${esc(skill.usedIn)}</p>` : ''}
       <dl><dt>所需材料</dt><dd>${esc(skill.inputs)}</dd><dt>产出</dt><dd>${esc(skill.outputs)}</dd></dl>
       <section class="skill-guide"><h3>怎么用</h3><ol>${skill.steps.map(step => '<li>'+esc(step)+'</li>').join('')}</ol></section>
       ${skill.links ? workflowLinks(skill) : '<section class="skill-example"><h3>示例提问</h3><p>'+esc(skill.example)+'</p></section>'}
@@ -231,7 +394,7 @@
       const matches = rows.filter(skill => (skill.contentType || '通用工具') === type);
       if (!matches.length) return '';
       const entries = matches.map(skill => `
-        <h3 class="skill-entry"><button type="button" data-entry="${esc(skill.code)}" data-${entryKind(skill)}="${esc(skill.code)}" aria-controls="skill-detail"><span>${esc(skill.name)}</span><small>${skill.links ? '工作流' : '技能'}</small></button></h3>`).join('');
+        <h3 class="skill-entry"><button type="button" data-entry="${esc(skill.code)}" data-${entryKind(skill)}="${esc(skill.code)}" aria-controls="skill-detail"><span>${esc(skill.name)}</span><small>${skill.mountStatus ? esc(skill.mountStatus) : (skill.links ? '工作流' : '技能')}</small></button></h3>`).join('');
       return `<section class="skill-type"><h2>${esc(type)} <small>${matches.length} 项</small></h2>${entries}</section>`;
     }).join('') || '<p class="empty">没有匹配的条目</p>';
     showSkill(rows.find(skill => skill.code === activeSkill?.code) || rows[0]);
@@ -438,5 +601,104 @@
   document.querySelector('.nav[data-view="preview"]').addEventListener('click',openPreview);
   document.querySelector('.nav[data-view="materials"]').addEventListener('click',openPreview);
   if(!preview.hidden||!materials.hidden)openPreview();
-  const log=get('updates');log.innerHTML='<section class="panel"><article><small>2026 年 12 月 8 日 · v2026.12.08.11</small><h3>全量云端边缘直连流（跨电脑免登录直看视频与封面）</h3><p>新增 Cloudflare Worker `/api/media/gdrive-stream/`（HTTP 206 Range 流式直出）与 `/api/media/gdrive-thumb/` 边缘封面代理，配合 Google Drive `anyone: reader` 凭链接共享；「1.4 内容预览」默认走原生 `&lt;video&gt;` 云端直连秒播，合伙人在任意其他电脑无需登录谷歌账号即可流畅看片与打点审片。</p></article><hr><article><small>2026 年 12 月 8 日 · v2026.12.08.10</small><h3>1000x 本地加速播放引擎、本机内存监控与卡片化待加工库</h3><p>新增本机 NVMe 加速服务（127.0.0.1:8769）提供 HTTP 206 流式秒开与 macOS 内存/算力监控；重构「1.2 待加工库」为 3–4 列封面网格卡片；升级「1.3 加工中心」日期操控总览工作台（4 张 KPI 卡 + 实时内存卡 + Google 套餐直出筛选）；升级「1.4 内容预览」SWR 秒开、本地极速直连、精确 [mm:ss] 时间码与 J/K 连播倍速审片；同步上线「1.5 手机操控」多机投屏推片工作台。</p></article><hr><article><small>2026 年 12 月 8 日 · v2026.12.08.1</small><h3>接入飞书三大云端真源与跨设备内容工厂</h3><p>保留白绿编号分组大侧边栏与默认账号算力总览（隐藏开屏弹窗直达工作站），将「1.2 选题排期」「1.3 分步合成」纳入内容工作台，并打通飞书多维表格排期库、在线总文档与 11 条成片云盘文件夹直达入口。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.26</small><h3>恢复正式入口的工作台连接</h3><p>首页随响应送达导航脚本和样式。工作台首次连接超时自动重试，并可从原页面进入独立域名的备用工作区。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.25</small><h3>合并技能与工作流目录</h3><p>Skill 和 Agent 共用搜索、用途分组与详情入口。工作流展示所用技能，可直接进入技能详情。已有收藏与旧链接继续可用。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.24</small><h3>服务商密钥与基础调用</h3><p>余额表为五家服务商提供密钥录入、复制、可选本机加密保存、基础调用与 Codex 指令。服务商密钥与工作区账单分别存放。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.23</small><h3>整理代码仓库的目录和操作</h3><p>四个页签位于页面标题下方，各自的主要操作紧邻二级标题。空目录隐藏无用筛选，导出与维护按需展开。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.22</small><h3>按内容类型浏览技能</h3><p>Skill 合集按文案、视频、图片和通用工具分组。类型作为一级分组，技能名称作为可进入详情的二级条目，支持按类型筛选。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.21</small><h3>统一工作台页面入口与返回</h3><p>侧栏和快捷入口共用页面地址，页签支持刷新、后退和前进。返回按钮优先回到上一工作位置。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.20</small><h3>稳定页内导航与个人助理 MCP</h3><p>修正长短面板切换时的垂直偏移，侧栏底部提供版本和 MCP 入口。一个工具按任务组合技能与工作流。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.19</small><h3>按用途浏览 Agent</h3><p>五个工作流按用途分组，详情包含适用场景、所需材料、使用步骤和可打开的关联 Skill。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.18</small><h3>页面留白与字体层级</h3><p>调整工作台的内边距、行距和分层圆角。手机上点开技能即可阅读详情，返回后继续浏览原分类。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.17</small><h3>按用途浏览 Skill</h3><p>8 项技能按用途分组，每项附上具体步骤、示例提问和可复制的任务。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.16</small><h3>侧栏分组导航</h3><p>按编号查找工作台、技能和系统记录入口，浅绿色标出当前页面。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.14</small><h3>内容工作台与选题交接</h3><p>打开内容工作台查看待办，带入参考作品和关联产品写稿，从素材数据预览并交接，按状态筛选回传。支持常用技能和版本检索。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.13</small><h3>余额与模型消耗对比</h3><p>对照各服务商的剩余金额和期间消耗，可登记账单与分模型费用。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.12</small><h3>DeepSeek 模型额度</h3><p>API 接口支持按账单币种查看余额、费用与模型 Token 明细。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.11</small><h3>API 额度核账</h3><p>技能中心可查看服务商余额、统计时段、接口调用和费用明细。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.10</small><h3>首页运营数据与日期安排</h3><p>首页汇总发布、阅读与内容资产。原随手记移入系统日志的日期安排。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.9</small><h3>批量预览改为封面卡片</h3><p>按封面选稿，在同一窗口连续查看正文、话题和对标出处。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.8</small><h3>技能目录与稿件筛选</h3><p>按用途查找技能，核对任务后复制。素材数据支持按编号、标题和交接状态筛选。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.7</small><h3>内容工作台合并分组</h3><p>六个入口归入内容工作台。侧栏用组标题和缩进区分两级，系统分组更名为系统记录。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.6</small><h3>内容看板整理</h3><p>笔记列表可按编号查找，交接范围跟随筛选。技能中心集中管理工具。平台分发、素材数据和我的产品依次排在侧栏底部。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.5</small><h3>稿件交接与对标出处</h3><p>批量交接包含导入稿，按当前待交接总数显示。作品资料保留采样依据，可复制 Codex 选题任务。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.4</small><h3>窄屏筛选与预览图片加载</h3><p>素材筛选随可用宽度换列，内容生成分页在小屏内滚动。公开作品缩略图可短时缓存。仅在打开内容预览时载入整批笔记。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.3</small><h3>对标笔记与派发交接</h3><p>每篇笔记有原创标题封面，可查对标作品与生财方法。稿件支持批次导入、去重、预览及交接。</p></article><hr><article><small>2026 年 12 月 1 日 · v2026.12.01.2</small><h3>个人助理与内容预览</h3><p>首页加入随手记。新增 Skill 蒸馏、我的画像和内容预览。素材支持原作缩略图，已核对的笔记可交给内容分发。</p></article><hr><article><small>2026 年 12 月 1 日 · 历史版本</small><h3>六模块统一入口</h3><p>接入对标作品、生成样片、工作笔记与项目交接。</p></article></section>';
+  const logRoot = get('updates');
+  let sysLogs = [];
+  let sysLogsLoading = false;
+  let sysLogFilter = '';
+
+  async function loadSystemLogs(force = false) {
+    if (sysLogsLoading || (sysLogs.length && !force)) return;
+    sysLogsLoading = true;
+    renderSystemLogs();
+    try {
+      const res = await fetch('/api/system/logs', { cache: 'no-store' });
+      const data = await res.json();
+      if (res.ok && data?.ok && Array.isArray(data.items)) {
+        sysLogs = data.items;
+      }
+    } catch { /* ignore */ } finally {
+      sysLogsLoading = false;
+      renderSystemLogs();
+    }
+  }
+
+  function renderSystemLogs() {
+    const categories = ['全部', '版本发布', '飞书巡检', '产线任务', '系统架构'];
+    const filtered = sysLogs.filter(it => !sysLogFilter || it.category === sysLogFilter);
+    logRoot.innerHTML = `
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>系统日志与实时变更流水（云端 KV 持久化）</h2>
+            <p>自动与手动汇总个人助理工作台的版本上线、飞书巡检处理记录与产线调优变更。</p>
+          </div>
+          <button type="button" class="secondary" id="sys-log-refresh">${sysLogsLoading ? '载入中…' : '🔄 刷新日志'}</button>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;">
+          ${categories.map(c => {
+            const val = c === '全部' ? '' : c;
+            return `<button type="button" class="${sysLogFilter === val ? 'primary' : 'secondary'}" data-syslog-cat="${esc(val)}">${esc(c)}</button>`;
+          }).join('')}
+        </div>
+        <form id="sys-log-form" style="display:grid;grid-template-columns:140px 1fr auto;gap:8px;margin-bottom:16px;align-items:start;">
+          <select id="sys-log-cat" style="margin:0;">
+            <option value="飞书巡检">飞书巡检</option>
+            <option value="产线任务">产线任务</option>
+            <option value="版本发布">版本发布</option>
+            <option value="系统架构">系统架构</option>
+          </select>
+          <div style="display:grid;gap:6px;">
+            <input type="text" id="sys-log-title" required maxlength="160" placeholder="记录一条系统事件 / 巡检结论 / 偏好变更标题" style="margin:0;">
+            <input type="text" id="sys-log-detail" maxlength="1000" placeholder="补充具体改动详情、验证结果或片号（可选）" style="margin:0;">
+          </div>
+          <button type="submit" class="primary" style="height:40px;">+ 写入日志</button>
+        </form>
+        <div class="list">
+          ${filtered.length ? filtered.map(item => `
+            <article class="row" style="align-items:flex-start;">
+              <div>
+                <div class="row-title"><span class="badge">${esc(item.category || '日志')}</span> ${esc(item.title)}</div>
+                <small style="color:#62786a;">${esc(new Date(item.ts).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }))}</small>
+                ${item.detail ? `<p style="margin:6px 0 0;line-height:1.6;">${esc(item.detail)}</p>` : ''}
+              </div>
+            </article>
+          `).join('') : `<div class="empty">${sysLogsLoading ? '正在读取云端系统日志…' : '暂无匹配日志记录'}</div>`}
+        </div>
+      </section>
+    `;
+
+    logRoot.querySelector('#sys-log-refresh')?.addEventListener('click', () => void loadSystemLogs(true));
+    logRoot.querySelectorAll('[data-syslog-cat]').forEach(btn => {
+      btn.onclick = () => { sysLogFilter = btn.dataset.syslogCat; renderSystemLogs(); };
+    });
+    logRoot.querySelector('#sys-log-form')?.addEventListener('submit', async e => {
+      e.preventDefault();
+      const title = get('sys-log-title').value.trim();
+      const detail = get('sys-log-detail').value.trim();
+      const category = get('sys-log-cat').value;
+      if (!title) return;
+      try {
+        const res = await fetch('/api/system/logs', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001'
+          },
+          body: JSON.stringify({ title, detail, category })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.message || '写入失败');
+        if (Array.isArray(data.items)) sysLogs = data.items;
+        else if (data.item) sysLogs.unshift(data.item);
+        renderSystemLogs();
+        toast('系统日志已写入云端');
+      } catch (err) {
+        toast('写入日志失败：' + (err?.message || '网络异常'));
+      }
+    });
+  }
+
+  document.querySelector('.nav[data-view="updates"]')?.addEventListener('click', () => void loadSystemLogs(true));
+  if (!logRoot.hidden) void loadSystemLogs(true);
+  else renderSystemLogs();
 })();

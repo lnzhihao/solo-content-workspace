@@ -11,6 +11,7 @@ const REPO_ROOT = resolve(__dirname, '..');
 const ACCOUNT_ID = 'a6929611ec2f478fac1f06283a028e7c';
 const SCRIPT_NAME = 'solo-content-workspace';
 const EXPECTED_D1_ID = '43821822-69ad-4ca2-819d-60b481ef9f11';
+const STATE_KV_ID = 'aa90349dd2b24587866eca2ffc3e9016';
 const BUNDLE_PATH = resolve(REPO_ROOT, 'build/online-worker.mjs');
 const SHELL_PATH = resolve(REPO_ROOT, 'online/workspace-shell.js');
 
@@ -172,9 +173,18 @@ async function main() {
     throw new Error(`安全中止：线上 Worker 未检测到预期 D1 绑定 (${EXPECTED_D1_ID})`);
   }
 
+  const nextBindings = bindings.filter(b => b.type === 'd1' || b.type === 'kv_namespace').map(b => {
+    if (b.type === 'd1') return { type: 'd1', name: b.name, id: b.id || b.database_id };
+    return { type: 'kv_namespace', name: b.name, namespace_id: b.namespace_id || b.id };
+  });
+  if (!nextBindings.some(b => b.type === 'kv_namespace' && b.name === 'STATE_KV')) {
+    nextBindings.push({ type: 'kv_namespace', name: 'STATE_KV', namespace_id: STATE_KV_ID });
+  }
+
   const metadata = {
     main_module: 'worker.js',
-    keep_bindings: KEEP_BINDINGS,
+    bindings: nextBindings,
+    keep_bindings: ['r2_bucket', 'plain_text', 'secret_text', 'service', 'durable_object_namespace'],
     ...(currentSettings.compatibility_date ? { compatibility_date: currentSettings.compatibility_date } : { compatibility_date: '2024-11-01' }),
     ...(Array.isArray(currentSettings.compatibility_flags) && currentSettings.compatibility_flags.length
       ? { compatibility_flags: currentSettings.compatibility_flags }
@@ -228,7 +238,9 @@ async function main() {
   }, null, 2));
 }
 
-main().catch(err => {
-  console.error(err?.message || err);
-  process.exit(1);
-});
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main().catch(err => {
+    console.error(err?.message || err);
+    process.exit(1);
+  });
+}

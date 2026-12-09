@@ -4,9 +4,9 @@ import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createReadStream, existsSync } from 'node:fs';
-import { mkdir, realpath, rename, stat, unlink } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
-import { homedir, cpus, totalmem, tmpdir } from 'node:os';
+import { homedir, hostname, cpus, totalmem, tmpdir } from 'node:os';
 
 const execFileAsync = promisify(execFile);
 const HOST = process.env.LOCAL_MEDIA_HOST || '127.0.0.1';
@@ -407,13 +407,76 @@ export function createLocalMediaServer(roots = ALLOWED_MEDIA_ROOTS) {
       const url = new URL(req.url || '/', `http://${HOST}:${PORT}`);
 
       if (url.pathname === '/health') {
-        sendJson(res, 200, { ok: true, mode: 'local-nvme' }, origin);
+        sendJson(res, 200, { ok: true, mode: 'local-nvme', runner: getRunnerSnapshot() }, origin);
+        return;
+      }
+
+      if (url.pathname === '/runner') {
+        sendJson(res, 200, { ok: true, ...getRunnerSnapshot() }, origin);
         return;
       }
 
       if (url.pathname === '/system') {
         const metrics = await collectSystemMetrics();
         sendJson(res, 200, metrics, origin);
+        return;
+      }
+
+      if (url.pathname === '/tts-preview') {
+        const voiceId = (url.searchParams.get('voice_id') || '').trim();
+        const lang = (url.searchParams.get('lang') || '中文').trim();
+        if (!voiceId || !/^[A-Za-z0-9_() .-]{2,90}$/.test(voiceId)) {
+          sendJson(res, 400, { ok: false, error: 'INVALID_VOICE_ID' }, origin);
+          return;
+        }
+        const cacheDir = resolve(homedir(), 'Desktop/视频生成/音色试听缓存');
+        await mkdir(cacheDir, { recursive: true });
+        const safeName = voiceId.replace(/[^A-Za-z0-9_-]/g, '_');
+        const cacheFile = resolve(cacheDir, `${safeName}.mp3`);
+        let audioBuf = null;
+        try {
+          audioBuf = await readFile(cacheFile);
+        } catch {
+          const envText = await readFile(resolve(homedir(), '.gemini/config/.env'), 'utf8').catch(() => '');
+          const m = /^MINIMAX_API_KEY\s*=\s*(.+)$/m.exec(envText);
+          const apiKey = m ? m[1].trim().replace(/^["']|["']$/g, '') : '';
+          if (!apiKey) {
+            sendJson(res, 503, { ok: false, error: 'MINIMAX_API_KEY_MISSING' }, origin);
+            return;
+          }
+          const sampleText = lang === '粤语'
+            ? '大家好，呢段系粤语配音试听，用自动化工作台轻松搞掂海外达人。'
+            : lang === '英文'
+              ? 'Hello everyone, this is a voice preview for Hi Creator automated video production.'
+              : '大家好，这是沉稳自然的配音试听。用 Hi Creator 自动化产线，一个人就能跑通高效内容工厂。';
+          const mmRes = await fetch('https://api.minimaxi.com/v1/t2a_v2', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model: 'speech-2.8-turbo',
+              text: sampleText,
+              stream: false,
+              voice_setting: { voice_id: voiceId, speed: 1.0, vol: 1.0, pitch: 0 },
+              audio_setting: { sample_rate: 32000, bitrate: 128000, format: 'mp3', channel: 1 }
+            })
+          });
+          const mmJson = await mmRes.json();
+          const hex = mmJson?.data?.audio || '';
+          if (!hex) {
+            sendJson(res, 502, { ok: false, error: 'TTS_FAILED' }, origin);
+            return;
+          }
+          audioBuf = Buffer.from(hex, 'hex');
+          await writeFile(cacheFile, audioBuf);
+        }
+        res.writeHead(200, {
+          'access-control-allow-origin': origin || '*',
+          'vary': 'Origin',
+          'content-type': 'audio/mpeg',
+          'content-length': String(audioBuf.length),
+          'cache-control': 'public, max-age=86400'
+        });
+        res.end(audioBuf);
         return;
       }
 
@@ -450,9 +513,102 @@ export function createLocalMediaServer(roots = ALLOWED_MEDIA_ROOTS) {
   });
 }
 
+const RUNNER_CLOUD_BASE = (process.env.SOLO_PREVIEW_BASE || 'https://work.suishouji.wang').replace(/\/$/, '');
+const RUNNER_WORKSPACE_ID = process.env.SOLO_WORKSPACE_ID || 'a0000000-0000-4000-8000-000000000001';
+const RUNNER_ID = (process.env.SOLO_RUNNER_ID || hostname() || 'local-mac').replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 60);
+const RUNNER_MAX_CONCURRENCY = Math.max(1, Math.min(6, Number(process.env.SOLO_RUNNER_CONCURRENCY || 3) || 3));
+const RUNNER_INBOX_DIR = resolve(HOME, 'Desktop/视频/runner-inbox');
+const runnerState = {
+  runnerId: RUNNER_ID,
+  hostname: hostname(),
+  cloudBase: RUNNER_CLOUD_BASE,
+  maxConcurrency: RUNNER_MAX_CONCURRENCY,
+  activeIds: [],
+  capabilities: ['ffmpeg', 'google-flow-ultra', 'gdrive-upload', 'local-nvme'],
+  lastHeartbeatAt: '',
+  lastLog: '本机执行器已就绪，等待云端派单',
+  lastError: ''
+};
+
+export function getRunnerSnapshot() {
+  return { ...runnerState, activeIds: [...runnerState.activeIds] };
+}
+
+async function runnerPost(path, body) {
+  const res = await fetch(`${RUNNER_CLOUD_BASE}${path}`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-workspace-id': RUNNER_WORKSPACE_ID,
+      origin: RUNNER_CLOUD_BASE
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!res.ok) throw new Error(`${path} HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function runRunnerTick() {
+  try {
+    await runnerPost('/api/runner/heartbeat', {
+      runnerId: runnerState.runnerId,
+      hostname: runnerState.hostname,
+      platform: process.platform,
+      status: 'online',
+      maxConcurrency: runnerState.maxConcurrency,
+      activeIds: runnerState.activeIds,
+      capabilities: runnerState.capabilities,
+      lastLog: runnerState.lastLog
+    });
+    runnerState.lastHeartbeatAt = new Date().toISOString();
+    runnerState.lastError = '';
+
+    const slots = Math.max(0, runnerState.maxConcurrency - runnerState.activeIds.length);
+    if (slots > 0 && process.env.SOLO_RUNNER_AUTO_CLAIM !== '0') {
+      const claimRes = await runnerPost('/api/runner/claim', {
+        runnerId: runnerState.runnerId,
+        maxSlots: slots,
+        leaseSec: 240
+      });
+      const claimed = Array.isArray(claimRes?.claimed) ? claimRes.claimed : [];
+      if (claimed.length) {
+        await mkdir(RUNNER_INBOX_DIR, { recursive: true });
+      }
+      for (const proj of claimed) {
+        const manifestPath = resolve(RUNNER_INBOX_DIR, `${proj.id}.json`);
+        await writeFile(manifestPath, JSON.stringify({
+          claimedAt: new Date().toISOString(),
+          runnerId: runnerState.runnerId,
+          project: proj
+        }, null, 2), 'utf8');
+        if (!runnerState.activeIds.includes(proj.id)) {
+          runnerState.activeIds.push(proj.id);
+        }
+        runnerState.lastLog = `已认领 ${proj.title.slice(0, 28)} → ${manifestPath}`;
+        await runnerPost('/api/runner/report', {
+          id: proj.id,
+          claimedBy: runnerState.runnerId,
+          runnerState: 'claimed',
+          lastLog: `[${runnerState.hostname}] 已接单并落盘任务单，等待/执行 ${proj.currentStep}`
+        }).catch(() => {});
+      }
+      if (runnerState.activeIds.length > runnerState.maxConcurrency) {
+        runnerState.activeIds = runnerState.activeIds.slice(-runnerState.maxConcurrency);
+      }
+    }
+  } catch (err) {
+    runnerState.lastError = String(err?.message || err);
+  }
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const server = createLocalMediaServer();
   server.listen(PORT, HOST, () => {
-    console.log(`Suishouji Local Media Accelerator listening on http://${HOST}:${PORT}`);
+    console.log(`Suishouji Local Media Accelerator + Runner listening on http://${HOST}:${PORT} (runner=${RUNNER_ID})`);
+    if (process.env.SOLO_RUNNER_DISABLE !== '1') {
+      void runRunnerTick();
+      setInterval(() => void runRunnerTick(), 25_000).unref();
+    }
   });
 }

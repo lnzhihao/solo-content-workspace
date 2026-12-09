@@ -243,9 +243,12 @@ test('built online worker bundles animated flowchart, backlog view, and updated 
   assert.ok(js.includes('运行模型'));
   assert.ok(js.includes('日期操控总览工作台'));
   assert.ok(js.includes('本机运行内存与算力'));
-  assert.ok(js.includes('一键送入加工中心'));
+  assert.ok(js.includes('开始加工'));
+  assert.ok(js.includes('鼠标拖拽卡片调整优先顺序'));
   assert.ok(js.includes('Google 套餐直出'));
-  assert.ok(js.includes('127.0.0.1:8769/system'));
+  assert.ok(js.includes('renderWorkflowDetailDrawer'));
+  assert.ok(js.includes('文生图（Gemini 首尾帧）'));
+  assert.ok(js.includes('图生视频（Flow / 60FPS）'));
 
   const html = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/index.html`), {})).text();
   const dataPos = html.indexOf('data-view="data"');
@@ -365,4 +368,112 @@ test('local-media-accelerator validates safe paths, range headers, and macOS mem
   assert.equal(vm.compressor, 50000);
   assert.equal(mod.parseSwapUsage('vm.swapusage: total = 1024.00M  used = 77.50M  free = 946.50M'), 77.5);
   assert.equal(mod.parseSwapUsage('vm.swapusage: total = 2.00G  used = 1.50G  free = 0.50G'), 1536);
+});
+
+test('worker supports excludeDrama filter, 5-stage benchmark enqueue, system catalog/logs, and markdown profile storage', async () => {
+  const db = createSqliteD1();
+  const kvStore = new Map();
+  const env = {
+    DB: db,
+    STATE_KV: {
+      async get(k) { return kvStore.get(k) ?? null; },
+      async put(k, v) { kvStore.set(k, v); }
+    }
+  };
+
+  const writeHeaders = {
+    'content-type': 'application/json',
+    origin: ORIGIN,
+    'x-workspace-id': WORKSPACE_ID
+  };
+
+  // Seed 2 benchmarks: 1 AI drama (excluded by default) + 1 AI tool tutorial
+  const seedRes = await worker.fetch(new Request(`${ORIGIN}/api/benchmarks/batch`, {
+    method: 'POST',
+    headers: writeHeaders,
+    body: JSON.stringify({
+      items: [
+        {
+          id: 'bm-drama-1',
+          platform: 'douyin',
+          title: 'AI短剧漫剧爆款分集测试',
+          author: 'drama-lab',
+          category: 'AI短剧与漫剧',
+          likes: 50000,
+          sourceUrl: 'https://www.douyin.com/video/111'
+        },
+        {
+          id: 'bm-agent-1',
+          platform: 'douyin',
+          title: 'Claude Code 实操工作流复刻',
+          author: 'ai-builder',
+          category: 'AI Agent与工作流',
+          likes: 12000,
+          sourceUrl: 'https://www.douyin.com/video/222'
+        }
+      ]
+    })
+  }), env);
+  assert.equal(seedRes.status, 200);
+
+  // Default excludeDrama=1 hides short drama
+  const defaultBm = await (await worker.fetch(new Request(`${ORIGIN}/api/benchmarks`), env)).json();
+  assert.equal(defaultBm.excludeDrama, true);
+  assert.equal(defaultBm.items.length, 1);
+  assert.equal(defaultBm.items[0].id, 'bm-agent-1');
+
+  // excludeDrama=0 shows both
+  const allBm = await (await worker.fetch(new Request(`${ORIGIN}/api/benchmarks?excludeDrama=0`), env)).json();
+  assert.equal(allBm.excludeDrama, false);
+  assert.equal(allBm.items.length, 2);
+
+  // Enqueue creates full 5-stage nodes (brief, script, image x2, clip, final)
+  const enqRes = await (await worker.fetch(new Request(`${ORIGIN}/api/benchmarks/enqueue`, {
+    method: 'POST',
+    headers: writeHeaders,
+    body: JSON.stringify({ ids: ['bm-agent-1'], queueStatus: 'queued' })
+  }), env)).json();
+  assert.equal(enqRes.ok, true);
+  assert.equal(enqRes.enqueued, 1);
+  assert.equal(enqRes.createdIds.length, 1);
+  const canvasRes = await (await worker.fetch(new Request(`${ORIGIN}/api/canvas/projects`, {
+    headers: { 'x-workspace-id': WORKSPACE_ID }
+  }), env)).json();
+  const createdProj = (canvasRes.projects || []).find(p => p.id === enqRes.createdIds[0]);
+  assert.ok(createdProj, 'enqueued canvas project found');
+  const kinds = createdProj.nodes.map(n => n.kind);
+  assert.ok(kinds.includes('brief') && kinds.includes('script') && kinds.includes('image') && kinds.includes('clip') && kinds.includes('final'));
+  assert.ok(Array.isArray(createdProj.scriptTable) && createdProj.scriptTable.length >= 2);
+
+  // /api/system/catalog returns structured repos & content stores without secrets
+  const cat = await (await worker.fetch(new Request(`${ORIGIN}/api/system/catalog`), env)).json();
+  assert.equal(cat.ok, true);
+  assert.ok(cat.codeRepos.some(r => r.id === 'solo-content-workspace'));
+  assert.ok(cat.contentStores.some(s => s.endpoint === '/api/benchmarks'));
+  assert.ok(cat.counts.benchmarksTotal >= 2);
+
+  // /api/system/logs persists new logs via KV
+  const logPost = await (await worker.fetch(new Request(`${ORIGIN}/api/system/logs`, {
+    method: 'POST',
+    headers: writeHeaders,
+    body: JSON.stringify({ category: '版本发布', title: '测试日志写入', detail: '验证 KV 读写' })
+  }), env)).json();
+  assert.equal(logPost.ok, true);
+  const logList = await (await worker.fetch(new Request(`${ORIGIN}/api/system/logs`), env)).json();
+  assert.ok(logList.items.some(it => it.title === '测试日志写入'));
+
+  // /api/profile persists preferences and .md documents
+  const profPost = await (await worker.fetch(new Request(`${ORIGIN}/api/profile`, {
+    method: 'POST',
+    headers: writeHeaders,
+    body: JSON.stringify({
+      goal: '日更 AI 博主精品视频',
+      preferences: ['工作台白绿浅色'],
+      markdownDocs: [{ id: 'doc-1', title: '偏好规范', filename: 'prefs.md', content: '# Prefs' }]
+    })
+  }), env)).json();
+  assert.equal(profPost.ok, true);
+  const profGet = await (await worker.fetch(new Request(`${ORIGIN}/api/profile`), env)).json();
+  assert.equal(profGet.profile.goal, '日更 AI 博主精品视频');
+  assert.equal(profGet.profile.markdownDocs[0].filename, 'prefs.md');
 });

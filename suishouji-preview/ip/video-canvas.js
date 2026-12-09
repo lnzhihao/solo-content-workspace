@@ -1,10 +1,10 @@
 (() => {
   const KIND_LABELS = {
-    brief: '输入 · 对标与产品',
-    script: '① 文案与逐镜脚本',
-    image: '② Gemini 关键帧图片',
-    clip: '③ Google Flow 视频镜头',
-    final: '成片合成与交付'
+    brief: '① 拆解对标脚本',
+    script: '② 卡点与动效截图',
+    image: '③ 脚本微调 + Gemini 生图',
+    clip: '④ 图文提示词 + 视频生成',
+    final: '⑤ 首秒封面合成与交付'
   };
 
   const COLUMN_X = {
@@ -429,7 +429,10 @@
         : '<div class="empty">暂未绑定关键帧图片</div>';
     } else {
       const vUrls = driveVideoUrls(node.driveId || node.videoUrl);
-      if (vUrls.previewUrl && /drive\.google\.com/i.test(vUrls.previewUrl)) {
+      if (driveId) {
+        const edgeUrl = `/api/media/gdrive-stream/${encodeURIComponent(driveId)}`;
+        body.innerHTML = `<video class="vc-lightbox-img" controls autoplay playsinline preload="auto" src="${esc(edgeUrl)}"></video>`;
+      } else if (vUrls.previewUrl && /drive\.google\.com/i.test(vUrls.previewUrl)) {
         body.innerHTML = `<iframe class="vc-lightbox-iframe" src="${esc(vUrls.previewUrl)}" allow="autoplay; fullscreen" allowfullscreen></iframe>`;
       } else if (vUrls.previewUrl) {
         body.innerHTML = `<video class="vc-lightbox-img" controls playsinline src="${esc(vUrls.previewUrl)}"></video>`;
@@ -823,10 +826,93 @@
                 </article>
               `).join('')}
             </div>
-            <div class="vc-hud">拖拽节点调整位置 · 拖拽空白区平移 · 滚轮缩放 · 点击节点在右侧编辑或粘贴 Google Drive 链接</div>
+            <div class="vc-hud">拖拽节点调整位置 · 拖拽空白区平移 · 滚轮缩放 · 下方为多维逐镜脚本规划表</div>
           </div>
           ${renderInspector(project, selectedNode)}
         </div>
+
+        <section class="vc-bitable-card" id="vc-script-bitable">
+          <div class="vc-director-bar">
+            <div class="vc-director-block">
+              <strong>🎙️ 角色与多音色绑定（防撞音红线）</strong>
+              <div class="vc-voice-chips">
+                ${(Array.isArray(project.voiceCast) && project.voiceCast.length ? project.voiceCast : [
+                  { role: '主讲 / 角色A', voiceId: 'Cantonese_PlayfulMan / male-qn-jingying', lang: '粤语 / 普通话' },
+                  { role: '对手 / 角色B', voiceId: 'Cantonese_CuteGirl（独立第二音色）', lang: '粤语（严禁撞音）' }
+                ]).map(v => `<span class="vc-voice-chip"><b>${esc(v.role)}</b>：${esc(v.voiceId)}（${esc(v.lang)}）</span>`).join('')}
+              </div>
+            </div>
+            <div class="vc-director-block">
+              <strong>🎬 导演 6 条出片自检门禁（不达标自动打回）</strong>
+              <div class="vc-checks-row">
+                ${[
+                  ['noStaticTemplate', '非单一静态模板/有分屏景别'],
+                  ['realMotion', '真实动态视频（非PPT推拉）'],
+                  ['distinctVoices', '多角色独立音色+语种准确'],
+                  ['firstSecCover', '第1秒高清吸睛封面就位'],
+                  ['rhythmSync', '声画节奏卡点对齐'],
+                  ['audioClean', '-15 LUFS + 小红书去品牌']
+                ].map(([k, label]) => `<label class="vc-chk-pill"><input type="checkbox" data-director-chk="${k}" ${project.directorChecks?.[k] ? 'checked' : ''}><span>${label}</span></label>`).join('')}
+              </div>
+            </div>
+          </div>
+          <div class="vc-bitable-head">
+            <div>
+              <h3>📑 逐镜脚本规划表（一幕一帧精细匹配）</h3>
+              <p>先拆解对标脚本与卡点截图 → 微调台词、场景与动画描述 → 自动组合图文提示词逐镜启动生成。</p>
+            </div>
+            <div class="vc-bitable-actions">
+              <button type="button" class="vc-btn" id="vc-shot-add">+ 新增一镜</button>
+              <button type="button" class="vc-btn primary" id="vc-shot-save">保存规划表</button>
+            </div>
+          </div>
+          <div class="vc-bitable-wrap">
+            <table class="vc-bitable">
+              <thead>
+                <tr>
+                  <th style="width:74px;">镜号/时长</th>
+                  <th style="min-width:170px;">台词（原片 → 微调）</th>
+                  <th style="min-width:165px;">场景描述</th>
+                  <th style="min-width:155px;">动画 / 运镜描述</th>
+                  <th style="width:128px;">对标原片截图</th>
+                  <th style="min-width:135px;">微调意见</th>
+                  <th style="min-width:210px;">综合图文提示词 & 启动</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${(Array.isArray(project.scriptTable) && project.scriptTable.length ? project.scriptTable : [
+                  { shotNo: 'S01', duration: '0-3s', line: '【钩子台词】在此填写第 1 镜台词…', sceneDesc: '景别/分屏/主体构图描述', motionDesc: '运镜/转场/卡点动效描述', refFrameUrl: project.sourceCoverUrl || '', tuneNote: '微调意见', combinedPrompt: '' }
+                ]).map((row, idx) => {
+                  const refImg = row.refFrameUrl ? driveImageUrls(row.refFrameUrl).primary : '';
+                  const autoPrompt = row.combinedPrompt || `【${row.shotNo || 'S' + String(idx + 1).padStart(2, '0')} ${row.duration || ''}】场景：${row.sceneDesc || ''}；动画/运镜：${row.motionDesc || ''}；台词：${row.line || ''}；微调：${row.tuneNote || '保持1:1节奏'}`;
+                  return `
+                    <tr data-shot-idx="${idx}">
+                      <td>
+                        <input class="vc-cell-in" data-shot-field="shotNo" value="${esc(row.shotNo || 'S' + String(idx + 1).padStart(2, '0'))}" placeholder="S01">
+                        <input class="vc-cell-in" data-shot-field="duration" value="${esc(row.duration || '')}" placeholder="0-3s" style="margin-top:4px;">
+                      </td>
+                      <td><textarea class="vc-cell-ta" rows="3" data-shot-field="line" placeholder="台词内容">${esc(row.line || row.adaptedLine || '')}</textarea></td>
+                      <td><textarea class="vc-cell-ta" rows="3" data-shot-field="sceneDesc" placeholder="画面场景、人物景别、分屏构图">${esc(row.sceneDesc || '')}</textarea></td>
+                      <td><textarea class="vc-cell-ta" rows="3" data-shot-field="motionDesc" placeholder="镜头运动、卡点转场、角色表情动作">${esc(row.motionDesc || '')}</textarea></td>
+                      <td class="vc-cell-ref">
+                        ${refImg ? `<a href="${esc(refImg)}" target="_blank" rel="noopener noreferrer"><img class="vc-ref-thumb" src="${esc(globalThis.ProcessingUtils?.toProxyCoverUrl ? globalThis.ProcessingUtils.toProxyCoverUrl(refImg) : refImg)}" referrerpolicy="no-referrer" alt="对标截图" loading="lazy"></a>` : '<div class="vc-ref-empty">待填截图</div>'}
+                        <input class="vc-cell-in" data-shot-field="refFrameUrl" value="${esc(row.refFrameUrl || '')}" placeholder="截图 URL / Drive ID" style="margin-top:4px;">
+                      </td>
+                      <td><textarea class="vc-cell-ta" rows="3" data-shot-field="tuneNote" placeholder="微调意见">${esc(row.tuneNote || '')}</textarea></td>
+                      <td>
+                        <textarea class="vc-cell-ta" rows="3" data-shot-field="combinedPrompt" placeholder="图文综合提示词">${esc(autoPrompt)}</textarea>
+                        <div class="vc-shot-row-btns">
+                          <button type="button" class="vc-btn" data-shot-copy="${idx}">复制启动词</button>
+                          <button type="button" class="vc-btn" data-shot-del="${idx}" style="color:#b91c1c;">删</button>
+                        </div>
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </section>
       </div>
     `;
 
@@ -866,6 +952,69 @@
     hostEl.querySelector('#vc-arrange-btn').onclick = () => { autoArrangeNodes(project); fitCanvas(project); render(); };
     hostEl.querySelector('#vc-save-btn').onclick = () => void saveActiveProject(false);
     hostEl.querySelector('#vc-copy-all-btn').onclick = () => void copyText(buildAgentWorkflowMarkdown(project), '已复制完整画布流程指令');
+
+    const ensureScriptTable = () => {
+      if (!Array.isArray(project.scriptTable) || !project.scriptTable.length) {
+        project.scriptTable = [{ shotNo: 'S01', duration: '0-3s', line: '', sceneDesc: '', motionDesc: '', refFrameUrl: project.sourceCoverUrl || '', tuneNote: '', combinedPrompt: '' }];
+      }
+      return project.scriptTable;
+    };
+    const syncTableFromDom = () => {
+      const rows = [...hostEl.querySelectorAll('#vc-script-bitable tbody tr[data-shot-idx]')];
+      project.scriptTable = rows.map((tr, i) => {
+        const read = field => tr.querySelector(`[data-shot-field="${field}"]`)?.value || '';
+        return {
+          shotNo: read('shotNo') || `S${String(i + 1).padStart(2, '0')}`,
+          duration: read('duration'),
+          line: read('line'),
+          sceneDesc: read('sceneDesc'),
+          motionDesc: read('motionDesc'),
+          refFrameUrl: read('refFrameUrl'),
+          tuneNote: read('tuneNote'),
+          combinedPrompt: read('combinedPrompt')
+        };
+      });
+      dirty = true;
+    };
+    hostEl.querySelector('#vc-shot-add')?.addEventListener('click', () => {
+      syncTableFromDom();
+      const tbl = ensureScriptTable();
+      const nextNo = `S${String(tbl.length + 1).padStart(2, '0')}`;
+      tbl.push({ shotNo: nextNo, duration: '', line: '', sceneDesc: '', motionDesc: '', refFrameUrl: '', tuneNote: '', combinedPrompt: '' });
+      render();
+    });
+    hostEl.querySelector('#vc-shot-save')?.addEventListener('click', () => {
+      syncTableFromDom();
+      void saveActiveProject(false);
+    });
+    hostEl.querySelectorAll('#vc-script-bitable [data-shot-field]').forEach(el => {
+      el.addEventListener('change', syncTableFromDom);
+    });
+    hostEl.querySelectorAll('[data-director-chk]').forEach(el => {
+      el.addEventListener('change', () => {
+        if (!project.directorChecks || typeof project.directorChecks !== 'object') project.directorChecks = {};
+        project.directorChecks[el.dataset.directorChk] = el.checked;
+        dirty = true;
+      });
+    });
+    hostEl.querySelectorAll('[data-shot-copy]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        syncTableFromDom();
+        const row = project.scriptTable[Number(btn.dataset.shotCopy)];
+        if (!row) return;
+        const promptText = row.combinedPrompt || `【${row.shotNo} ${row.duration}】场景：${row.sceneDesc}；动画：${row.motionDesc}；台词：${row.line}；对标图：${row.refFrameUrl}；微调：${row.tuneNote}`;
+        void copyText(promptText, `已复制 ${row.shotNo} 图文生成提示词`);
+      });
+    });
+    hostEl.querySelectorAll('[data-shot-del]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        syncTableFromDom();
+        const idx = Number(btn.dataset.shotDel);
+        if (project.scriptTable.length <= 1) return toast('至少保留 1 行分镜');
+        project.scriptTable.splice(idx, 1);
+        render();
+      });
+    });
 
     hostEl.querySelector('#vc-add-img-btn').onclick = () => {
       const imgCount = project.nodes.filter(n => n.kind === 'image').length;
@@ -1127,13 +1276,36 @@
     }
   }
 
+  function normalizeProjectNodes(project) {
+    if (!project || !Array.isArray(project.nodes)) return project;
+    const typeToKind = { script: 'script', image: 'image', video: 'clip', clip: 'clip', brief: 'brief', final: 'final' };
+    project.nodes = project.nodes.map((n, idx) => {
+      if (n.kind) return n;
+      const kind = typeToKind[n.type] || 'final';
+      const x = Number.isFinite(Number(n.x)) ? Number(n.x) : (COLUMN_X[kind] ?? (44 + idx * 320));
+      const y = Number.isFinite(Number(n.y)) ? Number(n.y) : 60;
+      const prompt = n.prompt || n.data?.prompt || '';
+      const imageUrl = n.imageUrl || n.data?.imageUrl || '';
+      return {
+        ...n,
+        kind,
+        x,
+        y,
+        status: n.status || '待定稿',
+        prompt,
+        imageUrl
+      };
+    });
+    return project;
+  }
+
   async function loadProjects(force = false) {
     if (loaded && !force) return;
     try {
       const res = await fetch('/api/canvas/projects', { cache: 'no-store' });
       const data = await res.json();
       if (res.ok && Array.isArray(data.projects)) {
-        projects = data.projects;
+        projects = data.projects.map(normalizeProjectNodes);
         if (!activeProjectId || !projects.some(p => p.id === activeProjectId)) {
           activeProjectId = projects[0]?.id || '';
         }

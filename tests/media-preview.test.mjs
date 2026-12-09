@@ -268,7 +268,8 @@ test('built online worker bundles video-preview assets and navigation', async ()
   const jsRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/video-preview.js`), {});
   assert.equal(jsRes.status, 200);
   const jsText = await jsRes.text();
-  assert.ok(jsText.includes('复制点对点改片指令'));
+  assert.ok(jsText.includes('复制改片词'));
+  assert.ok(jsText.includes('已淘汰'));
   assert.ok(jsText.includes('+ 插入当前时间码'));
   assert.ok(jsText.includes('vp-date-strip'));
   assert.ok(jsText.includes('vp-gdrive-el'));
@@ -292,7 +293,8 @@ test('built online worker bundles video-preview assets and navigation', async ()
   const updatesRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/assistant-pages.js`), {});
   assert.equal(updatesRes.status, 200);
   const updatesText = await updatesRes.text();
-  assert.ok(updatesText.includes('v2026.12.08.11'));
+  assert.ok(updatesText.includes('/api/system/logs'));
+  assert.ok(updatesText.includes('/api/profile'));
   const html = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/index.html`), {})).text();
   assert.ok(html.includes('data-view="video-preview"'));
   assert.ok(html.includes('id="video-preview"'));
@@ -303,10 +305,36 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(shell.includes("'video-preview', '内容预览'"));
   assert.ok(shell.includes("'materials', '手机操控'"));
   assert.ok(shell.includes('pa-nav-section'));
-  assert.ok(shell.includes('v2026.12.08.11'));
+  assert.ok(shell.includes('v2026.12.09.11'));
+
+  const libRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/prompt-skill-library.js`), {});
+  assert.equal(libRes.status, 200);
+  const libText = await libRes.text();
+  assert.ok(libText.includes('parseIterationMeta'));
+  assert.ok(libText.includes('MASTER_PROMPT_NANA_V6'));
+  assert.ok(libText.includes('MASTER_PROMPT_BIGAO_V3'));
+  assert.ok(libText.includes('MASTER_PROMPT_VERTICAL_9X16_V3'));
+  assert.ok(libText.includes('MASTER_PROMPTS'));
+  assert.ok(libText.includes('render_60fps_engine.mjs'));
+  assert.ok(libText.includes('build_qa_pack.py'));
+
+  assert.ok(jsText.includes('vp-open-knowledge'));
+  assert.ok(jsText.includes('vp-knowledge-dialog'));
+  assert.ok(jsText.includes('vp-iter-summary-bar'));
+  assert.ok(jsText.includes('data-vp-copy-master'));
+  assert.ok(jsText.includes('vp-prompt-details'));
+  assert.ok(cssText.includes('.vp-iter-pill'));
+  assert.ok(cssText.includes('.vp-knowledge-dialog'));
+  assert.ok(cssText.includes('.vp-prompt-details'));
 
   const badStream = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/gdrive-stream/bad`), {});
   assert.equal(badStream.status, 400);
   const badThumb = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/gdrive-thumb/bad`), {});
   assert.equal(badThumb.status, 400);
+
+  const pcJsRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/processing-center.js`), {});
+  assert.equal(pcJsRes.status, 200);
+  const pcJs = await pcJsRes.text();
+  assert.match(pcJs, /\/api\/conversations\/progress/);
+  assert.match(pcJs, /对话进度总表/);
 });

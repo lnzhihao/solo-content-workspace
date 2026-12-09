@@ -2,7 +2,7 @@
   const root = document.getElementById('video-preview');
   if (!root) return;
 
-  const STATUS_OPTIONS = ['待审片', '已通过', '需修改', '已发布'];
+  const STATUS_OPTIONS = ['待审片', '已通过', '需修改', '已发布', '已淘汰'];
   const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
   const SWR_CACHE_KEY = 'pa-video-preview-swr-v1';
   const ACCEL_BASE = 'http://127.0.0.1:8769';
@@ -28,6 +28,28 @@
   const prewarmedIds = new Set();
   const collapsedDates = new Set();
 
+  function parseIterationMeta(video) {
+    if (typeof globalThis.PromptSkillLibrary?.parseIterationMeta === 'function') {
+      return globalThis.PromptSkillLibrary.parseIterationMeta(video);
+    }
+    return {
+      version: '',
+      scoreText: '',
+      scoreValue: null,
+      fpsText: '',
+      fps: null,
+      badges: [],
+      hasIterationRecord: false,
+      timelineText: '',
+      highlights: []
+    };
+  }
+
+  function renderIterPills(badges, extraClass = '') {
+    if (!Array.isArray(badges) || !badges.length) return '';
+    return `<div class="vp-iter-pills ${extraClass}">${badges.map(b => `<span class="vp-iter-pill is-${esc(b.tone || 'neutral')}">${esc(b.label)}</span>`).join('')}</div>`;
+  }
+
   function isGoogleUltraVideo(v) {
     if (globalThis.ProcessingUtils?.isGoogleUltraDirect) {
       return globalThis.ProcessingUtils.isGoogleUltraDirect(v);
@@ -36,8 +58,15 @@
   }
 
   function cloudThumbUrl(v) {
-    const driveId = extractDriveId(v?.coverUrl);
-    return driveId ? `/api/media/gdrive-thumb/${encodeURIComponent(driveId)}` : '';
+    const coverDriveId = extractDriveId(v?.coverUrl);
+    if (coverDriveId) return `/api/media/gdrive-thumb/${encodeURIComponent(coverDriveId)}`;
+    const rawCover = String(v?.coverUrl || '').trim();
+    if (rawCover) {
+      if (rawCover.startsWith('/')) return rawCover;
+      if (/^https?:\/\//i.test(rawCover)) return `/api/media/cover-proxy?url=${encodeURIComponent(rawCover)}`;
+    }
+    const videoDriveId = extractDriveId(v?.videoUrl);
+    return videoDriveId ? `/api/media/gdrive-thumb/${encodeURIComponent(videoDriveId)}` : '';
   }
 
   function cloudStreamUrl(v) {
@@ -86,7 +115,18 @@
     }
   }
 
+  function shouldProbeLocalAccel() {
+    const h = String(globalThis.location?.hostname || '');
+    if (h === 'localhost' || h === '127.0.0.1') return true;
+    try { localStorage.removeItem('pa-enable-local-accel'); } catch { /* ignore */ }
+    return false;
+  }
+
   async function probeLocalAccelerator(force = false) {
+    if (!shouldProbeLocalAccel()) {
+      localAccelOnline = false;
+      return false;
+    }
     if (accelProbing) return localAccelOnline;
     if (!force && Date.now() - lastAccelProbeAt < 15000) return localAccelOnline;
     accelProbing = true;
@@ -111,12 +151,12 @@
   }
 
   function prewarmVideo(video) {
-    const url = cloudStreamUrl(video) || localStreamUrl(video);
+    const url = localStreamUrl(video) || cloudStreamUrl(video);
     if (!url || prewarmedIds.has(video.id)) return;
     prewarmedIds.add(video.id);
     void fetch(url, {
       headers: { Range: 'bytes=0-131071' },
-      signal: AbortSignal.timeout(1500)
+      signal: AbortSignal.timeout(2500)
     }).catch(() => {});
   }
 
@@ -286,7 +326,10 @@
       playerDialog.innerHTML = `
         <div class="vp-dialog-head">
           <div class="vp-dialog-title-wrap">
-            <h2 id="vp-player-title">视频预览</h2>
+            <div class="vp-player-heading">
+              <h2 id="vp-player-title">视频预览</h2>
+              <div class="vp-iter-pills vp-player-badges" id="vp-player-badges" hidden></div>
+            </div>
             <div class="vp-nav-btns">
               <button type="button" class="secondary vp-mini-btn" id="vp-prev-btn" title="快捷键 K">← 上一条 [K]</button>
               <button type="button" class="secondary vp-mini-btn" id="vp-next-btn" title="快捷键 J">下一条 [J] →</button>
@@ -335,6 +378,13 @@
         } else if (event.key === 'j' || event.key === 'J' || event.key === 'ArrowRight') {
           event.preventDefault();
           stepActiveVideo(1);
+        } else if (event.code === 'Space') {
+          const vEl = document.getElementById('vp-video-el');
+          if (vEl && !vEl.hidden) {
+            event.preventDefault();
+            if (vEl.paused) void vEl.play().catch(() => {});
+            else vEl.pause();
+          }
         }
       });
       playerDialog.addEventListener('close', () => {
@@ -493,14 +543,87 @@
         }
       });
     }
-    return { playerDialog, uploadDialog };
+    let knowledgeDialog = document.getElementById('vp-knowledge-dialog');
+    if (!knowledgeDialog) {
+      const lib = globalThis.PromptSkillLibrary || {};
+      const overviewList = lib.ITERATION_OVERVIEW || [];
+      const blueprints = lib.TEN_TRACK_BLUEPRINTS || [];
+      const skills = lib.SKILL_TOOLKIT || [];
+      const cliList = lib.QA_CLI_COMMANDS || [];
+      const masterPrompt = String(lib.MASTER_PROMPT_NANA_V6 || '');
+      const masterPrompts = Array.isArray(lib.MASTER_PROMPTS) && lib.MASTER_PROMPTS.length
+        ? lib.MASTER_PROMPTS
+        : [{
+            id: 'nana-v6',
+            badge: '母版 A · 暖白工程风 · 92/100',
+            tone: 'green',
+            title: '@nana娜娜呀 60FPS 黄金总提示词（含 v2 跨选题 6 大防坑补丁）',
+            subtitle: '替换顶部【变量区】即可跨选题 1:1 生产',
+            copyLabel: '一键复制完整总提示词',
+            copyMsg: '已复制 Nana 60FPS 黄金总提示词',
+            content: masterPrompt
+          }];
+      knowledgeDialog = document.createElement('dialog');
+      knowledgeDialog.id = 'vp-knowledge-dialog';
+      knowledgeDialog.className = 'vp-dialog vp-knowledge-dialog';
+      knowledgeDialog.innerHTML = `<div class="vp-dialog-head"><div><h2 style="margin:0 0 2px;">✨ 提示词与 Skill 沉淀</h2><small style="color:#5b6e62;">16:9 暖白(92分) + 16:9 暗黑(92–96分) + 9:16 竖屏(94分) 三足鼎立 · 十大赛道蓝图 · 4 大 CLI</small></div><button type="button" class="secondary" id="vp-knowledge-close">关闭</button></div><div class="vp-knowledge-body"><div class="vp-modal-tabs vp-knowledge-tabs" role="tablist"><button type="button" class="vp-mtab is-active" data-vp-ktab="overview">迭代总览</button><button type="button" class="vp-mtab" data-vp-ktab="prompts">黄金总提示词（三足鼎立）</button><button type="button" class="vp-mtab" data-vp-ktab="skills">全局 Skill v4 与 4 大 CLI</button></div><div class="vp-kpane" data-vp-kpane="overview"><div class="vp-achieve-grid">${overviewList.map(i => `<article class="vp-achieve-card"><div class="vp-achieve-head"><strong>${esc(i.title)}</strong><span class="vp-iter-pill is-${esc(i.tone || 'green')}">${esc(i.badge)}</span></div><div class="vp-achieve-metrics">${esc(i.metrics)}</div><div class="vp-achieve-evo">${esc(i.evolution)}</div><p class="vp-achieve-note">${esc(i.note)}</p><button type="button" class="secondary vp-mini-btn vp-achieve-jump" data-vp-jump-group="${esc(i.filterPrefix ? `prefix:${i.filterPrefix}` : (i.filterGroup || ''))}">筛选定位这组视频 →</button></article>`).join('')}</div></div><div class="vp-kpane" data-vp-kpane="prompts" hidden>${masterPrompts.map(m => `<div class="vp-kblock" data-vp-master-card="${esc(m.id)}"><div class="vp-kblock-head"><div><div class="vp-master-title-row"><strong>${esc(m.title)}</strong>${m.badge ? `<span class="vp-iter-pill is-${esc(m.tone || 'blue')}">${esc(m.badge)}</span>` : ''}</div><small>${esc(m.subtitle)}</small></div><button type="button" class="primary vp-copy-action" data-vp-copy-master="${esc(m.id)}">${esc(m.copyLabel || '一键复制完整总提示词')}</button></div><details class="vp-prompt-details"><summary class="vp-prompt-summary">展开 / 收起完整提示词预览（${String(m.content || '').length} 字）</summary><pre class="vp-prompt-pre">${esc(m.content || '')}</pre></details></div>`).join('')}<div class="vp-kblock"><div class="vp-kblock-head"><div><strong>十大 AI 赛道差异化视觉蓝图（5 大视觉家族）</strong><small>按家族匹配语法、音色与纯器乐 BGM</small></div><button type="button" class="secondary vp-copy-action" data-vp-copy-lib="blueprints">复制十大赛道蓝图</button></div><div class="vp-blueprint-grid">${blueprints.map(b => `<article class="vp-blueprint-card"><div class="vp-blueprint-title">${esc(b.family)}</div><div class="vp-blueprint-tracks">${esc(b.tracks)}</div><p><b>语法：</b>${esc(b.syntax)}</p><p class="vp-blueprint-warn"><b>避坑：</b>${esc(b.pitfalls)}</p><p class="vp-blueprint-audio"><b>声音：</b>${esc(b.audio)}</p></article>`).join('')}</div></div></div><div class="vp-kpane" data-vp-kpane="skills" hidden><div class="vp-kblock"><div class="vp-kblock-head"><div><strong>4 大核心全局 Skill 能力速查（video-1to1-iteration-engine v4 三足鼎立）</strong><small>点击复制调用指令</small></div><span class="vp-iter-pill is-green">盲审准出线 ≥ 88分（标杆 ≥ 90分）</span></div><div class="vp-skill-grid">${skills.map((sk, idx) => `<article class="vp-skill-card"><div class="vp-achieve-head"><strong>${esc(sk.name)}</strong><span class="vp-iter-pill is-blue">${esc(sk.tag)}</span></div><p>${esc(sk.summary)}</p><button type="button" class="secondary vp-mini-btn" data-vp-copy-skill="${idx}">复制调用指令</button></article>`).join('')}</div></div><div class="vp-kblock"><div class="vp-kblock-head"><div><strong>4 大可执行工业化 CLI 速查（渲染 · 终混 · ROI 质检 · 盲审证据包）</strong><small>覆盖 60FPS 零漂移渲染、--post-concat 演播室终混、主舞台 ROI 空洞质检与一键证据包导出</small></div></div><div class="vp-cli-list">${cliList.map((c, idx) => `<article class="vp-cli-card"><div class="vp-kblock-head"><div><strong>${esc(c.name)}</strong><small>${esc(c.title)}</small></div><button type="button" class="secondary vp-mini-btn" data-vp-copy-cli="${idx}">一键复制命令</button></div><p class="vp-cli-desc">${esc(c.desc)}</p><pre class="vp-cli-pre">${esc(c.cmd)}</pre></article>`).join('')}</div></div></div></div>`;
+      document.body.append(knowledgeDialog);
+      knowledgeDialog.onclick = event => {
+        const btn = event.target.closest('button');
+        if (!btn) return;
+        if (btn.id === 'vp-knowledge-close') { knowledgeDialog.close(); return; }
+        if (btn.dataset.vpKtab) {
+          const t = btn.dataset.vpKtab;
+          knowledgeDialog.querySelectorAll('[data-vp-ktab]').forEach(b => b.classList.toggle('is-active', b.dataset.vpKtab === t));
+          knowledgeDialog.querySelectorAll('[data-vp-kpane]').forEach(p => { p.hidden = p.dataset.vpKpane !== t; });
+          return;
+        }
+        if (btn.dataset.vpJumpGroup) {
+          groupFilter = btn.dataset.vpJumpGroup;
+          dateFilter = ''; statusFilter = ''; ultraOnly = false; searchQuery = '';
+          knowledgeDialog.close(); render();
+          toast(`已筛选：${groupFilter.replace(/^prefix:/, '')}`);
+          return;
+        }
+        let copyVal = '', msg = '';
+        if (btn.dataset.vpCopyMaster) {
+          const item = masterPrompts.find(m => m.id === btn.dataset.vpCopyMaster);
+          if (item) { copyVal = String(item.content || ''); msg = item.copyMsg || `已复制 ${item.title}`; }
+        } else if (btn.dataset.vpCopyLib) {
+          const isMaster = btn.dataset.vpCopyLib === 'master';
+          copyVal = isMaster ? masterPrompt : String(lib.TEN_TRACK_BLUEPRINTS_TEXT || '');
+          msg = isMaster ? '已复制 Nana 60FPS 黄金总提示词' : '已复制十大 AI 赛道视觉蓝图';
+        } else if (btn.dataset.vpCopySkill !== undefined) {
+          const sk = skills[Number(btn.dataset.vpCopySkill)];
+          if (sk) { copyVal = sk.prompt; msg = `已复制 ${sk.name} 调用指令`; }
+        } else if (btn.dataset.vpCopyCli !== undefined) {
+          const cli = cliList[Number(btn.dataset.vpCopyCli)];
+          if (cli) { copyVal = cli.cmd; msg = `已复制 ${cli.name} 命令`; }
+        }
+        if (copyVal) {
+          const orig = btn.dataset.origText || btn.textContent;
+          btn.dataset.origText = orig;
+          btn.textContent = '✓ 已复制';
+          btn.classList.add('is-copied');
+          clearTimeout(btn._copyTimer);
+          btn._copyTimer = setTimeout(() => { btn.textContent = orig; btn.classList.remove('is-copied'); }, 1800);
+          void copyText(copyVal, msg);
+        }
+      };
+    }
+    return { playerDialog, uploadDialog, knowledgeDialog };
   }
 
   function filteredVideos(codeMap = buildVideoCodes(videos)) {
     const q = searchQuery.trim().toLowerCase();
+    const prefix = groupFilter.startsWith('prefix:') ? groupFilter.slice(7) : '';
     return videos.filter(v => {
       if (dateFilter && getVideoDate(v) !== dateFilter) return false;
-      if (groupFilter && v.groupName !== groupFilter) return false;
+      if (prefix) {
+        if (!String(v.groupName || '').startsWith(prefix)) return false;
+      } else if (groupFilter && v.groupName !== groupFilter) {
+        return false;
+      }
       if (statusFilter && v.status !== statusFilter) return false;
       if (ultraOnly && !isGoogleUltraVideo(v)) return false;
       if (!q) return true;
@@ -557,7 +680,18 @@
     const cloudThumb = cloudThumbUrl(video);
     const localStream = localStreamUrl(video);
     const localThumb = localThumbUrl(video);
+    const iter = parseIterationMeta(video);
     titleEl.textContent = `${code} · ${video.title}`;
+    const playerBadgesEl = document.getElementById('vp-player-badges');
+    if (playerBadgesEl) {
+      if (iter.badges.length) {
+        playerBadgesEl.innerHTML = iter.badges.map(b => `<span class="vp-iter-pill is-${esc(b.tone || 'neutral')}">${esc(b.label)}</span>`).join('');
+        playerBadgesEl.hidden = false;
+      } else {
+        playerBadgesEl.innerHTML = '';
+        playerBadgesEl.hidden = true;
+      }
+    }
 
     function activateDriveFallback() {
       videoEl.onerror = null;
@@ -587,14 +721,22 @@
       gdriveEl.hidden = true;
       videoEl.hidden = false;
       if (speedBar) speedBar.hidden = false;
-      if (modeEl) modeEl.textContent = modeLabel;
+      if (modeEl) modeEl.textContent = '⏳ 正在加载云端视频流…';
       if (nextThumbUrl || video.coverUrl) videoEl.poster = nextThumbUrl || video.coverUrl;
       else videoEl.removeAttribute('poster');
+      videoEl.muted = false;
+      videoEl.volume = 1;
       videoEl.preload = 'auto';
+      videoEl.onwaiting = () => { if (modeEl) modeEl.textContent = '⏳ 云端视频流缓冲中…'; };
+      videoEl.oncanplay = () => { if (modeEl) modeEl.textContent = modeLabel; };
+      videoEl.onplaying = () => { if (modeEl) modeEl.textContent = modeLabel; };
       videoEl.src = nextStreamUrl;
       videoEl.playbackRate = playbackRate;
       videoEl.onerror = onErrorFallback || null;
-      void videoEl.play().catch(() => {});
+      videoEl.load();
+      void videoEl.play().catch(() => {
+        if (modeEl) modeEl.textContent = modeLabel + '（请点播放键）';
+      });
       const driveId = extractDriveId(video.videoUrl);
       if (driveId) {
         driveOpenEl.hidden = false;
@@ -607,15 +749,14 @@
       dlEl.removeAttribute('target');
     }
 
-    if (cloudStream) {
+    if (localStream) {
       playNativeStream(
-        cloudStream,
-        cloudThumb || localThumb,
-        '☁️ 云端在线直连（跨设备可看）',
+        localStream,
+        localThumb || cloudThumb,
+        '⚡ 本机 NVMe 秒开直连 (<20ms)',
         () => {
-          const fallbackLocal = localStreamUrl(video);
-          if (fallbackLocal) {
-            playNativeStream(fallbackLocal, localThumbUrl(video) || cloudThumb, '⚡ 本地兜底直连 (<30ms)', () => {
+          if (cloudStream) {
+            playNativeStream(cloudStream, cloudThumb || localThumb, '☁️ 云端边缘缓存直连（跨设备可看）', () => {
               if (isGdrive && video.videoUrl) activateDriveFallback();
             });
           } else if (isGdrive && video.videoUrl) {
@@ -623,10 +764,15 @@
           }
         }
       );
-    } else if (localStream) {
-      playNativeStream(localStream, localThumb, '⚡ 本地极速直连 (<30ms)', () => {
-        if (isGdrive && video.videoUrl) activateDriveFallback();
-      });
+    } else if (cloudStream) {
+      playNativeStream(
+        cloudStream,
+        cloudThumb || localThumb,
+        '☁️ 云端边缘缓存直连（跨设备可看）',
+        () => {
+          if (isGdrive && video.videoUrl) activateDriveFallback();
+        }
+      );
     } else if (isGdrive) {
       activateDriveFallback();
     } else {
@@ -651,59 +797,94 @@
     const dyPackage = [video.douyinTitle, video.douyinBody, video.douyinTags].filter(Boolean).join('\n\n');
     const xhsPackage = [video.xhsTitle, video.xhsBody, video.xhsTags].filter(Boolean).join('\n\n');
 
+    const tcMatches = [...String(video.notes || '').matchAll(/\[(\d{1,2}):(\d{2})\]/g)];
+    const tcJumpChips = tcMatches.slice(0, 8).map(m => {
+      const sec = Number(m[1]) * 60 + Number(m[2]);
+      return `<button type="button" class="vp-tc-jump" data-vp-seek="${sec}" title="跳转到 ${m[0]}">${m[0]}</button>`;
+    }).join('');
     reviewEl.innerHTML = `
-      <div class="vp-id-banner">
-        <div class="vp-id-row">
-          <span class="vp-mono-pill">片号：${esc(video.id)}</span>
-          <span class="vp-mono-pill">日期：${esc(videoDate)}</span>
-          ${isGoogleUltraVideo(video) ? '<span class="vp-ultra-badge">✨ Google 套餐直出</span>' : ''}
-        </div>
-        ${video.sourcePath ? `<div class="vp-source-line" title="${esc(video.sourcePath)}">源文件：${esc(video.sourcePath)}</div>` : ''}
+      <div class="vp-modal-tabs" role="tablist">
+        <button type="button" class="vp-mtab is-active" data-vp-mtab="review">审片打点</button>
+        <button type="button" class="vp-mtab" data-vp-mtab="dy">抖音文案</button>
+        <button type="button" class="vp-mtab" data-vp-mtab="xhs">小红书</button>
+        <button type="button" class="vp-mtab" data-vp-mtab="meta">信息</button>
       </div>
-      <div style="display:grid;gap:10px;">
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;align-items:end;">
-          <label style="margin:0;">生产日期
-            <input type="date" id="vp-review-date" value="${esc(videoDate)}">
-          </label>
-          <label style="margin:0;">审片状态
+      <div class="vp-mpane" data-vp-mpane="review">
+        ${(iter.hasIterationRecord || iter.timelineText) ? `
+          <div class="vp-iter-summary-bar" id="vp-iter-summary-bar">
+            <div class="vp-iter-summary-head">
+              <strong>✨ 版本迭代演进</strong>
+              ${renderIterPills(iter.badges)}
+            </div>
+            ${iter.timelineText ? `<div class="vp-iter-timeline">${esc(iter.timelineText)}</div>` : ''}
+            ${iter.highlights.length ? `<ul class="vp-iter-highlights">${iter.highlights.map(h => `<li>${esc(h)}</li>`).join('')}</ul>` : ''}
+          </div>
+        ` : ''}
+        <div class="vp-compact-row">
+          <label>日期<input type="date" id="vp-review-date" value="${esc(videoDate)}"></label>
+          <label>状态
             <select id="vp-review-status">
               ${STATUS_OPTIONS.map(s => `<option value="${esc(s)}" ${video.status === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
             </select>
           </label>
         </div>
-        <div>
-          <div class="vp-notes-head">
-            <label for="vp-review-notes" style="margin:0;">修改意见 / 审片备注</label>
-            <button type="button" class="secondary vp-mini-btn" id="vp-insert-tc">+ 插入当前时间码</button>
-          </div>
-          <textarea id="vp-review-notes" rows="3" placeholder="点击「+ 插入当前时间码」定位画面，记录具体修改要求…">${esc(video.notes || '')}</textarea>
+        <div class="vp-notes-head">
+          <label for="vp-review-notes" style="margin:0;">修改意见</label>
+          <button type="button" class="secondary vp-mini-btn" id="vp-insert-tc">+ 插入时间码</button>
         </div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        ${tcJumpChips ? `<div class="vp-tc-jump-row" aria-label="快捷时间码跳转"><span>点击跳帧：</span>${tcJumpChips}</div>` : ''}
+        <textarea id="vp-review-notes" rows="3" placeholder="插入时间码记录修改点（支持快捷键 Space 暂停/播放、K/J 切换）…">${esc(video.notes || '')}</textarea>
+        <div class="vp-quick-grid">
           <button type="button" class="primary" id="vp-quick-pass">✓ 通过</button>
           <button type="button" class="secondary vp-warn-btn" id="vp-quick-fix">🔧 需修改</button>
-          <button type="button" class="secondary" id="vp-review-save">保存审片状态</button>
-          <button type="button" class="secondary" id="vp-copy-revision">复制点对点改片指令</button>
+          <button type="button" class="secondary vp-retire-btn" id="vp-quick-retire">✕ 淘汰</button>
+          <button type="button" class="secondary" id="vp-review-save">保存</button>
+          <button type="button" class="secondary" id="vp-copy-revision">复制改片词</button>
           <button type="button" class="secondary" id="vp-open-canvas">打开画布</button>
-          <button type="button" class="secondary" id="vp-review-delete" style="margin-left:auto;color:#b91c1c;">删除</button>
         </div>
       </div>
-      ${dyPackage ? `
-        <div class="vp-copy-card">
-          <div class="vp-copy-card-head">
-            <strong>抖音发布包</strong>
-            <button type="button" class="secondary" data-vp-copy="dy">复制抖音文案</button>
+      <div class="vp-mpane" data-vp-mpane="dy" hidden>
+        ${dyPackage ? `
+          <div class="vp-copy-card">
+            <div class="vp-copy-card-head">
+              <strong>抖音发布包</strong>
+              <button type="button" class="secondary" data-vp-copy="dy">复制</button>
+            </div>
+            <pre>${esc(dyPackage)}</pre>
+          </div>` : '<p class="vp-empty-pane">暂无抖音文案</p>'}
+      </div>
+      <div class="vp-mpane" data-vp-mpane="xhs" hidden>
+        ${xhsPackage ? `
+          <div class="vp-copy-card">
+            <div class="vp-copy-card-head">
+              <strong>小红书（去品牌）</strong>
+              <button type="button" class="secondary" data-vp-copy="xhs">复制</button>
+            </div>
+            <pre>${esc(xhsPackage)}</pre>
+          </div>` : '<p class="vp-empty-pane">暂无小红书文案</p>'}
+      </div>
+      <div class="vp-mpane" data-vp-mpane="meta" hidden>
+        <div class="vp-id-banner">
+          <div class="vp-id-row">
+            <span class="vp-mono-pill">片号：${esc(video.id)}</span>
+            <span class="vp-mono-pill">日期：${esc(videoDate)}</span>
+            ${isGoogleUltraVideo(video) ? '<span class="vp-ultra-badge">✨ Google 套餐直出</span>' : ''}
           </div>
-          <pre>${esc(dyPackage)}</pre>
-        </div>` : ''}
-      ${xhsPackage ? `
-        <div class="vp-copy-card">
-          <div class="vp-copy-card-head">
-            <strong>小红书发布包（去品牌）</strong>
-            <button type="button" class="secondary" data-vp-copy="xhs">复制小红书文案</button>
+          ${video.sourcePath ? `<div class="vp-source-line" title="${esc(video.sourcePath)}">源文件：${esc(video.sourcePath)}</div>` : ''}
+          <div style="margin-top:8px;text-align:right;">
+            <button type="button" class="secondary" id="vp-review-delete" style="color:#b91c1c;">彻底删除此条</button>
           </div>
-          <pre>${esc(xhsPackage)}</pre>
-        </div>` : ''}
+        </div>
+      </div>
     `;
+
+    reviewEl.querySelectorAll('[data-vp-mtab]').forEach(tabBtn => {
+      tabBtn.onclick = () => {
+        const target = tabBtn.dataset.vpMtab;
+        reviewEl.querySelectorAll('[data-vp-mtab]').forEach(b => b.classList.toggle('is-active', b.dataset.vpMtab === target));
+        reviewEl.querySelectorAll('[data-vp-mpane]').forEach(p => { p.hidden = p.dataset.vpMpane !== target; });
+      };
+    });
 
     const tcBtn = reviewEl.querySelector('#vp-insert-tc');
     const syncTcLabel = () => {
@@ -714,6 +895,15 @@
     };
     videoEl.ontimeupdate = syncTcLabel;
     syncTcLabel();
+
+    reviewEl.querySelectorAll('[data-vp-seek]').forEach(btn => {
+      btn.onclick = () => {
+        if (videoEl && !videoEl.hidden) {
+          videoEl.currentTime = Number(btn.dataset.vpSeek || 0);
+          void videoEl.play().catch(() => {});
+        }
+      };
+    });
 
     reviewEl.querySelectorAll('[data-vp-copy]').forEach(btn => {
       btn.onclick = () => copyText(btn.dataset.vpCopy === 'dy' ? dyPackage : xhsPackage, '已复制发布文案');
@@ -754,6 +944,13 @@
       await saveVideoReview(video, '需修改', nextNotes, nextDate, `已标为需修改：${video.title}`);
     };
 
+    reviewEl.querySelector('#vp-quick-retire').onclick = async () => {
+      reviewEl.querySelector('#vp-review-status').value = '已淘汰';
+      const nextNotes = reviewEl.querySelector('#vp-review-notes').value;
+      const nextDate = reviewEl.querySelector('#vp-review-date').value;
+      await saveVideoReview(video, '已淘汰', nextNotes, nextDate, `已标为淘汰：${video.title}`);
+    };
+
     reviewEl.querySelector('#vp-review-save').onclick = async () => {
       const nextStatus = reviewEl.querySelector('#vp-review-status').value;
       const nextNotes = reviewEl.querySelector('#vp-review-notes').value;
@@ -779,37 +976,43 @@
     const code = getVideoCode(v.id, codeMap);
     const cloudCover = cloudThumbUrl(v);
     const localCover = localThumbUrl(v);
-    const primaryCover = cloudCover || v.coverUrl || localCover || '';
-    const fallbackCover = (cloudCover && v.coverUrl) ? v.coverUrl : (localCover || '');
+    const videoDriveId = extractDriveId(v?.videoUrl);
+    const videoDriveThumb = videoDriveId ? `/api/media/gdrive-thumb/${encodeURIComponent(videoDriveId)}` : '';
+    const primaryCover = cloudCover || v.coverUrl || videoDriveThumb || localCover || '';
+    const fallbackCover = (primaryCover !== videoDriveThumb && videoDriveThumb)
+      ? videoDriveThumb
+      : ((cloudCover && v.coverUrl && cloudCover !== v.coverUrl) ? v.coverUrl : (localCover || ''));
     const isUltra = isGoogleUltraVideo(v);
     const thumbImg = primaryCover
-      ? `<img src="${esc(primaryCover)}" alt="${esc(v.title)}" loading="lazy" decoding="async" ${fallbackCover ? `data-fallback="${esc(fallbackCover)}"` : ''} onerror="if(this.dataset.fallback){const f=this.dataset.fallback;delete this.dataset.fallback;this.src=f;}else{this.style.display='none';this.nextElementSibling.hidden=false;}"><div class="vp-thumb-placeholder" hidden>暂无封面</div>`
+      ? `<img src="${esc(primaryCover)}" alt="${esc(v.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" ${fallbackCover ? `data-fallback="${esc(fallbackCover)}"` : ''} onerror="if(this.dataset.fallback){const f=this.dataset.fallback;delete this.dataset.fallback;this.src=f;}else{this.style.display='none';this.nextElementSibling.hidden=false;}"><div class="vp-thumb-placeholder" hidden>暂无封面</div>`
       : `<div class="vp-thumb-placeholder">暂无封面</div>`;
+    const isRetired = v.status === '已淘汰';
+    const iter = parseIterationMeta(v);
     return `
-      <article class="vp-card">
+      <article class="vp-card ${isRetired ? 'is-retired' : ''}">
         <button type="button" class="vp-card-trigger" data-vp-open="${esc(v.id)}" aria-label="播放预览：${esc(code)} ${esc(v.title)}">
           <div class="vp-thumb">
             ${thumbImg}
             <span class="vp-index-badge">${esc(code)}</span>
             <span class="vp-status-badge" data-status="${esc(v.status)}">${esc(v.status)}</span>
-            ${isUltra ? '<span class="vp-ultra-badge vp-thumb-ultra">✨ Google 套餐直出</span>' : ''}
+            ${isRetired ? '<span class="vp-retired-stamp">已淘汰</span>' : ''}
+            ${!isRetired && isUltra ? '<span class="vp-ultra-badge vp-thumb-ultra">✨ Google 套餐直出</span>' : ''}
             ${v.durationText ? `<span class="vp-duration-badge">${esc(v.durationText)}</span>` : ''}
             <span class="vp-play-badge" aria-hidden="true">▶</span>
           </div>
           <div class="vp-card-body">
             <div class="vp-card-meta">
               <span><strong class="vp-card-no">${esc(code)}</strong> · ${esc(v.groupName || '成片')}</span>
-              <span class="vp-card-id">${esc(v.id)}</span>
             </div>
             <h3 class="vp-card-title">${esc(v.title)}</h3>
-            ${v.specText ? `<div class="vp-card-spec">${esc(v.specText)}</div>` : ''}
+            ${renderIterPills(iter.badges)}
           </div>
         </button>
         <div class="vp-card-foot">
           <span class="vp-card-size">${v.videoSizeBytes ? formatMB(v.videoSizeBytes) : esc(getVideoDate(v))}</span>
-          <div style="display:flex;gap:5px;align-items:center;">
-            <button type="button" class="vp-card-rev-btn" data-vp-open-canvas="${esc(v.id)}">在加工中心打开</button>
-            <button type="button" class="vp-card-rev-btn" data-vp-copy-rev="${esc(v.id)}">复制改片指令</button>
+          <div class="vp-card-btns">
+            <button type="button" class="vp-card-rev-btn" data-vp-open-canvas="${esc(v.id)}">画布</button>
+            <button type="button" class="vp-card-rev-btn" data-vp-copy-rev="${esc(v.id)}">改片词</button>
           </div>
         </div>
       </article>
@@ -871,6 +1074,7 @@
     const accelBadge = `<span class="vp-accel-pill is-online">☁️ 云端在线直连 · 跨设备免登录可看</span>`;
 
     const ultraCount = videos.filter(isGoogleUltraVideo).length;
+    const activePrefix = groupFilter.startsWith('prefix:') ? groupFilter.slice(7) : '';
 
     galleryPane.innerHTML = `
       <div class="panel">
@@ -885,6 +1089,7 @@
           </div>
           <div class="actions" style="margin:0;">
             <button type="button" class="secondary" id="vp-goto-processing">← 返回加工中心</button>
+            <button type="button" class="secondary vp-knowledge-btn" id="vp-open-knowledge">✨ 提示词与Skill沉淀</button>
             <button type="button" class="secondary" id="vp-refresh-btn">${loading ? '载入中…' : '刷新列表'}</button>
             <button type="button" class="primary" id="vp-upload-open">+ 上传新视频</button>
           </div>
@@ -916,6 +1121,7 @@
           <div class="vp-chips" role="group" aria-label="按系列分组筛选">
             <button type="button" class="vp-chip" aria-pressed="${groupFilter === '' && !ultraOnly}" data-vp-group="">全部 (${videos.length})</button>
             <button type="button" class="vp-chip is-ultra" aria-pressed="${ultraOnly}" data-vp-ultra="1">✨ Google 套餐直出 (${ultraCount})</button>
+            ${activePrefix ? `<button type="button" class="vp-chip" aria-pressed="true" data-vp-group="">${esc(activePrefix)} (${rows.length}) ×</button>` : ''}
             ${groups.map(g => {
               const count = videos.filter(v => v.groupName === g).length;
               return `<button type="button" class="vp-chip" aria-pressed="${groupFilter === g}" data-vp-group="${esc(g)}">${esc(g)} (${count})</button>`;
@@ -958,6 +1164,10 @@
 
     galleryPane.querySelector('#vp-goto-processing').onclick = () => {
       document.querySelector('aside .nav[data-view="processing-center"]')?.click();
+    };
+    galleryPane.querySelector('#vp-open-knowledge').onclick = () => {
+      const { knowledgeDialog } = ensureDialogs();
+      knowledgeDialog.showModal();
     };
     galleryPane.querySelector('#vp-accel-copy')?.addEventListener('click', () => {
       void copyText(ACCEL_START_CMD, '已复制本地加速服务启动命令');
@@ -1079,6 +1289,7 @@
 
   globalThis.VideoPreview = {
     reload: () => loadVideos(true),
+    parseIterationMeta,
     openVideoById: async videoId => {
       await loadVideos(!loaded);
       openPlayer(videoId);

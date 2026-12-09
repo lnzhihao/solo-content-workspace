@@ -27,8 +27,7 @@
       ['processing-backlog', '待加工库'],
       ['processing-center', '加工中心'],
       ['video-preview', '内容预览'],
-      ['materials', '手机操控'],
-      ['products', '我的产品']
+      ['materials', '手机操控']
     ])}
     ${group('skills', '技能中心', [
       ['skills', '技能与工作流'],
@@ -37,10 +36,9 @@
     ])}
     ${group('system', '系统记录', [
       ['updates', '系统日志'],
-      ['profile', '我的画像'],
-      ['handoffs', '对话记录']
+      ['profile', '我的画像']
     ])}
-    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.08.11</small></div>`;
+    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.09.11</small></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
@@ -49,7 +47,7 @@
     <span aria-current="page">日期安排</span></div>`;
   const frame = document.createElement('iframe');
   frame.id = 'content-workspace-frame';
-  frame.allow = 'clipboard-write ' + origin + '; web-share ' + origin + '; local-network-access ' + origin + '; loopback-network ' + origin;
+  frame.allow = 'autoplay ' + origin + '; fullscreen ' + origin + '; clipboard-write ' + origin + '; web-share ' + origin;
   frame.title = '个人助理工作台';
   frame.hidden = true;
 
@@ -313,6 +311,11 @@
     shell.classList.remove('workspace-menu-open');
     menuToggle.setAttribute('aria-expanded','false');
   }
+  function closeDrawers(except) {
+    for (const d of navigation.querySelectorAll?.('.pa-rail-drawer[open]') || []) {
+      if (d !== except) d.open = false;
+    }
+  }
   menuToggle.onclick = () => {
     const open = shell.classList.toggle('workspace-menu-open');
     menuToggle.setAttribute('aria-expanded',String(open));
@@ -389,8 +392,8 @@
       <button type="button" class="pa-portal-card" data-portal-enter="workspace">
         <span class="pa-portal-badge">日常办公 · AI 工具中枢</span>
         <h2>进入工作站</h2>
-        <p>聚合多平台 AI 会员合集与防浪费用量控制、内容工作台（抓取 / 生成 / 预览 / 分发）、技能中心、代码仓库与对话交接档案。</p>
-        <div class="pa-portal-chips"><span>AI 会员合集</span><span>内容工作台</span><span>技能中心</span><span>对话交接</span></div>
+        <p>聚合爆款素材榜、待加工排队队列、文生图/图生视频加工中心、Google Drive 内容预览、技能中心与代码/API 中台。</p>
+        <div class="pa-portal-chips"><span>爆款素材榜</span><span>待加工库</span><span>加工中心</span><span>内容预览</span></div>
         <span class="pa-portal-cta">进入个人助理工作站 →</span>
       </button>
       <button type="button" class="pa-portal-card" data-portal-enter="portfolio">
@@ -401,14 +404,14 @@
         <span class="pa-portal-cta">进入林志豪作品集 →</span>
       </button>
     </div>
-    <div class="pa-portal-foot">v2026.12.08.11 · 直达作品集链接：suishouji.wang/portfolio</div>
+    <div class="pa-portal-foot">v2026.12.09.11 · 直达作品集链接：suishouji.wang/portfolio</div>
   </div>`;
   const initialHash = location.hash;
   portal.hidden = initialHash !== '#portal';
   document.body.append(portal);
 
   const views = new Set([...navigation.querySelectorAll('[data-workspace-view]')].map(b=>b.dataset.workspaceView));
-  for (const v of ['data', 'processing-backlog', 'processing-center', 'video-preview', 'materials', 'products', 'portfolio']) views.add(v);
+  for (const v of ['data', 'processing-backlog', 'processing-center', 'video-preview', 'materials', 'portfolio']) views.add(v);
   const dateViews = new Set([...oldNav.querySelectorAll('button[data-tab]')].map(b=>b.dataset.tab));
   const {open:select,back} = createWorkspaceNavigation({frame,origin,views,display,defaultView:'data',
     legacy:view=>view==='schedule'||dateViews.has(view),

@@ -1,7 +1,7 @@
 /* Data-only composition; retains referencePosts and existing resource persistence. */
 (() => {
   const utils = DataWorkbenchUtils;
-  titles.data = ['爆款素材榜','汇总对标账号、爆款样本与当前在跑产线，一键送入待加工库。'];
+  titles.data = ['爆款素材榜','抓取并分类可复刻 AI 爆款视频（默认隐藏暂不可做的短剧/漫剧），选好后直接送入待加工库排队制作。'];
   if (!$('#data').hidden) {$('#page-title').textContent=titles.data[0];$('#page-subtitle').textContent=titles.data[1];}
   const root = $('#data');
   // Remove static screenshot-derived placeholders; no observed account is prefilled.
@@ -10,31 +10,202 @@
   });
   const navigation = document.createElement('nav');
   navigation.className = 'data-tabs';
-  navigation.setAttribute('aria-label', '抓取看板二级导航');
-  navigation.innerHTML = [['materials','爆款素材'],['accounts','对标账号'],['posts','作品资料'],['sources','数据源']].map(([key,label]) => `<button type="button" class="data-tab" data-data-tab="${key}" aria-controls="data-${key}">${label}</button>`).join('');
+  navigation.setAttribute('aria-label', '爆款素材二级导航');
+  navigation.innerHTML = [['materials','系统抓取爆款'],['user-sent','我发给你的爆款']].map(([key,label]) => `<button type="button" class="data-tab" data-data-tab="${key}" aria-controls="data-${key}">${label}</button>`).join('');
   const materialsPage = document.createElement('div');
   materialsPage.id = 'data-materials';
+  const userSentPage = document.createElement('div');
+  userSentPage.id = 'data-user-sent';
   const accountsPage = document.createElement('div');
   accountsPage.id = 'data-accounts';
-  accountsPage.innerHTML = `<div class="panel"><div class="panel-head"><div><h2>对标账号</h2><p>先保存真实主页，再积累作品。这里的账号与发布账号分开管理。</p></div><button class="primary" id="data-account-add">添加对标账号</button></div><div class="data-filters"><label>搜索账号<input id="data-account-search" type="search" placeholder="名称、平台或研究方向"></label><label>平台<select id="data-account-platform-filter"><option value="">全部平台</option><option>抖音</option><option>小红书</option><option>视频号</option><option>其他</option></select></label></div><div id="data-account-summary" role="status"></div><div id="data-account-list" class="list"></div></div>`;
-  const postsPage = document.createElement('div'); postsPage.id = 'data-posts';
-  const sourcesPage = document.createElement('div'); sourcesPage.id = 'data-sources';
+  accountsPage.hidden = true;
+  accountsPage.innerHTML = `<div class="panel"><div class="panel-head"><div><h2>对标账号</h2><p>自动聚合云端 AI 爆款池里的真实头部博主，并支持收藏为手动对标账号或一键送入待加工队列。</p></div><button class="primary" id="data-account-add">添加对标账号</button></div><div class="data-filters"><label>搜索账号<input id="data-account-search" type="search" placeholder="名称、平台或研究方向"></label><label>平台<select id="data-account-platform-filter"><option value="">全部平台</option><option>抖音</option><option>小红书</option><option>视频号</option><option>其他</option></select></label></div><div id="data-cloud-creators-summary" role="status" style="margin:6px 0 8px;font-weight:600;color:#14532d;">正在加载云端 AI 对标账号榜…</div><div id="data-cloud-creators-list" class="list" style="margin-bottom:18px;"></div><div id="data-account-summary" role="status"></div><div id="data-account-list" class="list"></div></div>`;
+  const postsPage = document.createElement('div'); postsPage.id = 'data-posts'; postsPage.hidden = true;
+  const sourcesPage = document.createElement('div'); sourcesPage.id = 'data-sources'; sourcesPage.hidden = true;
   sourcesPage.innerHTML = `<div class="panel"><div class="panel-head"><div><h2>采集服务</h2><p>手动作品资料可直接使用；自动采集需完成服务配置与费用授权。</p></div><button class="secondary" id="data-status-refresh">检查接入状态</button></div><p id="data-service-status" role="status">尚未检查接入状态，不会自动调用采集接口。</p></div>`;
-  root.prepend(navigation, materialsPage, accountsPage, postsPage, sourcesPage);
+  root.prepend(navigation, materialsPage, userSentPage, accountsPage, postsPage, sourcesPage);
   postsPage.append(referencePanel);
   sourcesPage.append(collectionPanel, resourcePanel);
   $('#collect-form').addEventListener('submit', event => {event.preventDefault();event.stopImmediatePropagation();toast('采集待配置与费用授权');}, true);
   collectionPanel.querySelector('button[type="submit"]').disabled = true;
   collectionPanel.querySelector('button[type="submit"]').textContent = '采集待授权';
   $('#collect-result').textContent = '尚未执行采集。完成服务配置和调用费用授权后，再开放实际采集。';
-  const panels = {materials:materialsPage,accounts:accountsPage,posts:postsPage,sources:sourcesPage};
+
+  const USER_SENT_KEY = 'suishouji_user_sent_benchmarks_v1';
+  const DEFAULT_USER_SENT = [
+    {
+      id: 'feishu-laomao-01',
+      platform: '抖音',
+      author: '添乱的老耄（飞书发来）',
+      title: '拟人双猫厨房拌面反转对话 · 粤语萌宠 1:1 对标',
+      url: 'https://v.douyin.com/uRIXQ1efrpU/',
+      coverUrl: '',
+      category: '萌宠粤语',
+      sentDate: '2026-12-08',
+      note: '双猫同框反转冲突，高潮前置钩子，适合粤语双角色独立配音 1:1 复刻'
+    },
+    {
+      id: 'feishu-bigao-02',
+      platform: '抖音',
+      author: '比高（飞书发来）',
+      title: '暗黑金高质感画中画拆解 · 个人 IP 节奏对标',
+      url: 'https://www.douyin.com/video/7716212854219083362',
+      coverUrl: '',
+      category: '个人IP',
+      sentDate: '2026-12-08',
+      note: '分屏/景别切换 + 强视觉层次 + 节奏卡点，拒绝静态单一模板'
+    },
+    {
+      id: 'feishu-xinlengleng-03',
+      platform: '抖音',
+      author: '心冷冷（飞书发来）',
+      title: '情绪反转与强节奏卡点对标视频',
+      url: 'https://v.douyin.com/KBaZLmAl1Z4/',
+      coverUrl: '',
+      category: '个人IP',
+      sentDate: '2026-12-08',
+      note: '昨日飞书发来链接，强卡点镜头切换与情绪张力'
+    },
+    {
+      id: 'feishu-jinxu-04',
+      platform: '抖音',
+      author: '烬序（飞书发来）',
+      title: '高质感画面构图与动态运镜对标视频',
+      url: 'https://v.douyin.com/DyajGy4Syys/',
+      coverUrl: '',
+      category: '个人IP',
+      sentDate: '2026-12-08',
+      note: '昨日飞书发来链接，高质感动态画面与分镜转场'
+    },
+    {
+      id: 'feishu-skills-05',
+      platform: '抖音',
+      author: '飞书发来对标 · 技能表单',
+      title: '结构化技能表单高节奏口播拆解',
+      url: 'https://v.douyin.com/TeiQ6kuq-6s/',
+      coverUrl: '',
+      category: '个人IP',
+      sentDate: '2026-12-08',
+      note: '昨日飞书发来链接，清晰结构化信息流 + 画面分割'
+    },
+    {
+      id: 'feishu-workflow-06',
+      platform: '抖音',
+      author: '飞书发来对标 · 学这个',
+      title: 'AI 高质感工作流与分屏动态呈现对标',
+      url: 'https://v.douyin.com/JVH698m2Dms/',
+      coverUrl: '',
+      category: '个人IP',
+      sentDate: '2026-12-08',
+      note: '昨日飞书发来链接，分屏动效 + 动态画面节奏参考'
+    }
+  ];
+
+  function loadUserSentItems() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(USER_SENT_KEY) || '[]');
+      if (Array.isArray(raw) && raw.length) {
+        const seen = new Set(raw.map(x => x.id));
+        return [...raw, ...DEFAULT_USER_SENT.filter(x => !seen.has(x.id))];
+      }
+    } catch { /* ignore */ }
+    return [...DEFAULT_USER_SENT];
+  }
+
+  function saveUserSentItems(list) {
+    try { localStorage.setItem(USER_SENT_KEY, JSON.stringify(list)); } catch { /* ignore */ }
+  }
+
+  function renderUserSent() {
+    const items = loadUserSentItems();
+    userSentPage.innerHTML = `
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>我发给你的爆款（${items.length}）</h2>
+            <p>集中收纳飞书发来的全部对标爆款链接，一键送入待加工库拆解复刻。</p>
+          </div>
+          <button type="button" class="primary" id="us-add-toggle">+ 粘贴新爆款链接</button>
+        </div>
+        <form id="us-add-form" class="us-add-form" hidden>
+          <input id="us-in-title" required maxlength="120" placeholder="爆款标题（例如：粤语双猫对话对标）">
+          <input id="us-in-url" type="url" required maxlength="500" placeholder="粘贴抖音 / 小红书链接 https://...">
+          <select id="us-in-cat"><option value="个人IP">个人IP</option><option value="萌宠粤语">萌宠粤语</option><option value="其他爆款">其他爆款</option></select>
+          <button type="submit" class="primary">保存到此板块</button>
+        </form>
+        <div class="matrix-cards">
+          ${items.map(item => `
+            <article class="matrix-card">
+              <a class="matrix-thumb" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">
+                ${item.coverUrl
+                  ? `<img loading="lazy" decoding="async" src="${esc(item.coverUrl)}" alt="${esc(item.title)}">`
+                  : `<div class="matrix-thumb-fallback"><strong>${esc(item.category || '对标爆款')}</strong><span>${esc(item.author || '飞书发来')}</span></div>`}
+                <span>${esc(item.platform || '抖音')} · ${esc(item.sentDate || '2026-12-08')}</span>
+              </a>
+              <div class="matrix-card-body">
+                <small class="matrix-source">${esc(item.author || '飞书发来')}</small>
+                <h4 class="row-title">${esc(item.title)}</h4>
+                <small class="matrix-note">${esc(item.note || '')}</small>
+                <div class="row-actions">
+                  <a class="secondary" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">看原作</a>
+                  <button type="button" class="primary" data-us-send="${esc(item.id)}">送入待加工库</button>
+                </div>
+              </div>
+            </article>
+          `).join('')}
+        </div>
+      </section>
+    `;
+    const toggleBtn = userSentPage.querySelector('#us-add-toggle');
+    const form = userSentPage.querySelector('#us-add-form');
+    toggleBtn.onclick = () => { form.hidden = !form.hidden; };
+    form.onsubmit = event => {
+      event.preventDefault();
+      const title = form.querySelector('#us-in-title').value.trim();
+      const url = utils.safeURL(form.querySelector('#us-in-url').value);
+      const category = form.querySelector('#us-in-cat').value;
+      if (!title || !url) return toast('请填写标题与有效链接');
+      const next = [{ id: 'us-' + Date.now().toString(36), platform: url.includes('xiaohongshu') ? '小红书' : '抖音', author: '飞书发来', title, url, coverUrl: '', category, sentDate: new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10), note: '手动添加的对标爆款' }, ...loadUserSentItems()];
+      saveUserSentItems(next);
+      renderUserSent();
+      toast('已添加到「我发给你的爆款」');
+    };
+    userSentPage.querySelectorAll('[data-us-send]').forEach(btn => {
+      btn.onclick = () => {
+        const item = loadUserSentItems().find(x => x.id === btn.dataset.usSend);
+        if (item && globalThis.ProcessingCenter?.enqueueFromCapture) {
+          void globalThis.ProcessingCenter.enqueueFromCapture({
+            title: item.title,
+            sourceUrl: item.url,
+            sourceCoverUrl: item.coverUrl || '',
+            sourcePlatform: item.platform || '抖音',
+            sourceAuthor: item.author || '飞书发来',
+            stepNote: '来自「我发给你的爆款」'
+          }, { autoStart: false });
+        }
+      };
+    });
+  }
+
+  const panels = {materials:materialsPage,'user-sent':userSentPage,accounts:accountsPage,posts:postsPage,sources:sourcesPage};
   let materialsMounted = false;
+  function mountMaterialsView() {
+    if (!materialsMounted) {
+      materialsMounted = true;
+      materialsPage.innerHTML = `<div id="data-benchmark-pool-mount"></div><details class="panel matrix-method" id="data-legacy-cat-details" style="margin-top:16px;"><summary>早期萌宠测试样本存档（86 条，点击展开）</summary><div id="data-legacy-cat-mount" style="margin-top:10px;"></div></details>`;
+      MatrixBoard.mountMaterials(materialsPage.querySelector('#data-legacy-cat-mount'));
+    }
+    const poolHost = materialsPage.querySelector('#data-benchmark-pool-mount');
+    if (poolHost && globalThis.ProcessingCenter?.mountBenchmarkPool) {
+      globalThis.ProcessingCenter.mountBenchmarkPool(poolHost);
+    }
+  }
   function selectTab(tab) {
     if (!Object.hasOwn(panels,tab)) tab = 'materials';
-    if (tab === 'materials' && !materialsMounted && !root.hidden) {
-      MatrixBoard.mountMaterials(materialsPage);
-      materialsMounted = true;
+    if (tab === 'materials' && !root.hidden) {
+      mountMaterialsView();
     }
+    if (tab === 'user-sent') renderUserSent();
     for (const [key,page] of Object.entries(panels)) page.hidden = key !== tab;
     navigation.querySelectorAll('button').forEach(button => {
       if (button.dataset.dataTab === tab) button.setAttribute('aria-current','page');
@@ -77,16 +248,65 @@
     } else state.resources.push({id:id(),...record});
     save(); renderAccounts(); renderReferences(); accountDialog.close(); toast('对标账号已保存');
   };
+  let cloudCreatorsCache = { loaded: false, total: 0, items: [] };
+  async function loadCloudCreators() {
+    try {
+      const res = await fetch('/api/benchmarks/creators?limit=120', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      cloudCreatorsCache = { loaded: true, total: Number(data.total || 0), items: Array.isArray(data.items) ? data.items : [] };
+      renderAccounts();
+    } catch { /* ignore offline */ }
+  }
+  function fmtLikesShort(n) {
+    const v = Number(n || 0);
+    if (v >= 10000) return `${(v / 10000).toFixed(1)}万`;
+    return String(v);
+  }
   function renderAccounts() {
     const query = $('#data-account-search').value.trim().toLocaleLowerCase(), platform = $('#data-account-platform-filter').value;
+    const cloudRows = cloudCreatorsCache.items.filter(c => (!platform || c.platform === platform) && [c.author, c.platform, c.category, c.sampleTitle].some(v => String(v || '').toLocaleLowerCase().includes(query)));
+    const cloudSummaryEl = $('#data-cloud-creators-summary');
+    const cloudListEl = $('#data-cloud-creators-list');
+    if (cloudSummaryEl && cloudListEl) {
+      cloudSummaryEl.textContent = cloudCreatorsCache.loaded
+        ? `☁️ 云端 AI 对标账号榜：显示 ${cloudRows.length} / 共 ${cloudCreatorsCache.total} 位真实 AI 博主（按累计点赞排序）`
+        : '☁️ 正在同步云端 AI 对标账号榜…';
+      cloudListEl.innerHTML = cloudRows.slice(0, 60).map((c, idx) => `<article class="row"><div><div class="row-title">#${idx + 1} ${esc(c.author)}</div><small>${esc(c.platform || '抖音')} · 收录 ${esc(String(c.postCount || 0))} 条爆款 · 累计 ${esc(fmtLikesShort(c.totalLikes))} 赞（最高 ${esc(fmtLikesShort(c.maxLikes))} 赞）· ${esc(c.category || 'AI博主')}</small><p>代表作：${esc(c.sampleTitle || '暂无标题')}</p>${utils.safeURL(c.sampleUrl) ? `<a href="${esc(utils.safeURL(c.sampleUrl))}" target="_blank" rel="noopener noreferrer">查看最高赞代表作 ↗</a>` : ''}</div><div class="row-actions">${c.sampleId ? `<button class="primary" data-cloud-enqueue="${esc(c.sampleId)}">⚡ 代表作送待加工</button>` : ''}<button class="secondary" data-cloud-save="${esc(c.platform)}::${esc(c.author)}">⭐ 收藏为我的对标</button></div></article>`).join('') || (cloudCreatorsCache.loaded ? '<div class="empty">当前筛选条件下暂无云端 AI 博主</div>' : '');
+    }
     const rows = utils.referenceAccounts(state.resources).filter(x => (!platform || x.platform === platform) && [x.name,x.platform,x.focus].some(v => String(v || '').toLocaleLowerCase().includes(query)));
-    $('#data-account-summary').textContent = `显示 ${rows.length} / ${utils.referenceAccounts(state.resources).length} 个对标账号`;
-    $('#data-account-list').innerHTML = rows.map(x => `<article class="row"><div><div class="row-title">${esc(x.name)}</div><small>${esc(x.platform || '未填平台')} · ${utils.postCount(state.referencePosts,x)} 条作品 · 手动记录</small><p>${esc(x.focus || '尚未填写研究方向')}</p>${utils.safeURL(x.purpose) ? `<a href="${esc(utils.safeURL(x.purpose))}" target="_blank" rel="noopener noreferrer">查看主页</a>` : '<small>主页链接需重新填写</small>'}</div><div class="row-actions"><button class="secondary" data-data-posts="${esc(x.id)}">查看作品</button><button class="secondary" data-data-edit="${esc(x.id)}">编辑</button><button class="secondary" data-data-delete="${esc(x.id)}">删除</button></div></article>`).join('') || '<div class="empty">暂无符合条件的对标账号<small>添加真实主页，或调整筛选条件</small></div>';
+    $('#data-account-summary').textContent = `⭐ 已收藏手动对标账号：显示 ${rows.length} / ${utils.referenceAccounts(state.resources).length} 个`;
+    $('#data-account-list').innerHTML = rows.map(x => `<article class="row"><div><div class="row-title">${esc(x.name)}</div><small>${esc(x.platform || '未填平台')} · ${utils.postCount(state.referencePosts,x)} 条作品 · 手动记录</small><p>${esc(x.focus || '尚未填写研究方向')}</p>${utils.safeURL(x.purpose) ? `<a href="${esc(utils.safeURL(x.purpose))}" target="_blank" rel="noopener noreferrer">查看主页</a>` : '<small>主页链接需重新填写</small>'}</div><div class="row-actions"><button class="secondary" data-data-posts="${esc(x.id)}">查看作品</button><button class="secondary" data-data-edit="${esc(x.id)}">编辑</button><button class="secondary" data-data-delete="${esc(x.id)}">删除</button></div></article>`).join('') || '<div class="empty">暂无手动收藏对标账号<small>可点击上方「⭐ 收藏为我的对标」或「添加对标账号」</small></div>';
   }
+  void loadCloudCreators();
   $('#data-account-search').oninput = renderAccounts;
   $('#data-account-platform-filter').onchange = renderAccounts;
-  accountsPage.addEventListener('click', event => {
+  accountsPage.addEventListener('click', async event => {
     const button = event.target.closest('button');if (!button) return;
+    if (button.dataset.cloudEnqueue) {
+      button.disabled = true;
+      try {
+        const res = await fetch('/api/benchmarks/enqueue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [button.dataset.cloudEnqueue] }) });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        toast('已送入待加工队列与加工中心');
+        button.textContent = '✓ 已送待加工';
+      } catch {
+        button.disabled = false;
+        toast('送入待加工失败，请稍后重试');
+      }
+      return;
+    }
+    if (button.dataset.cloudSave) {
+      const [plat, authorName] = button.dataset.cloudSave.split('::');
+      const hit = cloudCreatorsCache.items.find(c => c.platform === plat && c.author === authorName);
+      if (hit && !utils.referenceAccounts(state.resources).some(x => x.platform === hit.platform && x.name === hit.author)) {
+        state.resources.push({ id: id(), type: '对标账号', name: hit.author, platform: hit.platform, purpose: hit.sampleUrl || '', focus: `${hit.category || 'AI博主'} · 收录 ${hit.postCount} 条 / 累计 ${fmtLikesShort(hit.totalLikes)} 赞`, status: '云端收藏', updatedAt: new Date().toISOString() });
+        save(); renderAccounts(); renderReferences(); toast(`已收藏对标账号：${hit.author}`);
+      } else {
+        toast('该账号已在收藏列表中');
+      }
+      return;
+    }
     const key = button.dataset.dataEdit || button.dataset.dataDelete || button.dataset.dataPosts;
     const account = utils.referenceAccounts(state.resources).find(x => x.id === key);if (!account) return;
     if (button.dataset.dataEdit) openAccount(account);
@@ -210,11 +430,15 @@
     finally {button.disabled = false;}
   };
   document.querySelector('.nav[data-view="data"]').addEventListener('click',() => {
-    if (!materialsMounted && !materialsPage.hidden) {
-      MatrixBoard.mountMaterials(materialsPage);
-      materialsMounted = true;
+    if (!materialsPage.hidden) {
+      mountMaterialsView();
     }
     renderAccounts();
+  });
+  document.addEventListener('processing-center-ready', () => {
+    if (!root.hidden && !materialsPage.hidden) {
+      mountMaterialsView();
+    }
   });
   renderAccounts();renderReferences();selectTab(new URLSearchParams(location.search).get('dataTab'));
 })();

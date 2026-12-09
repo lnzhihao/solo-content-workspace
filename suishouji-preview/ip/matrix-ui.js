@@ -16,21 +16,20 @@ globalThis.MatrixBoard = (() => {
   }
 
   function materialCard(row) {
-    const profile = profileUrl(row);
     const authorship = esc(row.platform + ' · ' + (row.author || '账号未知'));
-    const dates = esc('发布 ' + formatDate(row.postedAt) + ' · 采样 ' + formatDate(row.observedAt));
-    const profileLink = profile ? '<a class="secondary" href="' + esc(profile) + '" target="_blank" rel="noopener noreferrer">账号主页</a>' : '';
+    const dates = esc(formatDate(row.postedAt));
+    const thumbHtml = MaterialFrameIds.has(row.id)
+      ? '<a class="matrix-thumb" href="'+esc(row.url)+'" target="_blank" rel="noopener noreferrer"><img loading="lazy" decoding="async" src="/ip/frames/'+encodeURIComponent(row.id)+'.webp" alt="'+esc(row.title)+'"><span>'+(row.platform==='小红书'?'原作封面':'原作截帧')+'</span></a>'
+      : '<a class="matrix-thumb" href="'+esc(row.url)+'" target="_blank" rel="noopener noreferrer"><div class="matrix-thumb-fallback"><strong>'+esc(row.platform)+'</strong><span>'+esc(row.author || '爆款样本')+'</span></div><span>待补封面</span></a>';
     return [
-      '<article class="matrix-card">'+(MaterialFrameIds.has(row.id)?'<a class="matrix-thumb" href="'+esc(row.url)+'" target="_blank" rel="noopener noreferrer"><img loading="lazy" decoding="async" src="/ip/frames/'+encodeURIComponent(row.id)+'.webp" alt="'+esc(row.title)+'"><span>'+(row.platform==='小红书'?'原作封面':'原作截帧')+'</span></a>':'')+'<div class="matrix-card-body"><small class="matrix-source">'+authorship+(MaterialFrameIds.has(row.id)?'':' · 封面待补')+'</small>',
+      '<article class="matrix-card">',
+      thumbHtml,
+      '<div class="matrix-card-body"><small class="matrix-source">'+authorship+' · '+dates+'</small>',
       '<h4 class="row-title">' + esc(row.title || row.text || '未命名作品') + '</h4>',
-      '<small>' + dates + '</small>',
-      '<small>' + esc(row.batches.map(id => batchNames.get(id) || id).join(' · ')) + '</small>',
       '<div class="matrix-metrics">' +
-        [ ['赞',row.likes],['评',row.comments],['分享',row.shares],['藏',row.favorites] ]
+        [ ['赞',row.likes],['评',row.comments],['藏',row.favorites] ]
           .map(([label,value]) => '<span>' + label + ' ' + formatMetric(value) + '</span>').join('') + '</div>',
-      '<div class="row-actions"><a class="secondary" href="' + esc(row.url) + '" target="_blank" rel="noopener noreferrer">原作</a>',
-      profileLink, '<button type="button" class="secondary" data-save-sample="' + esc(row.batchId+':'+row.id) + '">保存到作品资料</button>',
-      '<button type="button" class="secondary" data-use-sample="'+esc(row.batchId+':'+row.id)+'">用作选题</button>',
+      '<div class="row-actions"><a class="secondary" href="' + esc(row.url) + '" target="_blank" rel="noopener noreferrer">看原作</a>',
       '<button type="button" class="primary" data-send-processing="'+esc(row.batchId+':'+row.id)+'">送入待加工库</button></div></div></article>',
     ].join('');
   }
@@ -131,7 +130,6 @@ globalThis.MatrixBoard = (() => {
       toast('作品资料已保存');
     });
     updateSelection();
-    const strategyPanel=document.createElement('section');strategyPanel.className='panel';strategyPanel.innerHTML=`<div class="panel-head"><div><h2>当前在跑内容矩阵（5 条真实产线）</h2><p>已全部对接 1:1 拉片、Google Drive 20 TB 与「内容预览 / 加工中心」。</p></div></div><div class="matrix-strategies"><article><h3>01 xisha 数字人内容工厂</h3><p>TP-002~010（9 条已入库）：MiniMax 克隆音色 speech-2.8-turbo + 蝉镜数字人小窗 + 代码动效，日更 2 条海外达人 BD 干货。</p></article><article><h3>02 猫狗拟人出海 BD 系列</h3><p>BD01~08（8 条已成片）：Gemini 关键帧预检 + Google Flow Veo 3.1 Fast 图生视频 + 1:1 配音字幕。</p></article><article><h3>03 海外热点 1:1 爆款复刻</h3><p>AI 太极泄力、暗黑金阶梯、深夜战歌 MIDI、三人组夜景催更舞 + IP01 真人首发，统一落盘 Google Drive。</p></article><article><h3>04 工具与建联 SOP 短视频</h3><p>20 条实操短视频已归档至内容预览（2026-10-22 批次），可直接推入「1.5 手机操控」多机分发。</p></article><article><h3>05 爆款对标与后续排期队列</h3><p>SCH-1213/1214 等 4 条已入「1.2 待加工库」排队，76 条去重对标作品支持一键送入待加工库复刻。</p></article></div>`;target.append(strategyPanel);
   }
 
 function createPilot(){const pilotPanel=document.createElement('section');pilotPanel.className='panel';pilotPanel.innerHTML=`<div class="panel-head"><div><h2>原创样片 · 阿橘以為開飯</h2><p>14.6 秒竖版字幕样片，无配音；尚未发布。</p></div></div><div class="pilot-layout"><video controls preload="metadata" playsinline src="/ip/pilot.mp4" aria-label="阿橘以為開飯原创样片"></video><div><div class="notice">验证顺序：原创选题 → 脚本和分镜 → 字幕样片 → 待手机分发 → 待回填真实数据。设备和平台发布尚未接通。</div><h3>脚本与分镜</h3><p>阿橘听见开罐声，以为开饭；冲入厨房后发现主人打开的是玉米罐头，只好假装路过并拖走空碗。</p><p>0–3.3 秒：蹲守厨房；3.3–6.5 秒：冲入厨房；6.5–10.4 秒：主人揭晓；10.4–14.6 秒：阿橘假装路过。</p><a class="secondary" href="/ip/pilot.srt" download>下载字幕 SRT</a></div></div>`;return pilotPanel;}

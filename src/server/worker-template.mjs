@@ -1,4 +1,5 @@
 const ASSETS = __ASSET_MAP__;
+const GDRIVE_DB = (/*__GDRIVE_DB_CONFIG__*/{});
 const response = (value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
 const empty=()=>({accounts:[],drafts:[],jobs:[],resources:[],notes:[],projects:[],projectItems:[],handoffs:[],referencePosts:[]});
 function serveAsset(request,asset){
@@ -66,17 +67,26 @@ export default {async fetch(request,env){
   if(url.pathname.startsWith('/api/v2/'))return response({error:'IDENTITY_NOT_CONFIGURED',message:'可信登录与实体存储尚未配置'},503);
   if(url.pathname.startsWith('/api/media/gdrive-stream/')) return handleGdriveStream(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-stream/'.length)));
   if(url.pathname.startsWith('/api/media/gdrive-thumb/')) return handleGdriveThumb(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-thumb/'.length)));
-  if(!env.DB)return response({error:'STORAGE_NOT_CONFIGURED',message:'云端数据库尚未接入'},503);
+  if(url.pathname === '/api/media/cover-proxy') return handleCoverProxy(request, url);
+  if(!env.DB && !useGdriveStore(env))return response({error:'STORAGE_NOT_CONFIGURED',message:'云端数据库尚未接入'},503);
   if(url.pathname === DOUYIN_PREFIX + '/callback' && request.method === 'GET') return handleDouyinCallback(request,env);
   if(url.pathname.startsWith('/api/media/')) return handleMedia(request,env,url);
   if(url.pathname.startsWith('/api/canvas/')) return handleCanvas(request,env,url);
+  if(url.pathname === '/api/conversations/progress') return handleConversationProgress(request,env,url);
+  if(url.pathname === '/api/benchmarks' || url.pathname.startsWith('/api/benchmarks/')) return handleBenchmarks(request,env,url);
+  if(url.pathname.startsWith('/api/runner/')) return handleRunner(request,env,url);
+  if(url.pathname === '/api/system/catalog') return handleSystemCatalog(request,env);
+  if(url.pathname === '/api/system/logs') return handleSystemLogs(request,env,url);
+  if(url.pathname === '/api/profile') return handleUserProfile(request,env,url);
   const workspace=request.headers.get('x-workspace-id')||'';
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspace))return response({error:'UNAUTHORIZED',message:'当前浏览器工作区未初始化'},401);
   if(request.method==='POST'&&request.headers.get('origin')!==url.origin)return response({error:'UNAUTHORIZED',message:'请求来源不匹配'},401);
   if(url.pathname.startsWith(DOUYIN_PREFIX + '/')) return handleDouyin(request,env,workspace.toLowerCase());
-  if(url.pathname==='/api/status'&&request.method==='GET')return response({everyinfra:false,bailian:false,storage:true});
-  if(['/api/collect/user-posts','/api/generate'].includes(url.pathname))return response({error:'NOT_CONFIGURED',message:url.pathname.includes('generate')?'模型服务尚未配置':'万有引擎服务尚未配置'},503);
+  if(url.pathname==='/api/status'&&request.method==='GET')return response({everyinfra:Boolean(env.EVERYINFRA_API_KEY&&String(env.EVERYINFRA_API_KEY).trim()),bailian:Boolean((env.DASHSCOPE_API_KEY&&String(env.DASHSCOPE_API_KEY).trim())||(env.GEMINI_API_KEY&&String(env.GEMINI_API_KEY).trim())),storage:true});
+  if(url.pathname==='/api/collect/user-posts'&&request.method==='POST') return handleWorkerCollectUserPosts(request,env);
+  if(url.pathname==='/api/generate'&&request.method==='POST') return handleWorkerGenerate(request,env);
   if(url.pathname!=='/api/workspace')return response({error:'NOT_FOUND'},404);
+  if(useGdriveStore(env))return handleWorkspaceKv(request,env,workspace);
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS prototype_workspaces (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, state_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
   if(request.method==='GET'){const row=await env.DB.prepare('SELECT revision,state_json FROM prototype_workspaces WHERE id=?').bind(workspace).first();return response(row?{revision:row.revision,...empty(),...JSON.parse(row.state_json)}:{revision:0,...empty()});}
   if(request.method!=='POST')return response({error:'METHOD_NOT_ALLOWED'},405);
@@ -361,7 +371,7 @@ const MEDIA_PREFIX = '/api/media';
 const MEDIA_CHUNK_SIZE = 307200;
 const MEDIA_MAX_BYTES = 100 * 1024 * 1024;
 const MEDIA_MAX_CHUNK_B64 = 600000;
-const MEDIA_STATUSES = new Set(['待审片', '已通过', '需修改', '已发布']);
+const MEDIA_STATUSES = new Set(['待审片', '已通过', '需修改', '已发布', '已淘汰']);
 const MEDIA_MIME_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime', 'image/png', 'image/jpeg', 'image/webp']);
 const MEDIA_ID_RE = /^[a-z0-9_-]{3,80}$/i;
 const MEDIA_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -426,13 +436,23 @@ function mediaDecodeB64(b64) {
   return out;
 }
 
+function mediaExtractDriveId(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const m = /\/file\/d\/([a-zA-Z0-9_-]{15,})|[?&]id=([a-zA-Z0-9_-]{15,})|\/gdrive-(?:stream|thumb)\/([a-zA-Z0-9_-]{15,})/.exec(s);
+  return m ? (m[1] || m[2] || m[3] || '') : '';
+}
+
 function mediaFormatVideo(row) {
   if (!row) return null;
   const storageProvider = row.storage_provider || 'd1';
   const videoFileId = row.video_file_id || '';
   const coverFileId = row.cover_file_id || '';
   const videoUrl = row.external_video_url || (videoFileId ? MEDIA_PREFIX + '/file/' + encodeURIComponent(videoFileId) : '');
-  const coverUrl = row.external_cover_url || (coverFileId ? MEDIA_PREFIX + '/file/' + encodeURIComponent(coverFileId) : '');
+  const videoDriveId = mediaExtractDriveId(videoUrl);
+  const coverUrl = row.external_cover_url
+    || (coverFileId ? MEDIA_PREFIX + '/file/' + encodeURIComponent(coverFileId) : '')
+    || (videoDriveId ? MEDIA_PREFIX + '/gdrive-thumb/' + encodeURIComponent(videoDriveId) : '');
   const downloadUrl = row.external_download_url || (videoFileId ? MEDIA_PREFIX + '/file/' + encodeURIComponent(videoFileId) : videoUrl);
   return {
     id: row.id,
@@ -587,12 +607,25 @@ async function handleGdriveStream(request, driveId) {
   }
   const target = `https://drive.usercontent.google.com/download?id=${encodeURIComponent(driveId)}&export=download&confirm=t`;
   const reqHeaders = new Headers({ 'user-agent': 'Mozilla/5.0' });
-  const range = request.headers.get('range');
-  if (range) reqHeaders.set('range', range);
+  const rawRange = request.headers.get('range');
+  const MAX_CHUNK = 2 * 1024 * 1024; // 2MB fast-start streaming chunk
+  if (rawRange) {
+    const openMatch = /^bytes=(\d+)-$/i.exec(rawRange.trim());
+    if (openMatch) {
+      const start = Number(openMatch[1]);
+      reqHeaders.set('range', `bytes=${start}-${start + MAX_CHUNK - 1}`);
+    } else {
+      reqHeaders.set('range', rawRange);
+    }
+  }
 
   let upstream;
   try {
-    upstream = await fetch(target, { method: request.method, headers: reqHeaders, redirect: 'follow' });
+    upstream = await fetch(target, {
+      method: request.method,
+      headers: reqHeaders,
+      redirect: 'follow'
+    });
   } catch {
     return response({ error: 'UPSTREAM_FETCH_FAILED', message: '云端视频流连接失败' }, 502);
   }
@@ -629,7 +662,12 @@ async function handleGdriveThumb(request, driveId) {
   const target = `https://drive.google.com/thumbnail?id=${encodeURIComponent(driveId)}&sz=w800`;
   let upstream;
   try {
-    upstream = await fetch(target, { method: request.method, headers: { 'user-agent': 'Mozilla/5.0' }, redirect: 'follow' });
+    upstream = await fetch(target, {
+      method: request.method,
+      headers: { 'user-agent': 'Mozilla/5.0' },
+      redirect: 'follow',
+      cf: { cacheEverything: true, cacheTtl: 86400 }
+    });
   } catch {
     return new Response(null, { status: 502 });
   }
@@ -652,6 +690,100 @@ async function handleGdriveThumb(request, driveId) {
   });
 }
 
+const COVER_PROXY_HOST_SUFFIXES = [
+  'douyinpic.com',
+  'byteimg.com',
+  'bytedance.com',
+  'ibytedapm.com',
+  'xhscdn.com',
+  'drive.google.com',
+  'googleusercontent.com',
+  'twimg.com',
+  'ytimg.com',
+  'hdslb.com',
+  'bilivideo.com'
+];
+
+function isAllowedCoverProxyHost(hostname) {
+  const host = String(hostname || '').toLowerCase();
+  return COVER_PROXY_HOST_SUFFIXES.some(suffix => host === suffix || host.endsWith('.' + suffix));
+}
+
+async function handleCoverProxy(request, url) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+  }
+  const rawUrl = (url.searchParams.get('url') || '').trim();
+  if (!rawUrl || rawUrl.length > 2000) {
+    return new Response('Missing url', { status: 400 });
+  }
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return new Response('Invalid url', { status: 400 });
+  }
+  if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || !isAllowedCoverProxyHost(parsed.hostname)) {
+    return new Response('Forbidden host', { status: 403 });
+  }
+  const driveId = mediaExtractDriveId(rawUrl);
+  if (driveId) {
+    return handleGdriveThumb(request, driveId);
+  }
+
+  const lower = rawUrl.toLowerCase();
+  const needsTranscode = /\.heic(?:$|\?)|\.heif(?:$|\?)|format=heic|tplv-dy-resize/.test(lower);
+  if (needsTranscode) {
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: `https://wsrv.nl/?url=${encodeURIComponent(rawUrl)}&output=webp&w=540&q=80`,
+        'cache-control': 'public, max-age=604800',
+        'referrer-policy': 'no-referrer',
+        'access-control-allow-origin': '*'
+      }
+    });
+  }
+
+  try {
+    const upstream = await fetch(rawUrl, {
+      method: request.method,
+      headers: {
+        'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'accept': 'image/avif,image/webp,image/apng,image/jpeg,image/png,*/*;q=0.8'
+      },
+      redirect: 'follow'
+    });
+    const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+    if (upstream.ok && ct.startsWith('image/') && !ct.includes('heic') && !ct.includes('heif')) {
+      const outHeaders = new Headers({
+        'content-type': ct,
+        'cache-control': 'public, max-age=604800',
+        'x-content-type-options': 'nosniff',
+        'referrer-policy': 'no-referrer',
+        'access-control-allow-origin': '*'
+      });
+      const cl = upstream.headers.get('content-length');
+      if (cl) outHeaders.set('content-length', cl);
+      return new Response(request.method === 'HEAD' ? null : upstream.body, {
+        status: 200,
+        headers: outHeaders
+      });
+    }
+  } catch {
+    // fallback to wsrv.nl redirect below
+  }
+  return new Response(null, {
+    status: 302,
+    headers: {
+      location: `https://wsrv.nl/?url=${encodeURIComponent(rawUrl)}&output=webp&w=540&q=80`,
+      'cache-control': 'public, max-age=3600',
+      'referrer-policy': 'no-referrer',
+      'access-control-allow-origin': '*'
+    }
+  });
+}
+
 async function handleMedia(request, env, url) {
   const route = url.pathname.slice(MEDIA_PREFIX.length);
 
@@ -664,6 +796,8 @@ async function handleMedia(request, env, url) {
     const driveId = decodeURIComponent(route.slice('/gdrive-thumb/'.length));
     return handleGdriveThumb(request, driveId);
   }
+
+  if (useGdriveStore(env)) return handleMediaGdrive(request, env, url, route);
 
   await mediaSchema(env.DB);
 
@@ -961,6 +1095,13 @@ function canvasFormatProject(row) {
     usageMetrics: canvasSanitizeUsage(parsed.usageMetrics),
     startedAt: typeof parsed.startedAt === 'string' ? parsed.startedAt.slice(0, 40) : '',
     completedAt: typeof parsed.completedAt === 'string' ? parsed.completedAt.slice(0, 40) : '',
+    conversationId: typeof parsed.conversationId === 'string' ? parsed.conversationId.slice(0, 80) : '',
+    localVideoPath: typeof parsed.localVideoPath === 'string' ? parsed.localVideoPath.slice(0, 400) : '',
+    claimedBy: typeof parsed.claimedBy === 'string' ? parsed.claimedBy.slice(0, 80) : '',
+    leaseExpiresAt: typeof parsed.leaseExpiresAt === 'string' ? parsed.leaseExpiresAt.slice(0, 40) : '',
+    runnerState: typeof parsed.runnerState === 'string' ? parsed.runnerState.slice(0, 32) : '',
+    lastLog: typeof parsed.lastLog === 'string' ? parsed.lastLog.slice(0, 400) : '',
+    needsApproval: Boolean(parsed.needsApproval),
     gates: {
       scriptApproved: Boolean(gates.scriptApproved),
       imagesApproved: Boolean(gates.imagesApproved),
@@ -974,6 +1115,7 @@ function canvasFormatProject(row) {
 }
 
 async function handleCanvas(request, env, url) {
+  if (useGdriveStore(env)) return handleCanvasGdrive(request, env, url);
   await canvasSchema(env.DB);
   const route = url.pathname.slice(CANVAS_PREFIX.length);
 
@@ -1057,12 +1199,22 @@ async function handleCanvas(request, env, url) {
       usageMetrics: canvasSanitizeUsage(body.usageMetrics),
       startedAt: typeof body.startedAt === 'string' ? body.startedAt.slice(0, 40) : '',
       completedAt: typeof body.completedAt === 'string' ? body.completedAt.slice(0, 40) : '',
+      conversationId: typeof body.conversationId === 'string' ? body.conversationId.slice(0, 80) : '',
+      localVideoPath: typeof body.localVideoPath === 'string' ? body.localVideoPath.slice(0, 400) : '',
+      claimedBy: typeof body.claimedBy === 'string' ? body.claimedBy.slice(0, 80) : '',
+      leaseExpiresAt: typeof body.leaseExpiresAt === 'string' ? body.leaseExpiresAt.slice(0, 40) : '',
+      runnerState: typeof body.runnerState === 'string' ? body.runnerState.slice(0, 32) : '',
+      lastLog: typeof body.lastLog === 'string' ? body.lastLog.slice(0, 400) : '',
+      needsApproval: Boolean(body.needsApproval),
       aspect: typeof body.aspect === 'string' ? body.aspect.slice(0, 20) : '9:16',
       benchmark: typeof body.benchmark === 'string' ? body.benchmark.slice(0, 500) : '',
       productName: typeof body.productName === 'string' ? body.productName.slice(0, 120) : '',
       voiceSpec: typeof body.voiceSpec === 'string' ? body.voiceSpec.slice(0, 200) : '',
       notes: typeof body.notes === 'string' ? body.notes.slice(0, 4000) : '',
       gates,
+      voiceCast: Array.isArray(body.voiceCast) ? body.voiceCast.slice(0, 8) : [],
+      directorChecks: body.directorChecks && typeof body.directorChecks === 'object' ? body.directorChecks : {},
+      scriptTable: Array.isArray(body.scriptTable) ? body.scriptTable.slice(0, 40) : [],
       nodes: body.nodes,
       edges: body.edges
     };
@@ -1086,4 +1238,1982 @@ async function handleCanvas(request, env, url) {
   }
 
   return response({ error: 'NOT_FOUND' }, 404);
+}
+
+async function conversationProgressSchema(db) {
+  await db.prepare(
+    'CREATE TABLE IF NOT EXISTS conversation_progress_snapshots (' +
+    'id TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)'
+  ).run();
+}
+
+async function handleConversationProgress(request, env, url) {
+  if (useGdriveStore(env)) return handleConversationProgressGdrive(request, env, url);
+  await conversationProgressSchema(env.DB);
+  if (request.method === 'GET') {
+    const row = await env.DB.prepare('SELECT payload_json, updated_at FROM conversation_progress_snapshots WHERE id=?').bind('latest').first();
+    if (!row) {
+      return response({
+        ok: true,
+        source: 'cloud',
+        updatedAt: '',
+        summary: { total: 0, running: 0, blocked: 0, review: 0, done: 0 },
+        items: [],
+        activeLocks: {},
+        projects: {}
+      });
+    }
+    let payload = {};
+    try { payload = JSON.parse(row.payload_json || '{}'); } catch { payload = {}; }
+    return response({
+      ok: true,
+      source: 'cloud',
+      updatedAt: payload.updatedAt || row.updated_at || '',
+      summary: payload.summary || { total: (payload.items || []).length, running: 0, blocked: 0, review: 0, done: 0 },
+      items: Array.isArray(payload.items) ? payload.items : [],
+      activeLocks: payload.activeLocks && typeof payload.activeLocks === 'object' ? payload.activeLocks : {},
+      projects: payload.projects && typeof payload.projects === 'object' ? payload.projects : {},
+      apiCosts: payload.apiCosts && typeof payload.apiCosts === 'object' ? payload.apiCosts : null,
+      credits: payload.credits && typeof payload.credits === 'object' ? payload.credits : null
+    });
+  }
+
+  if (request.method === 'POST') {
+    const authError = mediaAuthorizeWrite(request, url);
+    if (authError) return authError;
+    if (!(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json')) {
+      return response({ error: 'INVALID_CONTENT_TYPE' }, 415);
+    }
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    if (!Array.isArray(body.items) || body.items.length > 60) {
+      return response({ error: 'INVALID_ITEMS', message: '对话进度列表格式无效（最多 60 条）' }, 400);
+    }
+    const cleanStr = (v, max = 300) => typeof v === 'string' ? v.trim().slice(0, max) : '';
+    const allowedTones = new Set(['running', 'blocked', 'review', 'done', 'idle']);
+    const items = body.items.map(it => ({
+      id: cleanStr(it?.id, 80),
+      title: cleanStr(it?.title, 120) || '未命名对话',
+      status: cleanStr(it?.status, 24) || '进行中',
+      tone: allowedTones.has(it?.tone) ? it.tone : 'idle',
+      runState: cleanStr(it?.runState, 32),
+      pinned: Boolean(it?.pinned),
+      progress: cleanStr(it?.progress, 320),
+      nextStep: cleanStr(it?.nextStep, 240),
+      updatedAt: cleanStr(it?.updatedAt, 40)
+    }));
+    const summary = {
+      total: items.length,
+      running: items.filter(i => i.tone === 'running').length,
+      blocked: items.filter(i => i.tone === 'blocked').length,
+      review: items.filter(i => i.tone === 'review').length,
+      done: items.filter(i => i.tone === 'done').length
+    };
+    const updatedAt = cleanStr(body.updatedAt, 40) || new Date().toISOString();
+    const payload = {
+      updatedAt,
+      summary,
+      items,
+      activeLocks: body.activeLocks && typeof body.activeLocks === 'object' ? body.activeLocks : {},
+      projects: body.projects && typeof body.projects === 'object' ? body.projects : {},
+      apiCosts: body.apiCosts && typeof body.apiCosts === 'object' ? body.apiCosts : null,
+      credits: body.credits && typeof body.credits === 'object' ? body.credits : null
+    };
+    await env.DB.prepare(
+      'INSERT INTO conversation_progress_snapshots(id, payload_json) VALUES(?, ?) ' +
+      'ON CONFLICT(id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=CURRENT_TIMESTAMP'
+    ).bind('latest', JSON.stringify(payload)).run();
+    return response({ ok: true, count: items.length, updatedAt, summary });
+  }
+
+  return response({ error: 'METHOD_NOT_ALLOWED' }, 405);
+}
+
+async function handleWorkerCollectUserPosts(request, env) {
+  const apiKey = typeof env.EVERYINFRA_API_KEY === 'string' ? env.EVERYINFRA_API_KEY.trim() : '';
+  if (!apiKey) return response({ error: 'NOT_CONFIGURED', message: '万有引擎服务尚未配置' }, 503);
+  let body = {};
+  try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+  const userId = typeof body?.userId === 'string' ? body.userId.trim() : '';
+  if (!userId || userId.length > 500) return response({ error: 'INVALID_INPUT', message: '请输入有效的抖音用户 ID 或主页链接' }, 400);
+  const params = { user_id: userId };
+  if (typeof body.pageToken === 'string' && body.pageToken.trim()) params.page_token = body.pageToken.trim();
+  let upstream;
+  try {
+    upstream = await fetch('https://api.everyinfra.com/api/v1/social', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ platform: 'douyin', action: 'user_posts', params }),
+      signal: AbortSignal.timeout(25000)
+    });
+  } catch {
+    return response({ error: 'NETWORK_ERROR', message: '万有引擎请求超时或网络异常' }, 502);
+  }
+  if (!upstream.ok) return response({ error: 'UPSTREAM_ERROR', message: `万有引擎返回 HTTP ${upstream.status}` }, 502);
+  let data = {};
+  try { data = await upstream.json(); } catch { return response({ error: 'INVALID_RESPONSE', message: '万有引擎返回格式无法解析' }, 502); }
+  const rows = Array.isArray(data?.data) ? data.data : Array.isArray(data?.results) ? data.results : Array.isArray(data?.items) ? data.items : [];
+  const results = rows.map(r => {
+    const id = String(r?.aweme_id || r?.id || r?.video_id || '').trim();
+    const url = String(r?.url || r?.share_url || (id ? `https://www.douyin.com/video/${id}` : '')).trim();
+    const title = String(r?.desc || r?.title || r?.text || '').trim();
+    return {
+      id,
+      url,
+      title,
+      text: title,
+      cover: String(r?.cover || r?.cover_url || r?.video_cover || '').trim(),
+      author: String(r?.author_name || r?.author?.nickname || r?.nickname || '').trim(),
+      like_count: Number(r?.digg_count ?? r?.like_count ?? r?.likes ?? 0) || 0,
+      comment_count: Number(r?.comment_count ?? r?.comments ?? 0) || 0,
+      share_count: Number(r?.share_count ?? r?.shares ?? 0) || 0
+    };
+  }).filter(r => r.url || r.title);
+  return response({
+    ok: true,
+    nextPageToken: typeof data?.next_page_token === 'string' ? data.next_page_token : null,
+    results
+  });
+}
+
+async function handleWorkerGenerate(request, env) {
+  const dashKey = typeof env.DASHSCOPE_API_KEY === 'string' ? env.DASHSCOPE_API_KEY.trim() : '';
+  const gemKey = typeof env.GEMINI_API_KEY === 'string' ? env.GEMINI_API_KEY.trim() : '';
+  if (!dashKey && !gemKey) return response({ error: 'NOT_CONFIGURED', message: '模型服务尚未配置' }, 503);
+  let body = {};
+  try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+  const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
+  if (!prompt || prompt.length > 12000) return response({ error: 'INVALID_INPUT', message: '请输入 1-12000 字的内容要求' }, 400);
+  if (dashKey) {
+    const model = typeof env.QWEN_MODEL === 'string' && env.QWEN_MODEL.trim() ? env.QWEN_MODEL.trim() : 'qwen3.7-plus';
+    const upstream = await fetch('https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${dashKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages: [{ role: 'system', content: '你是短视频爆款拆解与脚本编辑。严禁编造未经核实的数据。' }, { role: 'user', content: prompt }] }),
+      signal: AbortSignal.timeout(25000)
+    });
+    if (!upstream.ok) return response({ error: 'UPSTREAM_ERROR', message: `模型服务返回 HTTP ${upstream.status}` }, 502);
+    const data = await upstream.json();
+    const content = data?.choices?.[0]?.message?.content || '';
+    return response({ ok: true, content, model: data?.model || model, usage: data?.usage ?? null });
+  }
+  const gemModel = typeof env.GEMINI_MODEL === 'string' && env.GEMINI_MODEL.trim() ? env.GEMINI_MODEL.trim() : 'gemini-2.5-flash';
+  const upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(gemModel)}:generateContent?key=${encodeURIComponent(gemKey)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+    signal: AbortSignal.timeout(25000)
+  });
+  if (!upstream.ok) return response({ error: 'UPSTREAM_ERROR', message: `Gemini 返回 HTTP ${upstream.status}` }, 502);
+  const data = await upstream.json();
+  const content = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+  return response({ ok: true, content, model: gemModel, usage: data?.usageMetadata ?? null });
+}
+
+const benchmarkReadyDatabases = new WeakSet();
+async function benchmarkSchema(db) {
+  if (benchmarkReadyDatabases.has(db)) return;
+  await db.batch([
+    "CREATE TABLE IF NOT EXISTS ai_benchmark_pool(id TEXT PRIMARY KEY,platform TEXT NOT NULL DEFAULT '抖音',author TEXT NOT NULL DEFAULT '',author_id TEXT NOT NULL DEFAULT '',title TEXT NOT NULL,source_url TEXT NOT NULL DEFAULT '',cover_url TEXT NOT NULL DEFAULT '',likes INTEGER NOT NULL DEFAULT 0,comments INTEGER NOT NULL DEFAULT 0,shares INTEGER NOT NULL DEFAULT 0,collects INTEGER NOT NULL DEFAULT 0,publish_date TEXT NOT NULL DEFAULT '',category TEXT NOT NULL DEFAULT 'AI博主',keyword TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+    'CREATE INDEX IF NOT EXISTS ai_bm_likes ON ai_benchmark_pool(likes DESC, publish_date DESC)',
+    'CREATE INDEX IF NOT EXISTS ai_bm_date ON ai_benchmark_pool(publish_date DESC, likes DESC)',
+    'CREATE INDEX IF NOT EXISTS ai_bm_platform ON ai_benchmark_pool(platform, likes DESC)',
+    'CREATE INDEX IF NOT EXISTS ai_bm_author_likes ON ai_benchmark_pool(platform, author, likes DESC)'
+  ].map(sql => db.prepare(sql)));
+  benchmarkReadyDatabases.add(db);
+}
+
+const BENCHMARK_TRACKS = [
+  { id: 'tools', name: 'AI工具与提效教程', badge: '高频刚需', terms: ['提效', '办公', '神器', '提示词', 'prompt', 'ppt', 'excel', '表格', '豆包', 'kimi', '工具'] },
+  { id: 'coding', name: 'AI编程与Agent开发', badge: '收藏率第一', terms: ['cursor', 'claude code', 'codex', 'mcp', 'agent', '智能体', '编程', '写代码', 'github', '开源', 'skill'] },
+  { id: 'frontier', name: 'AI前沿资讯与大模型测评', badge: '最热风口', terms: ['deepseek', 'openai', 'chatgpt', 'gemini', 'claude', '大模型', '测评', '前沿', '新闻', '算力'] },
+  { id: 'solo', name: 'AI一人公司与副业变现', badge: '强商业变现', terms: ['一人公司', '副业', '变现', '创业', '搞钱', '赚钱', '矩阵', '自媒体', '商单', '小红书运营'] },
+  { id: 'workflow', name: 'AI自动化工作流', badge: '一人提效', terms: ['工作流', 'workflow', 'coze', '扣子', 'n8n', 'dify', '自动化', 'ai员工', '多维表格', '流水线'] },
+  { id: 'global', name: 'AI出海与跨界应用', badge: '全球汇差', terms: ['出海', '跨境', '外贸', 'tiktok', '海外', '英语', '达人', '红人', '科普', '教育'] },
+  { id: 'design', name: 'AI绘画与视觉设计', badge: '质感出片', terms: ['绘画', '生图', 'comfyui', 'midjourney', 'flux', '设计', '海报', '主图', '电商图', 'banana'] },
+  { id: 'avatar', name: 'AI数字人与爆款剪辑', badge: '省力日更', terms: ['数字人', '口播', '剪辑', '剪映', '配音', '克隆', '对口型', '分身', 'remotion'] },
+  { id: 'vfx', name: 'AI视频特效与混剪', badge: '视觉吸睛', terms: ['即梦', '可灵', 'sora', 'veo', 'runway', 'seedance', '特效', '电影感', '运镜', '分镜'] },
+  { id: 'story', name: 'AI漫剧与拟人动画', badge: '暂不可做', isDrama: true, terms: ['漫剧', '动画', '动漫', '国漫', '猫', '萌宠', '拟人', '山海经', '绘本', '短片'] }
+];
+
+const DRAMA_EXCLUDE_RE = /短剧|微短剧|漫剧|连续剧|网剧|小说推文|ai短片|《[^》]{1,24}》/i;
+
+function isDramaBenchmarkRow(row) {
+  if (!row) return false;
+  if (row.category === 'AI漫剧与拟人动画') return true;
+  const hay = `${row.title || ''} ${row.keyword || ''}`;
+  if (DRAMA_EXCLUDE_RE.test(hay)) return true;
+  if (row.category === 'AI视频与短剧特效' && /短剧|剧情|短片|小说|穿越|重生|反转剧/i.test(hay)) return true;
+  return false;
+}
+
+function buildFullCanvasNodesFromBenchmark(pid, bm, queueStatus, workDate) {
+  const title = bm?.title || 'AI 爆款复刻';
+  const coverUrl = bm?.coverUrl || bm?.cover_url || '';
+  const sourceUrl = bm?.sourceUrl || bm?.source_url || '';
+  const platform = bm?.platform || '抖音';
+  const author = bm?.author || '对标博主';
+  const aspect = '9:16';
+  const stage = queueStatus === 'processing' ? 'script' : 'queued';
+  const nBrief = `${pid}-brief`;
+  const nScript = `${pid}-script`;
+  const nImg1 = `${pid}-img1`;
+  const nImg2 = `${pid}-img2`;
+  const nClip1 = `${pid}-clip1`;
+  const nFinal = `${pid}-final`;
+
+  const nodes = [
+    {
+      id: nBrief,
+      kind: 'brief',
+      title: '对标输入与硬约束',
+      status: '已定稿',
+      x: 44,
+      y: 60,
+      benchmark: `${platform} @${author} (${sourceUrl || '云端素材库'})`,
+      productName: 'hiCreator（读作 Hi Creator）',
+      aspect,
+      channels: '抖音 / 小红书（严格去品牌）/ 视频号',
+      voiceSpec: 'MiniMax 沉稳磁性男声 male-qn-jingying-jingpin · -14.8 LUFS',
+      notes: 'AI博主强制深色曜石画面 + 沉稳男声 + 纯高密动态视觉（无数字人）。先文案定稿 → Gemini 文生图 → Google Flow 图生视频。'
+    },
+    {
+      id: nScript,
+      kind: 'script',
+      title: '① 1:1 复刻文案与逐镜脚本',
+      status: '待定稿',
+      x: 374,
+      y: 60,
+      hookText: `对标拆解：${title.slice(0, 60)}`,
+      shotCount: 3,
+      totalDuration: '35s',
+      scriptContent: `【S01 开场钩子 0-3s】复刻对标前3秒痛点结论（≤14字）\n【S02 核心拆解 3-24s】提炼「${title.slice(0, 40)}」核心方法论与步骤演示\n【S03 转化收口 24-35s】引导评论区互动领取清单`,
+      voiceLine: ''
+    },
+    {
+      id: nImg1,
+      kind: 'image',
+      title: '② 文生图 · 首帧关键视觉（Gemini）',
+      status: stage === 'queued' ? '已锁定' : '待生成',
+      x: 704,
+      y: 36,
+      frameRole: '首帧',
+      driveId: '',
+      imageUrl: coverUrl,
+      prompt: `【Gemini 文生图首帧】主题：${title.slice(0, 80)}；暗黑曜石质感 #06080F + 拉丝香槟金视觉聚焦 + 高密终端/信息卡片，无数字人无水印，9:16 手机安全区构图。`,
+      qaChecks: { overlay: false, grayscale: false, noFloatingHands: true }
+    },
+    {
+      id: nImg2,
+      kind: 'image',
+      title: '② 文生图 · 尾帧关键视觉（Gemini）',
+      status: stage === 'queued' ? '已锁定' : '待生成',
+      x: 704,
+      y: 376,
+      frameRole: '尾帧',
+      driveId: '',
+      imageUrl: '',
+      prompt: `【Gemini 文生图尾帧】承接首帧光影与暗黑曜石配色，展示最终结构化成果看板或 3D 动效收束画面，保持色彩 100% 一致。`,
+      qaChecks: { overlay: false, grayscale: false, noFloatingHands: true }
+    },
+    {
+      id: nClip1,
+      kind: 'clip',
+      title: '③ 图生视频 · Flow Veo 3.1 / 60FPS 动效',
+      status: stage === 'queued' ? '已锁定' : '待生成',
+      x: 1044,
+      y: 160,
+      frameRange: '首帧 → 尾帧',
+      modelSpec: `Google Flow Frames to Video · Veo 3.1 Fast + Remotion 60FPS`,
+      driveId: '',
+      videoUrl: '',
+      downloadUrl: '',
+      coverUrl,
+      prompt: `【Google Flow 图生视频】基于首尾帧生成流畅物理推拉与粒子扫光动效，前0.2s稳锁首帧，末0.3s稳锁尾帧，无字幕无水印。`
+    },
+    {
+      id: nFinal,
+      kind: 'final',
+      title: '④ 配音混音 & ⑤ 内容预览交付',
+      status: '待生成',
+      x: 1384,
+      y: 160,
+      linkedVideoId: '',
+      groupName: bm?.category || 'AI对标爆款',
+      workDate,
+      specText: '1080×1920 · 真60FPS · -14.8 LUFS · 盲审≥88分',
+      driveId: '',
+      videoUrl: '',
+      downloadUrl: '',
+      coverDriveId: '',
+      coverUrl,
+      douyinPackage: '',
+      xhsPackage: ''
+    }
+  ];
+  const edges = [
+    { id: `${pid}-e1`, from: nBrief, to: nScript },
+    { id: `${pid}-e2`, from: nScript, to: nImg1 },
+    { id: `${pid}-e3`, from: nScript, to: nImg2 },
+    { id: `${pid}-e4`, from: nImg1, to: nClip1 },
+    { id: `${pid}-e5`, from: nImg2, to: nClip1 },
+    { id: `${pid}-e6`, from: nClip1, to: nFinal }
+  ];
+  const scriptTable = [
+    {
+      shotNo: 'S01',
+      duration: '0-3s',
+      line: `开场钩子：对标「${title.slice(0, 28)}」核心痛点`,
+      sceneDesc: '深色曜石网格背景 + 居中高密主题卡',
+      motionDesc: '0.24s 弹簧切入 + 92→34Hz 重低音卡点',
+      refFrameUrl: coverUrl,
+      tuneNote: '首帧无冷淡入，字号≥56px',
+      combinedPrompt: `【S01 文生图+动效】${title.slice(0, 48)} 暗黑科技开场卡`
+    },
+    {
+      shotNo: 'S02',
+      duration: '3-25s',
+      line: '核心方法论拆解与实操步骤',
+      sceneDesc: '多维卡片/终端日志/数据对比动态展示',
+      motionDesc: '60FPS 物理弹簧推演 + Google Flow 3D 溶边素材',
+      refFrameUrl: '',
+      tuneNote: '单行安全区字幕 ≤14字，沉稳男声配音',
+      combinedPrompt: `【S02 图生视频】基于首尾帧生成 3D 流畅数据流转镜头`
+    }
+  ];
+  return { nodes, edges, scriptTable };
+}
+
+function matchTrackRow(row, track) {
+  if (row && row.category && row.category === track.name) return true;
+  if (row && row.category && row.category !== 'AI博主' && BENCHMARK_TRACKS.some(t => t.name === row.category)) {
+    return false;
+  }
+  return matchTrackText(`${row?.title || ''} ${row?.keyword || ''}`, track);
+}
+
+function matchTrackText(text, track) {
+  const low = String(text || '').toLowerCase();
+  return track.terms.some(t => low.includes(t));
+}
+
+function buildTrackWhereSql(trackId) {
+  const tr = BENCHMARK_TRACKS.find(t => t.id === trackId);
+  if (!tr) return null;
+  const clauses = tr.terms.map(() => '(LOWER(title) LIKE ? OR LOWER(keyword) LIKE ?)');
+  const binds = [];
+  for (const t of tr.terms) { const p = `%${t}%`; binds.push(p, p); }
+  return { sql: `(${clauses.join(' OR ')})`, binds };
+}
+
+async function handleBenchmarks(request, env, url) {
+  if (useGdriveStore(env)) return handleBenchmarksGdrive(request, env, url);
+  await benchmarkSchema(env.DB);
+  const route = url.pathname.slice('/api/benchmarks'.length);
+
+  if (route === '/insights' && request.method === 'GET') {
+    const excludeDrama = url.searchParams.get('excludeDrama') !== '0';
+    const rowsRes = await env.DB.prepare(
+      'SELECT title, keyword, category, likes, collects, publish_date FROM ai_benchmark_pool'
+    ).all();
+    const rawAll = rowsRes.results || [];
+    const dramaExcludedCount = excludeDrama ? rawAll.filter(isDramaBenchmarkRow).length : 0;
+    const all = excludeDrama ? rawAll.filter(r => !isDramaBenchmarkRow(r)) : rawAll;
+    const cutoff = new Date(Date.now() - 30 * 86400 * 1000).toISOString().slice(0, 10);
+    const activeTrackDefs = excludeDrama ? BENCHMARK_TRACKS.filter(t => !t.isDrama) : BENCHMARK_TRACKS;
+    const trackBuckets = activeTrackDefs.map(t => ({ ...t, count: 0, tenK: 0, totalLikes: 0, totalCollects: 0, recent30d: 0 }));
+    const tagMap = new Map();
+    let recommendedCount = 0;
+    const recTerms = ['智能体', 'agent', '工作流', '一人公司', 'ai员工', '出海', '跨境', 'gemini', 'skill', 'claude', 'codex', '提效'];
+
+    for (const r of all) {
+      const txt = `${r.title || ''} ${r.keyword || ''}`;
+      const low = txt.toLowerCase();
+      const likes = Number(r.likes || 0);
+      const collects = Number(r.collects || 0);
+      const isRecent = String(r.publish_date || '') >= cutoff;
+      const isTenK = likes >= 10000;
+      if (likes >= 3000 && ((likes > 0 && collects / likes >= 0.3) || recTerms.some(k => low.includes(k)))) {
+        recommendedCount++;
+      }
+      for (const b of trackBuckets) {
+        if (matchTrackRow(r, b)) {
+          b.count++;
+          if (isTenK) b.tenK++;
+          b.totalLikes += likes;
+          b.totalCollects += collects;
+          if (isRecent) b.recent30d++;
+        }
+      }
+      const tags = String(r.title || '').match(/#[^\s#]{2,18}/g) || [];
+      for (const tag of tags) {
+        const k = tag.toLowerCase();
+        let entry = tagMap.get(k);
+        if (!entry) { entry = { tag, count: 0, tenK: 0, likes: 0 }; tagMap.set(k, entry); }
+        entry.count++;
+        if (isTenK) entry.tenK++;
+        entry.likes += likes;
+      }
+    }
+
+    const tracks = trackBuckets.map(b => ({
+      id: b.id,
+      name: b.name,
+      badge: b.badge,
+      count: b.count,
+      tenK: b.tenK,
+      tenKRate: b.count ? +(b.tenK / b.count * 100).toFixed(1) : 0,
+      avgLikes: b.count ? Math.round(b.totalLikes / b.count) : 0,
+      saveRatio: b.totalLikes > 0 ? +(b.totalCollects / b.totalLikes * 100).toFixed(1) : 0,
+      recent30d: b.recent30d
+    })).sort((a, b) => b.tenKRate - a.tenKRate);
+
+    const hotTags = [...tagMap.values()]
+      .filter(t => t.count >= 20 && t.tenK > 0)
+      .map(t => ({
+        tag: t.tag,
+        count: t.count,
+        tenK: t.tenK,
+        tenKRate: +(t.tenK / t.count * 100).toFixed(1),
+        avgLikes: Math.round(t.likes / t.count)
+      }))
+      .sort((a, b) => b.tenKRate - a.tenKRate || b.count - a.count)
+      .slice(0, 14);
+
+    return response({ ok: true, total: all.length, rawTotal: rawAll.length, dramaExcludedCount, excludeDrama, recommendedCount, tracks, hotTags });
+  }
+
+  if ((route === '' || route === '/') && request.method === 'GET') {
+    const excludeDrama = url.searchParams.get('excludeDrama') !== '0';
+    const page = Math.max(1, Math.min(500, Number(url.searchParams.get('page') || 1) || 1));
+    const limit = Math.max(1, Math.min(100, Number(url.searchParams.get('limit') || 30) || 30));
+    const offset = (page - 1) * limit;
+    const q = (url.searchParams.get('q') || '').trim().slice(0, 80);
+    const platform = (url.searchParams.get('platform') || '').trim().slice(0, 30);
+    const category = (url.searchParams.get('category') || '').trim().slice(0, 40);
+    const track = (url.searchParams.get('track') || '').trim().slice(0, 24);
+    const recommended = url.searchParams.get('recommended') === '1';
+    const minLikes = Math.max(0, Number(url.searchParams.get('minLikes') || 0) || 0);
+    const sortParam = url.searchParams.get('sort') || 'likes';
+    const sort = sortParam === 'recent'
+      ? 'publish_date DESC, likes DESC'
+      : sortParam === 'saves'
+        ? 'collects DESC, likes DESC'
+        : recommended
+          ? '(collects * 2 + likes) DESC, publish_date DESC'
+          : 'likes DESC, publish_date DESC';
+
+    const where = [];
+    const binds = [];
+    if (platform) { where.push('platform = ?'); binds.push(platform); }
+    if (category) { where.push('category = ?'); binds.push(category); }
+    if (minLikes > 0) { where.push('likes >= ?'); binds.push(minLikes); }
+    if (track) {
+      const tw = buildTrackWhereSql(track);
+      if (tw) { where.push(tw.sql); binds.push(...tw.binds); }
+    }
+    if (recommended) {
+      where.push('likes >= 3000 AND ((collects * 100 >= likes * 30) OR LOWER(title) LIKE ? OR LOWER(title) LIKE ? OR LOWER(title) LIKE ? OR LOWER(title) LIKE ? OR LOWER(title) LIKE ? OR LOWER(title) LIKE ?)');
+      binds.push('%智能体%', '%agent%', '%工作流%', '%一人公司%', '%出海%', '%提效%');
+    }
+    if (q) {
+      where.push('(title LIKE ? OR author LIKE ? OR keyword LIKE ?)');
+      const pat = `%${q}%`;
+      binds.push(pat, pat, pat);
+    }
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const allRowsRes = await env.DB.prepare(
+      `SELECT id,platform,author,author_id,title,source_url,cover_url,likes,comments,shares,collects,publish_date,category,keyword,updated_at FROM ai_benchmark_pool ${whereSql} ORDER BY ${sort}`
+    ).bind(...binds).all();
+    const matchedRows = (allRowsRes.results || []).filter(r => !excludeDrama || !isDramaBenchmarkRow(r));
+    const total = matchedRows.length;
+    const paged = matchedRows.slice(offset, offset + limit);
+    const statsRow = await env.DB.prepare(
+      "SELECT COUNT(*) AS total, SUM(CASE WHEN platform='抖音' THEN 1 ELSE 0 END) AS douyin, SUM(CASE WHEN platform='小红书' THEN 1 ELSE 0 END) AS xiaohongshu, SUM(CASE WHEN likes >= 10000 THEN 1 ELSE 0 END) AS tenK FROM ai_benchmark_pool"
+    ).first();
+
+    return response({
+      ok: true,
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+      excludeDrama,
+      stats: {
+        total: Number(statsRow?.total || 0),
+        executableTotal: total,
+        douyin: Number(statsRow?.douyin || 0),
+        xiaohongshu: Number(statsRow?.xiaohongshu || 0),
+        tenK: Number(statsRow?.tenK || 0)
+      },
+      items: paged.map(r => ({
+        id: r.id,
+        platform: r.platform,
+        author: r.author,
+        authorId: r.author_id,
+        title: r.title,
+        sourceUrl: r.source_url,
+        coverUrl: r.cover_url,
+        likes: Number(r.likes || 0),
+        comments: Number(r.comments || 0),
+        shares: Number(r.shares || 0),
+        collects: Number(r.collects || 0),
+        publishDate: r.publish_date,
+        category: r.category,
+        keyword: r.keyword,
+        updatedAt: r.updated_at
+      }))
+    });
+  }
+
+  if (route === '/creators' && request.method === 'GET') {
+    const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit') || 80) || 80));
+    const q = (url.searchParams.get('q') || '').trim().slice(0, 80);
+    const platform = (url.searchParams.get('platform') || '').trim().slice(0, 30);
+    const where = ["author != ''"];
+    const binds = [];
+    if (platform) { where.push('platform = ?'); binds.push(platform); }
+    if (q) {
+      where.push('(author LIKE ? OR title LIKE ? OR category LIKE ?)');
+      const pat = `%${q}%`;
+      binds.push(pat, pat, pat);
+    }
+    const whereSql = `WHERE ${where.join(' AND ')}`;
+    const countRow = await env.DB.prepare(
+      `SELECT COUNT(*) AS cnt FROM (SELECT 1 FROM ai_benchmark_pool ${whereSql} GROUP BY platform, author)`
+    ).bind(...binds).first();
+    const rowsRes = await env.DB.prepare(
+      `WITH ranked AS (` +
+      `  SELECT id, platform, author, author_id, title, source_url, cover_url, likes, category, publish_date, ` +
+      `    ROW_NUMBER() OVER (PARTITION BY platform, author ORDER BY likes DESC, id DESC) AS rn ` +
+      `  FROM ai_benchmark_pool ${whereSql}` +
+      `) ` +
+      `SELECT platform, author, MAX(author_id) AS author_id, COUNT(*) AS post_count, SUM(likes) AS total_likes, MAX(likes) AS max_likes, MAX(category) AS category, MAX(publish_date) AS latest_date, ` +
+      `MAX(CASE WHEN rn = 1 THEN title END) AS sample_title, ` +
+      `MAX(CASE WHEN rn = 1 THEN source_url END) AS sample_url, ` +
+      `MAX(CASE WHEN rn = 1 THEN cover_url END) AS sample_cover, ` +
+      `MAX(CASE WHEN rn = 1 THEN id END) AS sample_id ` +
+      `FROM ranked GROUP BY platform, author ORDER BY total_likes DESC, post_count DESC LIMIT ?`
+    ).bind(...binds, limit).all();
+    return response({
+      ok: true,
+      total: Number(countRow?.cnt || 0),
+      items: (rowsRes.results || []).map(r => ({
+        platform: r.platform,
+        author: r.author,
+        authorId: r.author_id || '',
+        postCount: Number(r.post_count || 0),
+        totalLikes: Number(r.total_likes || 0),
+        maxLikes: Number(r.max_likes || 0),
+        category: r.category || 'AI博主',
+        latestDate: r.latest_date || '',
+        sampleId: r.sample_id || '',
+        sampleTitle: r.sample_title || '',
+        sampleUrl: r.sample_url || '',
+        sampleCover: r.sample_cover || ''
+      }))
+    });
+  }
+
+  const authError = mediaAuthorizeWrite(request, url);
+  if (authError) return authError;
+
+  if (route === '/batch' && request.method === 'POST') {
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const items = Array.isArray(body?.items) ? body.items.slice(0, 250) : [];
+    if (!items.length) return response({ error: 'INVALID_ITEMS', message: 'items 不能为空' }, 400);
+    const stmts = [];
+    for (const raw of items) {
+      const id = typeof raw?.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 80) : '';
+      const title = typeof raw?.title === 'string' ? raw.title.trim().slice(0, 220) : '';
+      if (!id || !title) continue;
+      const platform = typeof raw.platform === 'string' && raw.platform.trim() ? raw.platform.trim().slice(0, 24) : '抖音';
+      const author = typeof raw.author === 'string' ? raw.author.trim().slice(0, 100) : '';
+      const authorId = typeof raw.authorId === 'string' ? raw.authorId.trim().slice(0, 120) : '';
+      const sourceUrl = canvasSanitizeHttpUrl(raw.sourceUrl || raw.url);
+      const coverUrl = canvasSanitizeCoverUrl(raw.coverUrl || raw.cover);
+      const likes = Math.max(0, Math.round(Number(raw.likes || 0) || 0));
+      const comments = Math.max(0, Math.round(Number(raw.comments || 0) || 0));
+      const shares = Math.max(0, Math.round(Number(raw.shares || 0) || 0));
+      const collects = Math.max(0, Math.round(Number(raw.collects || 0) || 0));
+      const publishDate = typeof raw.publishDate === 'string' ? raw.publishDate.trim().slice(0, 20) : '';
+      const category = typeof raw.category === 'string' && raw.category.trim() ? raw.category.trim().slice(0, 40) : 'AI博主';
+      const keyword = typeof raw.keyword === 'string' ? raw.keyword.trim().slice(0, 60) : '';
+      stmts.push(env.DB.prepare(
+        'INSERT INTO ai_benchmark_pool(id,platform,author,author_id,title,source_url,cover_url,likes,comments,shares,collects,publish_date,category,keyword) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
+        'ON CONFLICT(id) DO UPDATE SET platform=excluded.platform,author=excluded.author,author_id=excluded.author_id,title=excluded.title,source_url=excluded.source_url,cover_url=excluded.cover_url,likes=MAX(ai_benchmark_pool.likes,excluded.likes),comments=MAX(ai_benchmark_pool.comments,excluded.comments),shares=MAX(ai_benchmark_pool.shares,excluded.shares),collects=MAX(ai_benchmark_pool.collects,excluded.collects),publish_date=CASE WHEN excluded.publish_date!=\'\' THEN excluded.publish_date ELSE ai_benchmark_pool.publish_date END,category=excluded.category,keyword=excluded.keyword,updated_at=CURRENT_TIMESTAMP'
+      ).bind(id, platform, author, authorId, title, sourceUrl, coverUrl, likes, comments, shares, collects, publishDate, category, keyword));
+    }
+    if (stmts.length) await env.DB.batch(stmts);
+    const cnt = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM ai_benchmark_pool').first();
+    return response({ ok: true, upserted: stmts.length, total: Number(cnt?.cnt || 0) });
+  }
+
+  if (route === '/enqueue' && request.method === 'POST') {
+    await canvasSchema(env.DB);
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const ids = Array.isArray(body?.ids) ? body.ids.map(x => String(x || '').trim()).filter(Boolean).slice(0, 50) : [];
+    if (!ids.length) return response({ error: 'INVALID_IDS', message: '请提供要送入待加工库的素材 ID' }, 400);
+    const queueStatus = body.queueStatus === 'processing' ? 'processing' : 'queued';
+    const currentStep = queueStatus === 'processing' ? 'script' : 'queued';
+    const statusLabel = queueStatus === 'processing' ? '进行中' : '待加工';
+    const workDate = typeof body.workDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.workDate) ? body.workDate : mediaDeriveWorkDate('', '', null);
+
+    const existingRows = await env.DB.prepare('SELECT id, payload_json FROM canvas_projects').all();
+    const existingUrls = new Set();
+    let maxOrder = 0;
+    for (const r of (existingRows.results || [])) {
+      try {
+        const p = JSON.parse(r.payload_json || '{}');
+        if (p.sourceUrl) existingUrls.add(String(p.sourceUrl).split('?')[0].replace(/\/+$/, ''));
+        if (Number.isSafeInteger(p.queueOrder) && p.queueOrder > maxOrder) maxOrder = p.queueOrder;
+      } catch { /* ignore */ }
+    }
+
+    let enqueued = 0;
+    let skipped = 0;
+    const createdIds = [];
+    for (const bmId of ids) {
+      const bm = await env.DB.prepare('SELECT * FROM ai_benchmark_pool WHERE id=?').bind(bmId).first();
+      if (!bm) { skipped++; continue; }
+      const normUrl = String(bm.source_url || '').split('?')[0].replace(/\/+$/, '');
+      if (normUrl && existingUrls.has(normUrl)) { skipped++; continue; }
+      const pid = ('cp-bm-' + bm.id.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 60)) || ('cp-' + crypto.randomUUID());
+      maxOrder += 10;
+      const title = (bm.author ? `@${bm.author} · ${bm.title}` : bm.title).slice(0, 160);
+      const fullCanvas = buildFullCanvasNodesFromBenchmark(pid, bm, queueStatus, workDate);
+      const payload = {
+        id: pid,
+        title,
+        workDate,
+        groupName: bm.category || 'AI对标爆款',
+        stage: queueStatus === 'processing' ? 'script' : 'queued',
+        status: statusLabel,
+        linkedVideoId: '',
+        queueStatus,
+        queueOrder: maxOrder,
+        currentStep,
+        stepNote: queueStatus === 'processing'
+          ? '已进入加工中心 · 文生图/图生视频就绪'
+          : `排队待制作 · ♥ ${Number(bm.likes || 0).toLocaleString('en-US')}`,
+        sourceUrl: bm.source_url || '',
+        sourceCoverUrl: bm.cover_url || '',
+        sourceLikes: Number(bm.likes || 0),
+        sourcePlatform: bm.platform || '抖音',
+        sourceAuthor: bm.author || '',
+        aspect: '9:16',
+        benchmark: `${bm.platform} @${bm.author} (${bm.publish_date || '近期'})`,
+        notes: `来源：AI爆款素材库 (${bm.keyword || bm.category})\n原链接：${bm.source_url || ''}\n点赞：${bm.likes} 评论：${bm.comments} 转发：${bm.shares}`,
+        gates: { scriptApproved: false, imagesApproved: false, videoReady: false },
+        scriptTable: fullCanvas.scriptTable,
+        nodes: fullCanvas.nodes,
+        edges: fullCanvas.edges
+      };
+      await env.DB.prepare(
+        'INSERT INTO canvas_projects(id,title,work_date,group_name,stage,status,linked_video_id,payload_json) VALUES(?,?,?,?,?,?,?,?) ' +
+        'ON CONFLICT(id) DO UPDATE SET title=excluded.title,payload_json=excluded.payload_json,updated_at=CURRENT_TIMESTAMP'
+      ).bind(pid, title, workDate, payload.groupName, 'script', statusLabel, '', JSON.stringify(payload)).run();
+      if (normUrl) existingUrls.add(normUrl);
+      createdIds.push(pid);
+      enqueued++;
+    }
+    return response({ ok: true, enqueued, skipped, createdIds });
+  }
+
+  return response({ error: 'NOT_FOUND' }, 404);
+}
+
+const runnerReadyDatabases = new WeakSet();
+async function runnerSchema(db) {
+  if (runnerReadyDatabases.has(db)) return;
+  await db.prepare(
+    "CREATE TABLE IF NOT EXISTS runner_heartbeats(runner_id TEXT PRIMARY KEY,hostname TEXT NOT NULL DEFAULT '',platform TEXT NOT NULL DEFAULT 'macos',status TEXT NOT NULL DEFAULT 'online',max_concurrency INTEGER NOT NULL DEFAULT 3,active_count INTEGER NOT NULL DEFAULT 0,active_ids_json TEXT NOT NULL DEFAULT '[]',capabilities_json TEXT NOT NULL DEFAULT '[]',last_log TEXT NOT NULL DEFAULT '',last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+  ).run();
+  runnerReadyDatabases.add(db);
+}
+
+async function handleRunner(request, env, url) {
+  if (useGdriveStore(env)) return handleRunnerGdrive(request, env, url);
+  await runnerSchema(env.DB);
+  await canvasSchema(env.DB);
+  const route = url.pathname.slice('/api/runner'.length);
+
+  if (route === '/status' && request.method === 'GET') {
+    const runnersRes = await env.DB.prepare('SELECT * FROM runner_heartbeats ORDER BY last_seen_at DESC LIMIT 10').all();
+    const now = Date.now();
+    const runners = (runnersRes.results || []).map(r => {
+      const seenMs = Date.parse(r.last_seen_at || '');
+      const ageSec = Number.isFinite(seenMs) ? Math.max(0, Math.round((now - seenMs) / 1000)) : 99999;
+      let activeIds = [];
+      let capabilities = [];
+      try { activeIds = JSON.parse(r.active_ids_json || '[]'); } catch { activeIds = []; }
+      try { capabilities = JSON.parse(r.capabilities_json || '[]'); } catch { capabilities = []; }
+      return {
+        runnerId: r.runner_id,
+        hostname: r.hostname,
+        platform: r.platform,
+        online: ageSec <= 90,
+        ageSec,
+        status: ageSec <= 90 ? (r.status || 'online') : 'offline',
+        maxConcurrency: Number(r.max_concurrency || 3),
+        activeCount: Number(r.active_count || 0),
+        activeIds: Array.isArray(activeIds) ? activeIds : [],
+        capabilities: Array.isArray(capabilities) ? capabilities : [],
+        lastLog: r.last_log || '',
+        lastSeenAt: r.last_seen_at
+      };
+    });
+    const projRes = await env.DB.prepare('SELECT * FROM canvas_projects').all();
+    const projects = (projRes.results || []).map(canvasFormatProject);
+    const counts = {
+      queued: projects.filter(p => p.queueStatus === 'queued').length,
+      processing: projects.filter(p => p.queueStatus === 'processing').length,
+      waitingApproval: projects.filter(p => p.needsApproval).length,
+      completed: projects.filter(p => p.queueStatus === 'completed').length
+    };
+    return response({ ok: true, onlineCount: runners.filter(r => r.online).length, runners, counts, serverTime: new Date().toISOString() });
+  }
+
+  const authError = mediaAuthorizeWrite(request, url);
+  if (authError) return authError;
+
+  if (route === '/heartbeat' && request.method === 'POST') {
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const runnerId = typeof body?.runnerId === 'string' && body.runnerId.trim() ? body.runnerId.trim().slice(0, 80) : '';
+    if (!runnerId) return response({ error: 'INVALID_RUNNER', message: '缺少 runnerId' }, 400);
+    const hostname = typeof body.hostname === 'string' ? body.hostname.trim().slice(0, 80) : runnerId;
+    const platform = typeof body.platform === 'string' ? body.platform.trim().slice(0, 32) : 'macos';
+    const status = typeof body.status === 'string' ? body.status.trim().slice(0, 24) : 'online';
+    const maxConcurrency = Math.max(1, Math.min(10, Number(body.maxConcurrency || 3) || 3));
+    const activeIds = Array.isArray(body.activeIds) ? body.activeIds.slice(0, 20).map(String) : [];
+    const capabilities = Array.isArray(body.capabilities) ? body.capabilities.slice(0, 20).map(String) : [];
+    const lastLog = typeof body.lastLog === 'string' ? body.lastLog.slice(0, 300) : '';
+    const nowIso = new Date().toISOString();
+    await env.DB.prepare(
+      'INSERT INTO runner_heartbeats(runner_id,hostname,platform,status,max_concurrency,active_count,active_ids_json,capabilities_json,last_log,last_seen_at) VALUES(?,?,?,?,?,?,?,?,?,?) ' +
+      'ON CONFLICT(runner_id) DO UPDATE SET hostname=excluded.hostname,platform=excluded.platform,status=excluded.status,max_concurrency=excluded.max_concurrency,active_count=excluded.active_count,active_ids_json=excluded.active_ids_json,capabilities_json=excluded.capabilities_json,last_log=excluded.last_log,last_seen_at=excluded.last_seen_at'
+    ).bind(runnerId, hostname, platform, status, maxConcurrency, activeIds.length, JSON.stringify(activeIds), JSON.stringify(capabilities), lastLog, nowIso).run();
+    return response({ ok: true, runnerId, serverTime: nowIso });
+  }
+
+  if (route === '/claim' && request.method === 'POST') {
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const runnerId = typeof body?.runnerId === 'string' && body.runnerId.trim() ? body.runnerId.trim().slice(0, 80) : '';
+    if (!runnerId) return response({ error: 'INVALID_RUNNER', message: '缺少 runnerId' }, 400);
+    const maxSlots = Math.max(1, Math.min(5, Number(body.maxSlots || 1) || 1));
+    const leaseSec = Math.max(60, Math.min(600, Number(body.leaseSec || 180) || 180));
+    const nowMs = Date.now();
+    const leaseExpiresAt = new Date(nowMs + leaseSec * 1000).toISOString();
+
+    const rowsRes = await env.DB.prepare('SELECT * FROM canvas_projects').all();
+    const projects = (rowsRes.results || []).map(canvasFormatProject)
+      .filter(p => p.queueStatus === 'processing' && !p.needsApproval)
+      .sort((a, b) => (a.queueOrder - b.queueOrder) || String(a.updatedAt).localeCompare(String(b.updatedAt)));
+
+    const claimed = [];
+    for (const p of projects) {
+      if (claimed.length >= maxSlots) break;
+      const expMs = Date.parse(p.leaseExpiresAt || '');
+      const leasedByOther = p.claimedBy && p.claimedBy !== runnerId && Number.isFinite(expMs) && expMs > nowMs;
+      if (leasedByOther) continue;
+      const updated = {
+        ...p,
+        claimedBy: runnerId,
+        leaseExpiresAt,
+        runnerState: 'claimed',
+        lastLog: `[${runnerId}] 已认领任务，准备执行 ${p.currentStep}`
+      };
+      await env.DB.prepare('UPDATE canvas_projects SET payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?')
+        .bind(JSON.stringify(updated), p.id).run();
+      claimed.push(updated);
+    }
+    return response({ ok: true, runnerId, claimed });
+  }
+
+  if (route === '/report' && request.method === 'POST') {
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const id = typeof body?.id === 'string' ? body.id.trim() : '';
+    if (!MEDIA_ID_RE.test(id)) return response({ error: 'INVALID_ID' }, 400);
+    const row = await env.DB.prepare('SELECT * FROM canvas_projects WHERE id=?').bind(id).first();
+    if (!row) return response({ error: 'NOT_FOUND' }, 404);
+    const current = canvasFormatProject(row);
+    const nextStep = typeof body.currentStep === 'string' && CANVAS_STEPS.has(body.currentStep) ? body.currentStep : current.currentStep;
+    const nextStage = typeof body.stage === 'string' && CANVAS_STAGES.has(body.stage) ? body.stage : current.stage;
+    const nextQueueStatus = typeof body.queueStatus === 'string' && CANVAS_QUEUE_STATUSES.has(body.queueStatus) ? body.queueStatus : current.queueStatus;
+    const nextStatus = typeof body.status === 'string' && body.status.trim() ? body.status.trim().slice(0, 40) : current.status;
+    const updated = {
+      ...current,
+      stage: nextStage,
+      status: nextStatus,
+      queueStatus: nextQueueStatus,
+      currentStep: nextStep,
+      stepNote: typeof body.stepNote === 'string' ? body.stepNote.slice(0, 240) : current.stepNote,
+      claimedBy: typeof body.claimedBy === 'string' ? body.claimedBy.slice(0, 80) : current.claimedBy,
+      leaseExpiresAt: typeof body.leaseExpiresAt === 'string' ? body.leaseExpiresAt.slice(0, 40) : current.leaseExpiresAt,
+      runnerState: typeof body.runnerState === 'string' ? body.runnerState.slice(0, 32) : current.runnerState,
+      lastLog: typeof body.lastLog === 'string' ? body.lastLog.slice(0, 400) : current.lastLog,
+      needsApproval: body.needsApproval !== undefined ? Boolean(body.needsApproval) : current.needsApproval
+    };
+    await env.DB.prepare(
+      'UPDATE canvas_projects SET stage=?, status=?, payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?'
+    ).bind(nextStage, nextStatus, JSON.stringify(updated), id).run();
+    return response({ ok: true, project: updated });
+  }
+
+  return response({ error: 'NOT_FOUND' }, 404);
+}
+
+// ============================================================================
+// Google Drive (20 TB) Primary JSON Store + Lightweight KV Write-Overlay Layer
+// Active when env.STATE_KV is bound & GDRIVE_DB.files is configured (0 D1 reads)
+// ============================================================================
+const _gdriveJsonCache = new Map();
+const _runnerMemHeartbeats = new Map();
+let _lastRunnerKvPersistMs = 0;
+
+function useGdriveStore(env) {
+  return Boolean(env && env.STATE_KV && GDRIVE_DB && GDRIVE_DB.files && GDRIVE_DB.files.videos);
+}
+
+async function gdriveLoadJson(env, fileKey, ttlMs = 45000, fallback = {}) {
+  if (env && env.GDRIVE_FETCH_OVERRIDE && Object.prototype.hasOwnProperty.call(env.GDRIVE_FETCH_OVERRIDE, fileKey)) {
+    return env.GDRIVE_FETCH_OVERRIDE[fileKey];
+  }
+  const fileId = GDRIVE_DB?.files?.[fileKey];
+  if (!fileId) return fallback;
+  const now = Date.now();
+  const cached = _gdriveJsonCache.get(fileId);
+  if (cached && cached.expiresAt > now) return cached.data;
+  const target = `https://drive.usercontent.google.com/download?id=${encodeURIComponent(fileId)}&export=download&confirm=t`;
+  try {
+    const res = await fetch(target, {
+      headers: { 'user-agent': 'Mozilla/5.0' },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    _gdriveJsonCache.set(fileId, { data, expiresAt: now + ttlMs });
+    return data;
+  } catch {
+    if (cached) return cached.data;
+    return fallback;
+  }
+}
+
+async function kvReadJson(env, key, fallback) {
+  try {
+    const val = await env.STATE_KV.get('v2db:' + key, 'json');
+    return val ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+async function kvWriteJson(env, key, value) {
+  await env.STATE_KV.put('v2db:' + key, JSON.stringify(value));
+}
+
+function mergeOverlayList(baseList, overlay) {
+  const map = new Map();
+  for (const item of (Array.isArray(baseList) ? baseList : [])) {
+    if (item && item.id) map.set(item.id, item);
+  }
+  const deletes = new Set(Array.isArray(overlay?.deletes) ? overlay.deletes : []);
+  for (const id of deletes) map.delete(id);
+  const upserts = overlay?.upserts && typeof overlay.upserts === 'object' ? overlay.upserts : {};
+  for (const [id, item] of Object.entries(upserts)) {
+    if (item && !deletes.has(id)) map.set(id, item);
+  }
+  return [...map.values()];
+}
+
+function formatGdriveVideoItem(v) {
+  const videoUrl = v.videoUrl || v.externalVideoUrl || '';
+  const videoDriveId = mediaExtractDriveId(videoUrl);
+  const coverUrl = v.coverUrl || v.externalCoverUrl || (videoDriveId ? MEDIA_PREFIX + '/gdrive-thumb/' + encodeURIComponent(videoDriveId) : '');
+  const downloadUrl = v.downloadUrl || v.externalDownloadUrl || videoUrl;
+  return {
+    id: v.id,
+    title: v.title || v.id,
+    groupName: v.groupName || '成片',
+    status: MEDIA_STATUSES.has(v.status) ? v.status : '待审片',
+    storageProvider: 'gdrive',
+    workDate: mediaDeriveWorkDate(v.workDate, v.id, v.createdAt),
+    videoSizeBytes: Number(v.videoSizeBytes || v.fileSizeBytes || 0),
+    videoFileId: '',
+    coverFileId: '',
+    videoUrl,
+    coverUrl,
+    downloadUrl,
+    durationText: v.durationText || '',
+    specText: v.specText || '',
+    douyinTitle: v.douyinTitle || '',
+    douyinBody: v.douyinBody || '',
+    douyinTags: v.douyinTags || '',
+    xhsTitle: v.xhsTitle || '',
+    xhsBody: v.xhsBody || '',
+    xhsTags: v.xhsTags || '',
+    notes: v.notes || '',
+    sourcePath: v.sourcePath || '',
+    createdAt: v.createdAt || new Date().toISOString(),
+    updatedAt: v.updatedAt || new Date().toISOString()
+  };
+}
+
+async function loadMergedVideosGdrive(env) {
+  const [baseDoc, overlay] = await Promise.all([
+    gdriveLoadJson(env, 'videos', 45000, { videos: [] }),
+    kvReadJson(env, 'media_overlay', { upserts: {}, deletes: [] })
+  ]);
+  const merged = mergeOverlayList(baseDoc?.videos || [], overlay).map(formatGdriveVideoItem).sort((a, b) =>
+    b.workDate.localeCompare(a.workDate) ||
+    String(b.createdAt).localeCompare(String(a.createdAt)) ||
+    b.id.localeCompare(a.id)
+  );
+  return { videos: merged, overlay: { upserts: { ...(overlay?.upserts || {}) }, deletes: Array.isArray(overlay?.deletes) ? [...overlay.deletes] : [] } };
+}
+
+async function handleMediaGdrive(request, env, url, route) {
+  if (route === '/videos' && request.method === 'GET') {
+    const { videos } = await loadMergedVideosGdrive(env);
+    const totalBytes = videos.reduce((sum, v) => sum + Number(v.videoSizeBytes || 0), 0);
+    return response({
+      storage: 'gdrive',
+      storageLimitBytes: MEDIA_GDRIVE_LIMIT_BYTES,
+      totalBytes,
+      d1Bytes: 0,
+      videos
+    });
+  }
+
+  const authError = mediaAuthorizeWrite(request, url);
+  if (authError) return authError;
+
+  let body = {};
+  if (request.method === 'POST' || request.method === 'PATCH') {
+    if (!(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json')) {
+      return response({ error: 'INVALID_CONTENT_TYPE' }, 415);
+    }
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+  }
+
+  if (route === '/cleanup-orphans' && request.method === 'POST') {
+    return response({ ok: true, deletedFiles: 0, d1Bytes: 0 });
+  }
+
+  if (route === '/videos' && request.method === 'POST') {
+    const title = typeof body.title === 'string' ? body.title.trim() : '';
+    const externalVideoUrl = typeof body.externalVideoUrl === 'string' ? body.externalVideoUrl.trim() : '';
+    const externalCoverUrl = typeof body.externalCoverUrl === 'string' ? body.externalCoverUrl.trim() : '';
+    const externalDownloadUrl = typeof body.externalDownloadUrl === 'string' ? body.externalDownloadUrl.trim() : '';
+    if (!title || title.length > 160) return response({ error: 'INVALID_VIDEO', message: '视频标题无效' }, 400);
+    if (!/^https:\/\/(drive\.google\.com|lh3\.googleusercontent\.com)\//i.test(externalVideoUrl)) {
+      return response({ error: 'INVALID_EXTERNAL_URL', message: '请提供有效的 Google Drive 视频链接' }, 400);
+    }
+    if ((externalCoverUrl && !/^https:\/\//i.test(externalCoverUrl)) || (externalDownloadUrl && !/^https:\/\//i.test(externalDownloadUrl))) {
+      return response({ error: 'INVALID_EXTERNAL_URL', message: '外部媒体链接须为 HTTPS' }, 400);
+    }
+    const id = typeof body.id === 'string' && MEDIA_ID_RE.test(body.id) ? body.id : 'vid-' + crypto.randomUUID();
+    const status = typeof body.status === 'string' && MEDIA_STATUSES.has(body.status) ? body.status : '待审片';
+    const groupName = typeof body.groupName === 'string' && body.groupName.trim() ? body.groupName.trim().slice(0, 60) : '成片';
+    const fileSizeBytes = Number.isSafeInteger(Number(body.fileSizeBytes)) && Number(body.fileSizeBytes) >= 0 ? Number(body.fileSizeBytes) : 0;
+    const str = (v, max = 8000) => typeof v === 'string' ? v.slice(0, max) : '';
+    const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    const { videos, overlay } = await loadMergedVideosGdrive(env);
+    const prev = videos.find(v => v.id === id);
+    const record = formatGdriveVideoItem({
+      id,
+      title,
+      groupName,
+      status,
+      storageProvider: 'gdrive',
+      workDate: mediaDeriveWorkDate(body.workDate, id, prev?.createdAt || null),
+      videoSizeBytes: fileSizeBytes || prev?.videoSizeBytes || 0,
+      videoUrl: str(externalVideoUrl, 500),
+      coverUrl: str(externalCoverUrl, 500),
+      downloadUrl: str(externalDownloadUrl, 500),
+      durationText: str(body.durationText, 40),
+      specText: str(body.specText, 120),
+      douyinTitle: str(body.douyinTitle, 300),
+      douyinBody: str(body.douyinBody, 4000),
+      douyinTags: str(body.douyinTags, 500),
+      xhsTitle: str(body.xhsTitle, 300),
+      xhsBody: str(body.xhsBody, 4000),
+      xhsTags: str(body.xhsTags, 500),
+      notes: str(body.notes, 4000),
+      sourcePath: str(body.sourcePath, 400),
+      createdAt: prev?.createdAt || nowIso,
+      updatedAt: nowIso
+    });
+    overlay.upserts[id] = record;
+    overlay.deletes = overlay.deletes.filter(x => x !== id);
+    await kvWriteJson(env, 'media_overlay', overlay);
+    return response({ ok: true, video: record });
+  }
+
+  if (route.startsWith('/videos/')) {
+    const id = decodeURIComponent(route.slice('/videos/'.length));
+    if (!MEDIA_ID_RE.test(id)) return response({ error: 'INVALID_ID' }, 400);
+    const { videos, overlay } = await loadMergedVideosGdrive(env);
+    const existing = videos.find(v => v.id === id);
+    if (!existing) return response({ error: 'NOT_FOUND' }, 404);
+
+    if (request.method === 'PATCH') {
+      const nextStatus = body.status !== undefined ? (MEDIA_STATUSES.has(body.status) ? body.status : null) : existing.status;
+      if (!nextStatus) return response({ error: 'INVALID_STATUS' }, 400);
+      let nextWorkDate = existing.workDate;
+      if (body.workDate !== undefined) {
+        const candidate = typeof body.workDate === 'string' ? body.workDate.trim() : '';
+        if (!MEDIA_DATE_RE.test(candidate)) return response({ error: 'INVALID_WORK_DATE', message: '生产日期格式须为 YYYY-MM-DD' }, 400);
+        nextWorkDate = candidate;
+      }
+      const nextTitle = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 160) : existing.title;
+      const nextGroup = typeof body.groupName === 'string' && body.groupName.trim() ? body.groupName.trim().slice(0, 60) : existing.groupName;
+      const strOr = (v, fb, max = 4000) => typeof v === 'string' ? v.slice(0, max) : fb;
+      const updated = formatGdriveVideoItem({
+        ...existing,
+        title: nextTitle,
+        groupName: nextGroup,
+        status: nextStatus,
+        workDate: nextWorkDate,
+        notes: strOr(body.notes, existing.notes),
+        douyinTitle: strOr(body.douyinTitle, existing.douyinTitle, 300),
+        douyinBody: strOr(body.douyinBody, existing.douyinBody),
+        douyinTags: strOr(body.douyinTags, existing.douyinTags, 500),
+        xhsTitle: strOr(body.xhsTitle, existing.xhsTitle, 300),
+        xhsBody: strOr(body.xhsBody, existing.xhsBody),
+        xhsTags: strOr(body.xhsTags, existing.xhsTags, 500),
+        updatedAt: new Date().toISOString().replace('T', ' ').slice(0, 19)
+      });
+      overlay.upserts[id] = updated;
+      overlay.deletes = overlay.deletes.filter(x => x !== id);
+      await kvWriteJson(env, 'media_overlay', overlay);
+      return response({ ok: true, video: updated });
+    }
+
+    if (request.method === 'DELETE') {
+      delete overlay.upserts[id];
+      if (!overlay.deletes.includes(id)) overlay.deletes.push(id);
+      await kvWriteJson(env, 'media_overlay', overlay);
+      return response({ ok: true, id });
+    }
+  }
+
+  return response({ error: 'NOT_FOUND' }, 404);
+}
+
+function formatGdriveCanvasItem(p) {
+  const gates = p.gates && typeof p.gates === 'object' ? p.gates : {};
+  const stage = CANVAS_STAGES.has(p.stage) ? p.stage : 'script';
+  const status = p.status || '进行中';
+  const queueOrder = Number.isSafeInteger(p.queueOrder) ? p.queueOrder : 1000;
+  return {
+    ...p,
+    id: p.id,
+    title: p.title || p.id,
+    workDate: mediaDeriveWorkDate(p.workDate, p.id, p.createdAt),
+    groupName: p.groupName || '视频画布',
+    stage,
+    status,
+    linkedVideoId: p.linkedVideoId || '',
+    queueStatus: canvasNormalizeQueueStatus(p.queueStatus, stage, status),
+    queueOrder,
+    currentStep: canvasNormalizeStep(p.currentStep, stage),
+    stepNote: typeof p.stepNote === 'string' ? p.stepNote.slice(0, 240) : '',
+    activeModel: typeof p.activeModel === 'string' ? p.activeModel.slice(0, 100) : '',
+    activeApi: typeof p.activeApi === 'string' ? p.activeApi.slice(0, 160) : '',
+    sourceUrl: canvasSanitizeHttpUrl(p.sourceUrl),
+    sourceCoverUrl: canvasSanitizeCoverUrl(p.sourceCoverUrl || p.coverUrl),
+    sourceLikes: Number.isSafeInteger(p.sourceLikes) && p.sourceLikes >= 0 ? p.sourceLikes : null,
+    sourcePlatform: typeof p.sourcePlatform === 'string' ? p.sourcePlatform.slice(0, 40) : '',
+    sourceAuthor: typeof p.sourceAuthor === 'string' ? p.sourceAuthor.slice(0, 100) : '',
+    usageMetrics: canvasSanitizeUsage(p.usageMetrics),
+    startedAt: typeof p.startedAt === 'string' ? p.startedAt.slice(0, 40) : '',
+    completedAt: typeof p.completedAt === 'string' ? p.completedAt.slice(0, 40) : '',
+    conversationId: typeof p.conversationId === 'string' ? p.conversationId.slice(0, 80) : '',
+    localVideoPath: typeof p.localVideoPath === 'string' ? p.localVideoPath.slice(0, 400) : '',
+    claimedBy: typeof p.claimedBy === 'string' ? p.claimedBy.slice(0, 80) : '',
+    leaseExpiresAt: typeof p.leaseExpiresAt === 'string' ? p.leaseExpiresAt.slice(0, 40) : '',
+    runnerState: typeof p.runnerState === 'string' ? p.runnerState.slice(0, 32) : '',
+    lastLog: typeof p.lastLog === 'string' ? p.lastLog.slice(0, 400) : '',
+    needsApproval: Boolean(p.needsApproval),
+    gates: {
+      scriptApproved: Boolean(gates.scriptApproved),
+      imagesApproved: Boolean(gates.imagesApproved),
+      videoReady: Boolean(gates.videoReady)
+    },
+    nodes: Array.isArray(p.nodes) ? p.nodes : [],
+    edges: Array.isArray(p.edges) ? p.edges : [],
+    createdAt: p.createdAt || new Date().toISOString(),
+    updatedAt: p.updatedAt || new Date().toISOString()
+  };
+}
+
+async function loadMergedCanvasGdrive(env) {
+  const [baseDoc, overlay] = await Promise.all([
+    gdriveLoadJson(env, 'canvas', 45000, { projects: [] }),
+    kvReadJson(env, 'canvas_overlay', { upserts: {}, deletes: [] })
+  ]);
+  const projects = mergeOverlayList(baseDoc?.projects || [], overlay).map(formatGdriveCanvasItem).sort((a, b) =>
+    String(b.workDate).localeCompare(String(a.workDate)) ||
+    String(b.updatedAt).localeCompare(String(a.updatedAt)) ||
+    String(b.id).localeCompare(String(a.id))
+  );
+  return { projects, overlay: { upserts: { ...(overlay?.upserts || {}) }, deletes: Array.isArray(overlay?.deletes) ? [...overlay.deletes] : [] } };
+}
+
+async function handleCanvasGdrive(request, env, url) {
+  const route = url.pathname.slice(CANVAS_PREFIX.length);
+  if (route === '/projects' && request.method === 'GET') {
+    const { projects } = await loadMergedCanvasGdrive(env);
+    return response({ projects });
+  }
+
+  const authError = mediaAuthorizeWrite(request, url);
+  if (authError) return authError;
+
+  if (route === '/projects' && request.method === 'POST') {
+    if (!(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json')) {
+      return response({ error: 'INVALID_CONTENT_TYPE' }, 415);
+    }
+    const rawText = await request.text();
+    if (rawText.length > CANVAS_MAX_BYTES) return response({ error: 'PAYLOAD_TOO_LARGE', message: '画布数据体积超限（上限 500 KB）' }, 413);
+    let body;
+    try { body = JSON.parse(rawText); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const title = typeof body?.title === 'string' ? body.title.trim() : '';
+    if (!title || title.length > 160) return response({ error: 'INVALID_CANVAS', message: '画布项目标题无效（1-160字）' }, 400);
+    if (!Array.isArray(body.nodes) || body.nodes.length > 100 || !Array.isArray(body.edges) || body.edges.length > 200) {
+      return response({ error: 'INVALID_CANVAS', message: '画布节点（≤100）或连线（≤200）格式无效' }, 400);
+    }
+    const id = typeof body.id === 'string' && body.id.trim()
+      ? (MEDIA_ID_RE.test(body.id.trim()) ? body.id.trim() : '')
+      : 'cp-' + crypto.randomUUID();
+    if (!id) return response({ error: 'INVALID_ID', message: '画布项目 ID 格式无效' }, 400);
+
+    const { projects, overlay } = await loadMergedCanvasGdrive(env);
+    const prev = projects.find(x => x.id === id);
+    const stage = typeof body.stage === 'string' && CANVAS_STAGES.has(body.stage) ? body.stage : 'script';
+    const status = typeof body.status === 'string' && body.status.trim() ? body.status.trim().slice(0, 40) : '进行中';
+    const gatesIn = body.gates && typeof body.gates === 'object' ? body.gates : {};
+    const nowIso = new Date().toISOString();
+    const project = formatGdriveCanvasItem({
+      ...body,
+      id,
+      title,
+      workDate: mediaDeriveWorkDate(body.workDate, id, prev?.createdAt || null),
+      groupName: typeof body.groupName === 'string' && body.groupName.trim() ? body.groupName.trim().slice(0, 60) : '视频画布',
+      stage,
+      status,
+      linkedVideoId: typeof body.linkedVideoId === 'string' && MEDIA_ID_RE.test(body.linkedVideoId.trim()) ? body.linkedVideoId.trim() : '',
+      gates: {
+        scriptApproved: Boolean(gatesIn.scriptApproved),
+        imagesApproved: Boolean(gatesIn.scriptApproved) && Boolean(gatesIn.imagesApproved),
+        videoReady: Boolean(gatesIn.scriptApproved) && Boolean(gatesIn.imagesApproved) && Boolean(gatesIn.videoReady)
+      },
+      voiceCast: Array.isArray(body.voiceCast) ? body.voiceCast.slice(0, 8) : [],
+      directorChecks: body.directorChecks && typeof body.directorChecks === 'object' ? body.directorChecks : {},
+      scriptTable: Array.isArray(body.scriptTable) ? body.scriptTable.slice(0, 40) : [],
+      nodes: body.nodes,
+      edges: body.edges,
+      createdAt: prev?.createdAt || nowIso,
+      updatedAt: nowIso
+    });
+    overlay.upserts[id] = project;
+    overlay.deletes = overlay.deletes.filter(x => x !== id);
+    await kvWriteJson(env, 'canvas_overlay', overlay);
+    return response({ ok: true, project });
+  }
+
+  if (route.startsWith('/projects/') && request.method === 'DELETE') {
+    const id = decodeURIComponent(route.slice('/projects/'.length));
+    if (!MEDIA_ID_RE.test(id)) return response({ error: 'INVALID_ID' }, 400);
+    const { projects, overlay } = await loadMergedCanvasGdrive(env);
+    if (!projects.some(x => x.id === id)) return response({ error: 'NOT_FOUND' }, 404);
+    delete overlay.upserts[id];
+    if (!overlay.deletes.includes(id)) overlay.deletes.push(id);
+    await kvWriteJson(env, 'canvas_overlay', overlay);
+    return response({ ok: true, id });
+  }
+
+  return response({ error: 'NOT_FOUND' }, 404);
+}
+
+async function handleConversationProgressGdrive(request, env, url) {
+  if (request.method === 'GET') {
+    let payload = await kvReadJson(env, 'conversations', null);
+    if (!payload) {
+      payload = await gdriveLoadJson(env, 'conversations', 45000, null);
+    }
+    if (!payload) {
+      return response({
+        ok: true,
+        source: 'gdrive',
+        updatedAt: '',
+        summary: { total: 0, running: 0, blocked: 0, review: 0, done: 0 },
+        items: [],
+        activeLocks: {},
+        projects: {}
+      });
+    }
+    return response({
+      ok: true,
+      source: 'gdrive',
+      updatedAt: payload.updatedAt || '',
+      summary: payload.summary || { total: (payload.items || []).length, running: 0, blocked: 0, review: 0, done: 0 },
+      items: Array.isArray(payload.items) ? payload.items : [],
+      activeLocks: payload.activeLocks && typeof payload.activeLocks === 'object' ? payload.activeLocks : {},
+      projects: payload.projects && typeof payload.projects === 'object' ? payload.projects : {},
+      apiCosts: payload.apiCosts && typeof payload.apiCosts === 'object' ? payload.apiCosts : null,
+      credits: payload.credits && typeof payload.credits === 'object' ? payload.credits : null
+    });
+  }
+
+  if (request.method === 'POST') {
+    const authError = mediaAuthorizeWrite(request, url);
+    if (authError) return authError;
+    if (!(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json')) {
+      return response({ error: 'INVALID_CONTENT_TYPE' }, 415);
+    }
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    if (!Array.isArray(body.items) || body.items.length > 60) {
+      return response({ error: 'INVALID_ITEMS', message: '对话进度列表格式无效（最多 60 条）' }, 400);
+    }
+    const cleanStr = (v, max = 300) => typeof v === 'string' ? v.trim().slice(0, max) : '';
+    const allowedTones = new Set(['running', 'blocked', 'review', 'done', 'idle']);
+    const items = body.items.map(it => ({
+      id: cleanStr(it?.id, 80),
+      title: cleanStr(it?.title, 120) || '未命名对话',
+      status: cleanStr(it?.status, 24) || '进行中',
+      tone: allowedTones.has(it?.tone) ? it.tone : 'idle',
+      runState: cleanStr(it?.runState, 32),
+      pinned: Boolean(it?.pinned),
+      progress: cleanStr(it?.progress, 320),
+      nextStep: cleanStr(it?.nextStep, 240),
+      updatedAt: cleanStr(it?.updatedAt, 40)
+    }));
+    const summary = {
+      total: items.length,
+      running: items.filter(i => i.tone === 'running').length,
+      blocked: items.filter(i => i.tone === 'blocked').length,
+      review: items.filter(i => i.tone === 'review').length,
+      done: items.filter(i => i.tone === 'done').length
+    };
+    const updatedAt = cleanStr(body.updatedAt, 40) || new Date().toISOString();
+    const payload = {
+      updatedAt,
+      summary,
+      items,
+      activeLocks: body.activeLocks && typeof body.activeLocks === 'object' ? body.activeLocks : {},
+      projects: body.projects && typeof body.projects === 'object' ? body.projects : {},
+      apiCosts: body.apiCosts && typeof body.apiCosts === 'object' ? body.apiCosts : null,
+      credits: body.credits && typeof body.credits === 'object' ? body.credits : null
+    };
+    await kvWriteJson(env, 'conversations', payload);
+    return response({ ok: true, count: items.length, updatedAt, summary });
+  }
+
+  return response({ error: 'METHOD_NOT_ALLOWED' }, 405);
+}
+
+async function loadMergedBenchmarksGdrive(env) {
+  const [baseDoc, overlay] = await Promise.all([
+    gdriveLoadJson(env, 'benchmarks', 600000, { items: [] }),
+    kvReadJson(env, 'benchmarks_overlay', { upserts: {} })
+  ]);
+  const map = new Map();
+  for (const r of (baseDoc?.items || [])) {
+    if (r && r.id) map.set(r.id, r);
+  }
+  const upserts = overlay?.upserts && typeof overlay.upserts === 'object' ? overlay.upserts : {};
+  for (const [id, r] of Object.entries(upserts)) {
+    if (r) map.set(id, r);
+  }
+  return { items: [...map.values()], overlay: { upserts: { ...upserts } } };
+}
+
+async function handleBenchmarksGdrive(request, env, url) {
+  const route = url.pathname.slice('/api/benchmarks'.length);
+
+  if (route === '/insights' && request.method === 'GET') {
+    const excludeDrama = url.searchParams.get('excludeDrama') !== '0';
+    const { items: rawAll } = await loadMergedBenchmarksGdrive(env);
+    const dramaExcludedCount = excludeDrama ? rawAll.filter(isDramaBenchmarkRow).length : 0;
+    const all = excludeDrama ? rawAll.filter(r => !isDramaBenchmarkRow(r)) : rawAll;
+    const cutoff = new Date(Date.now() - 30 * 86400 * 1000).toISOString().slice(0, 10);
+    const activeTrackDefs = excludeDrama ? BENCHMARK_TRACKS.filter(t => !t.isDrama) : BENCHMARK_TRACKS;
+    const trackBuckets = activeTrackDefs.map(t => ({ ...t, count: 0, tenK: 0, totalLikes: 0, totalCollects: 0, recent30d: 0 }));
+    const tagMap = new Map();
+    let recommendedCount = 0;
+    const recTerms = ['智能体', 'agent', '工作流', '一人公司', 'ai员工', '出海', '跨境', 'gemini', 'skill', 'claude', 'codex', '提效'];
+    for (const r of all) {
+      const low = `${r.title || ''} ${r.keyword || ''}`.toLowerCase();
+      const likes = Number(r.likes || 0);
+      const collects = Number(r.collects || 0);
+      const isRecent = String(r.publishDate || '') >= cutoff;
+      const isTenK = likes >= 10000;
+      if (likes >= 3000 && ((likes > 0 && collects / likes >= 0.3) || recTerms.some(k => low.includes(k)))) recommendedCount++;
+      for (const b of trackBuckets) {
+        if (matchTrackRow(r, b)) {
+          b.count++;
+          if (isTenK) b.tenK++;
+          b.totalLikes += likes;
+          b.totalCollects += collects;
+          if (isRecent) b.recent30d++;
+        }
+      }
+      const tags = String(r.title || '').match(/#[^\s#]{2,18}/g) || [];
+      for (const tag of tags) {
+        const k = tag.toLowerCase();
+        let entry = tagMap.get(k);
+        if (!entry) { entry = { tag, count: 0, tenK: 0, likes: 0 }; tagMap.set(k, entry); }
+        entry.count++;
+        if (isTenK) entry.tenK++;
+        entry.likes += likes;
+      }
+    }
+    const tracks = trackBuckets.map(b => ({
+      id: b.id, name: b.name, badge: b.badge, count: b.count, tenK: b.tenK,
+      tenKRate: b.count ? +(b.tenK / b.count * 100).toFixed(1) : 0,
+      avgLikes: b.count ? Math.round(b.totalLikes / b.count) : 0,
+      saveRatio: b.totalLikes > 0 ? +(b.totalCollects / b.totalLikes * 100).toFixed(1) : 0,
+      recent30d: b.recent30d
+    })).sort((a, b) => b.tenKRate - a.tenKRate);
+    const hotTags = [...tagMap.values()]
+      .filter(t => t.count >= 20 && t.tenK > 0)
+      .map(t => ({ tag: t.tag, count: t.count, tenK: t.tenK, tenKRate: +(t.tenK / t.count * 100).toFixed(1), avgLikes: Math.round(t.likes / t.count) }))
+      .sort((a, b) => b.tenKRate - a.tenKRate || b.count - a.count)
+      .slice(0, 14);
+    return response({ ok: true, total: all.length, rawTotal: rawAll.length, dramaExcludedCount, excludeDrama, recommendedCount, tracks, hotTags });
+  }
+
+  if ((route === '' || route === '/') && request.method === 'GET') {
+    const excludeDrama = url.searchParams.get('excludeDrama') !== '0';
+    const { items: rawAll } = await loadMergedBenchmarksGdrive(env);
+    const all = excludeDrama ? rawAll.filter(r => !isDramaBenchmarkRow(r)) : rawAll;
+    const page = Math.max(1, Math.min(1000, Number(url.searchParams.get('page') || 1) || 1));
+    const limit = Math.max(1, Math.min(100, Number(url.searchParams.get('limit') || 30) || 30));
+    const offset = (page - 1) * limit;
+    const q = (url.searchParams.get('q') || '').trim().toLowerCase().slice(0, 80);
+    const platform = (url.searchParams.get('platform') || '').trim().slice(0, 30);
+    const category = (url.searchParams.get('category') || '').trim().slice(0, 40);
+    const trackId = (url.searchParams.get('track') || '').trim().slice(0, 24);
+    const trackObj = trackId ? BENCHMARK_TRACKS.find(t => t.id === trackId) : null;
+    const recommended = url.searchParams.get('recommended') === '1';
+    const minLikes = Math.max(0, Number(url.searchParams.get('minLikes') || 0) || 0);
+    const sortParam = url.searchParams.get('sort') || 'likes';
+    const recTerms = ['智能体', 'agent', '工作流', '一人公司', '出海', '提效'];
+
+    let douyin = 0, xiaohongshu = 0, tenK = 0;
+    const filtered = [];
+    for (const r of all) {
+      if (r.platform === '抖音') douyin++;
+      if (r.platform === '小红书') xiaohongshu++;
+      if ((r.likes || 0) >= 10000) tenK++;
+      if (platform && r.platform !== platform) continue;
+      if (category && r.category !== category) continue;
+      if (minLikes > 0 && (r.likes || 0) < minLikes) continue;
+      if (trackObj && !matchTrackRow(r, trackObj)) continue;
+      if (recommended) {
+        const lk = r.likes || 0;
+        const cl = r.collects || 0;
+        const lowT = String(r.title || '').toLowerCase();
+        if (!(lk >= 3000 && ((cl * 100 >= lk * 30) || recTerms.some(k => lowT.includes(k))))) continue;
+      }
+      if (q) {
+        const hay = `${r.title || ''} ${r.author || ''} ${r.keyword || ''}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+      filtered.push(r);
+    }
+
+    filtered.sort((a, b) => {
+      if (sortParam === 'recent') return String(b.publishDate || '').localeCompare(String(a.publishDate || '')) || (b.likes - a.likes);
+      if (sortParam === 'saves') return (b.collects - a.collects) || (b.likes - a.likes);
+      if (recommended) return ((b.collects * 2 + b.likes) - (a.collects * 2 + a.likes)) || String(b.publishDate || '').localeCompare(String(a.publishDate || ''));
+      return (b.likes - a.likes) || String(b.publishDate || '').localeCompare(String(a.publishDate || ''));
+    });
+
+    const total = filtered.length;
+    return response({
+      ok: true,
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+      excludeDrama,
+      stats: { total: rawAll.length, executableTotal: all.length, douyin, xiaohongshu, tenK },
+      items: filtered.slice(offset, offset + limit)
+    });
+  }
+
+  if (route === '/creators' && request.method === 'GET') {
+    const { items: all } = await loadMergedBenchmarksGdrive(env);
+    const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit') || 80) || 80));
+    const q = (url.searchParams.get('q') || '').trim().toLowerCase().slice(0, 80);
+    const platform = (url.searchParams.get('platform') || '').trim().slice(0, 30);
+    const byCreator = new Map();
+    for (const r of all) {
+      if (!r.author) continue;
+      if (platform && r.platform !== platform) continue;
+      if (q && !`${r.author} ${r.title} ${r.category}`.toLowerCase().includes(q)) continue;
+      const key = `${r.platform}::${r.author}`;
+      let c = byCreator.get(key);
+      if (!c) {
+        c = {
+          platform: r.platform, author: r.author, authorId: r.authorId || '',
+          postCount: 0, totalLikes: 0, maxLikes: -1, category: r.category || 'AI博主',
+          latestDate: '', sampleId: '', sampleTitle: '', sampleUrl: '', sampleCover: ''
+        };
+        byCreator.set(key, c);
+      }
+      c.postCount++;
+      c.totalLikes += Number(r.likes || 0);
+      if (r.authorId && !c.authorId) c.authorId = r.authorId;
+      if (String(r.publishDate || '') > c.latestDate) c.latestDate = r.publishDate || '';
+      if (Number(r.likes || 0) > c.maxLikes) {
+        c.maxLikes = Number(r.likes || 0);
+        c.sampleId = r.id;
+        c.sampleTitle = r.title;
+        c.sampleUrl = r.sourceUrl || '';
+        c.sampleCover = r.coverUrl || '';
+      }
+    }
+    const sorted = [...byCreator.values()].sort((a, b) => b.totalLikes - a.totalLikes || b.postCount - a.postCount);
+    return response({ ok: true, total: sorted.length, items: sorted.slice(0, limit) });
+  }
+
+  const authError = mediaAuthorizeWrite(request, url);
+  if (authError) return authError;
+
+  if (route === '/batch' && request.method === 'POST') {
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const items = Array.isArray(body?.items) ? body.items.slice(0, 250) : [];
+    if (!items.length) return response({ error: 'INVALID_ITEMS', message: 'items 不能为空' }, 400);
+    const { items: all, overlay } = await loadMergedBenchmarksGdrive(env);
+    const existingMap = new Map(all.map(x => [x.id, x]));
+    let upserted = 0;
+    const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    for (const raw of items) {
+      const id = typeof raw?.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 80) : '';
+      const title = typeof raw?.title === 'string' ? raw.title.trim().slice(0, 220) : '';
+      if (!id || !title) continue;
+      const prev = existingMap.get(id);
+      const next = {
+        id,
+        platform: typeof raw.platform === 'string' && raw.platform.trim() ? raw.platform.trim().slice(0, 24) : '抖音',
+        author: typeof raw.author === 'string' ? raw.author.trim().slice(0, 100) : '',
+        authorId: typeof raw.authorId === 'string' ? raw.authorId.trim().slice(0, 120) : '',
+        title,
+        sourceUrl: canvasSanitizeHttpUrl(raw.sourceUrl || raw.url),
+        coverUrl: canvasSanitizeCoverUrl(raw.coverUrl || raw.cover),
+        likes: Math.max(prev?.likes || 0, Math.round(Number(raw.likes || 0) || 0)),
+        comments: Math.max(prev?.comments || 0, Math.round(Number(raw.comments || 0) || 0)),
+        shares: Math.max(prev?.shares || 0, Math.round(Number(raw.shares || 0) || 0)),
+        collects: Math.max(prev?.collects || 0, Math.round(Number(raw.collects || 0) || 0)),
+        publishDate: (typeof raw.publishDate === 'string' && raw.publishDate.trim()) ? raw.publishDate.trim().slice(0, 20) : (prev?.publishDate || ''),
+        category: typeof raw.category === 'string' && raw.category.trim() ? raw.category.trim().slice(0, 40) : 'AI博主',
+        keyword: typeof raw.keyword === 'string' ? raw.keyword.trim().slice(0, 60) : '',
+        updatedAt: nowIso
+      };
+      overlay.upserts[id] = next;
+      existingMap.set(id, next);
+      upserted++;
+    }
+    if (upserted) await kvWriteJson(env, 'benchmarks_overlay', overlay);
+    return response({ ok: true, upserted, total: existingMap.size });
+  }
+
+  if (route === '/enqueue' && request.method === 'POST') {
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const ids = Array.isArray(body?.ids) ? body.ids.map(x => String(x || '').trim()).filter(Boolean).slice(0, 50) : [];
+    if (!ids.length) return response({ error: 'INVALID_IDS', message: '请提供要送入待加工库的素材 ID' }, 400);
+    const queueStatus = body.queueStatus === 'processing' ? 'processing' : 'queued';
+    const currentStep = queueStatus === 'processing' ? 'script' : 'queued';
+    const statusLabel = queueStatus === 'processing' ? '进行中' : '待加工';
+    const workDate = typeof body.workDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.workDate) ? body.workDate : mediaDeriveWorkDate('', '', null);
+
+    const [{ items: allBm }, { projects, overlay: canvasOverlay }] = await Promise.all([
+      loadMergedBenchmarksGdrive(env),
+      loadMergedCanvasGdrive(env)
+    ]);
+    const bmMap = new Map(allBm.map(x => [x.id, x]));
+    const existingUrls = new Set();
+    let maxOrder = 0;
+    for (const p of projects) {
+      if (p.sourceUrl) existingUrls.add(String(p.sourceUrl).split('?')[0].replace(/\/+$/, ''));
+      if (Number.isSafeInteger(p.queueOrder) && p.queueOrder > maxOrder) maxOrder = p.queueOrder;
+    }
+
+    let enqueued = 0, skipped = 0;
+    const createdIds = [];
+    const nowIso = new Date().toISOString();
+    for (const bmId of ids) {
+      const bm = bmMap.get(bmId);
+      if (!bm) { skipped++; continue; }
+      const normUrl = String(bm.sourceUrl || '').split('?')[0].replace(/\/+$/, '');
+      if (normUrl && existingUrls.has(normUrl)) { skipped++; continue; }
+      const pid = ('cp-bm-' + bm.id.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 60)) || ('cp-' + crypto.randomUUID());
+      maxOrder += 10;
+      const title = (bm.author ? `@${bm.author} · ${bm.title}` : bm.title).slice(0, 160);
+      const fullCanvas = buildFullCanvasNodesFromBenchmark(pid, bm, queueStatus, workDate);
+      const payload = formatGdriveCanvasItem({
+        id: pid, title, workDate, groupName: bm.category || 'AI对标爆款',
+        stage: queueStatus === 'processing' ? 'script' : 'queued',
+        status: statusLabel, linkedVideoId: '', queueStatus, queueOrder: maxOrder, currentStep,
+        stepNote: queueStatus === 'processing' ? '已进入加工中心 · 文生图/图生视频就绪' : `排队待制作 · ♥ ${Number(bm.likes || 0).toLocaleString('en-US')}`,
+        sourceUrl: bm.sourceUrl || '', sourceCoverUrl: bm.coverUrl || '',
+        sourceLikes: Number(bm.likes || 0), sourcePlatform: bm.platform || '抖音', sourceAuthor: bm.author || '',
+        aspect: '9:16',
+        benchmark: `${bm.platform} @${bm.author} (${bm.publishDate || '近期'})`,
+        notes: `来源：AI爆款素材库 (${bm.keyword || bm.category})\n原链接：${bm.sourceUrl || ''}\n点赞：${bm.likes} 评论：${bm.comments} 转发：${bm.shares}`,
+        gates: { scriptApproved: false, imagesApproved: false, videoReady: false },
+        scriptTable: fullCanvas.scriptTable,
+        nodes: fullCanvas.nodes,
+        edges: fullCanvas.edges,
+        createdAt: nowIso, updatedAt: nowIso
+      });
+      canvasOverlay.upserts[pid] = payload;
+      canvasOverlay.deletes = canvasOverlay.deletes.filter(x => x !== pid);
+      if (normUrl) existingUrls.add(normUrl);
+      createdIds.push(pid);
+      enqueued++;
+    }
+    if (enqueued) await kvWriteJson(env, 'canvas_overlay', canvasOverlay);
+    return response({ ok: true, enqueued, skipped, createdIds });
+  }
+
+  return response({ error: 'NOT_FOUND' }, 404);
+}
+
+async function handleRunnerGdrive(request, env, url) {
+  const route = url.pathname.slice('/api/runner'.length);
+  if (route === '/status' && request.method === 'GET') {
+    const [kvRunners, { projects }] = await Promise.all([
+      kvReadJson(env, 'runner_heartbeats', {}),
+      loadMergedCanvasGdrive(env)
+    ]);
+    const combined = { ...(kvRunners || {}) };
+    for (const [k, v] of _runnerMemHeartbeats.entries()) {
+      if (!combined[k] || Date.parse(v.lastSeenAt || '') >= Date.parse(combined[k].lastSeenAt || '')) {
+        combined[k] = v;
+      }
+    }
+    const now = Date.now();
+    const runners = Object.values(combined).map(r => {
+      const seenMs = Date.parse(r.lastSeenAt || '');
+      const ageSec = Number.isFinite(seenMs) ? Math.max(0, Math.round((now - seenMs) / 1000)) : 99999;
+      return {
+        ...r,
+        online: ageSec <= 240,
+        ageSec,
+        status: ageSec <= 240 ? (r.status || 'online') : 'offline'
+      };
+    }).sort((a, b) => String(b.lastSeenAt || '').localeCompare(String(a.lastSeenAt || ''))).slice(0, 10);
+    const counts = {
+      queued: projects.filter(p => p.queueStatus === 'queued').length,
+      processing: projects.filter(p => p.queueStatus === 'processing').length,
+      waitingApproval: projects.filter(p => p.needsApproval).length,
+      completed: projects.filter(p => p.queueStatus === 'completed').length
+    };
+    return response({ ok: true, onlineCount: runners.filter(r => r.online).length, runners, counts, serverTime: new Date().toISOString() });
+  }
+
+  const authError = mediaAuthorizeWrite(request, url);
+  if (authError) return authError;
+
+  if (route === '/heartbeat' && request.method === 'POST') {
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const runnerId = typeof body?.runnerId === 'string' && body.runnerId.trim() ? body.runnerId.trim().slice(0, 80) : '';
+    if (!runnerId) return response({ error: 'INVALID_RUNNER', message: '缺少 runnerId' }, 400);
+    const nowIso = new Date().toISOString();
+    const entry = {
+      runnerId,
+      hostname: typeof body.hostname === 'string' ? body.hostname.trim().slice(0, 80) : runnerId,
+      platform: typeof body.platform === 'string' ? body.platform.trim().slice(0, 32) : 'macos',
+      status: typeof body.status === 'string' ? body.status.trim().slice(0, 24) : 'online',
+      maxConcurrency: Math.max(1, Math.min(10, Number(body.maxConcurrency || 3) || 3)),
+      activeIds: Array.isArray(body.activeIds) ? body.activeIds.slice(0, 20).map(String) : [],
+      activeCount: Array.isArray(body.activeIds) ? Math.min(20, body.activeIds.length) : 0,
+      capabilities: Array.isArray(body.capabilities) ? body.capabilities.slice(0, 20).map(String) : [],
+      lastLog: typeof body.lastLog === 'string' ? body.lastLog.slice(0, 300) : '',
+      lastSeenAt: nowIso
+    };
+    _runnerMemHeartbeats.set(runnerId, entry);
+    // Throttle KV persistence to once per 180s to preserve KV free-tier daily write budget
+    const nowMs = Date.now();
+    if (nowMs - _lastRunnerKvPersistMs > 180000) {
+      const existing = await kvReadJson(env, 'runner_heartbeats', {});
+      existing[runnerId] = entry;
+      await kvWriteJson(env, 'runner_heartbeats', existing);
+      _lastRunnerKvPersistMs = nowMs;
+    }
+    return response({ ok: true, runnerId, serverTime: nowIso });
+  }
+
+  if (route === '/claim' && request.method === 'POST') {
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const runnerId = typeof body?.runnerId === 'string' && body.runnerId.trim() ? body.runnerId.trim().slice(0, 80) : '';
+    if (!runnerId) return response({ error: 'INVALID_RUNNER', message: '缺少 runnerId' }, 400);
+    const maxSlots = Math.max(1, Math.min(5, Number(body.maxSlots || 1) || 1));
+    const leaseSec = Math.max(60, Math.min(600, Number(body.leaseSec || 180) || 180));
+    const nowMs = Date.now();
+    const leaseExpiresAt = new Date(nowMs + leaseSec * 1000).toISOString();
+    const { projects, overlay } = await loadMergedCanvasGdrive(env);
+    const eligible = projects
+      .filter(p => p.queueStatus === 'processing' && !p.needsApproval)
+      .sort((a, b) => (a.queueOrder - b.queueOrder) || String(a.updatedAt).localeCompare(String(b.updatedAt)));
+    const claimed = [];
+    for (const p of eligible) {
+      if (claimed.length >= maxSlots) break;
+      const expMs = Date.parse(p.leaseExpiresAt || '');
+      if (p.claimedBy && p.claimedBy !== runnerId && Number.isFinite(expMs) && expMs > nowMs) continue;
+      const updated = { ...p, claimedBy: runnerId, leaseExpiresAt, runnerState: 'claimed', lastLog: `[${runnerId}] 已认领任务，准备执行 ${p.currentStep}`, updatedAt: new Date().toISOString() };
+      overlay.upserts[p.id] = updated;
+      claimed.push(updated);
+    }
+    if (claimed.length) await kvWriteJson(env, 'canvas_overlay', overlay);
+    return response({ ok: true, runnerId, claimed });
+  }
+
+  if (route === '/report' && request.method === 'POST') {
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const id = typeof body?.id === 'string' ? body.id.trim() : '';
+    if (!MEDIA_ID_RE.test(id)) return response({ error: 'INVALID_ID' }, 400);
+    const { projects, overlay } = await loadMergedCanvasGdrive(env);
+    const current = projects.find(p => p.id === id);
+    if (!current) return response({ error: 'NOT_FOUND' }, 404);
+    const updated = formatGdriveCanvasItem({
+      ...current,
+      stage: typeof body.stage === 'string' && CANVAS_STAGES.has(body.stage) ? body.stage : current.stage,
+      status: typeof body.status === 'string' && body.status.trim() ? body.status.trim().slice(0, 40) : current.status,
+      queueStatus: typeof body.queueStatus === 'string' && CANVAS_QUEUE_STATUSES.has(body.queueStatus) ? body.queueStatus : current.queueStatus,
+      currentStep: typeof body.currentStep === 'string' && CANVAS_STEPS.has(body.currentStep) ? body.currentStep : current.currentStep,
+      stepNote: typeof body.stepNote === 'string' ? body.stepNote.slice(0, 240) : current.stepNote,
+      claimedBy: typeof body.claimedBy === 'string' ? body.claimedBy.slice(0, 80) : current.claimedBy,
+      leaseExpiresAt: typeof body.leaseExpiresAt === 'string' ? body.leaseExpiresAt.slice(0, 40) : current.leaseExpiresAt,
+      runnerState: typeof body.runnerState === 'string' ? body.runnerState.slice(0, 32) : current.runnerState,
+      lastLog: typeof body.lastLog === 'string' ? body.lastLog.slice(0, 400) : current.lastLog,
+      needsApproval: body.needsApproval !== undefined ? Boolean(body.needsApproval) : current.needsApproval,
+      updatedAt: new Date().toISOString()
+    });
+    overlay.upserts[id] = updated;
+    await kvWriteJson(env, 'canvas_overlay', overlay);
+    return response({ ok: true, project: updated });
+  }
+
+  return response({ error: 'NOT_FOUND' }, 404);
+}
+
+async function handleWorkspaceKv(request, env, workspace) {
+  const key = 'ws:' + workspace;
+  const current = await kvReadJson(env, key, null);
+  if (request.method === 'GET') {
+    return response(current ? { revision: current.revision, ...empty(), ...current.state } : { revision: 0, ...empty() });
+  }
+  if (request.method !== 'POST') return response({ error: 'METHOD_NOT_ALLOWED' }, 405);
+  if (!(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json')) return response({ error: 'INVALID_CONTENT_TYPE' }, 415);
+  const text = await request.text();
+  if (text.length > 2000000) return response({ error: 'PAYLOAD_TOO_LARGE' }, 413);
+  let payload;
+  try { payload = JSON.parse(text); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+  const fields = ['accounts', 'drafts', 'jobs', 'resources', 'notes', 'projects', 'projectItems', 'handoffs', 'referencePosts'];
+  if (!Number.isSafeInteger(payload?.revision) || payload.revision < 0 || !payload.state || fields.some(k => !Array.isArray(payload.state[k]) || payload.state[k].length > 5000)) {
+    return response({ error: 'INVALID_WORKSPACE', message: '工作区数据格式错误' }, 400);
+  }
+  const curRev = current ? current.revision : 0;
+  if (payload.revision !== curRev) {
+    return response({ error: 'REVISION_CONFLICT', message: '数据已在其他页面变更，请先导出备份再刷新' }, 409);
+  }
+  const nextRev = curRev + 1;
+  const state = Object.fromEntries(fields.map(k => [k, payload.state[k]]));
+  await kvWriteJson(env, key, { revision: nextRev, state, updatedAt: new Date().toISOString() });
+  return response({ revision: nextRev });
+}
+
+const DEFAULT_SYSTEM_LOGS = [
+  {
+    id: 'log-20261209-11',
+    ts: '2026-12-09T11:05:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.11 · 工作台全量重构上线',
+    detail: '1) 纠偏 1.1 爆款素材榜与 1.2 待加工库位置并默认过滤不可做短剧/漫剧；2) 加工中心直显文生图/图生视频流程与昨晚至今优化；3) 移除「我的产品」「对话记录」；4) 技能库与代码仓库/API接口去假数据重构；5) 系统日志实时化 + 我的画像支持喜好清单与 Markdown (.md) 存储。'
+  },
+  {
+    id: 'log-20261209-10',
+    ts: '2026-12-09T06:10:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.10 · 三足鼎立黄金母版与 60FPS 产线升级',
+    detail: '上线 16:9 暖白(92分)、16:9 暗黑(92-96分)、9:16 竖屏真口型(94分) 三大母版，AI 博主切换沉稳磁性男声 + 深色曜石科技视觉（停用数字人 PiP 与尖锐个人音色）。'
+  },
+  {
+    id: 'log-20261209-07',
+    ts: '2026-12-09T01:30:00+08:00',
+    category: '系统架构',
+    title: 'v2026.12.09.07 · Google Drive 20 TB + Cloudflare KV 零 D1 读迁移',
+    detail: '全面迁移至 Google Drive 20 TB 主数据 + STATE_KV 增量层（d1Bytes=0），支持 /api/media/gdrive-stream 跨设备免登录秒播。'
+  }
+];
+
+async function handleSystemCatalog(request, env) {
+  if (request.method !== 'GET') return response({ error: 'METHOD_NOT_ALLOWED' }, 405);
+  let videos = [];
+  let projects = [];
+  let benchmarks = [];
+  if (useGdriveStore(env)) {
+    const [vRes, cRes, bRes] = await Promise.all([
+      loadMergedVideosGdrive(env),
+      loadMergedCanvasGdrive(env),
+      loadMergedBenchmarksGdrive(env)
+    ]);
+    videos = vRes.videos || [];
+    projects = cRes.projects || [];
+    benchmarks = bRes.items || [];
+  } else if (env.DB) {
+    try {
+      await mediaSchema(env.DB);
+      await canvasSchema(env.DB);
+      await benchmarkSchema(env.DB);
+      const [vRows, cRows, bCnt] = await Promise.all([
+        env.DB.prepare('SELECT id, file_size_bytes FROM media_videos').all(),
+        env.DB.prepare('SELECT id, payload_json FROM canvas_projects').all(),
+        env.DB.prepare('SELECT COUNT(*) AS cnt FROM ai_benchmark_pool').first()
+      ]);
+      videos = (vRows.results || []).map(r => ({ id: r.id, videoSizeBytes: Number(r.file_size_bytes || 0) }));
+      projects = (cRows.results || []).map(canvasFormatProject);
+      benchmarks = new Array(Number(bCnt?.cnt || 0)).fill(null);
+    } catch { /* fallback empty */ }
+  }
+  const executableBenchmarks = benchmarks[0] ? benchmarks.filter(r => !isDramaBenchmarkRow(r)).length : benchmarks.length;
+  const queuedCount = projects.filter(p => p.queueStatus === 'queued' || p.queueStatus === 'paused').length;
+  const processingCount = projects.filter(p => p.queueStatus === 'processing' || p.queueStatus === 'waiting_review').length;
+  const completedCount = projects.filter(p => p.queueStatus === 'completed').length;
+  const videosBytes = videos.reduce((sum, v) => sum + Number(v.videoSizeBytes || 0), 0);
+
+  return response({
+    ok: true,
+    checkedAt: new Date().toISOString(),
+    storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
+    counts: {
+      videos: videos.length,
+      videosBytes,
+      canvasProjects: projects.length,
+      queuedProjects: queuedCount,
+      processingProjects: processingCount,
+      completedProjects: completedCount,
+      benchmarksTotal: benchmarks.length,
+      benchmarksExecutable: executableBenchmarks
+    },
+    codeRepos: [
+      {
+        id: 'solo-content-workspace',
+        name: 'solo-content-workspace（个人助理工作台）',
+        branch: 'codex/ip-workbench-prototype',
+        visibility: '核心线上源码',
+        localPath: '/Users/linzhihao/Desktop/codex/solo-content-workspace',
+        url: 'https://github.com/lnzhihao/solo-content-workspace',
+        liveUrl: 'https://suishouji.wang/',
+        deployCmd: 'node /Users/linzhihao/Desktop/codex/solo-content-workspace/scripts/deploy-online.mjs',
+        description: 'Cloudflare Worker + 前端工作台源码，改完直接跑 deploy-online.mjs 一键部署线上。'
+      },
+      {
+        id: 'herness-and-skills',
+        name: 'herness & video-1to1-iteration-engine（规范与产线引擎）',
+        branch: 'local-ssot',
+        visibility: '本机核心 Skill 仓',
+        localPath: '/Users/linzhihao/.gemini/config/skills',
+        url: '',
+        liveUrl: '',
+        deployCmd: 'ls -la ~/.gemini/config/skills/herness ~/.gemini/config/skills/video-1to1-iteration-engine',
+        description: '包含用户红线黑名单、60FPS 渲染引擎、演播室终混、ROI 质检与飞书协同脚本。'
+      }
+    ],
+    contentStores: [
+      {
+        id: 'store-benchmarks',
+        name: 'AI 爆款素材库（云端池）',
+        kind: '1.1 爆款素材榜数据源',
+        stats: `总收录 ${benchmarks.length.toLocaleString('en-US')} 条 · 过滤短剧后可复刻 ${executableBenchmarks.toLocaleString('en-US')} 条`,
+        location: 'https://work.suishouji.wang/#data',
+        endpoint: '/api/benchmarks'
+      },
+      {
+        id: 'store-canvas',
+        name: '待加工库 & 加工中心流水线',
+        kind: '1.2 / 1.3 队列与画布状态',
+        stats: `排队待加工 ${queuedCount} 条 · 加工中 ${processingCount} 条 · 已出片 ${completedCount} 条`,
+        location: 'https://work.suishouji.wang/#processing-center',
+        endpoint: '/api/canvas/projects'
+      },
+      {
+        id: 'store-gdrive',
+        name: 'Google Drive 20 TB · 内容预览库',
+        kind: '1.4 成片流与封面存储',
+        stats: `线上托管 ${videos.length} 条成片 · 总体积 ${(videosBytes / 1048576).toFixed(1)} MB · D1 占 0 B`,
+        location: 'https://drive.google.com/drive/folders/1ltcdd4og1PctipggHrzv5RxlTThfjbzi',
+        endpoint: '/api/media/videos'
+      },
+      {
+        id: 'store-feishu',
+        name: '飞书看板与留存总表（仅定版后同步）',
+        kind: 'Feishu Bitable + Sheet',
+        stats: '个人助理看板群 (oc_1b6969995615888e1d5d965c45af4774) + 西沙预制笔记留存表',
+        location: 'https://superlinear.feishu.cn/base/GWj3bk1hfa5gRTslHjecCTEwnpc',
+        endpoint: 'lark-cli --as user'
+      }
+    ]
+  });
+}
+
+async function handleSystemLogs(request, env, url) {
+  const readLogs = async () => {
+    if (useGdriveStore(env)) {
+      const saved = await kvReadJson(env, 'system_logs', null);
+      if (Array.isArray(saved) && saved.length) return saved;
+      return [...DEFAULT_SYSTEM_LOGS];
+    }
+    if (env.DB) {
+      await env.DB.prepare('CREATE TABLE IF NOT EXISTS system_logs (id TEXT PRIMARY KEY, ts TEXT NOT NULL, category TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL)').run();
+      const rows = await env.DB.prepare('SELECT id, ts, category, title, detail FROM system_logs ORDER BY ts DESC LIMIT 120').all();
+      if (rows.results?.length) return rows.results;
+    }
+    return [...DEFAULT_SYSTEM_LOGS];
+  };
+
+  if (request.method === 'GET') {
+    const items = await readLogs();
+    return response({ ok: true, items: items.slice(0, 120) });
+  }
+  if (request.method === 'POST') {
+    const authError = mediaAuthorizeWrite(request, url);
+    if (authError) return authError;
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const title = typeof body?.title === 'string' ? body.title.trim().slice(0, 160) : '';
+    const detail = typeof body?.detail === 'string' ? body.detail.trim().slice(0, 2000) : '';
+    const category = typeof body?.category === 'string' && body.category.trim() ? body.category.trim().slice(0, 40) : '巡检记录';
+    if (!title) return response({ error: 'INVALID_LOG', message: '请填写日志标题' }, 400);
+    const entry = {
+      id: 'log-' + crypto.randomUUID().slice(0, 12),
+      ts: new Date(Date.now() + 8 * 3600 * 1000).toISOString().replace('Z', '+08:00'),
+      category,
+      title,
+      detail
+    };
+    if (useGdriveStore(env)) {
+      const prev = await readLogs();
+      const next = [entry, ...prev].slice(0, 120);
+      await kvWriteJson(env, 'system_logs', next);
+      return response({ ok: true, item: entry, items: next });
+    }
+    if (env.DB) {
+      await env.DB.prepare('CREATE TABLE IF NOT EXISTS system_logs (id TEXT PRIMARY KEY, ts TEXT NOT NULL, category TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL)').run();
+      await env.DB.prepare('INSERT INTO system_logs(id, ts, category, title, detail) VALUES(?,?,?,?,?)')
+        .bind(entry.id, entry.ts, entry.category, entry.title, entry.detail).run();
+      return response({ ok: true, item: entry });
+    }
+    return response({ error: 'STORAGE_NOT_CONFIGURED' }, 503);
+  }
+  return response({ error: 'METHOD_NOT_ALLOWED' }, 405);
+}
+
+async function handleUserProfile(request, env, url) {
+  const defaultProfile = {
+    version: 1,
+    updatedAt: '2026-12-09T11:05:00+08:00',
+    goal: '打造高完播 AI 博主矩阵与自动化 1:1 复刻产线，优先跑通 AI 工具/Agent/出海等可量产赛道（暂不做短剧/漫剧）。',
+    style: '工作台保持清爽白绿浅色；AI 博主成片强制沉稳磁性男声 + 深色曜石画面 + 纯高密动态（无数字人）；回复直给结果少废话。',
+    correction: '1.1 爆款素材榜与 1.2 待加工库已归位；加工中心直接呈现文生图/图生视频明细；移除我的产品与对话记录；代码仓库与 API 去假数据重构。',
+    preferences: [
+      '工作台 UI：白色/浅色白绿风格，禁黑底重工程块',
+      'AI 博主视频：沉稳男声（male-qn-jingying-jingpin）+ 深色画面 + 零数字人',
+      '算力策略：优先用满 Google AI Ultra（Gemini / Flow / Drive 20TB），LibTV 必先报价确认',
+      '素材筛选：爆款榜默认隐藏暂不可做的短剧/漫剧',
+      '交付顺序：先上 suishouji.wang 内容预览审片定版，定版后再入飞书留存表'
+    ],
+    markdownDocs: [
+      {
+        id: 'md-preferences',
+        title: '个人偏好与禁用红线',
+        filename: 'dislikes-blacklist.md',
+        updatedAt: '2026-12-09T11:05:00+08:00',
+        content: '# xisha 核心偏好与禁用红线\n\n- **界面风格**：工作台保持白绿浅色，不要黑灰后台感；列表带封面图与原作直达链接。\n- **AI 博主视频**：一律沉稳磁性男声 + 深色曜石科技画面（#06080F + 香槟金）+ 100% 纯动态视觉（禁女声、禁浅色底板、禁数字人/虚拟人像）。\n- **暂不承接品类**：AI 短剧 / 漫剧 / 多角色剧情短片当前能力不足，爆款榜默认隐藏。\n- **产线标准**：先文案定稿 → Gemini 文生图（首尾帧）→ Google Flow 图生视频 / 60FPS 渲染 → 演播室终混（-14.8 LUFS）→ 内容预览审片定版。\n- **算力优先级**：Google AI Ultra（0 额外积分）> 本地 0 积分渲染 > MiniMax TTS > 第三方付费（LibTV 480p 必先报价确认）。'
+      },
+      {
+        id: 'md-workflow',
+        title: '个人工作台协同约定',
+        filename: 'workspace-workflow.md',
+        updatedAt: '2026-12-09T11:05:00+08:00',
+        content: '# 个人工作台协同约定\n\n1. **1.1 爆款素材榜**：抓取并分类可做的 AI 话题爆款，一键选入待加工库。\n2. **1.2 待加工库**：只放选好排队等待制作的素材，放进来即进入制作队列。\n3. **1.3 加工中心**：清晰展示脚本、文生图、图生视频、配音混音每步进展与模型消耗。\n4. **1.4 内容预览**：成片走 Google Drive + Cloudflare 边缘流跨设备秒播，审片打点定版后再入飞书。'
+      }
+    ]
+  };
+
+  if (request.method === 'GET') {
+    if (useGdriveStore(env)) {
+      const saved = await kvReadJson(env, 'user_profile', null);
+      return response({ ok: true, profile: saved || defaultProfile });
+    }
+    if (env.DB) {
+      await env.DB.prepare('CREATE TABLE IF NOT EXISTS user_profile_store (id TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
+      const row = await env.DB.prepare('SELECT payload_json FROM user_profile_store WHERE id=?').bind('primary').first();
+      if (row) {
+        try { return response({ ok: true, profile: JSON.parse(row.payload_json) }); } catch { /* fallback */ }
+      }
+    }
+    return response({ ok: true, profile: defaultProfile });
+  }
+
+  if (request.method === 'POST') {
+    const authError = mediaAuthorizeWrite(request, url);
+    if (authError) return authError;
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const str = (v, max = 4000) => typeof v === 'string' ? v.trim().slice(0, max) : '';
+    const prefs = Array.isArray(body.preferences)
+      ? body.preferences.map(x => str(String(x || ''), 200)).filter(Boolean).slice(0, 60)
+      : defaultProfile.preferences;
+    const docs = Array.isArray(body.markdownDocs)
+      ? body.markdownDocs.slice(0, 30).map((d, i) => ({
+          id: str(d?.id, 60) || `md-${i + 1}`,
+          title: str(d?.title, 120) || '未命名文档',
+          filename: str(d?.filename, 120) || 'note.md',
+          updatedAt: str(d?.updatedAt, 40) || new Date().toISOString(),
+          content: typeof d?.content === 'string' ? d.content.slice(0, 30000) : ''
+        }))
+      : defaultProfile.markdownDocs;
+    const nextProfile = {
+      version: Math.max(1, Number(body.version || 1) || 1),
+      updatedAt: new Date(Date.now() + 8 * 3600 * 1000).toISOString().replace('Z', '+08:00'),
+      goal: str(body.goal, 2000),
+      style: str(body.style, 2000),
+      correction: str(body.correction, 2000),
+      preferences: prefs,
+      markdownDocs: docs
+    };
+    if (useGdriveStore(env)) {
+      await kvWriteJson(env, 'user_profile', nextProfile);
+      return response({ ok: true, profile: nextProfile });
+    }
+    if (env.DB) {
+      await env.DB.prepare('CREATE TABLE IF NOT EXISTS user_profile_store (id TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
+      await env.DB.prepare(
+        'INSERT INTO user_profile_store(id, payload_json, updated_at) VALUES(?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=CURRENT_TIMESTAMP'
+      ).bind('primary', JSON.stringify(nextProfile)).run();
+      return response({ ok: true, profile: nextProfile });
+    }
+    return response({ error: 'STORAGE_NOT_CONFIGURED' }, 503);
+  }
+  return response({ error: 'METHOD_NOT_ALLOWED' }, 405);
 }

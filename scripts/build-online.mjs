@@ -1,5 +1,5 @@
 import {runInNewContext} from 'node:vm';
-import {readFile,writeFile,mkdir,readdir} from 'node:fs/promises';
+import {readFile,writeFile,rename,mkdir,readdir} from 'node:fs/promises';
 const read=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
 const html=(await read('suishouji-preview/ip/index.html')).replaceAll('粤语 IP','一人公司').replaceAll('粤语剧情 IP','内容工作台').replaceAll('数据保存在此浏览器','云端体验版 · 按浏览器隔离').replaceAll('仅本地记录','云端保存，待接入发布').replaceAll('排期仅保存在本机','排期保存在云端体验工作区').replaceAll('内容只保存在当前浏览器','内容保存在此浏览器对应的云端工作区').replace('</header>', '<details class="storage-info"><summary>存储说明</summary><p>工作区按浏览器隔离。换浏览器前请导出备份。请勿保存密钥或敏感数据。</p></details></header>');
 const script=(await read('suishouji-preview/ip/app.js')).replaceAll('雏形只保存在本浏览器，不会发送到服务器；到期提示需打开页面查看，尚未接通自动提醒或自动续费。','体验版按浏览器隔离保存在云端；更换浏览器前请导出备份。到期提示需打开页面查看，尚未接通自动提醒或自动续费。').replaceAll('已连接本地数据库','已连接云端体验数据库').replaceAll('已加入本地排期，等待平台授权','已加入排期，等待平台授权');
@@ -7,7 +7,13 @@ const files={'/index.html':{body:await read('online/index.html'),type:'text/html
 // Bundle every local asset referenced by the entry page, in its declared order.
 for (const [,name] of html.matchAll(/(?:src|href)="([a-z0-9-]+\.(?:css|js))"/g)) {
   const path = '/ip/' + name;
-  if (!files[path]) files[path] = {body:await read('suishouji-preview/ip/' + name), type:(name.endsWith('.css') ? 'text/css' : 'text/javascript') + '; charset=utf-8'};
+  if (!files[path]) {
+    let body = await read('suishouji-preview/ip/' + name);
+    if (name.endsWith('.css')) {
+      body = body.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s*\r?\n\s*/g, ' ').replace(/\s*([{};,])\s*/g, '$1').trim();
+    }
+    files[path] = {body, type:(name.endsWith('.css') ? 'text/css' : 'text/javascript') + '; charset=utf-8'};
+  }
 }
 files['/ip/route-host.js']={body:await read('suishouji-preview/ip/route-host.js'),type:'text/javascript; charset=utf-8'};
 files['/workspace-shell.js'].body=files['/ip/route-host.js'].body+'\n'+files['/workspace-shell.js'].body;
@@ -28,8 +34,23 @@ const protocol = await read('src/server/assistant-mcp.mjs') + '\nconst respondAs
 const portable = protocol + await read('scripts/assistant-stdio.mjs');
 files['/personal-assistant.mjs'] = {body:portable,type:'text/javascript; charset=utf-8'};
 files['/connect'] = {body:await read('online/connect.html'),type:'text/html; charset=utf-8'};
-const worker = protocol + (await read('src/server/worker-template.mjs')).replace('__ASSET_MAP__', () => JSON.stringify(files));
+let gdriveDbConfig = {};
+try {
+  gdriveDbConfig = JSON.parse(await read('config/gdrive-db.json'));
+} catch {
+  gdriveDbConfig = {};
+}
+const worker = protocol + (await read('src/server/worker-template.mjs'))
+  .replace('__ASSET_MAP__', () => JSON.stringify(files))
+  .replace('/*__GDRIVE_DB_CONFIG__*/{}', () => JSON.stringify(gdriveDbConfig));
 await mkdir(new URL('../build/',import.meta.url),{recursive:true});
-await writeFile(new URL('../build/online-worker.mjs',import.meta.url),worker);
-await writeFile(new URL('../build/personal-assistant.mjs',import.meta.url),portable);
+const tmpSuffix = `.${process.pid}.${Date.now()}.tmp`;
+const workerTarget = new URL('../build/online-worker.mjs',import.meta.url);
+const workerTmp = new URL(`../build/online-worker.mjs${tmpSuffix}`,import.meta.url);
+const portableTarget = new URL('../build/personal-assistant.mjs',import.meta.url);
+const portableTmp = new URL(`../build/personal-assistant.mjs${tmpSuffix}`,import.meta.url);
+await writeFile(workerTmp,worker);
+await rename(workerTmp,workerTarget);
+await writeFile(portableTmp,portable);
+await rename(portableTmp,portableTarget);
 console.log('已构建工作台与个人助理 MCP');

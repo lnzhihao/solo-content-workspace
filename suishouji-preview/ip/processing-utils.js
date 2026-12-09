@@ -466,6 +466,28 @@
     return raw.split('?')[0].replace(/\/+$/, '');
   }
 
+  function extractDriveFileId(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    const m = /\/file\/d\/([a-zA-Z0-9_-]{15,})|[?&]id=([a-zA-Z0-9_-]{15,})|\/gdrive-(?:stream|thumb)\/([a-zA-Z0-9_-]{15,})/.exec(s);
+    return m ? (m[1] || m[2] || m[3] || '') : '';
+  }
+
+  function toProxyCoverUrl(rawUrl) {
+    const u = String(rawUrl || '').trim();
+    if (!u) return '';
+    if (u.startsWith('/') || u.startsWith('data:') || u.startsWith('blob:')) return u;
+    const driveId = extractDriveFileId(u);
+    if (driveId) return `/api/media/gdrive-thumb/${encodeURIComponent(driveId)}`;
+    if (/^https?:\/\//i.test(u)) {
+      if (/\.heic(?:$|\?)|\.heif(?:$|\?)|format=heic|tplv-dy-resize/i.test(u)) {
+        return `https://wsrv.nl/?url=${encodeURIComponent(u)}&output=webp&w=540&q=80`;
+      }
+      return `/api/media/cover-proxy?url=${encodeURIComponent(u)}`;
+    }
+    return u;
+  }
+
   function resolveBacklogVisual(project = {}, ctx = {}) {
     const videosById = typeof ctx.videosById?.get === 'function' ? ctx.videosById : new Map();
     const samplesByUrl = typeof ctx.samplesByUrl?.get === 'function' ? ctx.samplesByUrl : new Map();
@@ -489,13 +511,15 @@
     const sampleCover = matchedSample && frameIds.has(matchedSample.id)
       ? `/ip/frames/${encodeURIComponent(matchedSample.id)}.webp`
       : '';
+    const linkedVideoThumb = linkedVideo?.coverUrl || (extractDriveFileId(linkedVideo?.videoUrl) ? `/api/media/gdrive-thumb/${encodeURIComponent(extractDriveFileId(linkedVideo.videoUrl))}` : '');
 
-    const coverUrl = String(project.sourceCoverUrl || linkedVideo?.coverUrl || sampleCover || nodeCover || '').trim();
+    const rawCoverUrl = String(project.sourceCoverUrl || linkedVideoThumb || sampleCover || nodeCover || '').trim();
+    const coverUrl = toProxyCoverUrl(rawCoverUrl);
     const sourceLikes = Number.isSafeInteger(project.sourceLikes) && project.sourceLikes >= 0
       ? project.sourceLikes
       : (Number.isSafeInteger(matchedSample?.likes) && matchedSample.likes >= 0 ? matchedSample.likes : null);
 
-    return { coverUrl, sourceLikes, matchedSample };
+    return { coverUrl, rawCoverUrl, sourceLikes, matchedSample };
   }
 
   function summarizeApiLedgerTokens(resources = []) {
@@ -613,6 +637,7 @@
     isGoogleUltraDirect,
     parseBacklogTitle,
     formatLikesCompact,
+    toProxyCoverUrl,
     resolveBacklogVisual,
     summarizeApiLedgerTokens,
     summarizeWorkbenchOverview,

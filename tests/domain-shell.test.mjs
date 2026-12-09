@@ -129,11 +129,11 @@ test('bare root shows 2-option entry portal and #portfolio enters standalone ful
 
 test('sidebar navigation retains dashboard items (including processing-backlog and processing-center) plus skills and system-records groups', async () => {
   const expectedLabels = [
-    '爆款素材榜', '待加工库', '加工中心', '内容预览', '手机操控', '我的产品',
+    '爆款素材榜', '待加工库', '加工中心', '内容预览', '手机操控',
     '技能中心', '技能与工作流', '代码仓库', 'API 接口',
-    '系统记录', '系统日志', '我的画像', '对话记录'
+    '系统记录', '系统日志', '我的画像'
   ];
-  const excludedLabels = ['选题排期', '分步合成', '内容生成', '平台分发'];
+  const excludedLabels = ['选题排期', '分步合成', '内容生成', '平台分发', '我的产品', '对话记录'];
 
   const shellSource = await readFile(new URL('../online/workspace-shell.js', import.meta.url), 'utf8');
   const navMatch = shellSource.match(/navigation\.innerHTML = `([\s\S]*?)`;/);

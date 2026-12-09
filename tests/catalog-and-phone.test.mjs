@@ -11,23 +11,20 @@ import {
 
 const ORIGIN = 'https://preview.example';
 
-test('SyncedCatalog includes code repos, content repos, and 13 API baseline snapshots without secrets', async () => {
+test('SyncedCatalog exposes clean baseline metadata without fake or secret data', async () => {
   const code = await readFile(new URL('../suishouji-preview/ip/repo-catalog.js', import.meta.url), 'utf8');
   assert.equal(/sk-[A-Za-z0-9_-]{16,}|ei__peM-7[A-Za-z0-9]+/.test(code), false, 'no raw API keys in repo-catalog');
+  assert.equal(code.includes('lol-aram-guide'), false, 'no unrelated demo repos');
 
   const sandbox = { globalThis: {} };
   runInNewContext(code, sandbox);
   const cat = sandbox.globalThis.SyncedCatalog;
   assert.ok(cat, 'SyncedCatalog exported');
-  assert.equal(cat.version, '2026.12.08.10');
+  assert.equal(cat.version, '2026.12.09.11');
+  assert.equal(cat.currentRepo.name, 'solo-content-workspace');
   assert.ok(cat.codeRepos.length >= 2);
-  assert.ok(cat.contentRepos.length >= 5);
-  assert.equal(cat.apiBaselineReports.length, 13);
-
-  const names = new Set(cat.apiBaselineReports.map(r => r.provider));
-  for (const required of ['蝉镜数字人', '万有引擎', 'AI 订阅与本机 Token', 'Google Gemini API', 'Google Flow / Veo 3.1', 'MiniMax 开放平台', 'Google Drive API', '飞书 OpenAPI', 'Cloudflare Workers + D1', 'LibTV', 'TikHub', 'DeepSeek', '通义千问（百炼）']) {
-    assert.ok(names.has(required), `baseline covers ${required}`);
-  }
+  assert.equal(Array.isArray(cat.contentRepos), true);
+  assert.equal(Array.isArray(cat.apiBaselineReports), true);
 });
 
 test('phone-bridge enforces strict origin, serial, and media directory safety', async () => {

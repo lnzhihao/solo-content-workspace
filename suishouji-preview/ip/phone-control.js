@@ -101,6 +101,17 @@
   }
 
   async function refreshBridge() {
+    const h = String(globalThis.location?.hostname || '');
+    const allowLocal = h === 'localhost' || h === '127.0.0.1';
+    if (!allowLocal) {
+      try { localStorage.removeItem('pa-enable-local-accel'); } catch { /* ignore */ }
+      scanning = false;
+      bridgeHealth = null;
+      bridgeDevices = [];
+      bridgeError = '公网模式已禁用本机 127.0.0.1 探测，杜绝浏览器设备访问弹窗';
+      render();
+      return;
+    }
     scanning = true;
     render();
     try {
@@ -180,6 +191,10 @@
   };
 
   async function callBridge(path, payload) {
+    const h = String(globalThis.location?.hostname || '');
+    if (h !== 'localhost' && h !== '127.0.0.1') {
+      throw new Error('公网模式已禁用本机 127.0.0.1 桥接请求（防浏览器弹窗）');
+    }
     const res = await fetch(`${BRIDGE_BASE}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

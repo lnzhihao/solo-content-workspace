@@ -1,0 +1,220 @@
+#!/usr/bin/env node
+/**
+ * 对话/本地脚本 -> 线上加工中心（/api/canvas/projects）统一幂等入库与进度回写工具。
+ *
+ * 用法示例：
+ *   node scripts/upsert-processing-item.mjs \
+ *     --title "AI一人公司拆解" \
+ *     --url "https://www.douyin.com/video/123456" \
+ *     --platform "抖音" --author "某AI博主" --likes 52000 \
+ *     --status queued --group "对话爆款直入" \
+ *     --conversation "8f876226-ce35-4afc-a4a0-110a815eb3f0"
+ *
+ *   # 批量导入 JSON 文件（数组）
+ *   node scripts/upsert-processing-item.mjs --batch /tmp/items.json
+ */
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+
+const BASE = (process.env.SOLO_PREVIEW_BASE || 'https://work.suishouji.wang').replace(/\/$/, '');
+const WORKSPACE_ID = process.env.SOLO_WORKSPACE_ID || 'a0000000-0000-4000-8000-000000000001';
+
+function parseArgs(argv) {
+  const out = {};
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i];
+    if (!token.startsWith('--')) continue;
+    const key = token.slice(2);
+    const next = argv[i + 1];
+    if (next !== undefined && !next.startsWith('--')) {
+      out[key] = next;
+      i++;
+    } else {
+      out[key] = true;
+    }
+  }
+  return out;
+}
+
+function todayBeijingYMD() {
+  return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+function normalizeUrl(url) {
+  return String(url || '').trim().split('?')[0].replace(/\/+$/, '');
+}
+
+export function deriveProjectId(item) {
+  if (item.id && /^[A-Za-z0-9][A-Za-z0-9._-]{1,79}$/.test(String(item.id).trim())) {
+    return String(item.id).trim();
+  }
+  const seed = normalizeUrl(item.sourceUrl || item.url) || String(item.title || '').trim();
+  const hash = createHash('sha1').update(seed).digest('hex').slice(0, 12);
+  const datePart = String(item.workDate || todayBeijingYMD()).replace(/-/g, '');
+  return `cp-${datePart}-${hash}`;
+}
+
+async function fetchExistingProjects(base = BASE) {
+  const res = await fetch(`${base}/api/canvas/projects`, {
+    headers: { 'cache-control': 'no-store' },
+    signal: AbortSignal.timeout(20000)
+  });
+  if (!res.ok) throw new Error(`GET /api/canvas/projects ${res.status}`);
+  const data = await res.json();
+  return Array.isArray(data.projects) ? data.projects : [];
+}
+
+function buildDefaultNodes(item, id) {
+  const nodes = [
+    {
+      id: `${id}-n1`,
+      type: 'script',
+      title: '1. 对标拆解与脚本文案',
+      x: 40,
+      y: 60,
+      data: {
+        prompt: item.notes || item.benchmark || `原视频：${item.title || ''}\n作者：${item.sourceAuthor || ''}\n链接：${item.sourceUrl || ''}`
+      }
+    },
+    {
+      id: `${id}-n2`,
+      type: 'image',
+      title: '2. 分镜首帧生图（Gemini 0积分）',
+      x: 380,
+      y: 60,
+      data: {
+        imageUrl: item.sourceCoverUrl || ''
+      }
+    },
+    {
+      id: `${id}-n3`,
+      type: 'video',
+      title: '3. Google Flow 1:1 复刻成片',
+      x: 720,
+      y: 60,
+      data: {
+        videoUrl: item.driveId ? `https://work.suishouji.wang/api/media/gdrive-stream/${item.driveId}` : '',
+        localPath: item.localVideo || ''
+      }
+    }
+  ];
+  const edges = [
+    { id: `${id}-e1`, from: `${id}-n1`, to: `${id}-n2` },
+    { id: `${id}-e2`, from: `${id}-n2`, to: `${id}-n3` }
+  ];
+  return { nodes, edges };
+}
+
+export async function upsertProcessingItems(items, { base = BASE, workspaceId = WORKSPACE_ID, quiet = false } = {}) {
+  const existingList = await fetchExistingProjects(base);
+  const byId = new Map(existingList.map(p => [p.id, p]));
+  const byUrl = new Map();
+  for (const p of existingList) {
+    const norm = normalizeUrl(p.sourceUrl);
+    if (norm) byUrl.set(norm, p);
+  }
+
+  let maxOrder = existingList.reduce((acc, p) => Math.max(acc, Number.isSafeInteger(p.queueOrder) ? p.queueOrder : 0), 0);
+  const results = [];
+
+  for (const raw of items) {
+    const title = String(raw.title || '').trim();
+    if (!title) continue;
+
+    const sourceUrl = String(raw.sourceUrl || raw.url || '').trim();
+    const matched = (raw.id && byId.get(raw.id)) || (sourceUrl ? byUrl.get(normalizeUrl(sourceUrl)) : null);
+    const id = matched ? matched.id : deriveProjectId(raw);
+    const workDate = String(raw.workDate || matched?.workDate || todayBeijingYMD()).slice(0, 10);
+    const queueStatus = raw.queueStatus || raw.status || matched?.queueStatus || 'queued';
+    const currentStep = raw.currentStep || raw.step || matched?.currentStep || (queueStatus === 'queued' ? 'queued' : queueStatus === 'completed' ? 'done' : 'script');
+    const stage = raw.stage || matched?.stage || (currentStep === 'done' ? 'done' : currentStep === 'video' ? 'video' : currentStep === 'images' ? 'images' : 'script');
+    const statusLabel = queueStatus === 'completed' ? '已完成' : queueStatus === 'processing' ? '进行中' : queueStatus === 'paused' ? '已暂停' : '待加工';
+
+    if (!matched) maxOrder += 10;
+    const defaults = buildDefaultNodes({ ...raw, title, sourceUrl }, id);
+    const payload = {
+      ...(matched || {}),
+      id,
+      title: title.slice(0, 160),
+      workDate,
+      groupName: String(raw.groupName || raw.group || matched?.groupName || '对话爆款直入').slice(0, 60),
+      stage,
+      status: statusLabel,
+      queueStatus,
+      queueOrder: Number.isSafeInteger(raw.queueOrder) ? raw.queueOrder : (matched?.queueOrder ?? maxOrder),
+      currentStep,
+      stepNote: String(raw.stepNote || raw.note || matched?.stepNote || (raw.conversation ? `来源对话 ${raw.conversation}` : '')).slice(0, 240),
+      activeModel: String(raw.activeModel || matched?.activeModel || '').slice(0, 100),
+      activeApi: String(raw.activeApi || matched?.activeApi || '').slice(0, 160),
+      sourceUrl: sourceUrl || matched?.sourceUrl || '',
+      sourceCoverUrl: String(raw.sourceCoverUrl || raw.cover || matched?.sourceCoverUrl || '').trim(),
+      sourceLikes: Number.isSafeInteger(Number(raw.sourceLikes ?? raw.likes)) && Number(raw.sourceLikes ?? raw.likes) >= 0
+        ? Number(raw.sourceLikes ?? raw.likes)
+        : (matched?.sourceLikes ?? null),
+      sourcePlatform: String(raw.sourcePlatform || raw.platform || matched?.sourcePlatform || '').slice(0, 40),
+      sourceAuthor: String(raw.sourceAuthor || raw.author || matched?.sourceAuthor || '').slice(0, 100),
+      benchmark: String(raw.benchmark || matched?.benchmark || '').slice(0, 500),
+      notes: String(raw.notes || matched?.notes || (raw.localVideo ? `本机视频路径：${raw.localVideo}` : '')).slice(0, 4000),
+      conversationId: String(raw.conversationId || raw.conversation || matched?.conversationId || '').slice(0, 80),
+      localVideoPath: String(raw.localVideoPath || raw.localVideo || matched?.localVideoPath || '').slice(0, 400),
+      nodes: Array.isArray(raw.nodes) && raw.nodes.length ? raw.nodes : (Array.isArray(matched?.nodes) && matched.nodes.length ? matched.nodes : defaults.nodes),
+      edges: Array.isArray(raw.edges) && raw.edges.length ? raw.edges : (Array.isArray(matched?.edges) && matched.edges.length ? matched.edges : defaults.edges)
+    };
+
+    const res = await fetch(`${base}/api/canvas/projects`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-workspace-id': workspaceId,
+        origin: base
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(20000)
+    });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`POST /api/canvas/projects (${id}) ${res.status}: ${text}`);
+    const saved = JSON.parse(text).project;
+    byId.set(saved.id, saved);
+    if (saved.sourceUrl) byUrl.set(normalizeUrl(saved.sourceUrl), saved);
+    results.push({ id: saved.id, title: saved.title, queueStatus: saved.queueStatus, updated: Boolean(matched) });
+    if (!quiet) {
+      console.log(`[${matched ? 'updated' : 'created'}] ${saved.id} | ${saved.queueStatus} | ${saved.title}`);
+    }
+  }
+  return results;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const args = parseArgs(process.argv.slice(2));
+  let items = [];
+  if (args.batch) {
+    const raw = await readFile(args.batch, 'utf8');
+    items = JSON.parse(raw);
+    if (!Array.isArray(items)) throw new Error('--batch file must contain a JSON array');
+  } else if (args.title) {
+    items = [{
+      id: args.id,
+      title: args.title,
+      sourceUrl: args.url || '',
+      sourceCoverUrl: args.cover || '',
+      sourcePlatform: args.platform || '',
+      sourceAuthor: args.author || '',
+      sourceLikes: args.likes !== undefined ? Number(args.likes) : undefined,
+      groupName: args.group || '对话爆款直入',
+      queueStatus: args.status || 'queued',
+      currentStep: args.step || undefined,
+      stepNote: args.note || '',
+      benchmark: args.benchmark || '',
+      notes: args.notes || '',
+      conversationId: args.conversation || '',
+      localVideoPath: args['local-video'] || '',
+      driveId: args['drive-id'] || '',
+      workDate: args['work-date'] || undefined
+    }];
+  } else {
+    console.error('Usage: node scripts/upsert-processing-item.mjs --title "..." [--url ...] [--status queued|processing|completed] OR --batch file.json');
+    process.exit(1);
+  }
+  const out = await upsertProcessingItems(items);
+  console.log(JSON.stringify({ ok: true, count: out.length, items: out }, null, 2));
+}

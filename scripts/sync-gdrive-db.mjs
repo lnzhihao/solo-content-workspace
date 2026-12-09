@@ -1,0 +1,395 @@
+#!/usr/bin/env node
+/**
+ * Build and sync the 4 authoritative Google Drive JSON database files for solo-content-workspace:
+ *   - db_media_videos.json
+ *   - db_canvas_projects.json
+ *   - db_ai_benchmarks.json
+ *   - db_conversations.json
+ *
+ * Uses `gdrive mutate update` in-place when a file already exists, preserving permanent Drive File IDs.
+ * Saves permanent Drive IDs to config/gdrive-db.json.
+ */
+import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const execFileAsync = promisify(execFile);
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(__dirname, '..');
+const PARENT_FOLDER_ID = '1ltcdd4og1PctipggHrzv5RxlTThfjbzi'; // suishouji-内容预览
+const DB_FOLDER_NAME = 'suishouji-云端数据库';
+const OUT_DIR = resolve(REPO_ROOT, 'data/gdrive-db');
+const CONFIG_PATH = resolve(REPO_ROOT, 'config/gdrive-db.json');
+const LIVE_BASE = process.env.SOLO_PREVIEW_BASE || 'https://work.suishouji.wang';
+const WORKSPACE_ID = 'a0000000-0000-4000-8000-000000000001';
+
+async function runGdrive(args, retries = 6) {
+  let lastErr;
+  for (let i = 1; i <= retries; i++) {
+    try {
+      const { stdout, stderr } = await execFileAsync('gdrive', args, { maxBuffer: 20 * 1024 * 1024, timeout: 180000 });
+      return { stdout, stderr };
+    } catch (err) {
+      lastErr = err;
+      const msg = String(err.stderr || err.message || '');
+      if (i < retries && /rateLimitExceeded|403|429|500|503/.test(msg)) {
+        await new Promise(r => setTimeout(r, i * 2500));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr;
+}
+
+async function shareAnyoneReader(fileId) {
+  if (!fileId) return;
+  try {
+    await runGdrive(['mutate', 'share', fileId, '--type', 'anyone', '--role', 'reader', '--notify=false'], 4);
+  } catch (err) {
+    console.warn(`  [share warn] ${fileId}: ${err.message || err}`);
+  }
+}
+
+async function ensureDbFolder(existingId) {
+  if (existingId) {
+    await shareAnyoneReader(existingId);
+    return existingId;
+  }
+  const { stdout } = await runGdrive(['readonly', 'search', '--name-exact', DB_FOLDER_NAME, '--json']);
+  const found = JSON.parse(stdout || '[]').find(x => x.mimeType === 'application/vnd.google-apps.folder');
+  if (found?.id) {
+    await shareAnyoneReader(found.id);
+    return found.id;
+  }
+  const created = await runGdrive(['mutate', 'mkdir', DB_FOLDER_NAME, '--parent', PARENT_FOLDER_ID]);
+  const m = created.stdout.match(/ID:\s*([A-Za-z0-9_-]+)/);
+  if (!m) throw new Error(`Failed to create folder ${DB_FOLDER_NAME}: ${created.stdout}`);
+  await shareAnyoneReader(m[1]);
+  return m[1];
+}
+
+async function upsertDriveFile(folderId, filename, localPath, knownId) {
+  let fileId = knownId || '';
+  if (!fileId) {
+    const { stdout } = await runGdrive(['readonly', 'ls', folderId, '--json']);
+    const items = JSON.parse(stdout || '[]');
+    const hit = items.find(x => x.name === filename);
+    if (hit?.id) fileId = hit.id;
+  }
+  if (fileId) {
+    await runGdrive(['mutate', 'update', fileId, localPath]);
+    await shareAnyoneReader(fileId);
+    console.log(`  [gdrive updated] ${filename} -> ${fileId}`);
+    return fileId;
+  }
+  const { stdout } = await runGdrive(['mutate', 'upload', localPath, '--parent', folderId]);
+  const m = stdout.match(/ID:\s*([A-Za-z0-9_-]+)/);
+  if (!m) throw new Error(`Failed to upload ${filename}: ${stdout}`);
+  fileId = m[1];
+  await shareAnyoneReader(fileId);
+  console.log(`  [gdrive created] ${filename} -> ${fileId}`);
+  return fileId;
+}
+
+function normalizeVideo(raw) {
+  const videoDriveId = raw.videoDriveId || '';
+  const coverDriveId = raw.coverDriveId || '';
+  const videoUrl = raw.videoUrl || raw.externalVideoUrl || (videoDriveId ? `https://drive.google.com/file/d/${videoDriveId}/preview` : '');
+  const coverUrl = raw.coverUrl || raw.externalCoverUrl || (coverDriveId ? `https://drive.google.com/thumbnail?id=${coverDriveId}&sz=w800` : '');
+  const downloadUrl = raw.downloadUrl || raw.externalDownloadUrl || (videoDriveId ? `https://drive.google.com/uc?export=download&id=${videoDriveId}` : videoUrl);
+  const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  const idMatch = /(?:^|-)(\d{4})(\d{2})(\d{2})(?:-|$)/.exec(raw.id || '');
+  const workDate = raw.workDate || (idMatch ? `${idMatch[1]}-${idMatch[2]}-${idMatch[3]}` : '2026-12-09');
+  return {
+    id: raw.id,
+    title: raw.title || raw.id,
+    groupName: raw.groupName || '成片',
+    status: raw.status || '待审片',
+    storageProvider: 'gdrive',
+    workDate,
+    videoSizeBytes: Number(raw.videoSizeBytes || raw.fileSizeBytes || 0),
+    videoFileId: '',
+    coverFileId: '',
+    videoUrl,
+    coverUrl,
+    downloadUrl,
+    durationText: raw.durationText || '',
+    specText: raw.specText || '',
+    douyinTitle: raw.douyinTitle || '',
+    douyinBody: raw.douyinBody || '',
+    douyinTags: raw.douyinTags || '',
+    xhsTitle: raw.xhsTitle || '',
+    xhsBody: raw.xhsBody || '',
+    xhsTags: raw.xhsTags || '',
+    notes: raw.notes || '',
+    sourcePath: raw.sourcePath || raw.videoPath || '',
+    createdAt: raw.createdAt || nowIso,
+    updatedAt: raw.updatedAt || nowIso
+  };
+}
+
+async function collectLocalVideos() {
+  const videoMap = new Map();
+  const manifestPaths = [
+    '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/09-google-flow-bd02-08/manifest_b1_out.json',
+    '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/09-google-flow-bd02-08/manifest_b2_out.json',
+    '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/10-taiji-remake/taiji_manifest_out.json',
+    '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/11-schedule-tp002-014/batch_0_manifest_out.json',
+    '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/11-schedule-tp002-014/batch_1_manifest_out.json',
+    '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/11-schedule-tp002-014/batch_2_manifest_out.json',
+    '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/11-schedule-tp002-014/batch_3_manifest_out.json',
+    '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/12-v13-benchmarks/drive_uploaded.json',
+    '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/13-nana-bigao-1to1/upload_manifest_out.json',
+    '/Users/linzhihao/Desktop/视频/nana-motion-studio/out/upload_manifest_out.json',
+    '/Users/linzhihao/Desktop/视频/nana-motion-studio/out/upload_full_manifest_out.json',
+    '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/12-v13-benchmarks/build_cats_lipsync/drive_uploaded.json',
+    '/Users/linzhihao/Desktop/视频/20261209-10类AI万条与复刻/drive_uploaded_10.json'
+  ];
+
+  for (const p of manifestPaths) {
+    if (!existsSync(p)) continue;
+    try {
+      const arr = JSON.parse(await fs.readFile(p, 'utf8'));
+      if (!Array.isArray(arr)) continue;
+      for (const item of arr) {
+        if (!item?.id || !(item.videoDriveId || item.externalVideoUrl || item.videoUrl)) continue;
+        videoMap.set(item.id, normalizeVideo(item));
+      }
+    } catch (err) {
+      console.warn(`  [manifest skip] ${p}: ${err.message}`);
+    }
+  }
+
+  // Mark legacy non-lipsync cat video as 已淘汰
+  if (videoMap.has('vid-20261208-30')) {
+    const oldCat = videoMap.get('vid-20261208-30');
+    oldCat.status = '已淘汰';
+    oldCat.notes = (oldCat.notes ? oldCat.notes + ' | ' : '') + '已由真对嘴型新标杆 vid-20261209-03 替代淘汰';
+  }
+
+  return [...videoMap.values()].sort((a, b) =>
+    b.workDate.localeCompare(a.workDate) || b.id.localeCompare(a.id)
+  );
+}
+
+async function collectLocalCanvasProjects() {
+  const projects = new Map();
+  const nowIso = new Date().toISOString();
+
+  // New true lip-sync Cantonese dual-cat project
+  const lipsyncPath = '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/12-v13-benchmarks/build_cats_lipsync/canvas_project_payload.json';
+  if (existsSync(lipsyncPath)) {
+    const p = JSON.parse(await fs.readFile(lipsyncPath, 'utf8'));
+    p.createdAt = p.createdAt || nowIso;
+    p.updatedAt = nowIso;
+    projects.set(p.id, p);
+  }
+
+  // Ten AI categories 1:1 remake projects
+  const tenCanvasPath = '/Users/linzhihao/Desktop/视频/20261209-10类AI万条与复刻/canvas_projects_10.json';
+  if (existsSync(tenCanvasPath)) {
+    const arr = JSON.parse(await fs.readFile(tenCanvasPath, 'utf8'));
+    if (Array.isArray(arr)) {
+      for (const p of arr) {
+        if (!p?.id) continue;
+        p.createdAt = p.createdAt || nowIso;
+        p.updatedAt = nowIso;
+        projects.set(p.id, p);
+      }
+    }
+  }
+
+  // Add dark-gold IP v13 benchmark & legacy cats project (marked 已淘汰)
+  const v13UploadedPath = '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/12-v13-benchmarks/drive_uploaded.json';
+  if (existsSync(v13UploadedPath)) {
+    const arr = JSON.parse(await fs.readFile(v13UploadedPath, 'utf8'));
+    const ipRec = arr.find(x => x.id === 'vid-20261208-29');
+    const catsRec = arr.find(x => x.id === 'vid-20261208-30');
+    if (ipRec) {
+      projects.set('cp-20261208-v13-ip', {
+        id: 'cp-20261208-v13-ip',
+        title: ipRec.title,
+        workDate: '2026-12-08',
+        groupName: '标杆样片 · v13动态',
+        stage: 'done',
+        status: '已出片',
+        linkedVideoId: 'vid-20261208-29',
+        queueStatus: 'completed',
+        queueOrder: 2,
+        currentStep: 'done',
+        stepNote: `已合成 Veo 3.1 动态成片并上架内容预览 vid-20261208-29`,
+        activeModel: 'Veo 3.1 (720p) + Gemini Keyframes + MiniMax male-qn-jingying',
+        activeApi: 'Google Flow / Gemini / MiniMax TTS / Google Drive',
+        sourceUrl: 'https://flow.google.com/project/eae2e3b5-6be3-4cae-b854-80a63d6f191d',
+        sourceCoverUrl: ipRec.externalCoverUrl || '',
+        sourcePlatform: '标杆样片 · 暗黑金Fintech风',
+        sourceAuthor: 'xisha数字人内容工厂',
+        gates: { scriptApproved: true, imagesApproved: true, videoReady: true },
+        nodes: [
+          { id: 'n1', type: 'script', title: '3镜脚本与金句规划', x: 60, y: 90, subtitle: '暗黑金Fintech动态风' },
+          { id: 'n2', type: 'image', title: 'Gemini 3张关键帧', x: 340, y: 90, subtitle: 'ip_s01~s03 · 9:16', coverUrl: ipRec.externalCoverUrl || '' },
+          { id: 'n3', type: 'video', title: 'Veo 3.1 动态合成', x: 620, y: 90, subtitle: '已出片 · 0:23', linkedVideoId: 'vid-20261208-29' }
+        ],
+        edges: [{ id: 'e1', from: 'n1', to: 'n2' }, { id: 'e2', from: 'n2', to: 'n3' }],
+        createdAt: '2026-12-08T15:57:00.000Z',
+        updatedAt: nowIso
+      });
+    }
+    if (catsRec) {
+      projects.set('cp-20261208-v13-cats', {
+        id: 'cp-20261208-v13-cats',
+        title: catsRec.title + '（旧版已淘汰）',
+        workDate: '2026-12-08',
+        groupName: '标杆样片 · v13动态',
+        stage: 'done',
+        status: '已淘汰',
+        linkedVideoId: 'vid-20261208-30',
+        queueStatus: 'completed',
+        queueOrder: 99,
+        currentStep: 'done',
+        stepNote: '旧版默片贴配音与多胶囊封面已淘汰，请改看 cp-20261209-cats-lipsync / vid-20261209-03',
+        activeModel: 'Veo 3.1 (720p)',
+        activeApi: 'Google Flow / Google Drive',
+        sourceCoverUrl: catsRec.externalCoverUrl || '',
+        sourcePlatform: '标杆样片 · 已淘汰旧版',
+        sourceAuthor: 'xisha数字人内容工厂',
+        gates: { scriptApproved: true, imagesApproved: true, videoReady: true },
+        nodes: [],
+        edges: [],
+        createdAt: '2026-12-08T15:57:00.000Z',
+        updatedAt: nowIso
+      });
+    }
+  }
+
+  return [...projects.values()].sort((a, b) =>
+    String(b.workDate || '').localeCompare(String(a.workDate || '')) ||
+    String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))
+  );
+}
+
+async function collectBenchmarks() {
+  const jsonlPath = '/Users/linzhihao/Desktop/视频/ai-benchmarks-5000.jsonl';
+  if (!existsSync(jsonlPath)) return [];
+  const raw = await fs.readFile(jsonlPath, 'utf8');
+  const map = new Map();
+  const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  for (const line of raw.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      const r = JSON.parse(trimmed);
+      if (!r?.id || !r?.title) continue;
+      map.set(r.id, {
+        id: String(r.id).slice(0, 80),
+        platform: String(r.platform || '抖音').slice(0, 24),
+        author: String(r.author || '').slice(0, 100),
+        authorId: String(r.authorId || '').slice(0, 120),
+        title: String(r.title || '').slice(0, 220),
+        sourceUrl: String(r.sourceUrl || '').slice(0, 500),
+        coverUrl: String(r.coverUrl || '').slice(0, 1000),
+        likes: Math.max(0, Number(r.likes || 0) || 0),
+        comments: Math.max(0, Number(r.comments || 0) || 0),
+        shares: Math.max(0, Number(r.shares || 0) || 0),
+        collects: Math.max(0, Number(r.collects || 0) || 0),
+        publishDate: String(r.publishDate || '').slice(0, 20),
+        category: String(r.category || 'AI博主').slice(0, 40),
+        keyword: String(r.keyword || '').slice(0, 40),
+        updatedAt: r.updatedAt || nowIso
+      });
+    } catch {}
+  }
+  return [...map.values()];
+}
+
+async function collectConversations() {
+  const convPath = '/Users/linzhihao/.gemini/config/skills/herness/state/conversation-progress.json';
+  if (!existsSync(convPath)) {
+    return { updatedAt: new Date().toISOString(), summary: { total: 0, running: 0, blocked: 0, review: 0, done: 0 }, items: [], activeLocks: {}, projects: {} };
+  }
+  return JSON.parse(await fs.readFile(convPath, 'utf8'));
+}
+
+async function main() {
+  const pullLive = process.argv.includes('--pull-live');
+  await fs.mkdir(OUT_DIR, { recursive: true });
+  await fs.mkdir(dirname(CONFIG_PATH), { recursive: true });
+
+  let cfg = {};
+  if (existsSync(CONFIG_PATH)) {
+    try { cfg = JSON.parse(await fs.readFile(CONFIG_PATH, 'utf8')); } catch {}
+  }
+
+  let videos = await collectLocalVideos();
+  let projects = await collectLocalCanvasProjects();
+  const benchmarks = await collectBenchmarks();
+  let conversations = await collectConversations();
+
+  if (pullLive) {
+    try {
+      const vRes = await fetch(`${LIVE_BASE}/api/media/videos`, { headers: { 'x-workspace-id': WORKSPACE_ID }, signal: AbortSignal.timeout(15000) });
+      if (vRes.ok) {
+        const vd = await vRes.json();
+        if (Array.isArray(vd.videos) && vd.videos.length) {
+          const merged = new Map(videos.map(v => [v.id, v]));
+          for (const v of vd.videos) merged.set(v.id, v);
+          videos = [...merged.values()];
+        }
+      }
+      const cRes = await fetch(`${LIVE_BASE}/api/canvas/projects`, { headers: { 'x-workspace-id': WORKSPACE_ID }, signal: AbortSignal.timeout(15000) });
+      if (cRes.ok) {
+        const cd = await cRes.json();
+        if (Array.isArray(cd.projects) && cd.projects.length) {
+          const merged = new Map(projects.map(p => [p.id, p]));
+          for (const p of cd.projects) merged.set(p.id, p);
+          projects = [...merged.values()];
+        }
+      }
+    } catch (err) {
+      console.warn('pullLive skipped:', err.message);
+    }
+  }
+
+  const filesToSync = [
+    { key: 'videos', filename: 'db_media_videos.json', data: { updatedAt: new Date().toISOString(), videos } },
+    { key: 'canvas', filename: 'db_canvas_projects.json', data: { updatedAt: new Date().toISOString(), projects } },
+    { key: 'benchmarks', filename: 'db_ai_benchmarks.json', data: { updatedAt: new Date().toISOString(), items: benchmarks } },
+    { key: 'conversations', filename: 'db_conversations.json', data: conversations }
+  ];
+
+  const folderId = await ensureDbFolder(cfg.folderId);
+  const nextCfg = {
+    folderId,
+    folderName: DB_FOLDER_NAME,
+    updatedAt: new Date().toISOString(),
+    files: { ...(cfg.files || {}) },
+    counts: {
+      videos: videos.length,
+      canvas: projects.length,
+      benchmarks: benchmarks.length,
+      conversations: Array.isArray(conversations.items) ? conversations.items.length : 0
+    }
+  };
+
+  for (const item of filesToSync) {
+    const localPath = resolve(OUT_DIR, item.filename);
+    await fs.writeFile(localPath, JSON.stringify(item.data));
+    const st = await fs.stat(localPath);
+    console.log(`Prepared ${item.filename}: ${(st.size / 1024).toFixed(1)} KB`);
+    nextCfg.files[item.key] = await upsertDriveFile(folderId, item.filename, localPath, cfg.files?.[item.key]);
+    await new Promise(r => setTimeout(r, 800));
+  }
+
+  await fs.writeFile(CONFIG_PATH, JSON.stringify(nextCfg, null, 2));
+  console.log('Saved Google Drive DB config ->', CONFIG_PATH);
+  console.log(JSON.stringify(nextCfg, null, 2));
+}
+
+main().catch(err => {
+  console.error(err);
+  process.exit(1);
+});

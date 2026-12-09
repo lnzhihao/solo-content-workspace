@@ -579,3 +579,171 @@ dialog.vp-dialog::backdrop {
   background: #fffbeb !important;
   color: #92400e !important;
 }
+
+
+/* 已淘汰视觉灰态 + 精简集成弹窗 Tab + 卡片按钮整齐统一 */
+.vp-card.is-retired {
+  opacity: 0.62;
+  filter: grayscale(0.75);
+  border-style: dashed;
+}
+
+.vp-card.is-retired:hover {
+  opacity: 0.9;
+  filter: grayscale(0.25);
+}
+
+.vp-status-badge[data-status="已淘汰"] {
+  background: #4b5563 !important;
+  color: #f9fafb !important;
+}
+
+.vp-retired-stamp {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-14deg);
+  padding: 4px 14px;
+  border: 2px solid rgba(239, 68, 68, 0.9);
+  border-radius: 8px;
+  background: rgba(17, 24, 39, 0.78);
+  color: #fca5a5;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  pointer-events: none;
+}
+
+.vp-card-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  flex: 1;
+  max-width: 156px;
+}
+
+.vp-card-rev-btn {
+  height: 30px !important;
+  padding: 0 8px !important;
+  white-space: nowrap !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.vp-modal-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 4px;
+  background: #f1f6f3;
+  border-radius: 10px;
+  margin-bottom: 10px;
+}
+
+.vp-mtab {
+  border: 0;
+  background: transparent;
+  color: #4f6658;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 6px;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.vp-mtab.is-active {
+  background: #ffffff;
+  color: #164b2a;
+  box-shadow: 0 1px 3px rgba(15, 36, 22, 0.1);
+}
+
+.vp-compact-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.vp-compact-row label {
+  margin: 0;
+  font-size: 12px;
+}
+
+.vp-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.vp-quick-grid button {
+  height: 34px;
+  padding: 0 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.vp-retire-btn {
+  color: #6b7280 !important;
+  border-color: #cbd5e1 !important;
+}
+
+.vp-empty-pane {
+  padding: 20px 10px;
+  text-align: center;
+  color: #6b7f72;
+  font-size: 13px;
+}
+
+/* v2026.12.09.08 浅色迭代演进徽章与提示词/Skill沉淀抽屉 */
+.vp-iter-pills{display:flex;flex-wrap:wrap;gap:5px;margin-top:2px}
+.vp-iter-pill{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:650;line-height:1.35;white-space:nowrap;font-variant-numeric:tabular-nums}
+.vp-iter-pill.is-blue{background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8}
+.vp-iter-pill.is-green{background:#ecfdf5;border:1px solid #bbf7d0;color:#15803d}
+.vp-iter-pill.is-amber{background:#fffbeb;border:1px solid #fde68a;color:#b45309}
+.vp-iter-pill.is-neutral{background:#f8fafc;border:1px solid #e2e8f0;color:#475569}
+.vp-player-heading{display:flex;flex-direction:column;gap:5px}
+.vp-player-badges{margin-top:0}
+.vp-iter-summary-bar{padding:10px 12px;border-radius:10px;background:#f6faf7;border:1px solid #d5e6da;border-left:3px solid #176334;margin-bottom:10px;display:grid;gap:6px}
+.vp-iter-summary-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12.5px;color:#173524}
+.vp-iter-timeline{font-size:11.5px;color:#15803d;background:#ecfdf5;border:1px solid #ccebd8;border-radius:7px;padding:4px 8px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.vp-iter-highlights{margin:0;padding-left:16px;display:grid;gap:3px;font-size:12px;line-height:1.45;color:#35493d}
+.vp-knowledge-btn{border-color:#b7d7c2!important;background:#f4fbf6!important;color:#176334!important;font-weight:650!important}
+.vp-knowledge-btn:hover{background:#e7f5ec!important}
+dialog.vp-knowledge-dialog{width:min(1020px,calc(100vw - 24px));background:#fff;color:#173524}
+.vp-knowledge-body{padding:16px 18px 20px;overflow:auto;max-height:calc(100dvh - 96px);display:grid;gap:14px}
+.vp-knowledge-tabs{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:2px}
+.vp-achieve-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.vp-achieve-card{display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:14px;background:#fff;border:1px solid #dce6df;box-shadow:0 2px 10px rgba(23,99,52,.04)}
+.vp-achieve-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;color:#173524}
+.vp-achieve-metrics{font-size:12px;color:#4b5e52;font-variant-numeric:tabular-nums}
+.vp-achieve-evo{font-size:11.5px;color:#1d4ed8;background:#eff6ff;border:1px solid #dbeafe;border-radius:8px;padding:5px 8px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.vp-achieve-note{margin:0;font-size:12.5px;line-height:1.5;color:#475569}
+.vp-achieve-jump{margin-top:auto;align-self:flex-start}
+.vp-kblock{display:grid;gap:10px;padding:14px;border-radius:14px;background:#fff;border:1px solid #dce6df;margin-bottom:12px}
+.vp-kblock-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.vp-kblock-head strong{display:block;font-size:14px;color:#173524}
+.vp-kblock-head small{display:block;font-size:12px;color:#5b6e62;margin-top:2px}
+.vp-prompt-pre{margin:0;padding:12px 14px;max-height:320px;overflow:auto;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;color:#1e293b;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-word}
+.vp-master-title-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.vp-prompt-details{border-radius:10px;border:1px solid #e2e8f0;background:#f8fafc;overflow:hidden}
+.vp-prompt-summary{cursor:pointer;padding:8px 12px;font-size:12px;font-weight:600;color:#176334;background:#f1f7f3;user-select:none}
+.vp-prompt-summary:hover{background:#e7f3eb}
+.vp-prompt-details[open] .vp-prompt-summary{border-bottom:1px solid #e2e8f0}
+.vp-prompt-details .vp-prompt-pre{border:0;border-radius:0}
+.vp-blueprint-grid,.vp-skill-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.vp-blueprint-card,.vp-skill-card,.vp-cli-card{display:grid;gap:6px;padding:12px;border-radius:12px;background:#f9fbfa;border:1px solid #dce6df}
+.vp-blueprint-title{font-size:13.5px;font-weight:700;color:#173524}
+.vp-blueprint-tracks{font-size:11.5px;font-weight:600;color:#1d4ed8;background:#eff6ff;border-radius:6px;padding:3px 7px;width:fit-content}
+.vp-blueprint-card p,.vp-skill-card p,.vp-cli-desc{margin:0;font-size:12px;line-height:1.5;color:#334155}
+.vp-blueprint-warn{color:#92400e!important}
+.vp-blueprint-audio{color:#15803d!important}
+.vp-cli-list{display:grid;gap:10px}
+.vp-cli-pre{margin:0;padding:9px 11px;border-radius:8px;background:#fff;border:1px solid #dbe4de;color:#0f172a;font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-all}
+.vp-copy-action.is-copied,.vp-mini-btn.is-copied{background:#dcfce7!important;border-color:#86efac!important;color:#166534!important}
+.vp-tc-jump-row{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:6px;font-size:11.5px;color:#546b5d}
+.vp-tc-jump{padding:2px 7px;min-height:24px;border-radius:6px;border:1px solid #c5dccd;background:#f3faf5;color:#176334;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;font-weight:700;cursor:pointer}
+.vp-tc-jump:hover{background:#dcfce7}
+@media(max-width:680px){.vp-knowledge-tabs{grid-template-columns:1fr}}

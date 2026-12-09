@@ -23,7 +23,7 @@ test('one MCP tool describes every skill and workflow in the UI catalogue', () =
   }
 });
 test('a combined route preserves order and rejects unknown or duplicate skills', () => {
-  const codes = ['shengcai-positioning-interview','ai-media-interaction'];
+  const codes = ['herness-unified', 'video-1to1-iteration-engine'];
   const text = call(codes).result.content[0].text;
   assert.ok(text.indexOf(codes[0]) < text.indexOf(codes[1]));
   for (const bad of [[],['unknown'],[codes[0],codes[0]]]) assert.equal(call(bad).error.code,-32602);
