@@ -54,3 +54,199 @@
   #projects .row { align-items: stretch; flex-direction: column; }
   #projects .row-actions { justify-content: flex-start; }
 }
+
+.arch-flow-panel,
+.arch-zones-panel {
+  margin: 12px 0 18px;
+  padding: 16px;
+  border-radius: 16px;
+  background: #f8fbf9;
+  border: 1px solid #d4e5da;
+}
+
+.arch-flow-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-bottom: 14px;
+}
+
+.arch-flow-head strong {
+  display: block;
+  font-size: 15px;
+  color: #144d2a;
+}
+
+.arch-flow-head p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: #516b5b;
+}
+
+.arch-tone-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.arch-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+
+.arch-pill.is-feishu { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+.arch-pill.is-kv { background: #fff7ed; color: #c2410c; border-color: #fed7aa; }
+.arch-pill.is-local { background: #f3f4f6; color: #374151; border-color: #d1d5db; }
+.arch-pill.is-drive { background: #ecfdf5; color: #15803d; border-color: #bbf7d0; }
+
+.arch-flow-diagram {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+
+.arch-flow-node {
+  flex: 1 0 185px;
+  min-width: 185px;
+  background: #fff;
+  border: 1.5px solid #dce8e0;
+  border-radius: 13px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.arch-flow-node.tone-feishu { border-top: 4px solid #2563eb; }
+.arch-flow-node.tone-kv { border-top: 4px solid #ea580c; }
+.arch-flow-node.tone-local { border-top: 4px solid #4b5563; }
+.arch-flow-node.tone-drive { border-top: 4px solid #16a34a; }
+
+.arch-flow-step {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #143622;
+}
+
+.arch-flow-actor {
+  font-size: 12px;
+  font-weight: 650;
+  color: #176334;
+}
+
+.arch-flow-detail {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #4f6758;
+  flex: 1;
+}
+
+.arch-flow-store {
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #f4f8f5;
+  border: 1px solid #e1ece5;
+}
+
+.arch-flow-store small {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #5b7364;
+  margin-bottom: 2px;
+}
+
+.arch-flow-store code {
+  font-size: 11px;
+  color: #153c24;
+  word-break: break-word;
+}
+
+.arch-flow-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  font-size: 18px;
+  font-weight: 800;
+  color: #2f855a;
+}
+
+.arch-zones-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.arch-zone-card {
+  background: #fff;
+  border: 1px solid #dce8e0;
+  border-radius: 13px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.arch-zone-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.arch-zone-top strong {
+  font-size: 13.5px;
+  color: #143622;
+}
+
+.arch-zone-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #edf7f0;
+  color: #176334;
+  white-space: nowrap;
+}
+
+.arch-zone-loc code {
+  display: block;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: #f4f8f5;
+  font-size: 11.5px;
+  color: #274433;
+  word-break: break-all;
+}
+
+.arch-zone-list {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #274433;
+}
+
+.arch-zone-not {
+  margin-top: auto;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  font-size: 11.5px;
+  color: #92400e;
+}

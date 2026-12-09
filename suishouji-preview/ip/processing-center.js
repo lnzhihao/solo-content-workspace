@@ -2318,6 +2318,25 @@
                   ${skillsUsed.map(sk => `<button type="button" class="pc-skill-pill" data-pc-goto-skill="${esc(sk)}" title="查看 Skill 调用详情">${esc(SKILL_LABEL_MAP[sk] || sk)}</button>`).join('')}
                 </div>
 
+                ${!isCompleted && (p.lastLog || p.runnerState === 'claimed') ? (() => {
+                  const leaseExpMs = Date.parse(p.leaseExpiresAt || '');
+                  const leaseExpired = Number.isFinite(leaseExpMs) && leaseExpMs < Date.now();
+                  const isClaimedOnly = p.runnerState === 'claimed' || /已接单并落盘任务单|仅落盘/.test(String(p.lastLog || ''));
+                  const statusTitle = isClaimedOnly
+                    ? (leaseExpired ? '已认领落盘（租约已过 · 等待接管）' : '已认领落盘至本机 runner-inbox')
+                    : '执行动态';
+                  const hintText = isClaimedOnly
+                    ? '本机执行器仅认领落盘任务单，不会自动调付费生图/视频；请点右上角「推进」或交由对话分身接管生成。'
+                    : '';
+                  return `
+                    <div class="pc-runner-banner ${isClaimedOnly ? 'is-waiting' : ''}">
+                      <span class="pc-runner-tag">${esc(statusTitle)}</span>
+                      <span class="pc-runner-msg">${esc(p.lastLog || '等待推进')}</span>
+                      ${hintText ? `<span class="pc-runner-hint">${esc(hintText)}</span>` : ''}
+                    </div>
+                  `;
+                })() : ''}
+
                 ${renderFlowDiagram(p)}
               </div>
             </article>

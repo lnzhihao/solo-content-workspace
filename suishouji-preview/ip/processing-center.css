@@ -2098,7 +2098,7 @@
 /* Light Mode AI Benchmark Cards */
 .pb-pool-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
   gap: 12px;
 }
 
@@ -2121,7 +2121,7 @@
 .pb-pool-media {
   position: relative;
   width: 100%;
-  aspect-ratio: 3 / 4;
+  aspect-ratio: 10 / 11;
   background: #eef4f0;
   overflow: hidden;
 }
@@ -2274,8 +2274,14 @@
 }
 
 .pb-pool-card-ops .pc-btn {
-  padding: 5px 6px;
-  font-size: 11.5px;
+  padding: 0 8px;
+  min-height: 32px;
+  height: 32px;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
   text-align: center;
 }
 
@@ -2386,41 +2392,57 @@
 
 .pb-cat-chip { display: inline-block; padding: 1px 7px; margin-right: 4px; border-radius: 999px; background: #edf7f0; color: #1b6b3a; border: 1px solid #cce7d4; font-size: 11px; font-weight: 600; vertical-align: middle; }
 
-/* 1.1 爆款素材榜对齐「数据看板 · 2.1 抓取内容看板」 + 默认折叠筛选 */
+/* 1.1 爆款素材榜对齐「数据看板 · 2.1 抓取内容看板」 + 紧凑比例与防裁切工具栏 */
+body:has(#data:not([hidden])) main > header {
+  margin-bottom: 10px;
+}
+
+body:has(#data:not([hidden])) main > header #page-title {
+  font-size: clamp(22px, 2vw, 28px);
+}
+
+#data .data-tabs {
+  margin-bottom: 10px;
+}
+
+#data .panel {
+  padding: 14px 16px;
+}
+
 .pb-board-aligned {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .pb-overview-card {
   background: #fff;
   border: 1px solid #e1ebe4;
-  border-radius: 16px;
-  padding: 16px 18px;
+  border-radius: 14px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 }
 
 .pb-overview-top {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px;
 }
 
 .pb-overview-heading {
   margin: 0;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 750;
   color: #143622;
 }
 
 .pb-overview-desc {
-  margin: 3px 0 0;
-  font-size: 12.5px;
+  margin: 2px 0 0;
+  font-size: 12px;
   color: #5b7264;
 }
 
@@ -2431,14 +2453,14 @@
 }
 
 .pb-kpi-box {
-  min-width: 112px;
-  padding: 8px 12px;
-  border-radius: 12px;
+  min-width: 104px;
+  padding: 6px 10px;
+  border-radius: 10px;
   border: 1px solid #e3ece6;
   background: #f8fbf9;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .pb-kpi-box.is-accent {
@@ -2453,30 +2475,30 @@
 }
 
 .pb-kpi-box strong {
-  font-size: 17px;
+  font-size: 15.5px;
   font-weight: 800;
   color: #144d2a;
   font-variant-numeric: tabular-nums;
 }
 
 .pb-kpi-box strong small {
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   color: #5e7868;
 }
 
 .pb-dist-grid {
   display: grid;
-  grid-template-columns: minmax(210px, 1fr) minmax(0, 1.8fr);
-  gap: 16px;
-  padding-top: 12px;
+  grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr);
+  gap: 12px;
+  padding-top: 8px;
   border-top: 1px solid #edf4ef;
 }
 
 .pb-dist-col {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .pb-dist-head {
@@ -2492,7 +2514,7 @@
 }
 
 .pb-dist-title {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   color: #355240;
 }
@@ -2500,9 +2522,9 @@
 .pb-plat-item {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 8px 10px;
-  border-radius: 10px;
+  gap: 4px;
+  padding: 6px 9px;
+  border-radius: 9px;
   background: #f9fcfa;
   border: 1px solid #ebf2ed;
 }
@@ -2510,12 +2532,12 @@
 .pb-plat-row {
   display: flex;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: 11.5px;
   color: #274433;
 }
 
 .pb-bar-track {
-  height: 6px;
+  height: 5px;
   border-radius: 999px;
   background: #e9f0ec;
   overflow: hidden;
@@ -2542,19 +2564,19 @@
 .pb-cat-dist-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 10px;
+  gap: 5px 8px;
 }
 
 .pb-cat-dist-item {
   text-align: left;
-  padding: 7px 10px;
-  border-radius: 9px;
+  padding: 5px 8px;
+  border-radius: 8px;
   border: 1px solid #e7f0ea;
   background: #fbfdfb;
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   transition: border-color 0.14s ease, background 0.14s ease;
 }
 
@@ -2568,7 +2590,7 @@
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
+  font-size: 11.5px;
   color: #1f3c2b;
 }
 
@@ -2582,14 +2604,33 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 9px 12px;
   background: #fff;
   border: 1px solid #e1ebe4;
   border-radius: 12px;
 }
 
+.pb-compact-toolbar .pc-btn,
+.pb-compact-toolbar .pb-pill-switch {
+  flex: 0 0 auto;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+  box-sizing: border-box;
+  line-height: 1;
+}
+
+#data .pb-compact-toolbar .primary {
+  min-height: 34px;
+  height: 34px;
+}
+
 .pb-pill-switch {
-  padding: 5px 11px;
   border-radius: 999px;
   border: 1px solid #d5e2d9;
   background: #fff;
@@ -2605,19 +2646,64 @@
   color: #fff;
 }
 
-.pb-toolbar-search {
-  flex: 1;
+.pb-compact-toolbar .pb-toolbar-search {
+  flex: 1 1 220px;
+  width: auto;
   min-width: 180px;
-  padding: 6px 10px;
+  height: 34px;
+  margin: 0;
+  padding: 0 11px;
   border: 1px solid #d2e0d7;
   border-radius: 8px;
   font-size: 12.5px;
+  box-sizing: border-box;
 }
 
 .pb-match-count {
-  font-size: 12px;
+  flex: 0 0 auto;
+  padding: 0 4px;
+  font-size: 12.5px;
+  font-weight: 600;
   color: #5a7263;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pc-runner-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  border: 1px solid #d8e5dc;
+  background: #f6faf7;
+  font-size: 11.5px;
+  color: #2f4a3a;
+}
+
+.pc-runner-banner.is-waiting {
+  border-color: #f6d58e;
+  background: #fffbeb;
+  color: #78350f;
+}
+
+.pc-runner-tag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.16);
+  color: #92400e;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pc-runner-msg {
+  font-weight: 600;
+}
+
+.pc-runner-hint {
+  color: #92400e;
+  opacity: 0.92;
 }
 
 .pb-collapsible-filters {

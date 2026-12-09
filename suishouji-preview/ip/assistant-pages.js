@@ -285,12 +285,22 @@
   const catalogSkills = [...skillsByType.values()].flat();
   skills.innerHTML = `
     <div class="data-tabs">
-      <button class="data-tab" data-skill-pane="github">GitHub 热门 Skill</button>
       <button class="data-tab" data-skill-pane="leaderboard">Skill 调用榜单</button>
+      <button class="data-tab" data-skill-pane="github">GitHub 热门 Skill</button>
       <button class="data-tab" data-skill-pane="library">已挂载本地 Skill</button>
-      <button class="data-tab" data-skill-pane="research">生财方法</button>
     </div>
-    <section class="panel" id="skill-github">
+    <section class="panel" id="skill-leaderboard">
+      <div class="panel-head">
+        <div>
+          <h2>Skill 生产调用榜单（实时统计）</h2>
+          <p>基于加工中心任务与内容预览成片，统计每个 Skill 在视频生成过程中的真实调用次数。</p>
+        </div>
+        <button type="button" class="secondary" id="skill-lb-refresh">🔄 刷新榜单</button>
+      </div>
+      <div id="skill-lb-summary" role="status" style="font-size:12.5px;color:#14532d;font-weight:600;margin-bottom:10px;">正在统计调用榜单…</div>
+      <div id="skill-lb-list" class="list"></div>
+    </section>
+    <section class="panel" id="skill-github" hidden>
       <div class="panel-head">
         <div>
           <h2>GitHub 实用 Skill 实时发现</h2>
@@ -313,17 +323,6 @@
       <div id="skill-gh-status" role="status" style="font-size:12.5px;color:#546c5e;margin-bottom:10px;">正在拉取 GitHub 实时仓库…</div>
       <div id="skill-gh-list" class="list"></div>
     </section>
-    <section class="panel" id="skill-leaderboard" hidden>
-      <div class="panel-head">
-        <div>
-          <h2>Skill 生产调用榜单（实时统计）</h2>
-          <p>基于加工中心任务与内容预览成片，统计每个 Skill 在视频生成过程中的真实调用次数。</p>
-        </div>
-        <button type="button" class="secondary" id="skill-lb-refresh">🔄 刷新榜单</button>
-      </div>
-      <div id="skill-lb-summary" role="status" style="font-size:12.5px;color:#14532d;font-weight:600;margin-bottom:10px;">正在统计调用榜单…</div>
-      <div id="skill-lb-list" class="list"></div>
-    </section>
     <section class="panel" id="skill-library" hidden>
       <div class="catalog-filters">
         <label>搜索目录<input type="search" id="skill-search" placeholder="名称、用途或关联技能"></label>
@@ -332,8 +331,8 @@
       </div>
       <div class="filter-summary"><span id="skill-count" role="status"></span><button class="secondary" id="skill-reset" hidden>清除筛选</button></div>
       <div class="skill-browser"><div id="skill-results" aria-label="目录列表" role="group"></div><article id="skill-detail" tabindex="-1" aria-label="条目详情"></article></div>
-    </section><div id="skill-research"></div>`;
-  const ghPane = get('skill-github'), lbPane = get('skill-leaderboard'), library = get('skill-library'), research = get('skill-research'), methods = get('data-scys');
+    </section>`;
+  const ghPane = get('skill-github'), lbPane = get('skill-leaderboard'), library = get('skill-library');
   let ghState = { loaded: false, loading: false, category: 'all', q: '', items: [], source: '', syncedAt: '', warning: '' };
   let lbState = { loaded: false, loading: false, totalCalls: 0, projectCount: 0, videoCount: 0, items: [] };
 
@@ -442,18 +441,16 @@
   }
 
   function showSkills(pane) {
-    if (!['github', 'leaderboard', 'library', 'research'].includes(pane)) pane = 'github';
-    ghPane.hidden = pane !== 'github';
+    if (!['leaderboard', 'github', 'library'].includes(pane)) pane = 'leaderboard';
     lbPane.hidden = pane !== 'leaderboard';
+    ghPane.hidden = pane !== 'github';
     library.hidden = pane !== 'library';
-    research.hidden = pane !== 'research';
     for (const button of skills.querySelectorAll('[data-skill-pane]')) {
       if (button.dataset.skillPane === pane) button.setAttribute('aria-current','page');
       else button.removeAttribute('aria-current');
     }
-    if (pane === 'github' && !ghState.loaded) void loadGithubSkills();
     if (pane === 'leaderboard') void loadLeaderboardSkills(true);
-    if (pane === 'research') { research.append(methods); methods.hidden = false; }
+    if (pane === 'github' && !ghState.loaded) void loadGithubSkills();
   }
   get('skill-gh-refresh')?.addEventListener('click', () => void loadGithubSkills(true));
   get('skill-gh-cat')?.addEventListener('change', e => { ghState.category = e.target.value; void loadGithubSkills(true); });
@@ -465,7 +462,7 @@
   });
   get('skill-lb-refresh')?.addEventListener('click', () => void loadLeaderboardSkills(true));
   for (const button of skills.querySelectorAll('[data-skill-pane]')) button.onclick = () => showSkills(button.dataset.skillPane);
-  document.querySelector('.nav[data-view="skills"]')?.addEventListener('click', () => showSkills('github'));
+  document.querySelector('.nav[data-view="skills"]')?.addEventListener('click', () => showSkills('leaderboard'));
   const favoriteKey='personal-assistant.favorite-skills.v1';
   let favorites;
   try {const value=JSON.parse(localStorage.getItem(favoriteKey)||'[]');favorites=new Set(Array.isArray(value)?value:[]);}catch{favorites=new Set();}
@@ -576,7 +573,7 @@
     renderSkills(); get('skill-search').focus();
   };
   document.querySelector('.nav[data-view="skills"]')?.addEventListener('click', renderSkills);
-  showSkills(window.ScysResearch?.openInitially ? 'research' : 'github');
+  showSkills('leaderboard');
   renderSkills();
   get('skill-detail')?.addEventListener('click', event => {
     const link = event.target.closest('[data-related-skill]');

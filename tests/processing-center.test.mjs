@@ -650,6 +650,43 @@ test('relevant business filtering, BGM 2000 library, GitHub skills, leaderboard 
 
   const catRes = await (await worker.fetch(new Request(`${ORIGIN}/api/system/catalog`), env)).json();
   assert.equal(catRes.ok, true);
-  assert.equal(catRes.version, 'v2026.12.09.14');
+  assert.equal(catRes.version, 'v2026.12.09.15');
   assert.ok(Array.isArray(catRes.architectureBlueprint?.layers) && catRes.architectureBlueprint.layers.length >= 4);
+  assert.ok(Array.isArray(catRes.architectureBlueprint?.endToEndFlow) && catRes.architectureBlueprint.endToEndFlow.length >= 6);
+  assert.ok(Array.isArray(catRes.architectureBlueprint?.storageZones) && catRes.architectureBlueprint.storageZones.length === 4);
+});
+
+test('runner heartbeat stays 200 when STATE_KV put fails, skill leaderboard is first without research tab, and benchmark toolbar fixes layout', async () => {
+  const builtWorker = (await import('../build/online-worker.mjs')).default;
+  const kvErrorEnv = {
+    STATE_KV: {
+      async get() { return null; },
+      async put() { throw new Error('KV daily write limit exceeded'); }
+    },
+    GDRIVE_FETCH_OVERRIDE: { videos: [], canvas: [], benchmarks: [], bgm: [] }
+  };
+  const hbRes = await builtWorker.fetch(new Request(`${ORIGIN}/api/runner/heartbeat`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      origin: ORIGIN,
+      'x-workspace-id': WORKSPACE_ID
+    },
+    body: JSON.stringify({ runnerId: 'test-mac', status: 'online' })
+  }), kvErrorEnv);
+  assert.equal(hbRes.status, 200);
+  const hbJson = await hbRes.json();
+  assert.equal(hbJson.ok, true);
+
+  const assistantSrc = await readFile(new URL('../suishouji-preview/ip/assistant-pages.js', import.meta.url), 'utf8');
+  const lbIdx = assistantSrc.indexOf('data-skill-pane="leaderboard"');
+  const ghIdx = assistantSrc.indexOf('data-skill-pane="github"');
+  assert.ok(lbIdx > 0 && ghIdx > lbIdx, 'Skill 调用榜单 must be the first tab');
+  assert.equal(assistantSrc.includes('data-skill-pane="research"'), false, '生财方法 tab must be removed');
+  assert.match(assistantSrc, /showSkills\('leaderboard'\)/);
+
+  const pcCss = await readFile(new URL('../suishouji-preview/ip/processing-center.css', import.meta.url), 'utf8');
+  assert.match(pcCss, /\.pb-compact-toolbar \.pb-toolbar-search\s*\{[^}]*width:\s*auto/);
+  assert.match(pcCss, /\.pb-compact-toolbar \.pb-toolbar-search\s*\{[^}]*margin:\s*0/);
+  assert.match(pcCss, /\.pc-runner-banner/);
 });

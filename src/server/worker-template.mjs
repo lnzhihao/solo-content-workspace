@@ -3066,13 +3066,20 @@ async function handleRunnerGdrive(request, env, url) {
     _runnerMemHeartbeats.set(runnerId, entry);
     // Throttle KV persistence to once per 180s to preserve KV free-tier daily write budget
     const nowMs = Date.now();
+    let kvPersisted = false;
     if (nowMs - _lastRunnerKvPersistMs > 180000) {
-      const existing = await kvReadJson(env, 'runner_heartbeats', {});
-      existing[runnerId] = entry;
-      await kvWriteJson(env, 'runner_heartbeats', existing);
-      _lastRunnerKvPersistMs = nowMs;
+      try {
+        const existing = await kvReadJson(env, 'runner_heartbeats', {});
+        existing[runnerId] = entry;
+        await kvWriteJson(env, 'runner_heartbeats', existing);
+        _lastRunnerKvPersistMs = nowMs;
+        kvPersisted = true;
+      } catch {
+        // Never crash /heartbeat with 1101 if STATE_KV daily write quota or transient KV error occurs
+        _lastRunnerKvPersistMs = nowMs;
+      }
     }
-    return response({ ok: true, runnerId, serverTime: nowIso });
+    return response({ ok: true, runnerId, serverTime: nowIso, kvPersisted });
   }
 
   if (route === '/claim' && request.method === 'POST') {
@@ -3159,6 +3166,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261209-15',
+    ts: '2026-12-09T17:45:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.15 · 加工中心卡住诊断修复、爆款榜尺寸重构、Skill榜单前置与代码仓流程图',
+    detail: '1) 修复 /api/runner/heartbeat 在 STATE_KV 写限额/异常时抛 1101(HTTP 500) 的问题，并在加工中心卡片直显本机执行器认领与等待状态；2) 修复爆款素材榜工具栏按钮高度不一致、搜索框换行偏移及「匹配 X 条」拥挤裁切，压实总览区与卡片比例；3) Skill 仓库将「Skill 调用榜单」调至首位并设为默认页，移除「生财方法」Tab；4) 代码仓库新增「从我要求制作片子开始」图形化端到端流程图与四区存储全景图。'
+  },
+  {
     id: 'log-20261209-14',
     ts: '2026-12-09T13:35:00+08:00',
     category: '版本发布',
@@ -3236,7 +3250,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.09.14',
+    version: 'v2026.12.09.15',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -3251,7 +3265,85 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.09.14',
+      version: 'v2026.12.09.15',
+      endToEndFlow: [
+        {
+          step: '01 · 我发起需求',
+          actor: '飞书发帖 / 1.1 爆款素材榜点「立即开跑」',
+          storage: '飞书话题消息 + STATE_KV (v2db:canvas_overlay)',
+          tone: 'feishu',
+          detail: '你在飞书「视频制作分身」群发帖，或在爆款榜选中对标点「立即开跑」，系统幂等生成加工任务卡。'
+        },
+        {
+          step: '02 · 巡检派单 / 入队',
+          actor: 'patrol_board_gate.py / 1.2 待加工库',
+          storage: '本机 patrol_board_state.json + STATE_KV',
+          tone: 'kv',
+          detail: '飞书每 10 分钟一帖一对话并行拉起，或本机执行器每 25s 从 /api/runner/claim 认领落盘任务单。'
+        },
+        {
+          step: '03 · 10步加工与渲染',
+          actor: '02 拉片 → 03 脚本 → 04 Gemini生图 → 05 Flow/60FPS → 06-09 配音混剪盲审',
+          storage: '本机 ~/Desktop/视频生成/ & ~/Desktop/视频/runner-inbox/',
+          tone: 'local',
+          detail: '脚本、Gemini 首尾帧、Flow Veo 3.1 / Remotion 60FPS、MiniMax 男声与 FFmpeg -14.8 LUFS 终混在本机完成，盲审 <88 分打回重修。'
+        },
+        {
+          step: '04 · 上传云端与索引',
+          actor: 'upload-preview-gdrive.mjs 一键回传',
+          storage: 'Google Drive 20TB (MP4/封面) + STATE_KV (v2db:media_overlay)',
+          tone: 'drive',
+          detail: '成片 MP4 与 9:16 封面上传至 Google Drive 20TB「suishouji-内容预览」目录，Worker 代码包绝不塞大视频。'
+        },
+        {
+          step: '05 · 1.4 内容预览审片',
+          actor: 'Cloudflare 边缘流 /api/media/gdrive-stream/<id>',
+          storage: 'Google Drive 20TB (Range 206 流) + STATE_KV (审片意见)',
+          tone: 'drive',
+          detail: '任意设备免登录 206 秒开审片、打点改片（v1→v2→v3），未定版绝不污染飞书留存表。'
+        },
+        {
+          step: '06 · 定版同步飞书',
+          actor: 'lark-cli --as user 写入留存表',
+          storage: '飞书《西沙预制笔记 · 总留存视频笔记》(Y8QTCK)',
+          tone: 'feishu',
+          detail: '你在工作台确认定版后，成片、封面、标题正文与三轮评论图回写飞书总留存表并原帖汇报。'
+        }
+      ],
+      storageZones: [
+        {
+          id: 'zone-kv',
+          badge: '热数据 & 增量状态',
+          name: 'Cloudflare Worker + STATE_KV (d1Bytes = 0)',
+          location: 'Cloudflare 全球边缘 · 绑定 STATE_KV',
+          stores: ['加工中心 10 步任务增量 (v2db:canvas_overlay)', '内容预览成片索引 (v2db:media_overlay)', '爆款榜新增/编辑增量 (v2db:benchmarks_overlay)', 'Skill 调用统计 (v2db:skill_usage_stats)、我的画像、系统日志'],
+          notStored: '不存 MP4 视频本体，彻底绕开 D1 免费行读上限'
+        },
+        {
+          id: 'zone-drive',
+          badge: '大文件 & 全量基线',
+          name: 'Google Drive 20 TB 云端仓库',
+          location: '目录 ID: 1ltcdd4og1PctipggHrzv5RxlTThfjbzi (anyone: reader)',
+          stores: [`全部 ${videos.length} 条成片 MP4（${(videosBytes / 1048576).toFixed(1)} MB）与 9:16 封面图`, `全量 JSON 基线库：benchmarks (${benchmarks.length.toLocaleString('en-US')} 条)、bgm (${bgmCount} 首)、canvas、videos`],
+          notStored: '不存本机运行日志与临时草稿；通过 /api/media/gdrive-stream 边缘代理免登录秒播'
+        },
+        {
+          id: 'zone-local',
+          badge: '源码 & 渲染工作区',
+          name: '本机 Mac 硬盘 (NVMe)',
+          location: '/Users/linzhihao/Desktop/codex/solo-content-workspace + ~/Desktop/视频生成',
+          stores: ['工作台与 Worker 全部源码、单测与 deploy-online.mjs', '~/.gemini/config/skills/（herness 红线、video-1to1-iteration-engine、Remotion）', '成片备份 ~/Desktop/视频生成/<标题>.mp4 与认领单 ~/Desktop/视频/runner-inbox/'],
+          notStored: '公网前端绝不请求 127.0.0.1（防浏览器本地网络弹窗）'
+        },
+        {
+          id: 'zone-github-feishu',
+          badge: '代码版本 & 业务归档',
+          name: 'GitHub 仓库 + 飞书看板/留存表',
+          location: 'GitHub lnzhihao/solo-content-workspace · 飞书 Y8QTCK',
+          stores: ['GitHub：全部代码提交历史与分支（codex/ip-workbench-prototype）', '飞书群 oc_1b6969995615888e1d5d965c45af4774：需求发帖与汇报', '飞书总留存表 Y8QTCK：仅存放已审片定版的成品档案'],
+          notStored: '未定版废片/中间改版绝不写入飞书留存表'
+        }
+      ],
       layers: [
         {
           id: 'edge-portal',

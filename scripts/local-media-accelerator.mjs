@@ -582,20 +582,16 @@ export async function runRunnerTick() {
           runnerId: runnerState.runnerId,
           project: proj
         }, null, 2), 'utf8');
-        if (!runnerState.activeIds.includes(proj.id)) {
-          runnerState.activeIds.push(proj.id);
-        }
-        runnerState.lastLog = `已认领 ${proj.title.slice(0, 28)} → ${manifestPath}`;
+        runnerState.lastLog = `已认领落盘 ${proj.title.slice(0, 24)} → ${manifestPath}（等手动推进或分身接管）`;
         await runnerPost('/api/runner/report', {
           id: proj.id,
           claimedBy: runnerState.runnerId,
           runnerState: 'claimed',
-          lastLog: `[${runnerState.hostname}] 已接单并落盘任务单，等待/执行 ${proj.currentStep}`
+          lastLog: `[${runnerState.hostname}] 已落盘任务单至 runner-inbox/${proj.id}.json，当前仅落盘等待「推进」或对话分身执行 ${proj.currentStep}`
         }).catch(() => {});
       }
-      if (runnerState.activeIds.length > runnerState.maxConcurrency) {
-        runnerState.activeIds = runnerState.activeIds.slice(-runnerState.maxConcurrency);
-      }
+      // 落盘后不长期占满本地并发槽，避免后续任务被静默阻塞
+      runnerState.activeIds = [];
     }
   } catch (err) {
     runnerState.lastError = String(err?.message || err);
