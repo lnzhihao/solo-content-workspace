@@ -32,11 +32,19 @@ sed \
   -e "s|__HOME_DIR__|${HOME}|g" \
   "${TEMPLATE_PLIST}" > "${PLIST_DEST}"
 
-echo "▶ 3/3 启动并测试一次心跳上报..."
+echo "▶ 3/3 写入节点身份并测试一次心跳上报..."
+RUNNER_SLOT="${RUNNER_SLOT:-}" \
+RUNNER_ID="${RUNNER_ID:-}" \
+RUNNER_ALIAS="${RUNNER_ALIAS:-}" \
+RUNNER_MAX_CONCURRENCY="${RUNNER_MAX_CONCURRENCY:-}" \
+RUNNER_AUTO_EXEC="${RUNNER_AUTO_EXEC:-1}" \
+  "${NODE_BIN}" "${RUNNER_SCRIPT}" --once --heartbeat-only
+
 launchctl bootout "gui/$(id -u)/com.suishouji.mac-runner" >/dev/null 2>&1 || true
 launchctl bootstrap "gui/$(id -u)" "${PLIST_DEST}"
 launchctl kickstart -k "gui/$(id -u)/com.suishouji.mac-runner" >/dev/null 2>&1 || true
 
-"${NODE_BIN}" "${RUNNER_SCRIPT}" --once --heartbeat-only
-
+if [ "${RUNNER_SLOT:-}" = "3" ]; then
+  echo "✅ 已接入为「视频分身 3 号 · 家里 Mac #2」（纯线上抢单 + agentapi 自动执行，不开飞书巡检）"
+fi
 echo "✅ 安装完成！工作目录：${WORKDIR}，配置文件：${CONFIG_DIR}/config.json"

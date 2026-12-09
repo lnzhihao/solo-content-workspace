@@ -418,3 +418,86 @@ test('ProcessingUtils supports graphic 6-step pipeline, cluster capacity and los
   assert.equal(check.ok, true);
   assert.equal(check.shortSha, '12345678');
 });
+
+for (const mode of ['gdrive', 'd1']) {
+  test(`[${mode}] feishuOrigin persists across create, claim envelope, and single-gateway report ack`, async () => {
+    const { default: worker } = await import(`../build/online-worker.mjs?feishu_${mode}=${Date.now()}`);
+    const env = mode === 'gdrive' ? makeGdriveEnv([]) : { DB: createSqliteD1() };
+
+    const createRes = await worker.fetch(apiReq('/api/canvas/projects', 'POST', {
+      id: 'proj-feishu-001',
+      taskType: 'video',
+      title: '飞书单口派单测试视频',
+      queueStatus: 'processing',
+      currentStep: 'deconstruct',
+      feishuOrigin: {
+        chatId: 'oc_1b6969995615888e1d5d965c45af4774',
+        threadId: 'omt_test_123',
+        messageId: 'om_test_msg_1',
+        rootMessageId: 'om_test_root_1',
+        sender: 'xisha',
+        singleReplyGateway: 'home-air'
+      },
+      nodes: [],
+      edges: []
+    }), env);
+    assert.equal(createRes.status, 200);
+    const dCreate = await createRes.json();
+    assert.equal(dCreate.project.feishuOrigin.threadId, 'omt_test_123');
+    assert.equal(dCreate.project.feishuOrigin.singleReplyGateway, 'home-air');
+
+    const claim3 = await worker.fetch(apiReq('/api/runner/claim', 'POST', {
+      runnerId: 'mac-home-2.local',
+      hostname: 'mac-home-2.local',
+      acceptedTypes: ['video', 'graphic'],
+      maxConcurrency: 2
+    }), env);
+    assert.equal(claim3.status, 200);
+    const dClaim3 = await claim3.json();
+    assert.equal(dClaim3.claimed.length, 1);
+    assert.equal(dClaim3.dispatchEnvelopes['proj-feishu-001'].feishuOrigin.threadId, 'omt_test_123');
+    assert.equal(sha256Hex(dClaim3.dispatchEnvelopes['proj-feishu-001']), dClaim3.claimed[0].envelopeSha256);
+
+    const completeRes = await worker.fetch(apiReq('/api/runner/report', 'POST', {
+      id: 'proj-feishu-001',
+      runnerId: 'mac-home-2.local',
+      leaseEpoch: 1,
+      queueStatus: 'completed',
+      currentStep: 'done'
+    }), env);
+    assert.equal(completeRes.status, 200);
+    assert.equal((await completeRes.json()).project.feishuOrigin.threadId, 'omt_test_123');
+
+    // 1号机统一回复后回写 notifiedAt（无需抢租约）
+    const ackRes = await worker.fetch(apiReq('/api/runner/report', 'POST', {
+      id: 'proj-feishu-001',
+      feishuOrigin: {
+        notifiedAt: '2026-12-09T21:45:00+08:00',
+        replyMessageId: 'om_reply_999'
+      }
+    }), env);
+    assert.equal(ackRes.status, 200);
+    const dAck = await ackRes.json();
+    assert.equal(dAck.project.feishuOrigin.threadId, 'omt_test_123');
+    assert.equal(dAck.project.feishuOrigin.notifiedAt, '2026-12-09T21:45:00+08:00');
+    assert.equal(dAck.project.feishuOrigin.replyMessageId, 'om_reply_999');
+  });
+}
+
+test('mac-runner supports RUNNER_SLOT=3 identity and agentapi execution prompt with Feishu single-reply guard', async () => {
+  const { detectRunnerIdentity, buildAgentExecPrompt } = await import('../scripts/mac-runner/mac-runner.mjs');
+  const slot3 = detectRunnerIdentity('random-mac.local', { RUNNER_SLOT: '3' });
+  assert.equal(slot3.runnerId, 'mac-home-2.local');
+  assert.equal(slot3.runnerAlias, '视频分身 3 号 · 家里 Mac #2');
+  assert.equal(slot3.homePublish, false);
+
+  const prompt = buildAgentExecPrompt(
+    { runnerId: 'mac-home-2.local', runnerAlias: '视频分身 3 号 · 家里 Mac #2', apiBase: 'https://work.suishouji.wang', skillDest: '/tmp/SKILL.md' },
+    { id: 'proj-feishu-001', title: '测试单口视频', currentStep: 'deconstruct', feishuOrigin: { threadId: 'omt_123' } },
+    '/tmp/work/inbox/proj-feishu-001',
+    { leaseEpoch: 2, expectedSha256: 'abc123' }
+  );
+  assert.match(prompt, /严禁在本对话直接往飞书群发消息/);
+  assert.match(prompt, /\/api\/runner\/report/);
+  assert.match(prompt, /\.done/);
+});

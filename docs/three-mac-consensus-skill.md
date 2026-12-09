@@ -1,7 +1,7 @@
 ---
 name: suishouji-three-mac-cluster
 description: 个人助理看板（suishouji.wang）三台 Mac（视频分身 1/2/3 号）并行协作、视频与图文双产线接单、全站现行规章制度、多开对话岗前培训 SOP 及全链路无损派发唯一共识规范。
-version: 2026.12.09.19
+version: 2026.12.09.24
 ---
 
 # 三台 Mac 并行协同 · 现行规章制度 · 多开对话岗前培训共识（唯一真相源）
@@ -20,11 +20,16 @@ version: 2026.12.09.19
 
 | 分身编号 | 节点 ID / 主机名 | 看板显示别名 | 建议并发 | 允许任务 | 专属职责 / 风控红线 |
 | :--- | :--- | :--- | :---: | :---: | :--- |
-| **视频分身 1 号** | `linzhihaodeMacBook-Air.local` | `视频分身 1 号 · 家里 Air` | `2`~`3` | `video`, `graphic` | **唯一允许挂载 `home-publish` 标签**：负责社媒平台固定家庭宽带 IP 定时分发（抖音/小红书/视频号/海外），禁止多台电脑乱切 IP 登同一账号 |
-| **视频分身 2 号** | `macdeMacBook-Pro.local` | `视频分身 2 号 · 本机 MBP` | `2` | `video`, `graphic` | 日间开发部署、图文裂变、脚本编导、素材预处理与 Google Flow 调度（当前主力联调机） |
-| **视频分身 3 号** | `mac-home-2` | `视频分身 3 号 · 家里 Mac #2` | `2` | `video`, `graphic` | 家庭常驻算力扩容、FFmpeg 终混、批量图文 3:4 渲染与 Google Drive 归档 |
+| **视频分身 1 号** | `linzhihaodeMacBook-Air.local` | `视频分身 1 号 · 家里 Air` | `2`~`3` | `video`, `graphic` | **唯一飞书单口收发 + 唯一 `home-publish` 标签**：负责飞书巡检拆解入队与完工统一 1 条回帖，以及社媒平台固定家庭宽带 IP 定时分发 |
+| **视频分身 2 号** | `macdeMacBook-Pro.local` | `视频分身 2 号 · 本机 MBP` | `2` | `video`, `graphic` | 纯线上抢单 + `agentapi` 自动执行（日间开发、图文裂变、脚本编导与 Google Flow），**严禁开启飞书巡检或直回飞书群** |
+| **视频分身 3 号** | `mac-home-2.local` | `视频分身 3 号 · 家里 Mac #2` | `2` | `video`, `graphic` | 纯线上抢单 + `agentapi` 自动执行（`RUNNER_SLOT=3` 一键接入、FFmpeg 终混与批量 3:4 图文），**严禁开启飞书巡检或直回飞书群** |
 
-- **看板热控制**：在 `加工中心` 顶部集群条上随时可切换任意分身的 `[🎬 视频]`、`[🖼️ 图文]`、`[暂停/恢复]` 和 `[并发 -/+]`；Runner 每 30s 心跳自动同步并服从云端热配置。
+- **看板热控制**：在 `1.2 剧本加工厂` 与 `1.3 视频加工厂` 顶部集群条上随时可切换任意分身的 `[🎬 视频]`、`[🖼️ 图文]`、`[⏸ 暂停接单 / ▶ 恢复接单]`、`[⏸ 全部暂停]` 和 `[并发 -/+]`；Runner 每 25s 心跳自动同步并服从云端热配置，认领后自动通过本机 `agentapi` 拉起轻对话开跑。
+- **3 号机一键接入（家里第 2 台 Mac 终端执行）**：
+  ```bash
+  git clone -b codex/ip-workbench-prototype https://github.com/lnzhihao/solo-content-workspace.git ~/solo-content-workspace 2>/dev/null || git -C ~/solo-content-workspace pull --ff-only origin codex/ip-workbench-prototype
+  RUNNER_SLOT=3 bash ~/solo-content-workspace/scripts/mac-runner/install.sh
+  ```
 - **一键同步本共识 Skill 到本机**：
   ```bash
   mkdir -p ~/.gemini/config/skills/suishouji-three-mac-cluster && \
@@ -51,9 +56,10 @@ version: 2026.12.09.19
 5. **两段式视频交接与盲审硬闸门**：
    - **对话 1（编导定稿）**：`01 入队` → `02 0积分 ffprobe 拉片` → `03 1:1 逐镜脚本`（落盘 `director_brief.md` 与 `handoff.json`，**严禁调付费生图/视频**）→ 过闸门 `scriptApproved`；
    - **对话 2（生成出片）**：按交接包执行 `04 Gemini 首尾帧` → `05 Flow/60FPS` → `06 沉稳男声` → `07 2000首 BGM` → `08 终混(-14.8 LUFS)` → `09 封面与盲审`（**< 88 分或存在 P0 硬伤直接打回 02 拉片重修**）→ `10 Google Drive 内容预览定版`。
-6. **交付顺序与飞书前缀红线**：
+6. **飞书单口收发与交付顺序红线**：
+   - **飞书单口收发铁律**：飞书群巡检与话题回复仅由 **1 号机（家里 Air）** 统一承接；2/3 号机抢到带 `feishuOrigin` 的线上任务后严禁直回飞书群，完成后传 Drive 并上报 `/api/runner/report` 标记 `completed`，由 1 号机统一在原话题回 1 条最终交付。
    - 必须先上 `suishouji.wang`「1.4 内容预览」审片定版，**定版后再写入飞书留存表**；
-   - 凡通过飞书对外发送消息、汇报、代发或交接（必须用 `lark-cli --as user`，禁开浏览器巡检），**消息正文开头必须统一加上 `xisha ai分身` 前缀**，发出后必须回读确认。
+   - 凡通过飞书对外发送消息、汇报、代发或交接（必须用 `lark-cli --as user`，禁开浏览器巡检），**消息正文开头必须统一加上 `xisha ai分身` 前缀**（`oc_1b6969995615888e1d5d965c45af4774` 内用 `视频制作分身`），发出后必须回读确认。
 7. **小红书图文 6 步规范（`$skill-1`）**：
    - 按笔记 ID 去重，按上传顺序锁定原图；默认裂变 **3 版实质不同内容**，博主第一人称自然分享口吻；
    - **图片、标题、正文与标签严禁穿插 hiCreator 广告（防平台违规）**，hiCreator 统一在**评论区自然穿插承接**；

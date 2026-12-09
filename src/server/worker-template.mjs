@@ -1100,6 +1100,25 @@ function canvasSanitizeGraphicMeta(raw) {
   };
 }
 
+function canvasSanitizeFeishuOrigin(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const threadId = typeof raw.threadId === 'string' ? raw.threadId.trim().slice(0, 80) : '';
+  const messageId = typeof raw.messageId === 'string' ? raw.messageId.trim().slice(0, 80) : '';
+  if (!threadId && !messageId) return null;
+  return {
+    chatId: typeof raw.chatId === 'string' ? raw.chatId.trim().slice(0, 80) : '',
+    threadId,
+    messageId,
+    rootMessageId: typeof raw.rootMessageId === 'string' ? raw.rootMessageId.trim().slice(0, 80) : '',
+    sender: typeof raw.sender === 'string' ? raw.sender.trim().slice(0, 60) : '',
+    singleReplyGateway: typeof raw.singleReplyGateway === 'string' && raw.singleReplyGateway.trim()
+      ? raw.singleReplyGateway.trim().slice(0, 40)
+      : 'home-air',
+    notifiedAt: typeof raw.notifiedAt === 'string' ? raw.notifiedAt.trim().slice(0, 40) : '',
+    replyMessageId: typeof raw.replyMessageId === 'string' ? raw.replyMessageId.trim().slice(0, 80) : ''
+  };
+}
+
 function canvasSanitizeArtifactManifest(raw) {
   if (!raw || typeof raw !== 'object') return { steps: {} };
   const stepsIn = raw.steps && typeof raw.steps === 'object' ? raw.steps : {};
@@ -1209,6 +1228,7 @@ function buildCanonicalDispatchEnvelope(p = {}) {
     nodes: Array.isArray(p.nodes) ? p.nodes : [],
     edges: Array.isArray(p.edges) ? p.edges : [],
     graphicMeta: canvasSanitizeGraphicMeta(p.graphicMeta),
+    feishuOrigin: canvasSanitizeFeishuOrigin(p.feishuOrigin),
     directorBriefPath: String(p.directorBriefPath || ''),
     handoffJsonPath: String(p.handoffJsonPath || '')
   });
@@ -1421,6 +1441,7 @@ function canvasFormatProject(row) {
     envelopeSha256,
     artifactManifest: canvasSanitizeArtifactManifest(parsed.artifactManifest || rowManifest),
     graphicMeta: taskType === 'graphic' ? canvasSanitizeGraphicMeta(parsed.graphicMeta || rowGraphicMeta) : (parsed.graphicMeta ? canvasSanitizeGraphicMeta(parsed.graphicMeta) : {}),
+    feishuOrigin: canvasSanitizeFeishuOrigin(parsed.feishuOrigin),
     stage,
     status,
     linkedVideoId: row.linked_video_id || '',
@@ -1574,6 +1595,9 @@ async function handleCanvas(request, env, url) {
     const graphicMeta = body.graphicMeta !== undefined
       ? canvasSanitizeGraphicMeta(body.graphicMeta)
       : (prev?.graphicMeta || {});
+    const feishuOrigin = body.feishuOrigin !== undefined
+      ? canvasSanitizeFeishuOrigin({ ...(prev?.feishuOrigin || {}), ...(body.feishuOrigin || {}) })
+      : (prev?.feishuOrigin || null);
     const leaseEpoch = prev ? prev.leaseEpoch : (Number.isSafeInteger(body.leaseEpoch) ? body.leaseEpoch : 0);
 
     const rawPayload = {
@@ -1587,6 +1611,7 @@ async function handleCanvas(request, env, url) {
       leaseEpoch,
       artifactManifest,
       graphicMeta,
+      feishuOrigin,
       stage,
       status,
       linkedVideoId,
@@ -2917,6 +2942,9 @@ async function handleRunner(request, env, url) {
     const mergedGraphicMeta = body.graphicMeta !== undefined
       ? canvasSanitizeGraphicMeta({ ...current.graphicMeta, ...body.graphicMeta })
       : current.graphicMeta;
+    const mergedFeishuOrigin = body.feishuOrigin !== undefined
+      ? canvasSanitizeFeishuOrigin({ ...(current.feishuOrigin || {}), ...(body.feishuOrigin || {}) })
+      : (current.feishuOrigin || null);
     const updatedRaw = {
       ...current,
       stage: nextStage,
@@ -2934,7 +2962,8 @@ async function handleRunner(request, env, url) {
       lastLog: typeof body.lastLog === 'string' ? body.lastLog.slice(0, 400) : current.lastLog,
       needsApproval: body.needsApproval !== undefined ? Boolean(body.needsApproval) : current.needsApproval,
       artifactManifest: mergedManifest,
-      graphicMeta: mergedGraphicMeta
+      graphicMeta: mergedGraphicMeta,
+      feishuOrigin: mergedFeishuOrigin
     };
     const updated = await stampDispatchEnvelope(updatedRaw, current);
     await env.DB.prepare(
@@ -3432,6 +3461,7 @@ function formatGdriveCanvasItem(p) {
     envelopeSha256,
     artifactManifest: canvasSanitizeArtifactManifest(p.artifactManifest),
     graphicMeta: taskType === 'graphic' ? canvasSanitizeGraphicMeta(p.graphicMeta) : (p.graphicMeta ? canvasSanitizeGraphicMeta(p.graphicMeta) : {}),
+    feishuOrigin: canvasSanitizeFeishuOrigin(p.feishuOrigin),
     stage,
     status,
     linkedVideoId: p.linkedVideoId || '',
@@ -3569,6 +3599,9 @@ async function handleCanvasGdrive(request, env, url) {
     const graphicMeta = body.graphicMeta !== undefined
       ? canvasSanitizeGraphicMeta(body.graphicMeta)
       : (prev?.graphicMeta || {});
+    const feishuOrigin = body.feishuOrigin !== undefined
+      ? canvasSanitizeFeishuOrigin({ ...(prev?.feishuOrigin || {}), ...(body.feishuOrigin || {}) })
+      : (prev?.feishuOrigin || null);
     const leaseEpoch = prev ? prev.leaseEpoch : (Number.isSafeInteger(body.leaseEpoch) ? body.leaseEpoch : 0);
 
     const formatted = formatGdriveCanvasItem({
@@ -3583,6 +3616,7 @@ async function handleCanvasGdrive(request, env, url) {
       leaseEpoch,
       artifactManifest,
       graphicMeta,
+      feishuOrigin,
       aspect: typeof body.aspect === 'string' ? body.aspect.slice(0, 20) : (taskType === 'graphic' ? '3:4' : '9:16'),
       stage,
       status,
@@ -4342,6 +4376,9 @@ async function handleRunnerGdrive(request, env, url) {
     const mergedGraphicMeta = body.graphicMeta !== undefined
       ? canvasSanitizeGraphicMeta({ ...current.graphicMeta, ...body.graphicMeta })
       : current.graphicMeta;
+    const mergedFeishuOrigin = body.feishuOrigin !== undefined
+      ? canvasSanitizeFeishuOrigin({ ...(current.feishuOrigin || {}), ...(body.feishuOrigin || {}) })
+      : (current.feishuOrigin || null);
     const nextStep = typeof body.currentStep === 'string' && CANVAS_STEPS.has(body.currentStep) ? body.currentStep : current.currentStep;
     const nextQueueStatus = typeof body.queueStatus === 'string' && CANVAS_QUEUE_STATUSES.has(body.queueStatus) ? body.queueStatus : current.queueStatus;
     const formatted = formatGdriveCanvasItem({
@@ -4362,6 +4399,7 @@ async function handleRunnerGdrive(request, env, url) {
       needsApproval: body.needsApproval !== undefined ? Boolean(body.needsApproval) : current.needsApproval,
       artifactManifest: mergedManifest,
       graphicMeta: mergedGraphicMeta,
+      feishuOrigin: mergedFeishuOrigin,
       updatedAt: new Date().toISOString()
     });
     const updated = await stampDispatchEnvelope(formatted, current);
@@ -4486,6 +4524,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 }
 
 const DEFAULT_SYSTEM_LOGS = [
+  {
+    id: 'log-20261209-24',
+    ts: '2026-12-09T21:45:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.24 · 双加工厂常驻 3 机集群控制 + 飞书单口收发 + agentapi 自动拉起与 3 号机接入',
+    detail: '1) 剧本加工厂与视频加工厂顶部全量常驻 3 机集群状态与一键暂停/恢复；2) 落地飞书单口收发（feishuOrigin）+ 线上统一抢单 + agentapi 自动拉起执行；3) 补齐视频分身 3 号（RUNNER_SLOT=3）一键接入。'
+  },
   {
     id: 'log-20261209-23',
     ts: '2026-12-09T21:30:00+08:00',
@@ -4627,7 +4672,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.09.22',
+    version: 'v2026.12.09.24',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -4642,7 +4687,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.09.22',
+      version: 'v2026.12.09.24',
       endToEndFlow: [
         {
           step: '01 · 我发起需求',
