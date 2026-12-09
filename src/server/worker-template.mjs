@@ -1442,6 +1442,95 @@ function canvasSanitizeBackgroundCore(raw, fallbackTitle = '') {
   };
 }
 
+function canvasSanitizeRollArchitecture(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const str = (v, max = 160) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const tracks = Array.isArray(raw.tracks)
+    ? raw.tracks.slice(0, 12).map(t => ({
+        key: str(t?.key, 32),
+        code: str(t?.code, 24),
+        kind: str(t?.kind, 16),
+        mode: str(t?.mode, 24),
+        priority: str(t?.priority, 12),
+        label: str(t?.label, 80),
+        hint: str(t?.hint, 160)
+      }))
+    : [];
+  const kn = raw.keyNodes && typeof raw.keyNodes === 'object' ? raw.keyNodes : {};
+  const toSecs = arr => (Array.isArray(arr) ? arr.slice(0, 120).map(n => Number(n)).filter(n => Number.isFinite(n) && n >= 0) : []);
+  return {
+    standard: str(raw.standard, 40) || 'jianying_multi_track_v1',
+    granularitySec: 1,
+    durationSec: Math.max(1, Math.min(120, Number(raw.durationSec || 30))),
+    tracks,
+    continuousTracks: Array.isArray(raw.continuousTracks) ? raw.continuousTracks.slice(0, 10).map(x => str(String(x || ''), 24)) : ['A-Roll', 'E-Roll', 'F-Roll', 'VO', 'BGM'],
+    triggerTracks: Array.isArray(raw.triggerTracks) ? raw.triggerTracks.slice(0, 10).map(x => str(String(x || ''), 24)) : ['B-Roll', 'C-Roll', 'D-Roll', 'SFX'],
+    keyNodes: {
+      sfxTriggerSecs: toSecs(kn.sfxTriggerSecs),
+      carouselFlipSecs: toSecs(kn.carouselFlipSecs),
+      textEnterSecs: toSecs(kn.textEnterSecs),
+      textExitSecs: toSecs(kn.textExitSecs)
+    },
+    tokenBudget: raw.tokenBudget && typeof raw.tokenBudget === 'object' ? {
+      durationSec: Number(raw.tokenBudget.durationSec || 30),
+      contactSheetCount: Number(raw.tokenBudget.contactSheetCount || 2),
+      totalEstimatedTokens: Number(raw.tokenBudget.totalEstimatedTokens || 0),
+      savedPercent: Number(raw.tokenBudget.savedPercent || 85),
+      summary: str(raw.tokenBudget.summary, 200)
+    } : null
+  };
+}
+
+function canvasSanitizeBeatSyncSpec(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const toNums = (arr, limit) => (Array.isArray(arr) ? arr.slice(0, limit).map(n => Number(n)).filter(n => Number.isFinite(n) && n >= 0) : []);
+  const bpmNum = Number(raw.bpm || 120);
+  return {
+    engine: str(raw.engine, 40) || 'bpm-grid-predictor',
+    mode: str(raw.mode, 32) || 'downbeat_cut',
+    bpm: Number.isFinite(bpmNum) ? Math.min(200, Math.max(55, Math.round(bpmNum * 10) / 10)) : 120,
+    meter: str(raw.meter, 16) || '4/4',
+    durationSec: Math.max(1, Math.min(120, Number(raw.durationSec || 30))),
+    beats: toNums(raw.beats, 320),
+    downbeats: toNums(raw.downbeats, 120),
+    onsets: toNums(raw.onsets, 240),
+    sceneCuts: toNums(raw.sceneCuts, 120),
+    secondBeats: Array.isArray(raw.secondBeats)
+      ? raw.secondBeats.slice(0, 120).map(b => ({
+          sec: Math.max(0, Math.min(120, Number(b?.sec || 0))),
+          action: str(b?.action, 32),
+          beatCue: str(b?.beatCue, 160),
+          downbeats: toNums(b?.downbeats, 8),
+          beats: toNums(b?.beats, 8)
+        }))
+      : [],
+    cliCommand: str(raw.cliCommand, 300)
+  };
+}
+
+function canvasSanitizeSecondTimeline(rows) {
+  if (!Array.isArray(rows)) return [];
+  const str = (v, max = 240) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  return rows.slice(0, 120).map((t, idx) => ({
+    sec: Number.isFinite(Number(t?.sec)) ? Math.max(0, Math.min(120, Number(t.sec))) : idx,
+    timeRange: str(t?.timeRange, 24),
+    shotNo: str(t?.shotNo, 20) || 'S01',
+    beatCue: str(t?.beatCue, 160),
+    visualElements: str(t?.visualElements, 220),
+    aRoll: str(t?.aRoll, 220),
+    bRoll: str(t?.bRoll, 220),
+    cRoll: str(t?.cRoll, 220),
+    dRoll: str(t?.dRoll, 220),
+    eRoll: str(t?.eRoll, 160),
+    fRoll: str(t?.fRoll, 160),
+    audioVO: str(t?.audioVO, 220),
+    audioBGM: str(t?.audioBGM, 200),
+    audioSFX: str(t?.audioSFX, 200),
+    actionNote: str(t?.actionNote, 180)
+  }));
+}
+
 function canvasSanitizeScriptTable(rows) {
   if (!Array.isArray(rows)) return [];
   const str = (v, max = 800) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -1551,6 +1640,9 @@ function buildCanonicalDispatchEnvelope(p = {}) {
     scriptTable: canvasSanitizeScriptTable(p.scriptTable),
     embedHiCreator: canvasNormalizeEmbedHiCreator(p.embedHiCreator),
     scriptPlan: canvasSanitizeScriptPlan(p.scriptPlan),
+    rollArchitecture: canvasSanitizeRollArchitecture(p.rollArchitecture),
+    beatSyncSpec: canvasSanitizeBeatSyncSpec(p.beatSyncSpec),
+    secondTimeline: canvasSanitizeSecondTimeline(p.secondTimeline),
     nodes: Array.isArray(p.nodes) ? p.nodes : [],
     edges: Array.isArray(p.edges) ? p.edges : [],
     graphicMeta: canvasSanitizeGraphicMeta(p.graphicMeta),
@@ -1851,6 +1943,9 @@ function canvasFormatProject(row) {
     scriptTable: canvasSanitizeScriptTable(parsed.scriptTable),
     embedHiCreator: canvasNormalizeEmbedHiCreator(parsed.embedHiCreator),
     scriptPlan: canvasSanitizeScriptPlan(parsed.scriptPlan),
+    rollArchitecture: canvasSanitizeRollArchitecture(parsed.rollArchitecture),
+    beatSyncSpec: canvasSanitizeBeatSyncSpec(parsed.beatSyncSpec),
+    secondTimeline: canvasSanitizeSecondTimeline(parsed.secondTimeline),
     gates: {
       scriptApproved: Boolean(gates.scriptApproved),
       imagesApproved: Boolean(gates.imagesApproved),
@@ -2033,6 +2128,9 @@ async function handleCanvas(request, env, url) {
       scriptTable: canvasSanitizeScriptTable(body.scriptTable !== undefined ? body.scriptTable : prev?.scriptTable),
       embedHiCreator: body.embedHiCreator !== undefined ? canvasNormalizeEmbedHiCreator(body.embedHiCreator) : canvasNormalizeEmbedHiCreator(prev?.embedHiCreator),
       scriptPlan: body.scriptPlan !== undefined ? canvasSanitizeScriptPlan(body.scriptPlan) : (prev?.scriptPlan || null),
+      rollArchitecture: body.rollArchitecture !== undefined ? canvasSanitizeRollArchitecture(body.rollArchitecture) : canvasSanitizeRollArchitecture(prev?.rollArchitecture),
+      beatSyncSpec: body.beatSyncSpec !== undefined ? canvasSanitizeBeatSyncSpec(body.beatSyncSpec) : canvasSanitizeBeatSyncSpec(prev?.beatSyncSpec),
+      secondTimeline: body.secondTimeline !== undefined ? canvasSanitizeSecondTimeline(body.secondTimeline) : canvasSanitizeSecondTimeline(prev?.secondTimeline),
       nodes: body.nodes,
       edges: body.edges
     };
@@ -2639,6 +2737,44 @@ function matchTrackText(text, track) {
   return track.terms.some(t => low.includes(t));
 }
 
+const BENCHMARK_DIFFICULTY_LEVELS = {
+  easy: { key: 'easy', label: '简单复刻', reason: '图文/清单/模板/排版类高复用结构，适合 0 积分极速复刻' },
+  standard: { key: 'standard', label: '常规复刻', reason: '标准 AI 工具/海外达人/工作流口播结构，适配 6 板块双分离流水线' },
+  hard: { key: 'hard', label: '难以复刻', reason: '含复杂 3D/多角色动画/重特效或超长结构，需 Flow 分镜深精修' },
+  extreme: { key: 'extreme', label: '极难复刻', reason: '含强真人实拍/外景/多机位元素，建议提炼观点改写或参考学习' }
+};
+
+function normalizeBenchmarkDifficultyParam(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (!s) return '';
+  if (s === 'easy' || s === '简单复刻' || s === '简单') return 'easy';
+  if (s === 'standard' || s === 'normal' || s === '常规复刻' || s === '常规') return 'standard';
+  if (s === 'hard' || s === '难以复刻' || s === '较难' || s === '难') return 'hard';
+  if (s === 'extreme' || s === 'impossible' || s === '极难复刻' || s === '不可复刻' || s === '极难') return 'extreme';
+  return '';
+}
+
+function classifyBenchmarkReplicationDifficulty(row = {}) {
+  const preset = normalizeBenchmarkDifficultyParam(row.replicationDifficulty || row.replication_difficulty || '');
+  if (preset && BENCHMARK_DIFFICULTY_LEVELS[preset]) {
+    const meta = BENCHMARK_DIFFICULTY_LEVELS[preset];
+    return { level: meta.key, label: meta.label, reason: row.replicationDifficultyReason || meta.reason };
+  }
+  const srcUrl = String(row.sourceUrl || row.source_url || '');
+  const isGraphic = row.mediaType === '图文' || /\/note\//.test(srcUrl);
+  const text = `${row.title || ''} ${row.keyword || ''} ${row.category || ''} ${row.businessCategory || ''} ${srcUrl}`.toLowerCase();
+  if (/(实拍|vlog|探店|街采|访谈|现场|路人|颜值|穿搭|美食|健身|自拍|剧组|明星|综艺|采访)/.test(text)) {
+    return { level: 'extreme', label: '极难复刻', reason: BENCHMARK_DIFFICULTY_LEVELS.extreme.reason };
+  }
+  if (/(3d|blender|ue5|虚幻|c4d|ae特效|漫剧|短剧|动漫|动画|mv|大片|电影感|多角色|长视频|深度评测|全集|纪录片)/.test(text)) {
+    return { level: 'hard', label: '难以复刻', reason: BENCHMARK_DIFFICULTY_LEVELS.hard.reason };
+  }
+  if (isGraphic || /(ppt|excel|表格|排版|清单|合集|汇总|提示词|prompt|壁纸|封面|模板|对比图|海报|图文|笔记|书单|资料)/.test(text)) {
+    return { level: 'easy', label: '简单复刻', reason: BENCHMARK_DIFFICULTY_LEVELS.easy.reason };
+  }
+  return { level: 'standard', label: '常规复刻', reason: BENCHMARK_DIFFICULTY_LEVELS.standard.reason };
+}
+
 function buildTrackWhereSql(trackId) {
   const tr = BENCHMARK_TRACKS.find(t => t.id === trackId);
   if (!tr) return null;
@@ -2657,7 +2793,7 @@ async function handleBenchmarks(request, env, url) {
     const excludeDrama = url.searchParams.get('excludeDrama') !== '0';
     const relevantOnly = url.searchParams.get('relevantOnly') !== '0';
     const rowsRes = await env.DB.prepare(
-      'SELECT platform, author, title, keyword, category, likes, collects, publish_date FROM ai_benchmark_pool'
+      'SELECT platform, author, title, source_url, keyword, category, likes, collects, publish_date FROM ai_benchmark_pool'
     ).all();
     const rawAll = rowsRes.results || [];
     const dramaExcludedCount = excludeDrama ? rawAll.filter(isDramaBenchmarkRow).length : 0;
@@ -2667,6 +2803,7 @@ async function handleBenchmarks(request, env, url) {
     const cutoff = new Date(Date.now() - 30 * 86400 * 1000).toISOString().slice(0, 10);
     const trackBuckets = BENCHMARK_TRACKS.map(t => ({ ...t, count: 0, tenK: 0, totalLikes: 0, totalCollects: 0, recent30d: 0 }));
     const tagMap = new Map();
+    const difficultyStats = { easy: 0, standard: 0, hard: 0, extreme: 0 };
     let recommendedCount = 0;
     let douyinCount = 0;
     let xhsCount = 0;
@@ -2675,6 +2812,8 @@ async function handleBenchmarks(request, env, url) {
     for (const r of all) {
       if (r.platform === '抖音') douyinCount++;
       else if (r.platform === '小红书') xhsCount++;
+      const diff = classifyBenchmarkReplicationDifficulty(r);
+      difficultyStats[diff.level] = (difficultyStats[diff.level] || 0) + 1;
       const txt = `${r.title || ''} ${r.keyword || ''}`;
       const low = txt.toLowerCase();
       const likes = Number(r.likes || 0);
@@ -2738,6 +2877,7 @@ async function handleBenchmarks(request, env, url) {
       relevantOnly,
       recommendedCount,
       platformStats: { douyin: douyinCount, xiaohongshu: xhsCount },
+      difficultyStats,
       tracks,
       hotTags
     });
@@ -2754,6 +2894,7 @@ async function handleBenchmarks(request, env, url) {
     const category = (url.searchParams.get('category') || '').trim().slice(0, 40);
     const author = (url.searchParams.get('author') || '').trim().slice(0, 80);
     const track = (url.searchParams.get('track') || '').trim().slice(0, 24);
+    const difficultyFilter = normalizeBenchmarkDifficultyParam(url.searchParams.get('difficulty') || '');
     const recommended = url.searchParams.get('recommended') === '1';
     const minLikes = Math.max(0, Number(url.searchParams.get('minLikes') || 0) || 0);
     const days = Math.max(0, Math.min(3650, Number(url.searchParams.get('days') || 0) || 0));
@@ -2796,7 +2937,15 @@ async function handleBenchmarks(request, env, url) {
     const allRowsRes = await env.DB.prepare(
       `SELECT id,platform,author,author_id,title,source_url,cover_url,likes,comments,shares,collects,publish_date,category,keyword,updated_at FROM ai_benchmark_pool ${whereSql} ORDER BY ${sort}`
     ).bind(...binds).all();
-    const matchedRows = (allRowsRes.results || []).filter(r => (!excludeDrama || !isDramaBenchmarkRow(r)) && (!relevantOnly || !isOffTopicOrLiveActionRow(r)));
+    const baseMatched = (allRowsRes.results || []).filter(r => (!excludeDrama || !isDramaBenchmarkRow(r)) && (!relevantOnly || !isOffTopicOrLiveActionRow(r)));
+    const difficultyStats = { easy: 0, standard: 0, hard: 0, extreme: 0 };
+    const matchedRows = [];
+    for (const r of baseMatched) {
+      const diff = classifyBenchmarkReplicationDifficulty(r);
+      difficultyStats[diff.level] = (difficultyStats[diff.level] || 0) + 1;
+      if (difficultyFilter && diff.level !== difficultyFilter) continue;
+      matchedRows.push({ ...r, _diff: diff });
+    }
     const total = matchedRows.length;
     const paged = matchedRows.slice(offset, offset + limit);
     const statsRow = await env.DB.prepare(
@@ -2824,26 +2973,33 @@ async function handleBenchmarks(request, env, url) {
         executableTotal: total,
         douyin: Number(statsRow?.douyin || 0),
         xiaohongshu: Number(statsRow?.xiaohongshu || 0),
-        tenK: Number(statsRow?.tenK || 0)
+        tenK: Number(statsRow?.tenK || 0),
+        difficultyStats
       },
-      items: paged.map(r => ({
-        id: r.id,
-        platform: r.platform,
-        author: r.author,
-        authorId: r.author_id,
-        title: r.title,
-        sourceUrl: r.source_url,
-        coverUrl: r.cover_url,
-        likes: Number(r.likes || 0),
-        comments: Number(r.comments || 0),
-        shares: Number(r.shares || 0),
-        collects: Number(r.collects || 0),
-        publishDate: r.publish_date,
-        category: r.category,
-        businessCategory: resolveBusinessCategory(r),
-        keyword: r.keyword,
-        updatedAt: r.updated_at
-      }))
+      items: paged.map(r => {
+        const diff = r._diff || classifyBenchmarkReplicationDifficulty(r);
+        return {
+          id: r.id,
+          platform: r.platform,
+          author: r.author,
+          authorId: r.author_id,
+          title: r.title,
+          sourceUrl: r.source_url,
+          coverUrl: r.cover_url,
+          likes: Number(r.likes || 0),
+          comments: Number(r.comments || 0),
+          shares: Number(r.shares || 0),
+          collects: Number(r.collects || 0),
+          publishDate: r.publish_date,
+          category: r.category,
+          businessCategory: resolveBusinessCategory(r),
+          replicationDifficulty: diff.level,
+          replicationDifficultyLabel: diff.label,
+          replicationDifficultyReason: diff.reason,
+          keyword: r.keyword,
+          updatedAt: r.updated_at
+        };
+      })
     });
   }
 
@@ -4137,6 +4293,9 @@ function formatGdriveCanvasItem(p) {
     scriptTable: canvasSanitizeScriptTable(p.scriptTable),
     embedHiCreator: canvasNormalizeEmbedHiCreator(p.embedHiCreator),
     scriptPlan: canvasSanitizeScriptPlan(p.scriptPlan),
+    rollArchitecture: canvasSanitizeRollArchitecture(p.rollArchitecture),
+    beatSyncSpec: canvasSanitizeBeatSyncSpec(p.beatSyncSpec),
+    secondTimeline: canvasSanitizeSecondTimeline(p.secondTimeline),
     gates: {
       scriptApproved: Boolean(gates.scriptApproved),
       imagesApproved: Boolean(gates.imagesApproved),
@@ -4328,6 +4487,9 @@ async function handleCanvasGdrive(request, env, url) {
       scriptTable: canvasSanitizeScriptTable(body.scriptTable !== undefined ? body.scriptTable : prev?.scriptTable),
       embedHiCreator: body.embedHiCreator !== undefined ? canvasNormalizeEmbedHiCreator(body.embedHiCreator) : canvasNormalizeEmbedHiCreator(prev?.embedHiCreator),
       scriptPlan: body.scriptPlan !== undefined ? canvasSanitizeScriptPlan(body.scriptPlan) : (prev?.scriptPlan || null),
+      rollArchitecture: body.rollArchitecture !== undefined ? canvasSanitizeRollArchitecture(body.rollArchitecture) : canvasSanitizeRollArchitecture(prev?.rollArchitecture),
+      beatSyncSpec: body.beatSyncSpec !== undefined ? canvasSanitizeBeatSyncSpec(body.beatSyncSpec) : canvasSanitizeBeatSyncSpec(prev?.beatSyncSpec),
+      secondTimeline: body.secondTimeline !== undefined ? canvasSanitizeSecondTimeline(body.secondTimeline) : canvasSanitizeSecondTimeline(prev?.secondTimeline),
       nodes: body.nodes,
       edges: body.edges,
       createdAt: prev?.createdAt || nowIso,
@@ -4474,6 +4636,7 @@ async function handleBenchmarksGdrive(request, env, url) {
     const cutoff = new Date(Date.now() - 30 * 86400 * 1000).toISOString().slice(0, 10);
     const trackBuckets = BENCHMARK_TRACKS.map(t => ({ ...t, count: 0, tenK: 0, totalLikes: 0, totalCollects: 0, recent30d: 0 }));
     const tagMap = new Map();
+    const difficultyStats = { easy: 0, standard: 0, hard: 0, extreme: 0 };
     let recommendedCount = 0;
     let douyinCount = 0;
     let xhsCount = 0;
@@ -4481,6 +4644,8 @@ async function handleBenchmarksGdrive(request, env, url) {
     for (const r of all) {
       if (r.platform === '抖音') douyinCount++;
       else if (r.platform === '小红书') xhsCount++;
+      const diff = classifyBenchmarkReplicationDifficulty(r);
+      difficultyStats[diff.level] = (difficultyStats[diff.level] || 0) + 1;
       const low = `${r.title || ''} ${r.keyword || ''}`.toLowerCase();
       const likes = Number(r.likes || 0);
       const collects = Number(r.collects || 0);
@@ -4528,6 +4693,7 @@ async function handleBenchmarksGdrive(request, env, url) {
       relevantOnly,
       recommendedCount,
       platformStats: { douyin: douyinCount, xiaohongshu: xhsCount },
+      difficultyStats,
       tracks,
       hotTags
     });
@@ -4549,6 +4715,7 @@ async function handleBenchmarksGdrive(request, env, url) {
     const author = (url.searchParams.get('author') || '').trim().toLowerCase().slice(0, 80);
     const trackId = (url.searchParams.get('track') || '').trim().slice(0, 24);
     const trackObj = trackId ? BENCHMARK_TRACKS.find(t => t.id === trackId) : null;
+    const difficultyFilter = normalizeBenchmarkDifficultyParam(url.searchParams.get('difficulty') || '');
     const recommended = url.searchParams.get('recommended') === '1';
     const minLikes = Math.max(0, Number(url.searchParams.get('minLikes') || 0) || 0);
     const days = Math.max(0, Math.min(3650, Number(url.searchParams.get('days') || 0) || 0));
@@ -4557,6 +4724,7 @@ async function handleBenchmarksGdrive(request, env, url) {
     const recTerms = ['kol', '达人', '建联', '海外', '出海', '智能体', 'agent', '工作流', '一人公司', '提效', '教程'];
 
     let douyin = 0, xiaohongshu = 0, tenK = 0;
+    const difficultyStats = { easy: 0, standard: 0, hard: 0, extreme: 0 };
     const catCount = new Map();
     const filtered = [];
     for (const r of all) {
@@ -4564,9 +4732,12 @@ async function handleBenchmarksGdrive(request, env, url) {
       if (r.platform === '小红书') xiaohongshu++;
       if ((r.likes || 0) >= 10000) tenK++;
       const cat = resolveBusinessCategory(r);
+      const diff = classifyBenchmarkReplicationDifficulty({ ...r, businessCategory: cat });
+      difficultyStats[diff.level] = (difficultyStats[diff.level] || 0) + 1;
       catCount.set(cat, (catCount.get(cat) || 0) + 1);
       if (platform && r.platform !== platform) continue;
       if (category && cat !== category && r.category !== category) continue;
+      if (difficultyFilter && diff.level !== difficultyFilter) continue;
       if (author && !String(r.author || '').toLowerCase().includes(author)) continue;
       if (minLikes > 0 && (r.likes || 0) < minLikes) continue;
       if (cutoffDay && String(r.updatedAt || r.publishDate || '').slice(0, 10) < cutoffDay) continue;
@@ -4581,7 +4752,13 @@ async function handleBenchmarksGdrive(request, env, url) {
         const hay = `${r.title || ''} ${r.author || ''} ${r.keyword || ''} ${cat} ${r.category || ''}`.toLowerCase();
         if (!hay.includes(q)) continue;
       }
-      filtered.push({ ...r, businessCategory: cat });
+      filtered.push({
+        ...r,
+        businessCategory: cat,
+        replicationDifficulty: diff.level,
+        replicationDifficultyLabel: diff.label,
+        replicationDifficultyReason: diff.reason
+      });
     }
 
     filtered.sort((a, b) => {
@@ -4604,7 +4781,7 @@ async function handleBenchmarksGdrive(request, env, url) {
       relevantOnly,
       offTopicExcludedCount,
       categories,
-      stats: { total: rawAll.length, executableTotal: all.length, douyin, xiaohongshu, tenK },
+      stats: { total: rawAll.length, executableTotal: all.length, douyin, xiaohongshu, tenK, difficultyStats },
       items: filtered.slice(offset, offset + limit)
     });
   }
@@ -5224,6 +5401,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261209-32',
+    ts: '2026-12-09T23:05:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.32 · 剪映多轨 A-F Roll 逐秒时间轴 + 开源鼓点卡点对齐 + 开源视频 Skill 矩阵 + 素材库 4 级复刻难度分类',
+    detail: '1) 剧本加工厂升级剪映工程级多轨拆解（A/B/C/D/E/F-Roll 6视觉轨 + VO/BGM贯穿 + SFX节点触发）与 1s 逐秒颗粒度时间轴表（支持行内编辑与导出逐秒多轨 CSV，1fps 接触表省 85% Token）；2) 集成 GitHub 开源 librosa + PySceneDetect 鼓点强拍卡点引擎（beat_rhythm_align.py）并嵌入 11 项开源视频 Skill 矩阵；3) 爆款素材库全量标定「简单复刻 / 常规复刻 / 难以复刻 / 极难复刻」四类难度并支持总览分布与工具栏直筛；4) 修复「03 剧本 进行」窄胶囊文字挤压与门户脚标版本号。'
+  },
+  {
     id: 'log-20261209-31',
     ts: '2026-12-09T22:35:00+08:00',
     category: '版本发布',
@@ -5420,7 +5604,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.09.31',
+    version: 'v2026.12.09.32',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -5435,7 +5619,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.09.31',
+      version: 'v2026.12.09.32',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',
@@ -5818,6 +6002,16 @@ const GITHUB_SKILL_QUERIES = {
 
 const GITHUB_SKILL_CURATED_FALLBACK = [
   { fullName: 'remotion-dev/remotion', description: 'Make videos programmatically with React (60FPS 代码动效核心引擎)', stars: 23000, language: 'TypeScript', url: 'https://github.com/remotion-dev/remotion', topics: ['video', 'react', 'remotion'], category: 'video', fitReason: '加工中心 60FPS 代码动效渲染底座' },
+  { fullName: 'remotion-dev/skills', description: 'Official Agent Skills for Remotion motion graphics, captions, and OpenTimelineIO', stars: 4800, language: 'TypeScript', url: 'https://github.com/remotion-dev/skills', topics: ['remotion', 'agent-skills', 'video'], category: 'video', fitReason: '官方代码动效与词级字幕规范（已装本机）' },
+  { fullName: 'vidmoat/skills', description: 'Open Agent Skills for video editing: caption-styling & audio-ducking', stars: 1600, language: 'Markdown', url: 'https://github.com/vidmoat/skills', topics: ['caption-styling', 'audio-ducking', 'agent-skills'], category: 'video', fitReason: '社媒动态花字样式与人声侧链闪避混音参考' },
+  { fullName: 'kajisho5/ffmpeg-skill', description: '41 atomic FFmpeg utilities designed for coding agents (silence removal, probe, verify)', stars: 1200, language: 'Python', url: 'https://github.com/kajisho5/ffmpeg-skill', topics: ['ffmpeg', 'agent-skills', 'video-editing'], category: 'video', fitReason: '本地 FFmpeg 剪气口、探测与质检原子契约' },
+  { fullName: 'tenfoldmarc/video-edit-skill', description: 'Turn raw 9:16 talking-head clips into Reels/Shorts with dead-air cuts & kinetic captions', stars: 950, language: 'Python', url: 'https://github.com/tenfoldmarc/video-edit-skill', topics: ['shorts', '9x16', 'video-editing'], category: 'video', fitReason: '9:16 竖屏节奏卡点、4K 推拉与安全区排版参考' },
+  { fullName: 'browser-use/video-use', description: 'Agentic video editing workflow: yt-dlp, transcript, edl.json, Remotion/HyperFrames', stars: 3200, language: 'Python', url: 'https://github.com/browser-use/video-use', topics: ['edl', 'video-agent', 'remotion'], category: 'video', fitReason: 'EDL 剪辑决策表驱动自动化渲染工作流参考' },
+  { fullName: 'GuanYixuan/pyJianYingDraft', description: 'Programmatic JianYing / CapCut multi-track draft generator in Python', stars: 3800, language: 'Python', url: 'https://github.com/GuanYixuan/pyJianYingDraft', topics: ['jianying', 'capcut', 'timeline'], category: 'video', fitReason: '支持将 A-F Roll 多轨逐秒脚本编译为剪映工程草稿' },
+  { fullName: 'librosa/librosa', description: 'Python library for music and audio analysis (BPM, beat_track, onset_detect)', stars: 7600, language: 'Python', url: 'https://github.com/librosa/librosa', topics: ['audio', 'beat-detection', 'mir'], category: 'video', fitReason: '已集成至本机 beat_rhythm_align.py，实测音乐 BPM 与强拍卡点' },
+  { fullName: 'Breakthrough/PySceneDetect', description: 'Python and OpenCV-based scene cut/transition detection tool', stars: 3900, language: 'Python', url: 'https://github.com/Breakthrough/PySceneDetect', topics: ['scene-detection', 'video', 'ffmpeg'], category: 'video', fitReason: '已集成至本机 beat_rhythm_align.py，反推对标片切镜节奏点' },
+  { fullName: 'CPJKU/beat_this', description: 'SOTA Transformer-based music beat and downbeat tracker without DBN', stars: 980, language: 'Python', url: 'https://github.com/CPJKU/beat_this', topics: ['beat-tracking', 'downbeat', 'pytorch'], category: 'video', fitReason: '高阶 4/4 强拍 Downbeat 预测参考模型' },
+  { fullName: 'mir-aidj/all-in-one', description: 'Joint music structure analysis: tempo, beats, downbeats, and song sections', stars: 1400, language: 'Python', url: 'https://github.com/mir-aidj/all-in-one', topics: ['music-structure', 'beats', 'chorus'], category: 'video', fitReason: '副歌高潮识别与音画结构联动参考' },
   { fullName: 'anthropics/skills', description: 'Public repository for Agent Skills specifications and reusable workflows', stars: 15000, language: 'Python', url: 'https://github.com/anthropics/skills', topics: ['agent-skills', 'claude', 'workflow'], category: 'agent', fitReason: '标准 SKILL.md 技能沉淀规范与模板' },
   { fullName: 'modelcontextprotocol/servers', description: 'Model Context Protocol servers for connecting tools, Drive, GitHub, and data sources', stars: 45000, language: 'TypeScript', url: 'https://github.com/modelcontextprotocol/servers', topics: ['mcp', 'agent', 'automation'], category: 'workflow', fitReason: '打通外部数据源、云盘与自动化采集工具' },
   { fullName: 'n8n-io/n8n', description: 'Fair-code workflow automation platform with native AI capabilities', stars: 80000, language: 'TypeScript', url: 'https://github.com/n8n-io/n8n', topics: ['workflow', 'automation', 'ai'], category: 'workflow', fitReason: '海外达人建联、邮件触达与素材自动入库编排' }

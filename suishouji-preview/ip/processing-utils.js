@@ -1025,8 +1025,378 @@
       key: 'backgroundCore',
       title: '板块 ② · 背景图核心工程与填充（P0 高频轮播）',
       hint: '依据文案/口播关键词自动检索素材库并高频轮播填充每镜背景图（≤3.5-4.5s/图）'
+    },
+    {
+      key: 'rollArchitecture',
+      title: '板块 ③ · 剪映工程级多轨拆解（A/B/C/D/E/F-Roll + 3 音轨）',
+      hint: '从剪映工程文件角度拆解 6 视觉轨（主画布/图片/文字键入键出/视频特效/布局/调色美颜）与 3 音轨（贯穿VO/BGM + 节点SFX）'
+    },
+    {
+      key: 'beatSyncSpec',
+      title: '板块 ④ · 音乐与画面节奏鼓点卡点对齐（BPM / 强拍 / 开源工具链）',
+      hint: '集成 GitHub 开源 librosa + PySceneDetect / beat_this / allin1 提取强拍与鼓点瞬态，让切镜、花字弹出与 SFX 帧级咬合'
+    },
+    {
+      key: 'secondTimeline',
+      title: '板块 ⑤ · 逐秒颗粒度时间轴脚本（1s 精度 · 鼓点/元素/动效/音效/动作）',
+      hint: '精确到每 1 秒输出鼓点卡点、画面元素组成、A-F Roll 视觉叠加、动效动画、贯穿音轨与节点音效'
     }
   ];
+
+  const BEAT_SYNC_GITHUB_REPOS = [
+    { repo: 'librosa/librosa', role: '本地主力引擎（已集成）', capability: 'BPM 测速、节拍网格、瞬态鼓点 Onset 与能量包络分析', url: 'https://github.com/librosa/librosa' },
+    { repo: 'Breakthrough/PySceneDetect', role: '切镜检测（已集成）', capability: '自动检测对标视频切镜毫秒点，反推原片卡点规律', url: 'https://github.com/Breakthrough/PySceneDetect' },
+    { repo: 'CPJKU/beat_this', role: 'SOTA 强拍模型', capability: 'Transformer 免 DBN 精准预测 4/4 小节强拍 Downbeat', url: 'https://github.com/CPJKU/beat_this' },
+    { repo: 'mir-aidj/all-in-one', role: '结构+节拍分析', capability: '联合识别前奏/副歌/高潮段落与 BPM 强拍边界', url: 'https://github.com/mir-aidj/all-in-one' },
+    { repo: 'ZiadAbdelkarim/beat-synced-edit', role: '自动卡点参考', capability: 'Python + FFmpeg 将高能画面片段自动吸附至音乐峰值', url: 'https://github.com/ZiadAbdelkarim/beat-synced-edit' }
+  ];
+
+  const REPLICATION_DIFFICULTY_META = {
+    easy: { key: 'easy', label: '简单复刻', badge: '🟢 简单复刻', hint: '图文笔记/PPT/表格/提示词清单/工具盘点，0积分极速复刻', color: '#166534', bg: '#dcfce7', border: '#86efac' },
+    standard: { key: 'standard', label: '常规复刻', badge: '🔵 常规复刻', hint: 'AI工具教程/海外达人建联/Agent工作流，标准双分离+BGM闭环', color: '#1d4ed8', bg: '#dbeafe', border: '#93c5fd' },
+    hard: { key: 'hard', label: '难以复刻', badge: '🟠 难以复刻', hint: '3D渲染/动漫多角色/复杂长测评或高密特效，需Flow切片深调', color: '#b45309', bg: '#fef3c7', border: '#fcd34d' },
+    extreme: { key: 'extreme', label: '极难复刻', badge: '🔴 极难复刻', hint: '强真人实拍/街采探店/多机位访谈，建议仅借用钩子改写', color: '#b91c1c', bg: '#fee2e2', border: '#fca5a5' }
+  };
+
+  function classifyReplicationDifficulty(item = {}) {
+    const preset = String(item.replicationDifficulty || item.replication_difficulty || '').trim().toLowerCase();
+    if (REPLICATION_DIFFICULTY_META[preset]) {
+      const m = REPLICATION_DIFFICULTY_META[preset];
+      return { level: m.key, label: m.label, badge: m.badge, reason: item.replicationDifficultyReason || m.hint };
+    }
+    const text = `${item.title || ''} ${item.keyword || ''} ${item.category || ''} ${item.businessCategory || ''} ${item.sourceUrl || ''}`.toLowerCase();
+    const isGraphic = item.mediaType === '图文' || /\/note\//.test(String(item.sourceUrl || ''));
+    if (/(实拍|vlog|探店|街采|访谈|现场|路人|颜值|穿搭|美食|健身|自拍|剧组|明星|综艺|采访)/.test(text)) {
+      return { level: 'extreme', label: '极难复刻', badge: '🔴 极难复刻', reason: '含强真人实拍/外景/多机位元素，建议提炼观点改写或参考学习' };
+    }
+    if (/(3d|blender|ue5|虚幻|c4d|ae特效|漫剧|短剧|动漫|动画|mv|大片|电影感|多角色|长视频|深度评测|全集|纪录片)/.test(text)) {
+      return { level: 'hard', label: '难以复刻', badge: '🟠 难以复刻', reason: '含复杂 3D/多角色动画/重特效或超长结构，需 Flow 分镜深精修' };
+    }
+    if (isGraphic || /(ppt|excel|表格|排版|清单|合集|汇总|提示词|prompt|壁纸|封面|模板|对比图|海报|图文|笔记|书单|资料)/.test(text)) {
+      return { level: 'easy', label: '简单复刻', badge: '🟢 简单复刻', reason: '图文/清单/模板/排版类高复用结构，适合 0 积分极速复刻' };
+    }
+    return { level: 'standard', label: '常规复刻', badge: '🔵 常规复刻', reason: '标准 AI 工具/海外达人/工作流口播结构，适配 6 板块双分离流水线' };
+  }
+
+  const OPEN_VIDEO_SKILLS_REGISTRY = [
+    { name: 'remotion-dev/skills', stage: '05 动效渲染', desc: 'Remotion 官方 Agent Skill（60FPS 代码动效、词级字幕与 OpenTimelineIO）', url: 'https://github.com/remotion-dev/skills', status: '已安装本机' },
+    { name: 'vidmoat/skills', stage: '06-08 字幕/混音', desc: '开源社媒动态花字 caption-styling 与人声侧链闪避 audio-ducking 规范', url: 'https://github.com/vidmoat/skills', status: '流程参考' },
+    { name: 'kajisho5/ffmpeg-skill', stage: '02/08 FFmpeg 工程', desc: '41 个面向 Agent 的 FFmpeg 原子探测、剪气口与成品校验工具契约', url: 'https://github.com/kajisho5/ffmpeg-skill', status: '流程参考' },
+    { name: 'tenfoldmarc/video-edit-skill', stage: '01-05 竖屏节奏', desc: '9:16 竖屏口播去气口、4K 推拉缩放与安全区排版实战 Skill', url: 'https://github.com/tenfoldmarc/video-edit-skill', status: '流程参考' },
+    { name: 'joshcirre/editing-videos', stage: '03 编导节奏', desc: '专业剪辑审美 Skill（Retake 剔除、B-Roll 插入时机、声音设计）', url: 'https://github.com/joshcirre/editing-videos', status: '流程参考' },
+    { name: 'browser-use/video-use', stage: '02-05 EDL 编排', desc: 'yt-dlp 拉片 + 逐句转录 + edl.json 决策表驱动自动化渲染', url: 'https://github.com/browser-use/video-use', status: '流程参考' },
+    { name: 'Community/pyJianYingDraft', stage: '剪映多轨导出', desc: 'Python 编程式直接生成剪映/CapCut 原生多轨工程草稿（A-F Roll）', url: 'https://github.com/GuanYixuan/pyJianYingDraft', status: '工程集成' },
+    { name: 'librosa/librosa', stage: '03/07 鼓点卡点', desc: 'BPM 测速、节拍网格与瞬态鼓点 Onset 提取（已集成 beat_rhythm_align.py）', url: 'https://github.com/librosa/librosa', status: '已集成 CLI' },
+    { name: 'Breakthrough/PySceneDetect', stage: '02 拉片切镜', desc: '自动检测对标视频切镜毫秒点，反推原片卡点结构（已集成 CLI）', url: 'https://github.com/Breakthrough/PySceneDetect', status: '已集成 CLI' },
+    { name: 'CPJKU/beat_this', stage: 'SOTA 强拍模型', desc: 'Transformer 免 DBN 精准预测 4/4 小节强拍 Downbeat', url: 'https://github.com/CPJKU/beat_this', status: '高阶选配' },
+    { name: 'mir-aidj/all-in-one', stage: '段落+节拍联合', desc: '同时识别前奏/副歌/高潮段落边界与 BPM 强拍', url: 'https://github.com/mir-aidj/all-in-one', status: '高阶选配' }
+  ];
+
+  function buildBeatSyncSpec(project = {}, timelineInput = null, opts = {}) {
+    const prev = project?.beatSyncSpec && typeof project.beatSyncSpec === 'object' ? project.beatSyncSpec : {};
+    const rawBpm = Number(opts.bpm ?? prev.bpm ?? 120);
+    const bpm = Number.isFinite(rawBpm) ? Math.min(200, Math.max(55, Math.round(rawBpm * 10) / 10)) : 120;
+    const mode = ['downbeat_cut', 'high_energy', 'voice_first'].includes(opts.mode || prev.mode) ? (opts.mode || prev.mode) : 'downbeat_cut';
+    const dur = Math.max(1, Math.min(120, Math.round(Number(opts.durationSec ?? project?.sliceSpec?.totalDurationSec ?? timelineInput?.length ?? prev.durationSec) || 30)));
+    const importedBeats = Array.isArray(opts.beats) ? opts.beats : (Array.isArray(prev.beats) ? prev.beats : []);
+    const importedDownbeats = Array.isArray(opts.downbeats) ? opts.downbeats : (Array.isArray(prev.downbeats) ? prev.downbeats : []);
+    const importedOnsets = Array.isArray(opts.onsets) ? opts.onsets : (Array.isArray(prev.onsets) ? prev.onsets : []);
+    const sceneCuts = Array.isArray(opts.sceneCuts) ? opts.sceneCuts : (Array.isArray(prev.sceneCuts) ? prev.sceneCuts : []);
+
+    let beats = importedBeats.filter(n => Number.isFinite(Number(n)) && Number(n) >= 0 && Number(n) <= dur).map(n => Math.round(Number(n) * 1000) / 1000);
+    if (!beats.length) {
+      const step = 60 / bpm;
+      for (let t = 0; t < dur; t += step) {
+        beats.push(Math.round(t * 1000) / 1000);
+      }
+    }
+    let downbeats = importedDownbeats.filter(n => Number.isFinite(Number(n)) && Number(n) >= 0 && Number(n) <= dur).map(n => Math.round(Number(n) * 1000) / 1000);
+    if (!downbeats.length) {
+      downbeats = beats.filter((_, idx) => idx % 4 === 0);
+    }
+    let onsets = importedOnsets.filter(n => Number.isFinite(Number(n)) && Number(n) >= 0 && Number(n) <= dur).map(n => Math.round(Number(n) * 1000) / 1000);
+    if (!onsets.length) {
+      onsets = beats.filter((_, idx) => idx % 2 === 0);
+    }
+
+    const downbeatSet = new Set(downbeats);
+    const secondBeats = [];
+    for (let sec = 0; sec < dur; sec++) {
+      const sDown = downbeats.filter(b => b >= sec && b < sec + 1);
+      const sBeats = beats.filter(b => b >= sec && b < sec + 1);
+      const sOnsets = onsets.filter(o => o >= sec && o < sec + 1);
+      let action = 'sustain';
+      let beatCue = '〰️ 律动延续 · 紧贴口播重音稳态推进';
+      if (sDown.length) {
+        action = 'downbeat_cut';
+        beatCue = `🥁 强拍 Downbeat (${sDown[0].toFixed(2)}s) · 切大镜/主标题弹簧入场`;
+      } else if (sBeats.length && mode !== 'voice_first') {
+        action = 'beat_pop';
+        beatCue = `🎵 正拍 Beat (${sBeats[0].toFixed(2)}s) · 花字弹出/关键词切图`;
+      } else if (sOnsets.length && mode === 'high_energy') {
+        action = 'onset_pulse';
+        beatCue = `⚡ 鼓点 Onset (${sOnsets[0].toFixed(2)}s) · 局部缩放/光效点缀`;
+      } else if (downbeatSet.has(sec)) {
+        action = 'downbeat_cut';
+        beatCue = `🥁 强拍 Downbeat (${sec.toFixed(2)}s) · 切大镜`;
+      }
+      secondBeats.push({ sec, downbeats: sDown, beats: sBeats, onsets: sOnsets.slice(0, 4), action, beatCue });
+    }
+
+    return {
+      engine: String(opts.engine || prev.engine || 'bpm-grid-predictor'),
+      mode,
+      bpm,
+      meter: '4/4',
+      durationSec: dur,
+      beats: beats.slice(0, 320),
+      downbeats: downbeats.slice(0, 120),
+      onsets: onsets.slice(0, 240),
+      sceneCuts: sceneCuts.slice(0, 120),
+      secondBeats,
+      cliCommand: '~/.gemini/venvs/beat-sync/bin/python ~/.gemini/config/skills/video-1to1-iteration-engine/scripts/beat_rhythm_align.py --audio "<bgm.mp3>" --duration ' + dur
+    };
+  }
+
+  const ROLL_TRACK_DEFINITIONS = [
+    { key: 'aRoll', code: 'A-Roll', kind: 'video', mode: 'continuous', priority: 'P0', label: 'A-Roll 主画布/主体与核心动作', hint: '口播人物或主叙事舞台画布、主体动作与核心操作流程' },
+    { key: 'bRoll', code: 'B-Roll', kind: 'video', mode: 'trigger', priority: 'P0', label: 'B-Roll 图片贴片与关键词轮播', hint: '紧扣文案关键词的高频背景图/证据卡轮播（≤3.5s切换）' },
+    { key: 'cRoll', code: 'C-Roll', kind: 'video', mode: 'trigger', priority: 'P0', label: 'C-Roll 文字特效（入场/停留/键出）', hint: '标题花字、关键词高亮、弹簧弹入与渐隐键出动效工程' },
+    { key: 'dRoll', code: 'D-Roll', kind: 'video', mode: 'trigger', priority: 'P1', label: 'D-Roll 视频叠加与抖音特效转场', hint: '流光扫过、焦点放大、画中画动态素材与 0.16s 擦除转场' },
+    { key: 'eRoll', code: 'E-Roll', kind: 'video', mode: 'continuous', priority: 'P1', label: 'E-Roll 整体画面布局与元素构成', hint: '70%主舞台 + 30%主体占比、安全区顶底预留与元素层次' },
+    { key: 'fRoll', code: 'F-Roll', kind: 'video', mode: 'continuous', priority: 'P2', label: 'F-Roll 调色滤镜、美颜与氛围层', hint: '暗黑曜石底纹/质感暗角/人物磨皮锐化或局部光晕装饰' },
+    { key: 'audioVO', code: 'VO 音轨', kind: 'audio', mode: 'continuous', priority: 'P0', label: '原声 / 旁白人声轨（全片贯穿）', hint: '整条完整口播音轨一次直出，标明重音气口与对齐秒点' },
+    { key: 'audioBGM', code: 'BGM 音轨', kind: 'audio', mode: 'continuous', priority: 'P0', label: '背景音乐轨（贯穿铺底 + 起伏）', hint: '2000首纯器乐库侧链闪避（-28 LUFS 人声段 / -16 LUFS 空隙推高）' },
+    { key: 'audioSFX', code: 'SFX 音效轨', kind: 'audio', mode: 'trigger', priority: 'P0', label: '动效配套音效轨（逐秒节点触发）', hint: '仅在动效入场/转场/键出节点触发 whoosh/pop/ding（含渐入渐出）' }
+  ];
+
+  function estimatePerSecondTokenCost(totalDurationSec = 30) {
+    const dur = Math.max(1, Math.min(120, Math.round(Number(totalDurationSec) || 30)));
+    const gridCount = Math.ceil(dur / 15);
+    const contactSheetVisionTokens = gridCount * 1600;
+    const rawPerFrameVisionTokens = dur * 1600;
+    const timelineScriptTokens = dur * 150;
+    const totalContactCost = contactSheetVisionTokens + timelineScriptTokens;
+    const totalRawCost = rawPerFrameVisionTokens + timelineScriptTokens;
+    const savedRatio = totalRawCost > 0 ? Math.round(((totalRawCost - totalContactCost) / totalRawCost) * 100) : 0;
+    return {
+      durationSec: dur,
+      samplingMode: '1fps_contact_sheet_5x3',
+      contactSheetCount: gridCount,
+      contactSheetVisionTokens,
+      timelineScriptTokens,
+      totalEstimatedTokens: totalContactCost,
+      rawPerFrameTokens: totalRawCost,
+      savedPercent: savedRatio,
+      summary: `${dur}s 视频按 1fps 拼图接触表（${gridCount} 张图）拉片 ≈ ${Math.round(totalContactCost / 100) / 10}K tokens（比逐秒原图直传省 ${savedRatio}%）`
+    };
+  }
+
+  function parseShotDurationRange(shot, idx, fallbackSliceSec = 5) {
+    const raw = String(shot?.duration || '').trim();
+    const m = raw.match(/(\d+(?:\.\d+)?)\s*[-~到]\s*(\d+(?:\.\d+)?)/);
+    if (m) {
+      const s = Math.max(0, Math.round(Number(m[1])));
+      const e = Math.max(s + 1, Math.round(Number(m[2])));
+      return { start: s, end: e };
+    }
+    const start = idx * fallbackSliceSec;
+    return { start, end: start + fallbackSliceSec };
+  }
+
+  function formatSecRange(sec) {
+    const fmt = n => {
+      const m = Math.floor(n / 60);
+      const s = n % 60;
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    };
+    return `${fmt(sec)}-${fmt(sec + 1)}`;
+  }
+
+  function buildPerSecondTimeline(project = {}, scriptTableInput = null, opts = {}) {
+    const embed = opts.embedHiCreator !== undefined ? opts.embedHiCreator === true : project.embedHiCreator === true;
+    const rows = Array.isArray(scriptTableInput) && scriptTableInput.length
+      ? scriptTableInput
+      : (Array.isArray(project.scriptTable) && project.scriptTable.length
+        ? project.scriptTable
+        : buildAutoSlicedScriptTable(opts.totalDurationSec || project?.sliceSpec?.totalDurationSec || 30, {
+            castMode: project?.characterSpec?.mode || 'single',
+            embedHiCreator: embed,
+            title: project?.title || '',
+            refFrameUrl: project?.sourceCoverUrl || '',
+            bgmTitle: project?.bgmTrack?.title || ''
+          }));
+    const sliceSec = Math.max(2, Math.min(15, Number(project?.sliceSpec?.sliceSec || 5)));
+    const ranges = rows.map((r, idx) => ({ row: r, idx, ...parseShotDurationRange(r, idx, sliceSec) }));
+    const maxEnd = ranges.reduce((acc, item) => Math.max(acc, item.end), 0);
+    const totalSec = Math.max(1, Math.min(120, Math.round(Number(opts.totalDurationSec ?? project?.sliceSpec?.totalDurationSec ?? maxEnd) || 30)));
+    const carouselInterval = Math.max(1.5, Math.min(8, Number(project?.layerPrioritySpec?.carouselIntervalSec || 3.5)));
+    const bgmName = String(project?.bgmTrack?.title || '轻快纯器乐 BGM').trim();
+    const isDual = (project?.characterSpec?.mode || 'single') === 'dual';
+    const beatSpec = opts.beatSyncSpec || project?.beatSyncSpec || buildBeatSyncSpec(project, null, { durationSec: totalSec });
+    const secBeatMap = new Map((Array.isArray(beatSpec?.secondBeats) ? beatSpec.secondBeats : []).map(b => [Number(b.sec), b]));
+
+    const timeline = [];
+    for (let sec = 0; sec < totalSec; sec++) {
+      const matched = ranges.find(rg => sec >= rg.start && sec < rg.end) || ranges[Math.min(ranges.length - 1, Math.floor(sec / sliceSec))] || ranges[0];
+      const shot = matched?.row || {};
+      const shotStart = matched ? matched.start : 0;
+      const shotEnd = matched ? matched.end : totalSec;
+      const shotLen = Math.max(1, shotEnd - shotStart);
+      const offset = sec - shotStart;
+      const isShotStart = offset === 0;
+      const isShotEnd = offset === shotLen - 1;
+      const isHookSec = sec < 3;
+      const isEmbedWindow = embed && (totalSec <= 5 ? sec >= totalSec - 2 : sec >= totalSec - Math.max(4, Math.ceil(totalSec * 0.25)));
+      const bgKws = Array.isArray(shot.bgKeywords) ? shot.bgKeywords.slice(0, 3).join('·') : '主题关键词';
+      const isCarouselFlip = sec === 0 || (sec % Math.max(2, Math.round(carouselInterval)) === 0);
+
+      const visualElements = [
+        isShotStart ? '主标题花字卡片' : '核心要点浮层',
+        shot.bgImageUrl ? `关键词背景图(${bgKws})` : `深色曜石主舞台(${bgKws})`,
+        isEmbedWindow ? 'Hi Creator 功能实操框' : (isHookSec ? '强对比结果证据卡' : '数据进度/步骤组件'),
+        '底部单行安全区字幕'
+      ].join(' + ');
+
+      const aRoll = isHookSec
+        ? `【主画布钩子】${shot.speakerRole || (isDual ? '双人对话主体' : '单人旁白主舞台')}开场直出结果对比，定住注意力`
+        : (isEmbedWindow
+          ? '【主画布实操】右侧展示 Hi Creator 海外达人精准筛选与自动建联动态流程，主舞台稳态推进'
+          : `【主画布推进】${shot.shotNo || 'S01'} 围绕「${String(shot.line || '').slice(0, 26) || '核心步骤拆解'}」保持主体构图`);
+
+      const bRoll = isCarouselFlip
+        ? `【P0 轮播切图】依据词[${bgKws}]切换第 ${Math.floor(sec / Math.max(2, Math.round(carouselInterval))) + 1} 张高清素材底图（驻留≤${carouselInterval}s）`
+        : `【B-Roll 持图】保持[${bgKws}]底图微推拉(scale 1.0→1.03)，防静态僵硬`;
+
+      const cRoll = isShotStart
+        ? '【文字入场】主标题/关键词花字由上及下阻尼弹簧掉入(spring ω=14.5, ζ=0.72, 220ms)，金白描边高亮'
+        : (isShotEnd
+          ? '【文字键出】本镜花字卡片向上收拢+透明度渐隐键出(easeOutCubic 160ms)，清屏防叠字'
+          : '【文字停留】核心词条稳态微脉冲聚焦，同步底部字幕逐词高亮');
+
+      const dRoll = isShotStart
+        ? '【视频特效切入】0.16s 干脆方向擦除/光效扫过 + 局部 1.12x 放大聚焦'
+        : (isShotEnd
+          ? '【转场预备】边缘流光收束 + 镜头缩放衔接下一镜(0.16s)'
+          : '【轻特效点缀】微粒子暗场呼吸与光标点击波纹（不遮挡主体）');
+
+      const eRoll = shot.frameRatioDesc || shot.shotScale || '70%主场景舞台 + 30%视觉焦点卡片（顶底12%安全区）';
+      const fRoll = '深色曜石 #06080F 暗角调色 + 对比度+8 + 锐化+10（无数字人/无杂乱贴纸）';
+
+      const lineSnippet = String(shot.line || '').trim();
+      const audioVO = isHookSec
+        ? `【贯穿VO·钩子重音】${lineSnippet.slice(0, 36) || '开场直接抛出核心痛点与结果'}（语速1.14x，咬字清晰）`
+        : `【贯穿VO】${lineSnippet.slice(0, 36) || `第 ${sec + 1} 秒语义推进`}${isShotEnd ? '（句末留 115ms 气口）' : ''}`;
+
+      const audioBGM = sec === 0
+        ? `【贯穿BGM·开场切入】${bgmName} 鼓点切入，随即侧链压低至 -28 LUFS 让位人声`
+        : (isShotEnd && sec >= totalSec - 2
+          ? `【贯穿BGM·收尾】${bgmName} 保持 -24 LUFS 尾音自然淡出（全片锁定 -14.8 LUFS）`
+          : `【贯穿BGM·铺底】${bgmName} 侧链闪避 -28 LUFS 稳定律动（无人声空隙自动推高至 -16 LUFS）`);
+
+      const audioSFX = sec === 0
+        ? '【节点SFX·开场重击】0.00s impact+whoosh 切入声（-14 LUFS，fade-in 20ms）'
+        : (isShotStart
+          ? `【节点SFX·入场】${String(sec).padStart(2, '0')}.00s 弹簧 pop + 轻 whoosh 同步 C-Roll 入场（-16 LUFS）`
+          : (isShotEnd
+            ? `【节点SFX·键出】${String(sec).padStart(2, '0')}.75s 轻风擦除 fade-out（180ms）衔接下一镜`
+            : (isCarouselFlip
+              ? `【节点SFX·切图】${String(sec).padStart(2, '0')}.10s 轻微 click/tick 反馈音（-20 LUFS）`
+              : '【SFX 静默】本秒无新动效节点，保持音效留白避免听觉噪音')));
+
+      const actionNote = isShotStart
+        ? '切镜入场：A/B/C/D 同步启动，触发节点 SFX'
+        : (isShotEnd
+          ? '键出收拢：文字淡出+气口留白+转场预备'
+          : (isCarouselFlip ? '背景图按关键词轮播切换 + 焦点高亮' : '稳态推进：口播语义与画面组件咬合'));
+      const sb = secBeatMap.get(sec);
+      const beatCue = sb?.beatCue || (sec % 2 === 0 ? `🥁 强拍/正拍卡点 (${sec.toFixed(2)}s)` : '〰️ 律动延续');
+
+      timeline.push({
+        sec,
+        timeRange: formatSecRange(sec),
+        shotNo: shot.shotNo || `S${String((matched?.idx || 0) + 1).padStart(2, '0')}`,
+        beatCue,
+        visualElements,
+        aRoll,
+        bRoll,
+        cRoll,
+        dRoll,
+        eRoll,
+        fRoll,
+        audioVO,
+        audioBGM,
+        audioSFX,
+        actionNote
+      });
+    }
+    return timeline;
+  }
+
+  function buildRollArchitectureSpec(project = {}, scriptTableInput = null, timelineInput = null) {
+    const timeline = Array.isArray(timelineInput) && timelineInput.length
+      ? timelineInput
+      : buildPerSecondTimeline(project, scriptTableInput);
+    const dur = timeline.length || Number(project?.sliceSpec?.totalDurationSec || 30);
+    const sfxTriggerSecs = timeline.filter(t => !String(t.audioSFX || '').includes('静默')).map(t => t.sec);
+    const carouselFlipSecs = timeline.filter(t => String(t.bRoll || '').includes('P0 轮播切图')).map(t => t.sec);
+    const textEnterSecs = timeline.filter(t => String(t.cRoll || '').includes('入场')).map(t => t.sec);
+    const textExitSecs = timeline.filter(t => String(t.cRoll || '').includes('键出')).map(t => t.sec);
+    return {
+      standard: 'jianying_multi_track_v1',
+      granularitySec: 1,
+      durationSec: dur,
+      tracks: ROLL_TRACK_DEFINITIONS.map(t => ({ ...t })),
+      continuousTracks: ['A-Roll', 'E-Roll', 'F-Roll', 'VO', 'BGM'],
+      triggerTracks: ['B-Roll', 'C-Roll', 'D-Roll', 'SFX'],
+      keyNodes: {
+        sfxTriggerSecs,
+        carouselFlipSecs,
+        textEnterSecs,
+        textExitSecs
+      },
+      tokenBudget: estimatePerSecondTokenCost(dur)
+    };
+  }
+
+  function exportPerSecondTimelineCsv(project = {}) {
+    const timeline = Array.isArray(project.secondTimeline) && project.secondTimeline.length
+      ? project.secondTimeline
+      : buildPerSecondTimeline(project, project.scriptTable);
+    const header = [
+      '秒数区间(1s精度)',
+      '所属镜号',
+      '鼓点与节奏卡点',
+      '画面元素组成',
+      'A-Roll(主画布与主体动作)',
+      'B-Roll(图片贴片与轮播)',
+      'C-Roll(文字特效入场/键出)',
+      'D-Roll(视频叠加与特效转场)',
+      'E-Roll(整体布局与占比)',
+      'F-Roll(调色滤镜与美颜氛围)',
+      'VO音轨(贯穿原声/旁白)',
+      'BGM音轨(贯穿铺底与起伏)',
+      'SFX音效轨(节点触发与渐出)',
+      '本秒核心动作'
+    ].map(csvEscapeCell).join(',');
+    const lines = timeline.map(t => [
+      t.timeRange || formatSecRange(Number(t.sec) || 0),
+      t.shotNo || 'S01',
+      t.beatCue || '',
+      t.visualElements || '',
+      t.aRoll || '',
+      t.bRoll || '',
+      t.cRoll || '',
+      t.dRoll || '',
+      t.eRoll || '',
+      t.fRoll || '',
+      t.audioVO || '',
+      t.audioBGM || '',
+      t.audioSFX || '',
+      t.actionNote || ''
+    ].map(csvEscapeCell).join(','));
+    return '\uFEFF' + [header, ...lines].join('\r\n');
+  }
 
   const COPY_STOPWORDS = new Set([
     '的', '了', '在', '是', '我', '你', '他', '她', '它', '们', '这', '那', '有', '和', '与', '或',
@@ -1461,7 +1831,10 @@
       '6.UI与由上及下动效',
       '7.背景层(纯背景与轮播参数)',
       '8.文案关键词与填充背景图',
-      '9.动效层拆解(P0优先级/层级/节奏)'
+      '9.动效层拆解(P0优先级/层级/节奏)',
+      '10.A-F Roll多轨分层',
+      '11.音频3轨(VO/BGM贯穿/SFX节点)',
+      '12.逐秒动作与动效明细'
     ].map(csvEscapeCell).join(',');
     const rows = Array.isArray(project.scriptTable) && project.scriptTable.length
       ? project.scriptTable
@@ -1471,6 +1844,9 @@
           bgmTitle: project?.bgmTrack?.title || '',
           title: project?.title || ''
         });
+    const timeline = Array.isArray(project.secondTimeline) && project.secondTimeline.length
+      ? project.secondTimeline
+      : buildPerSecondTimeline(project, rows);
     const lines = rows.map((r, idx) => {
       const shot = r.shotNo || `S${String(idx + 1).padStart(2, '0')}`;
       const dur = r.duration || '';
@@ -1486,6 +1862,8 @@
       const motHierarchy = r.motionHierarchy || ml.hierarchy || '顶层HUD → 主舞台弹簧UI';
       const motRhythm = r.motionRhythm || ml.rhythm || '';
       const motParams = r.motionParams || ml.params || '';
+      const shotSecs = timeline.filter(t => t.shotNo === shot);
+      const firstSec = shotSecs[0] || {};
 
       const col1 = `${shot} | ${dur} | ${ratio}`;
       const col2 = [r.sampleTimeSec ? `采样点:${r.sampleTimeSec}` : '', r.refFrameUrl || bgImg || '待补每3s参考图'].filter(Boolean).join(' | ');
@@ -1496,7 +1874,17 @@
       const col7 = `[纯背景层 · 轮播#${carouselOrder} · ${carouselSec}s切换] ${bgDesc}`;
       const col8 = [bgKws.length ? `关键词:${bgKws.join('、')}` : '', bgImg ? `背景图:${bgImg}` : '待按关键词填充背景图'].filter(Boolean).join(' | ');
       const col9 = [`[${motPriority} 动效优先]`, motHierarchy, motRhythm, motParams].filter(Boolean).join(' | ');
-      return [col1, col2, col3, col4, col5, col6, col7, col8, col9].map(csvEscapeCell).join(',');
+      const col10 = [
+        `A:${firstSec.aRoll || '主舞台'}`,
+        `B:${firstSec.bRoll || '关键词图轮播'}`,
+        `C:${firstSec.cRoll || '花字入场/键出'}`,
+        `D:${firstSec.dRoll || '视频特效'}`,
+        `E:${firstSec.eRoll || ratio}`,
+        `F:${firstSec.fRoll || '深色曜石调色'}`
+      ].join(' || ');
+      const col11 = `VO(贯穿):${firstSec.audioVO || r.line || ''} || BGM(贯穿):${firstSec.audioBGM || col5} || SFX(节点):${shotSecs.map(s => `${s.timeRange}:${s.audioSFX}`).join(' ; ')}`;
+      const col12 = shotSecs.map(s => `[${s.timeRange}] ${s.actionNote} (${s.visualElements})`).join(' | ');
+      return [col1, col2, col3, col4, col5, col6, col7, col8, col9, col10, col11, col12].map(csvEscapeCell).join(',');
     });
     return '\uFEFF' + [header, ...lines].join('\r\n');
   }
@@ -1600,22 +1988,42 @@
       },
       reconstructedAt: new Date().toISOString()
     };
+    const sliceSpec = {
+      totalDurationSec: rule.totalDurationSec,
+      sliceSec: rule.sliceSec,
+      sampleSec: rule.sampleSec,
+      maxSliceSec: rule.maxSliceSec
+    };
+    const characterSpec = {
+      mode: castMode,
+      castCount: castMode === 'dual' ? 2 : 1,
+      lipSyncRule: castMode === 'dual' ? '双人对话各自独立嘴型' : '单人旁白限定嘴型'
+    };
+    const beatSyncSpec = buildBeatSyncSpec(
+      { ...project, sliceSpec, characterSpec, bgmTrack: { ...(project.bgmTrack || {}), title: bgmTitle } },
+      rows,
+      { durationSec: rule.totalDurationSec }
+    );
+    const secondTimeline = buildPerSecondTimeline(
+      { ...project, embedHiCreator: embed, sliceSpec, characterSpec, beatSyncSpec, bgmTrack: { ...(project.bgmTrack || {}), title: bgmTitle } },
+      rows,
+      { embedHiCreator: embed, totalDurationSec: rule.totalDurationSec, beatSyncSpec }
+    );
+    const rollArchitecture = buildRollArchitectureSpec(
+      { ...project, embedHiCreator: embed, sliceSpec, characterSpec },
+      rows,
+      secondTimeline
+    );
     return {
       embedHiCreator: embed,
-      sliceSpec: {
-        totalDurationSec: rule.totalDurationSec,
-        sliceSec: rule.sliceSec,
-        sampleSec: rule.sampleSec,
-        maxSliceSec: rule.maxSliceSec
-      },
-      characterSpec: {
-        mode: castMode,
-        castCount: castMode === 'dual' ? 2 : 1,
-        lipSyncRule: castMode === 'dual' ? '双人对话各自独立嘴型' : '单人旁白限定嘴型'
-      },
+      sliceSpec,
+      characterSpec,
       audioTrackMode: 'continuous_full_track',
       scriptTable: rows,
-      scriptPlan
+      scriptPlan,
+      rollArchitecture,
+      beatSyncSpec,
+      secondTimeline
     };
   }
 
@@ -1626,17 +2034,30 @@
           sliceSpec: project.sliceSpec || { totalDurationSec: 30, sliceSec: 5, sampleSec: 3 },
           characterSpec: project.characterSpec || { mode: 'single' },
           scriptTable: project.scriptTable,
-          scriptPlan: project.scriptPlan
+          scriptPlan: project.scriptPlan,
+          rollArchitecture: project.rollArchitecture || buildRollArchitectureSpec(project, project.scriptTable, project.secondTimeline),
+          beatSyncSpec: project.beatSyncSpec || buildBeatSyncSpec(project, project.secondTimeline),
+          secondTimeline: Array.isArray(project.secondTimeline) && project.secondTimeline.length
+            ? project.secondTimeline
+            : buildPerSecondTimeline(project, project.scriptTable)
         }
       : buildCompleteScriptPackage(project, { embedHiCreator: project.embedHiCreator });
     const plan = pkg.scriptPlan || {};
     const rows = Array.isArray(pkg.scriptTable) ? pkg.scriptTable : [];
+    const rollArch = pkg.rollArchitecture || buildRollArchitectureSpec(project, rows, pkg.secondTimeline);
+    const beatSpec = pkg.beatSyncSpec || buildBeatSyncSpec(project, pkg.secondTimeline);
+    const secTimeline = Array.isArray(pkg.secondTimeline) ? pkg.secondTimeline : [];
     const embedBadge = pkg.embedHiCreator ? '嵌入 hiCreator（读音 Hi Creator）' : '不嵌入 hiCreator（纯净版）';
     const castLabel = pkg.characterSpec?.mode === 'dual' ? '双人对话嘴型' : '单人旁白限定嘴型';
     const tableLines = [
       '| 镜号 / 切片 | 3s采样 | 1.画面比例与构图 | 3.画面文字描述 | 4.口播内容与嘴型 | 5.音乐音效 | 6.UI由上及下动效 |',
       '| --- | --- | --- | --- | --- | --- | --- |',
       ...rows.map((r, i) => `| ${r.shotNo || `S${String(i + 1).padStart(2, '0')}`} (${r.duration || ''}) | ${r.sampleTimeSec || '0s'} | ${(r.frameRatioDesc || r.shotScale || '').replace(/\|/g, '/')} | ${(r.sceneDesc || '').replace(/\|/g, '/')} | ${(r.line || '').replace(/\|/g, '/')} (${r.lipSyncNote || ''}) | ${(r.musicCue || '').replace(/\|/g, '/')} | ${(r.uiMotionDesc || r.motionDesc || '').replace(/\|/g, '/')} |`)
+    ].join('\n');
+    const secLines = [
+      '| 秒数区间 | 镜号 | 鼓点与节奏卡点 | 画面元素组成 | A-Roll 主画布 | B-Roll 图片 | C-Roll 文字入/出 | D-Roll 视频特效 | VO(贯穿) | BGM(贯穿) | SFX(节点) | 动作 |',
+      '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+      ...secTimeline.map(t => `| ${t.timeRange} | ${t.shotNo} | ${(t.beatCue || '').replace(/\|/g, '/')} | ${(t.visualElements || '').replace(/\|/g, '/')} | ${(t.aRoll || '').replace(/\|/g, '/')} | ${(t.bRoll || '').replace(/\|/g, '/')} | ${(t.cRoll || '').replace(/\|/g, '/')} | ${(t.dRoll || '').replace(/\|/g, '/')} | ${(t.audioVO || '').replace(/\|/g, '/')} | ${(t.audioBGM || '').replace(/\|/g, '/')} | ${(t.audioSFX || '').replace(/\|/g, '/')} | ${(t.actionNote || '').replace(/\|/g, '/')} |`)
     ].join('\n');
     return [
       `# 完整剧本方案 · ${project.title || plan.theme || '未命名项目'}`,
@@ -1646,6 +2067,8 @@
       `- **切片与人物规范**：总长 ${pkg.sliceSpec?.totalDurationSec || 30}s（${pkg.sliceSpec?.sliceSec || 5}s/镜） · ${castLabel}`,
       `- **爆款切入策略**：${plan.hookStrategy || ''}`,
       `- **植入执行说明**：${plan.hiCreatorPlan || ''}`,
+      `- **1fps 拉片 Token 预算**：${rollArch.tokenBudget?.summary || ''}`,
+      `- **音乐鼓点卡点**：${beatSpec.bpm || 120} BPM（${beatSpec.meter || '4/4'} · 强拍 ${(beatSpec.downbeats || []).slice(0, 8).join('s / ')}s · 引擎 ${beatSpec.engine || 'bpm-grid-predictor'}）`,
       '',
       '## 一、完整连贯口播定稿（整条音轨直出）',
       '',
@@ -1655,7 +2078,15 @@
       '',
       tableLines,
       '',
-      '## 三、9:16 封面与双端发布配套',
+      '## 三、剪映多轨 A-F Roll 工程分层配置（9 轨标准）',
+      '',
+      ...(rollArch.tracks || ROLL_TRACK_DEFINITIONS).map(tr => `- **${tr.code}**（${tr.mode === 'continuous' ? '贯穿全片' : '节点触发'} · ${tr.priority}）：${tr.label} — ${tr.hint}`),
+      '',
+      `## 四、逐秒颗粒度时间轴脚本（1s 精度 · 共 ${secTimeline.length} 秒）`,
+      '',
+      secLines,
+      '',
+      '## 五、9:16 封面与双端发布配套',
       '',
       `- **封面主标题**：${plan.coverSpec?.headline || ''}`,
       `- **封面副标**：${plan.coverSpec?.subline || ''}`,
@@ -1684,6 +2115,16 @@
     DEFAULT_LAYER_PRIORITY_SPEC,
     SCRIPT_FRAMEWORK_COLUMNS,
     SCRIPT_EXTENDED_SECTIONS,
+    ROLL_TRACK_DEFINITIONS,
+    BEAT_SYNC_GITHUB_REPOS,
+    REPLICATION_DIFFICULTY_META,
+    classifyReplicationDifficulty,
+    OPEN_VIDEO_SKILLS_REGISTRY,
+    estimatePerSecondTokenCost,
+    buildBeatSyncSpec,
+    buildPerSecondTimeline,
+    buildRollArchitectureSpec,
+    exportPerSecondTimelineCsv,
     extractCopyKeywords,
     searchLocalMaterialImages,
     autoFillBackgroundCarousel,

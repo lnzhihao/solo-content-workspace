@@ -674,7 +674,7 @@ test('relevant business filtering, BGM 2000 library, GitHub skills, leaderboard 
 
   const catRes = await (await worker.fetch(new Request(`${ORIGIN}/api/system/catalog`), env)).json();
   assert.equal(catRes.ok, true);
-  assert.equal(catRes.version, 'v2026.12.09.31');
+  assert.equal(catRes.version, 'v2026.12.09.32');
   assert.ok(Array.isArray(catRes.architectureBlueprint?.layers) && catRes.architectureBlueprint.layers.length >= 4);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.endToEndFlow) && catRes.architectureBlueprint.endToEndFlow.length >= 6);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.storageZones) && catRes.architectureBlueprint.storageZones.length === 4);
@@ -1064,7 +1064,7 @@ test('ProcessingUtils & ScriptLayersStudio separate background/motion layers, bo
   assert.equal(U.DEFAULT_LAYER_PRIORITY_SPEC.motionPriority, 'P0');
   assert.equal(U.DEFAULT_LAYER_PRIORITY_SPEC.bgCarouselPriority, 'P0');
   assert.ok(U.DEFAULT_LAYER_PRIORITY_SPEC.carouselIntervalSec <= 4.5);
-  assert.equal(U.SCRIPT_EXTENDED_SECTIONS.length, 2);
+  assert.equal(U.SCRIPT_EXTENDED_SECTIONS.length, 5);
   assert.equal(U.SCRIPT_EXTENDED_SECTIONS[0].key, 'motionDeconstruction');
   assert.equal(U.SCRIPT_EXTENDED_SECTIONS[1].key, 'backgroundCore');
 
@@ -1341,7 +1341,7 @@ test('hiCreator embed toggle, reconstruct confirm dialog, complete script packag
   assert.ok(md.includes('完整剧本方案'));
   assert.ok(md.includes('一、完整连贯口播定稿'));
   assert.ok(md.includes('二、6 板块分镜拆解表'));
-  assert.ok(md.includes('三、9:16 封面与双端发布配套'));
+  assert.ok(md.includes('五、9:16 封面与双端发布配套'));
 
   const builtWorker = (await import(`../build/online-worker.mjs?hc=${Date.now()}`)).default;
   const env = { DB: createSqliteD1() };
@@ -1526,4 +1526,112 @@ test('missing material covers are resolved across ProcessingUtils, cover-proxy a
   }), env)).json();
   assert.equal(updRes.project.sourceCoverUrl, 'https://drive.google.com/thumbnail?id=1AbCdEfGhIjKlMnOpQr&sz=w800');
   assert.equal(updRes.project.linkedVideoId, 'vid-20261209-ruby-kol-doraemon');
+});
+
+test('Jianying A-F Roll multi-track, 1fps token budget, beat sync engine, open video skills, 1s timeline, and 4-level benchmark difficulty work end-to-end', async () => {
+  const utilsCode = await readFile(new URL('../suishouji-preview/ip/processing-utils.js', import.meta.url), 'utf8');
+  const studioCode = await readFile(new URL('../suishouji-preview/ip/script-layers-studio.js', import.meta.url), 'utf8');
+  const indexHtml = await readFile(new URL('../online/index.html', import.meta.url), 'utf8');
+  const shellJs = await readFile(new URL('../online/workspace-shell.js', import.meta.url), 'utf8');
+  assert.ok(indexHtml.includes('v2026.12.09.32') && !indexHtml.includes('v2026.12.09.11'));
+  assert.ok(shellJs.includes('v2026.12.09.32') && !shellJs.includes('v2026.12.09.11'));
+
+  const sandbox = { globalThis: {} };
+  runInNewContext(utilsCode, sandbox);
+  runInNewContext(studioCode, sandbox);
+  const U = sandbox.globalThis.ProcessingUtils;
+  const S = sandbox.globalThis.ScriptLayersStudio;
+
+  assert.equal(U.ROLL_TRACK_DEFINITIONS.length, 9);
+  assert.ok(U.BEAT_SYNC_GITHUB_REPOS.some(r => r.repo === 'librosa/librosa'));
+  assert.ok(U.OPEN_VIDEO_SKILLS_REGISTRY.some(r => r.name === 'remotion-dev/skills'));
+  assert.ok(U.OPEN_VIDEO_SKILLS_REGISTRY.some(r => r.name === 'vidmoat/skills'));
+
+  const budget = U.estimatePerSecondTokenCost(30);
+  assert.equal(budget.contactSheetCount, 2);
+  assert.ok(budget.savedPercent >= 70);
+
+  // embedHiCreator = false must be 100% pure across secondTimeline & rollArchitecture
+  const purePkg = U.buildCompleteScriptPackage({ id: 'cp-pure', title: 'Excel 看板 3 步出图', embedHiCreator: false }, { embedHiCreator: false, totalDurationSec: 15 });
+  assert.equal(purePkg.secondTimeline.length, 15);
+  assert.ok(purePkg.beatSyncSpec.downbeats.length >= 2);
+  const pureBlob = JSON.stringify({ secondTimeline: purePkg.secondTimeline, rollArchitecture: purePkg.rollArchitecture });
+  assert.equal(/hicreator|hi creator/i.test(pureBlob), false);
+
+  // embedHiCreator = true injects Hi Creator in closing seconds
+  const embedPkg = U.buildCompleteScriptPackage({ id: 'cp-hc', title: '海外达人建联效率对比', embedHiCreator: true }, { embedHiCreator: true, totalDurationSec: 20 });
+  assert.equal(embedPkg.secondTimeline.length, 20);
+  assert.ok(embedPkg.secondTimeline.some(t => /hi creator/i.test(t.visualElements + t.aRoll)));
+
+  const secCsv = U.exportPerSecondTimelineCsv({ id: 'cp-hc', title: '逐秒测试', secondTimeline: embedPkg.secondTimeline });
+  assert.ok(secCsv.includes('秒数区间(1s精度)') && secCsv.includes('鼓点与节奏卡点') && secCsv.includes('A-Roll') && secCsv.includes('SFX音效轨'));
+
+  const fullCsv = U.exportScriptTableCsv({ id: 'cp-hc', title: '12列测试', scriptTable: embedPkg.scriptTable, secondTimeline: embedPkg.secondTimeline });
+  assert.ok(fullCsv.includes('10.A-F Roll多轨分层') && fullCsv.includes('11.音频3轨') && fullCsv.includes('12.逐秒动作与动效明细'));
+
+  const md = U.buildScriptPlanMarkdown({ id: 'cp-hc', title: '海外达人建联', embedHiCreator: true });
+  assert.ok(md.includes('剪映多轨 A-F Roll') && md.includes('逐秒颗粒度时间轴脚本') && md.includes('BPM'));
+
+  const studioProj = { id: 'cp-studio-v32', title: '节奏卡点渲染测试', scriptTable: embedPkg.scriptTable };
+  S.ensureProjectLayerFields(studioProj);
+  const studioHtml = S.renderStudioHtml(studioProj);
+  assert.ok(studioHtml.includes('板块 ③ · 剪映工程级多轨拆解'));
+  assert.ok(studioHtml.includes('板块 ④ · 音乐与画面节奏鼓点卡点'));
+  assert.ok(studioHtml.includes('板块 ⑤ · 逐秒颗粒度时间轴脚本'));
+  assert.ok(studioHtml.includes('导出逐秒多轨 CSV'));
+
+  // 4-level replication difficulty classifier
+  assert.equal(U.classifyReplicationDifficulty({ title: 'PPT 排版极简模板合集', mediaType: '图文' }).level, 'easy');
+  assert.equal(U.classifyReplicationDifficulty({ title: 'AI Agent 海外达人自动化工作流实操' }).level, 'standard');
+  assert.equal(U.classifyReplicationDifficulty({ title: 'Blender 3D 电影级渲染动画教程' }).level, 'hard');
+  assert.equal(U.classifyReplicationDifficulty({ title: '街头随机采访 AI 创业者实拍 vlog' }).level, 'extreme');
+
+  // Worker persistence + 4-level benchmark API
+  const builtWorker = (await import(`../build/online-worker.mjs?v32=${Date.now()}`)).default;
+  const env = {
+    STATE_KV: { async get() { return null; }, async put() {} },
+    GDRIVE_FETCH_OVERRIDE: {
+      videos: [],
+      canvas: [],
+      benchmarks: {
+        items: [
+          { id: 'bm-e1', platform: '小红书', author: 'A', title: 'Excel 模板清单图文合集', sourceUrl: 'https://www.xiaohongshu.com/note/1', likes: 5000, collects: 2000, category: 'AI工具' },
+          { id: 'bm-s1', platform: '抖音', author: 'B', title: 'AI Agent 海外达人工作流实操教程', sourceUrl: 'https://www.douyin.com/video/2', likes: 12000, collects: 4000, category: 'AI工作流' },
+          { id: 'bm-h1', platform: '抖音', author: 'C', title: 'UE5 3D Blender 电影感长视频测评', sourceUrl: 'https://www.douyin.com/video/3', likes: 8000, collects: 1200, category: 'AI特效' },
+          { id: 'bm-x1', platform: '抖音', author: 'D', title: 'AI博主户外街采实拍探店访谈', sourceUrl: 'https://www.douyin.com/video/4', likes: 4000, collects: 500, category: 'AI博主' }
+        ]
+      },
+      bgm: []
+    }
+  };
+  const insRes = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/benchmarks/insights?excludeDrama=0&relevantOnly=0`), env)).json();
+  assert.equal(insRes.ok, true);
+  assert.equal(insRes.difficultyStats.easy, 1);
+  assert.equal(insRes.difficultyStats.standard, 1);
+  assert.equal(insRes.difficultyStats.hard, 1);
+  assert.equal(insRes.difficultyStats.extreme, 1);
+
+  const easyRes = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/benchmarks?difficulty=easy&relevantOnly=0`), env)).json();
+  assert.equal(easyRes.items.length, 1);
+  assert.equal(easyRes.items[0].replicationDifficulty, 'easy');
+  assert.equal(easyRes.items[0].replicationDifficultyLabel, '简单复刻');
+
+  const postRes = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/canvas/projects`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-workspace-id': WORKSPACE_ID },
+    body: JSON.stringify({
+      id: 'cp-v32-persist',
+      title: '多轨与逐秒持久化验证',
+      rollArchitecture: embedPkg.rollArchitecture,
+      beatSyncSpec: embedPkg.beatSyncSpec,
+      secondTimeline: embedPkg.secondTimeline,
+      scriptTable: embedPkg.scriptTable,
+      nodes: [],
+      edges: []
+    })
+  }), env)).json();
+  assert.equal(postRes.ok, true);
+  assert.equal(postRes.project.secondTimeline.length, 20);
+  assert.equal(postRes.project.rollArchitecture.tracks.length, 9);
+  assert.equal(postRes.project.beatSyncSpec.bpm, 120);
 });

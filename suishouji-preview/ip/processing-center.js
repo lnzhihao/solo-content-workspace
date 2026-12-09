@@ -192,6 +192,7 @@
     category: '',
     author: '',
     track: '',
+    difficulty: '',
     recommended: false,
     excludeDrama: true,
     relevantOnly: true,
@@ -203,7 +204,7 @@
     sort: 'likes',
     categories: [],
     stats: { total: 0, executableTotal: 0, douyin: 0, xiaohongshu: 0, tenK: 0 },
-    insights: { loaded: false, recommendedCount: 0, dramaExcludedCount: 0, offTopicExcludedCount: 0, platformStats: { douyin: 0, xiaohongshu: 0 }, tracks: [], hotTags: [] },
+    insights: { loaded: false, recommendedCount: 0, dramaExcludedCount: 0, offTopicExcludedCount: 0, platformStats: { douyin: 0, xiaohongshu: 0 }, difficultyStats: { easy: 0, standard: 0, hard: 0, extreme: 0 }, tracks: [], hotTags: [] },
     items: [],
     error: ''
   };
@@ -2257,6 +2258,7 @@
           dramaExcludedCount: Number(data.dramaExcludedCount || 0),
           offTopicExcludedCount: Number(data.offTopicExcludedCount || 0),
           platformStats: data.platformStats || { douyin: 0, xiaohongshu: 0 },
+          difficultyStats: data.difficultyStats || { easy: 0, standard: 0, hard: 0, extreme: 0 },
           tracks: Array.isArray(data.tracks) ? data.tracks : [],
           hotTags: Array.isArray(data.hotTags) ? data.hotTags : []
         };
@@ -2283,6 +2285,7 @@
       if (bmState.category) qs.set('category', bmState.category);
       if (bmState.author.trim()) qs.set('author', bmState.author.trim());
       if (bmState.track) qs.set('track', bmState.track);
+      if (bmState.difficulty) qs.set('difficulty', bmState.difficulty);
       if (bmState.recommended) qs.set('recommended', '1');
       if (bmState.minLikes > 0) qs.set('minLikes', String(bmState.minLikes));
       if (bmState.days > 0) qs.set('days', String(bmState.days));
@@ -2360,7 +2363,15 @@
     const xhsPct = ((xhsCount / platSum) * 100).toFixed(1);
     const tracks = Array.isArray(bmState.insights.tracks) ? bmState.insights.tracks : [];
     const maxTrackCount = Math.max(1, ...tracks.map(t => Number(t.count || 0)));
-    const activeFilterCount = [bmState.platform, bmState.category, bmState.days > 0, bmState.minLikes > 0, bmState.sort !== 'likes', !bmState.excludeDrama, !bmState.relevantOnly].filter(Boolean).length;
+    const diffStats = bmState.insights.difficultyStats || { easy: 0, standard: 0, hard: 0, extreme: 0 };
+    const diffMeta = U.REPLICATION_DIFFICULTY_META || {
+      easy: { key: 'easy', label: '简单复刻', badge: '🟢 简单复刻', hint: '图文/PPT/表格/提示词清单，0积分极速复刻' },
+      standard: { key: 'standard', label: '常规复刻', badge: '🔵 常规复刻', hint: 'AI工具教程/海外达人建联/Agent工作流' },
+      hard: { key: 'hard', label: '难以复刻', badge: '🟠 难以复刻', hint: '3D渲染/动漫多角色/复杂长测评或重特效' },
+      extreme: { key: 'extreme', label: '极难复刻', badge: '🔴 极难复刻', hint: '强真人实拍/街采探店/多机位访谈' }
+    };
+    const diffKeys = ['easy', 'standard', 'hard', 'extreme'];
+    const activeFilterCount = [bmState.platform, bmState.category, bmState.difficulty, bmState.days > 0, bmState.minLikes > 0, bmState.sort !== 'likes', !bmState.excludeDrama, !bmState.relevantOnly].filter(Boolean).length;
 
     host.innerHTML = `
       <section class="pb-pool-panel pb-board-aligned" aria-label="抓取内容总览">
@@ -2396,6 +2407,23 @@
               <div class="pb-plat-item">
                 <div class="pb-plat-row"><span>● 抖音</span><strong>${dyCount.toLocaleString('zh-CN')} · ${dyPct}%</strong></div>
                 <div class="pb-bar-track"><div class="pb-bar-fill is-dy" style="width:${dyPct}%"></div></div>
+              </div>
+              <div class="pb-dist-head" style="margin-top:6px;">
+                <span class="pb-dist-title">复刻难度四类分布</span>
+                <small>点击直筛难度</small>
+              </div>
+              <div class="pb-diff-dist-grid">
+                ${diffKeys.map(dk => {
+                  const meta = diffMeta[dk];
+                  const cnt = Number(diffStats[dk] || 0);
+                  const isActive = bmState.difficulty === dk;
+                  return `
+                    <button type="button" class="pb-diff-dist-item is-${dk} ${isActive ? 'is-active' : ''}" data-bm-diff="${dk}" title="${esc(meta.hint)}">
+                      <span>${esc(meta.badge)}</span>
+                      <strong>${cnt.toLocaleString('zh-CN')}</strong>
+                    </button>
+                  `;
+                }).join('')}
               </div>
             </div>
 
@@ -2435,6 +2463,10 @@
           </button>
           <button type="button" class="pb-pill-switch ${bmState.platform === '抖音' ? 'is-active' : ''}" data-bm-quick-plat="抖音">抖音</button>
           <button type="button" class="pb-pill-switch ${bmState.platform === '小红书' ? 'is-active' : ''}" data-bm-quick-plat="小红书">小红书</button>
+          ${diffKeys.map(dk => {
+            const meta = diffMeta[dk];
+            return `<button type="button" class="pb-pill-switch pb-diff-btn is-${dk} ${bmState.difficulty === dk ? 'is-active' : ''}" data-bm-diff="${dk}" title="${esc(meta.hint)}">${esc(meta.badge)}</button>`;
+          }).join('')}
           <input type="search" id="pb-pool-q" class="pb-toolbar-search" value="${esc(bmState.q)}" placeholder="搜 AI 工具 / 海外达人 / 建联 / 关键词…">
           <span class="pb-match-count">匹配 ${bmState.total.toLocaleString('zh-CN')} 条</span>
           <button type="button" class="pb-hc-toggle ${getDefaultEmbedHiCreator() ? 'is-on' : 'is-off'}" id="pb-hc-default-toggle" aria-pressed="${getDefaultEmbedHiCreator() ? 'true' : 'false'}" title="切换待入库时视频内容是否嵌入 hiCreator">${getDefaultEmbedHiCreator() ? '🏷️ 待入库：嵌入 hiCreator' : '🚫 待入库：不嵌入 hiCreator'}</button>
@@ -2494,6 +2526,9 @@
             const likesText = U.formatLikesCompact(it.likes) || String(it.likes || 0);
             const savesText = it.collects ? (U.formatLikesCompact(it.collects) || String(it.collects)) : '';
             const bizCat = it.businessCategory || it.category || 'AI 工具教程与实操';
+            const diffResolved = it.replicationDifficulty
+              ? { level: it.replicationDifficulty, label: it.replicationDifficultyLabel || diffMeta[it.replicationDifficulty]?.label || '常规复刻', badge: diffMeta[it.replicationDifficulty]?.badge || '🔵 常规复刻', reason: it.replicationDifficultyReason || diffMeta[it.replicationDifficulty]?.hint || '' }
+              : (U.classifyReplicationDifficulty ? U.classifyReplicationDifficulty(it) : { level: 'standard', label: '常规复刻', badge: '🔵 常规复刻', reason: '' });
             const isGraphic = it.mediaType === '图文' || /\/note\//.test(String(it.sourceUrl || ''));
             const typeBadge = isGraphic ? '图文' : '▶ 视频';
             const landscapeGuard = `if(this.naturalWidth>this.naturalHeight*1.05){this.classList.add('is-landscape');if(this.parentElement)this.parentElement.classList.add('is-landscape');}`;
@@ -2542,7 +2577,10 @@
                 ${it.sourceUrl
                   ? `<a class="pb-pool-card-title" href="${esc(it.sourceUrl)}" target="_blank" rel="noopener noreferrer" title="${esc(it.title)}">${esc(it.title)}</a>`
                   : `<div class="pb-pool-card-title" title="${esc(it.title)}">${esc(it.title)}</div>`}
-                <div class="pb-pool-card-meta"><span class="pb-cat-chip">${esc(bizCat)}</span>${it.author ? ` @${esc(it.author)}` : ''}</div>
+                <div class="pb-pool-card-meta">
+                  <span class="pb-diff-chip is-${esc(diffResolved.level)}" title="${esc(diffResolved.reason)}">${esc(diffResolved.badge)}</span>
+                  <span class="pb-cat-chip">${esc(bizCat)}</span>${it.author ? ` @${esc(it.author)}` : ''}
+                </div>
               </div>
               <div class="pb-pool-card-ops">
                 ${leftBtnHtml}
@@ -2595,6 +2633,14 @@
       btn.onclick = () => {
         const next = btn.dataset.bmTrack;
         bmState.track = bmState.track === next ? '' : next;
+        bmState.page = 1;
+        void loadBenchmarkPool(true);
+      };
+    });
+    host.querySelectorAll('[data-bm-diff]').forEach(btn => {
+      btn.onclick = () => {
+        const next = btn.dataset.bmDiff;
+        bmState.difficulty = bmState.difficulty === next ? '' : next;
         bmState.page = 1;
         void loadBenchmarkPool(true);
       };
@@ -2699,10 +2745,14 @@
     const sharesStr = item.shares ? (U.formatLikesCompact(item.shares) || String(item.shares)) : '';
     const landscapeGuard = `if(this.naturalWidth>this.naturalHeight*1.05){this.classList.add('is-landscape');if(this.parentElement)this.parentElement.classList.add('is-landscape');}`;
 
+    const diffResolved = item.replicationDifficulty
+      ? { level: item.replicationDifficulty, badge: (U.REPLICATION_DIFFICULTY_META?.[item.replicationDifficulty]?.badge) || item.replicationDifficultyLabel || '🔵 常规复刻', reason: item.replicationDifficultyReason || '' }
+      : (U.classifyReplicationDifficulty ? U.classifyReplicationDifficulty(item) : { level: 'standard', badge: '🔵 常规复刻', reason: '' });
     badgesEl.innerHTML = `
       <span class="pb-cat-chip">${esc(item.platform || '抖音')}</span>
       <span class="pb-cat-chip">${esc(isGraphic ? '图文' : '▶ 视频')}</span>
       <span class="pb-cat-chip">${esc(cat)}</span>
+      <span class="pb-diff-chip is-${esc(diffResolved.level)}" title="${esc(diffResolved.reason)}">${esc(diffResolved.badge)}</span>
     `;
     titleEl.textContent = item.title || '爆款对标预览';
 
@@ -2924,6 +2974,9 @@
             p.audioTrackMode = pkg.audioTrackMode || 'continuous_full_track';
             p.scriptTable = pkg.scriptTable;
             p.scriptPlan = pkg.scriptPlan;
+            if (pkg.rollArchitecture) p.rollArchitecture = pkg.rollArchitecture;
+            if (pkg.beatSyncSpec) p.beatSyncSpec = pkg.beatSyncSpec;
+            if (pkg.secondTimeline) p.secondTimeline = pkg.secondTimeline;
             p.queueStatus = 'processing';
             p.status = '剧本已重构';
             applyStepState(p, 'script');
@@ -2979,7 +3032,12 @@
             sliceSpec: p.sliceSpec || U.computeSliceRule(30),
             characterSpec: p.characterSpec || { mode: 'single', lipSyncRule: '单人旁白限定嘴型' },
             scriptTable: p.scriptTable,
-            scriptPlan: p.scriptPlan
+            scriptPlan: p.scriptPlan,
+            rollArchitecture: p.rollArchitecture || (U.buildRollArchitectureSpec ? U.buildRollArchitectureSpec(p, p.scriptTable, p.secondTimeline) : null),
+            beatSyncSpec: p.beatSyncSpec || (U.buildBeatSyncSpec ? U.buildBeatSyncSpec(p, p.secondTimeline) : null),
+            secondTimeline: Array.isArray(p.secondTimeline) && p.secondTimeline.length
+              ? p.secondTimeline
+              : (U.buildPerSecondTimeline ? U.buildPerSecondTimeline(p, p.scriptTable) : [])
           }
         : (U.buildCompleteScriptPackage ? U.buildCompleteScriptPackage(p, { embedHiCreator: p.embedHiCreator }) : {});
       return { pkg, hasSavedPlan };
@@ -2989,6 +3047,9 @@
       const { pkg } = buildRenderData(proj);
       const plan = pkg.scriptPlan || {};
       const rows = Array.isArray(pkg.scriptTable) ? pkg.scriptTable : [];
+      const rollArch = pkg.rollArchitecture || {};
+      const beatSpec = pkg.beatSyncSpec || {};
+      const secTimeline = Array.isArray(pkg.secondTimeline) ? pkg.secondTimeline : [];
       const embedOn = pkg.embedHiCreator === true;
       const castLabel = pkg.characterSpec?.mode === 'dual' ? '双人对话嘴型' : '单人旁白限定嘴型';
       const sliceLabel = `${pkg.sliceSpec?.totalDurationSec || 30}s 总长 · ${pkg.sliceSpec?.sliceSec || 5}s/镜（≤15s硬上限）`;
@@ -3059,7 +3120,38 @@
 
           <section class="pc-sv-section">
             <div class="pc-sv-sec-head">
-              <h3>四、9:16 封面设计 & 双端发布文案配套</h3>
+              <h3>四、剪映多轨 A-F Roll + 鼓点节奏卡点 &amp; 逐秒脚本（1s 精度 · 共 ${secTimeline.length}s）</h3>
+              <span class="pc-sv-sec-sub">${esc(String(beatSpec.bpm || 120))} BPM · ${esc(rollArch.tokenBudget?.summary || '1fps 接触表省 85% Token')}</span>
+            </div>
+            <div class="pc-sv-strategy-grid">
+              <div><span>6 视觉轨 + 3 音轨</span><p>A-Roll 主画布 / B-Roll 图片轮播 / C-Roll 文字入出 / D-Roll 特效转场 / E-Roll 布局 / F-Roll 调色 · VO+BGM 全片贯穿 + SFX 节点触发</p></div>
+              <div><span>强拍卡点秒点</span><p>${esc((beatSpec.downbeats || []).slice(0, 12).map(t => `${Number(t).toFixed(2)}s`).join(' · ') || '0.00s 起拍对齐')}</p></div>
+            </div>
+            <div class="sls-timeline-wrap" style="margin-top:8px;">
+              <table class="sls-timeline-table">
+                <thead>
+                  <tr><th>秒数</th><th>镜号</th><th>鼓点卡点</th><th>画面元素</th><th>C-Roll 文字进/出</th><th>SFX 节点音效</th><th>核心动作</th></tr>
+                </thead>
+                <tbody>
+                  ${secTimeline.slice(0, 12).map(t => `
+                    <tr>
+                      <td><strong>${esc(t.timeRange)}</strong></td>
+                      <td>${esc(t.shotNo)}</td>
+                      <td>${esc(t.beatCue || '')}</td>
+                      <td>${esc(t.visualElements || '')}</td>
+                      <td>${esc(t.cRoll || '')}</td>
+                      <td>${esc(t.audioSFX || '')}</td>
+                      <td>${esc(t.actionNote || '')}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="pc-sv-section">
+            <div class="pc-sv-sec-head">
+              <h3>五、9:16 封面设计 & 双端发布文案配套</h3>
               <button type="button" class="pc-btn" id="pc-sv-copy-pub">📋 复制标题标签与评论</button>
             </div>
             <div class="pc-sv-strategy-grid">
@@ -3072,7 +3164,8 @@
         </div>
 
         <div class="pc-sv-foot">
-          <button type="button" class="pc-btn" id="pc-sv-export-csv">📥 导出 6板块 Excel</button>
+          <button type="button" class="pc-btn" id="pc-sv-export-csv">📥 导出 6板块+多轨 Excel</button>
+          <button type="button" class="pc-btn" id="pc-sv-export-per-sec-csv">⏱️ 导出逐秒多轨 CSV</button>
           <button type="button" class="pc-btn" id="pc-sv-copy-md">📋 复制完整 Markdown 方案</button>
           <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
             ${isVideoOrDone
@@ -3094,6 +3187,9 @@
         if (rebuilt.characterSpec) proj.characterSpec = rebuilt.characterSpec;
         if (rebuilt.scriptTable) proj.scriptTable = rebuilt.scriptTable;
         if (rebuilt.scriptPlan) proj.scriptPlan = rebuilt.scriptPlan;
+        if (rebuilt.rollArchitecture) proj.rollArchitecture = rebuilt.rollArchitecture;
+        if (rebuilt.beatSyncSpec) proj.beatSyncSpec = rebuilt.beatSyncSpec;
+        if (rebuilt.secondTimeline) proj.secondTimeline = rebuilt.secondTimeline;
         await saveProject(proj, `已重算完整剧本（${nextVal ? '嵌入 hiCreator' : '不嵌入 hiCreator'}）`);
         renderViewer();
       };
@@ -3121,12 +3217,16 @@
         openScriptEditor(proj.id);
       };
       dlg.querySelector('#pc-sv-export-csv').onclick = () => {
-        const tempProj = { ...proj, scriptTable: rows, sliceSpec: pkg.sliceSpec, characterSpec: pkg.characterSpec };
+        const tempProj = { ...proj, scriptTable: rows, sliceSpec: pkg.sliceSpec, characterSpec: pkg.characterSpec, secondTimeline: secTimeline, beatSyncSpec: beatSpec, rollArchitecture: rollArch };
         exportProjectScriptCsv(tempProj);
+      };
+      dlg.querySelector('#pc-sv-export-per-sec-csv').onclick = () => {
+        const tempProj = { ...proj, scriptTable: rows, sliceSpec: pkg.sliceSpec, characterSpec: pkg.characterSpec, secondTimeline: secTimeline, beatSyncSpec: beatSpec, rollArchitecture: rollArch };
+        exportProjectPerSecondCsv(tempProj);
       };
       dlg.querySelector('#pc-sv-copy-md').onclick = async () => {
         const md = U.buildScriptPlanMarkdown
-          ? U.buildScriptPlanMarkdown({ ...proj, embedHiCreator: embedOn, scriptTable: rows, scriptPlan: plan, sliceSpec: pkg.sliceSpec, characterSpec: pkg.characterSpec })
+          ? U.buildScriptPlanMarkdown({ ...proj, embedHiCreator: embedOn, scriptTable: rows, scriptPlan: plan, sliceSpec: pkg.sliceSpec, characterSpec: pkg.characterSpec, secondTimeline: secTimeline, beatSyncSpec: beatSpec, rollArchitecture: rollArch })
           : (plan.fullVoiceover || '');
         await navigator.clipboard?.writeText(md).catch(() => {});
         toast('已复制完整 Markdown 剧本方案');
@@ -3886,6 +3986,21 @@
     toast(`已导出 6 板块 Excel 剧本表：${proj.title}`);
   }
 
+  function exportProjectPerSecondCsv(proj) {
+    if (!proj || !U.exportPerSecondTimelineCsv) return;
+    const csv = U.exportPerSecondTimelineCsv(proj);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(proj.title || proj.id || 'timeline').replace(/[^\w\u4e00-\u9fa5-]+/g, '_')}_逐秒多轨脚本.csv`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(`已导出逐秒多轨 CSV：${proj.title}`);
+  }
+
   function renderScriptEditor(editorPane, scriptFactoryList) {
     const fallbackList = projects.filter(p => U.deriveQueueStatus(p) !== 'completed');
     const orderedCandidates = scriptFactoryList.length
@@ -4156,6 +4271,7 @@
     if (layersHost && globalThis.ScriptLayersStudio?.mountInto) {
       globalThis.ScriptLayersStudio.mountInto(layersHost, proj, {
         getVisualContext,
+        onExportTimelineCsv: p => exportProjectPerSecondCsv(p),
         onMutate: (_proj, msg) => {
           if (msg) {
             toast(msg);
@@ -4190,6 +4306,15 @@
         }
         if (U.buildBackgroundCoreSpec) {
           proj.backgroundCore = U.buildBackgroundCoreSpec(proj, proj.scriptTable);
+        }
+        if (U.buildBeatSyncSpec) {
+          proj.beatSyncSpec = U.buildBeatSyncSpec(proj, null, { durationSec: dur });
+        }
+        if (U.buildPerSecondTimeline) {
+          proj.secondTimeline = U.buildPerSecondTimeline(proj, proj.scriptTable, { totalDurationSec: dur, beatSyncSpec: proj.beatSyncSpec });
+        }
+        if (U.buildRollArchitectureSpec) {
+          proj.rollArchitecture = U.buildRollArchitectureSpec(proj, proj.scriptTable, proj.secondTimeline);
         }
       }
       renderScriptFactory();

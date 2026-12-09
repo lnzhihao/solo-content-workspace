@@ -2,6 +2,8 @@
   const U = globalThis.ProcessingUtils || {};
   const activeSlotByProject = new Map();
   const searchStateByProject = new Map();
+  const timelineFilterByProject = new Map();
+  const timelineExpandedByProject = new Map();
 
   function esc(str) {
     return String(str ?? '')
@@ -49,6 +51,21 @@
       project.backgroundCore = U.buildBackgroundCoreSpec
         ? U.buildBackgroundCoreSpec(project, project.scriptTable)
         : { carouselPriority: 'P0', carouselIntervalSec: 3.5, maxHoldSec: 4.5, extractedKeywords: [], slots: [], candidateGallery: [] };
+    }
+    if (!project.beatSyncSpec || typeof project.beatSyncSpec !== 'object') {
+      project.beatSyncSpec = U.buildBeatSyncSpec
+        ? U.buildBeatSyncSpec(project, project.secondTimeline)
+        : { engine: 'bpm-grid-predictor', mode: 'downbeat_cut', bpm: 120, meter: '4/4', durationSec: 30, beats: [], downbeats: [], onsets: [], secondBeats: [] };
+    }
+    if (!Array.isArray(project.secondTimeline) || !project.secondTimeline.length) {
+      project.secondTimeline = U.buildPerSecondTimeline
+        ? U.buildPerSecondTimeline(project, project.scriptTable, { beatSyncSpec: project.beatSyncSpec })
+        : [];
+    }
+    if (!project.rollArchitecture || typeof project.rollArchitecture !== 'object') {
+      project.rollArchitecture = U.buildRollArchitectureSpec
+        ? U.buildRollArchitectureSpec(project, project.scriptTable, project.secondTimeline)
+        : { tracks: U.ROLL_TRACK_DEFINITIONS || [], continuousTracks: ['A-Roll', 'E-Roll', 'F-Roll', 'VO', 'BGM'], triggerTracks: ['B-Roll', 'C-Roll', 'D-Roll', 'SFX'], tokenBudget: U.estimatePerSecondTokenCost ? U.estimatePerSecondTokenCost(30) : null };
     }
     return project;
   }
@@ -163,6 +180,17 @@
       ? bc.extractedKeywords
       : (U.extractCopyKeywords ? U.extractCopyKeywords(`${project.title || ''} ${rows.map(r => r.line || '').join(' ')}`) : []);
     const candidates = st.candidates.length ? st.candidates : (bc.candidateGallery || []);
+    const ra = project.rollArchitecture || {};
+    const tracks = Array.isArray(ra.tracks) && ra.tracks.length ? ra.tracks : (U.ROLL_TRACK_DEFINITIONS || []);
+    const tokenBudget = ra.tokenBudget || (U.estimatePerSecondTokenCost ? U.estimatePerSecondTokenCost(project?.sliceSpec?.totalDurationSec || 30) : null);
+    const beatSpec = project.beatSyncSpec || {};
+    const openSkills = Array.isArray(U.OPEN_VIDEO_SKILLS_REGISTRY) ? U.OPEN_VIDEO_SKILLS_REGISTRY : [];
+    const secTimeline = Array.isArray(project.secondTimeline) ? project.secondTimeline : [];
+    const shotNos = [...new Set(secTimeline.map(t => t.shotNo).filter(Boolean))];
+    const activeShotFilter = timelineFilterByProject.get(project.id) || 'ALL';
+    const filteredTimeline = activeShotFilter === 'ALL' ? secTimeline : secTimeline.filter(t => t.shotNo === activeShotFilter);
+    const isExpanded = timelineExpandedByProject.get(project.id) === true;
+    const shownTimeline = isExpanded ? filteredTimeline : filteredTimeline.slice(0, 8);
 
     return `
       <section class="sls-panel" data-sls-root="${esc(project.id)}" aria-label="背景层与动效层分离双核心工程">
@@ -292,6 +320,137 @@
               </div>
             ` : `<div style="font-size:11.5px;color:#5a7766;padding:6px 0;">点击「🔍 搜素材图」或「✨ 按文案关键词一键填充背景图」自动检索匹配高相关背景图。</div>`}
           </div>
+        </div>
+
+        <div class="sls-module-card" aria-label="剪映工程级多轨拆解板块">
+          <div class="sls-module-head">
+            <div>
+              <h4>🎬 板块 ③ · 剪映工程级多轨拆解（A/B/C/D/E/F-Roll + 3 音轨）</h4>
+              <p>从剪映工程视角把视频拆解为 6 视觉轨与 3 音轨，明确「贯穿全片」vs「节点触发」，并给出 1fps 拉片 Token 成本</p>
+            </div>
+            ${tokenBudget ? `<span class="sls-badge-p0">🪙 ${esc(tokenBudget.summary)}</span>` : ''}
+          </div>
+          <div class="sls-tracks-grid">
+            ${tracks.map(tr => `
+              <div class="sls-track-pill ${tr.mode === 'continuous' ? 'is-cont' : 'is-trig'}">
+                <div class="sls-track-top">
+                  <strong>${esc(tr.code)}</strong>
+                  <span class="sls-mode-tag">${tr.mode === 'continuous' ? '贯穿全片' : '节点触发'}</span>
+                  <span class="sls-prio-tag">${esc(tr.priority || 'P0')}</span>
+                </div>
+                <div class="sls-track-label">${esc(tr.label)}</div>
+                <div class="sls-track-hint">${esc(tr.hint)}</div>
+              </div>
+            `).join('')}
+          </div>
+          <div class="sls-node-summary">
+            <span>🔊 SFX 触发秒点：<strong>${esc((ra.keyNodes?.sfxTriggerSecs || []).slice(0, 12).map(s => `${s}s`).join(' · ') || '按切镜/入场点')}</strong></span>
+            <span>📝 C-Roll 入场秒点：<strong>${esc((ra.keyNodes?.textEnterSecs || []).slice(0, 10).map(s => `${s}s`).join(' · ') || '-')}</strong></span>
+            <span>🖼️ B-Roll 切图秒点：<strong>${esc((ra.keyNodes?.carouselFlipSecs || []).slice(0, 10).map(s => `${s}s`).join(' · ') || '-')}</strong></span>
+          </div>
+        </div>
+
+        <div class="sls-module-card" aria-label="音乐鼓点卡点对齐与开源视频Skill矩阵">
+          <div class="sls-module-head">
+            <div>
+              <h4>🥁 板块 ④ · 音乐与画面节奏鼓点卡点 &amp; 开源视频 Skill 工具链</h4>
+              <p>集成 GitHub 开源 librosa + PySceneDetect 实测音频 BPM、强拍与切镜点，让剪辑与花字精准卡在鼓点上</p>
+            </div>
+            <div class="sls-beat-actions">
+              <button type="button" class="sls-btn primary" data-sls-align-beats="1">🥁 按鼓点磁吸对齐全片</button>
+              <button type="button" class="sls-btn" data-sls-import-beats="1">📋 导入鼓点 JSON</button>
+              <button type="button" class="sls-btn" data-sls-copy-beat-cli="1">⌨️ 复制检测 CLI</button>
+            </div>
+          </div>
+          <div class="sls-controls-row">
+            <label>BGM 速度 (BPM)
+              <input type="number" step="0.5" min="55" max="200" style="width:74px;" data-sls-bpm value="${Number(beatSpec.bpm || 120)}">
+            </label>
+            <label>卡点对齐模式
+              <select data-sls-beat-mode>
+                <option value="downbeat_cut" ${beatSpec.mode === 'downbeat_cut' ? 'selected' : ''}>强拍切大镜 + 正拍弹花字（推荐）</option>
+                <option value="high_energy" ${beatSpec.mode === 'high_energy' ? 'selected' : ''}>高频鼓点快剪（Onset 全触发）</option>
+                <option value="voice_first" ${beatSpec.mode === 'voice_first' ? 'selected' : ''}>口播语义优先 + 强拍点缀</option>
+              </select>
+            </label>
+            <span class="sls-badge-sep">引擎：${esc(beatSpec.engine || 'bpm-grid-predictor')}</span>
+            <span style="font-size:11.5px;color:#41604e;">已提取 <strong>${(beatSpec.downbeats || []).length}</strong> 个强拍 · <strong>${(beatSpec.beats || []).length}</strong> 个节拍</span>
+          </div>
+          <div class="sls-beat-strip" aria-label="强拍卡点时间点预览">
+            ${(beatSpec.downbeats || []).slice(0, 16).map((t, i) => `<span class="sls-beat-chip">强拍#${i + 1} · ${Number(t).toFixed(2)}s</span>`).join('') || '<span style="font-size:11.5px;color:#5a7766;">点击「🥁 按鼓点磁吸对齐全片」或导入 beat_rhythm_align.py 实测 JSON</span>'}
+          </div>
+          ${openSkills.length ? `
+            <div class="sls-skills-box">
+              <div class="sls-skills-title">🧩 已嵌入流程的开源视频 Skill 与 GitHub 工具矩阵（供分身按环节直接调用）：</div>
+              <div class="sls-skills-grid">
+                ${openSkills.map(sk => `
+                  <a class="sls-skill-card" href="${esc(sk.url)}" target="_blank" rel="noopener noreferrer" title="${esc(sk.desc)}">
+                    <div class="sls-skill-top">
+                      <strong>${esc(sk.name)}</strong>
+                      <span>${esc(sk.status)}</span>
+                    </div>
+                    <div class="sls-skill-stage">${esc(sk.stage)}</div>
+                    <div class="sls-skill-desc">${esc(sk.desc)}</div>
+                  </a>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+        </div>
+
+        <div class="sls-module-card" aria-label="逐秒颗粒度时间轴脚本">
+          <div class="sls-module-head">
+            <div>
+              <h4>⏱️ 板块 ⑤ · 逐秒颗粒度时间轴脚本（1s 精度 · 鼓点 / 元素 / A-F Roll / 3音轨 / 动作）</h4>
+              <p>共 ${secTimeline.length} 秒工程级明细，支持行内微调与一键导出逐秒多轨 CSV（可直接对齐剪映/Remotion 帧锁时间线）</p>
+            </div>
+            <div class="sls-beat-actions">
+              <button type="button" class="sls-btn" data-sls-rebuild-timeline="1">⚡ 按剧本+鼓点重算逐秒表</button>
+              <button type="button" class="sls-btn primary" data-sls-export-timeline-csv="1">📥 导出逐秒多轨 CSV</button>
+            </div>
+          </div>
+          <div class="sls-controls-row">
+            <span style="font-size:11.5px;color:#41604e;">按镜号过滤：</span>
+            <button type="button" class="sls-kw-chip ${activeShotFilter === 'ALL' ? 'is-active' : ''}" data-sls-tl-filter="ALL">全部 (${secTimeline.length}s)</button>
+            ${shotNos.map(sn => `<button type="button" class="sls-kw-chip ${activeShotFilter === sn ? 'is-active' : ''}" data-sls-tl-filter="${esc(sn)}">${esc(sn)}</button>`).join('')}
+          </div>
+          <div class="sls-timeline-wrap">
+            <table class="sls-timeline-table">
+              <thead>
+                <tr>
+                  <th>秒数 / 镜号</th>
+                  <th>鼓点卡点</th>
+                  <th>画面元素组成 (可编辑)</th>
+                  <th>C-Roll 文字进/出 (可编辑)</th>
+                  <th>D-Roll 特效 / B-Roll</th>
+                  <th>VO / BGM (贯穿)</th>
+                  <th>SFX 节点音效 (可编辑)</th>
+                  <th>核心动作 (可编辑)</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${shownTimeline.map(t => `
+                  <tr data-sls-sec="${Number(t.sec)}">
+                    <td><strong>${esc(t.timeRange)}</strong><br><small>${esc(t.shotNo)}</small></td>
+                    <td><input type="text" class="sls-tl-input" data-sls-tl-field="beatCue" value="${esc(t.beatCue || '')}"></td>
+                    <td><input type="text" class="sls-tl-input" data-sls-tl-field="visualElements" value="${esc(t.visualElements || '')}"></td>
+                    <td><input type="text" class="sls-tl-input" data-sls-tl-field="cRoll" value="${esc(t.cRoll || '')}"></td>
+                    <td><div class="sls-tl-ro">${esc(t.dRoll || '')}<br><small>${esc(t.bRoll || '')}</small></div></td>
+                    <td><div class="sls-tl-ro">${esc(t.audioVO || '')}<br><small>${esc(t.audioBGM || '')}</small></div></td>
+                    <td><input type="text" class="sls-tl-input" data-sls-tl-field="audioSFX" value="${esc(t.audioSFX || '')}"></td>
+                    <td><input type="text" class="sls-tl-input" data-sls-tl-field="actionNote" value="${esc(t.actionNote || '')}"></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+          ${filteredTimeline.length > 8 ? `
+            <div style="display:flex;justify-content:center;">
+              <button type="button" class="sls-btn" data-sls-tl-expand="1">
+                ${isExpanded ? `收起为前 8 秒预览（当前共 ${filteredTimeline.length} 秒）` : `展开查看全部 ${filteredTimeline.length} 秒逐秒明细 ▾`}
+              </button>
+            </div>
+          ` : ''}
         </div>
       </section>
     `;
@@ -453,6 +612,137 @@
         notify(`已将素材图填入 ${row.shotNo || 'S01'} 背景层`, true);
       });
     });
+
+    hostEl.querySelector('[data-sls-bpm]')?.addEventListener('change', e => {
+      const bpm = Math.min(200, Math.max(55, Number(e.target.value) || 120));
+      if (U.buildBeatSyncSpec) {
+        project.beatSyncSpec = U.buildBeatSyncSpec(project, project.secondTimeline, { bpm, beats: [], downbeats: [], onsets: [], engine: 'bpm-grid-predictor' });
+      }
+      if (U.buildPerSecondTimeline) {
+        project.secondTimeline = U.buildPerSecondTimeline(project, project.scriptTable, { beatSyncSpec: project.beatSyncSpec });
+      }
+      if (U.buildRollArchitectureSpec) {
+        project.rollArchitecture = U.buildRollArchitectureSpec(project, project.scriptTable, project.secondTimeline);
+      }
+      notify(`已将节奏基准调整为 ${bpm} BPM 并同步逐秒卡点`, true);
+    });
+
+    hostEl.querySelector('[data-sls-beat-mode]')?.addEventListener('change', e => {
+      const mode = e.target.value;
+      if (U.buildBeatSyncSpec) {
+        project.beatSyncSpec = U.buildBeatSyncSpec(project, project.secondTimeline, { mode });
+      }
+      if (U.buildPerSecondTimeline) {
+        project.secondTimeline = U.buildPerSecondTimeline(project, project.scriptTable, { beatSyncSpec: project.beatSyncSpec });
+      }
+      notify('已更新鼓点卡点对齐模式', true);
+    });
+
+    hostEl.querySelector('[data-sls-align-beats]')?.addEventListener('click', () => {
+      if (U.buildBeatSyncSpec) {
+        project.beatSyncSpec = U.buildBeatSyncSpec(project, project.secondTimeline, {
+          bpm: project.beatSyncSpec?.bpm || 120,
+          mode: project.beatSyncSpec?.mode || 'downbeat_cut'
+        });
+      }
+      if (U.buildPerSecondTimeline) {
+        project.secondTimeline = U.buildPerSecondTimeline(project, project.scriptTable, { beatSyncSpec: project.beatSyncSpec });
+      }
+      if (U.buildRollArchitectureSpec) {
+        project.rollArchitecture = U.buildRollArchitectureSpec(project, project.scriptTable, project.secondTimeline);
+      }
+      notify(`已完成 ${project.beatSyncSpec?.bpm || 120} BPM 强拍磁吸对齐（${(project.beatSyncSpec?.downbeats || []).length} 个强拍）`, true);
+    });
+
+    hostEl.querySelector('[data-sls-copy-beat-cli]')?.addEventListener('click', async () => {
+      const cmd = project.beatSyncSpec?.cliCommand || '~/.gemini/venvs/beat-sync/bin/python ~/.gemini/config/skills/video-1to1-iteration-engine/scripts/beat_rhythm_align.py --audio "<bgm.mp3>" --duration 30';
+      await navigator.clipboard?.writeText(cmd).catch(() => {});
+      notify('已复制本地 librosa 鼓点分析 CLI 命令', false);
+    });
+
+    hostEl.querySelector('[data-sls-import-beats]')?.addEventListener('click', () => {
+      const raw = globalThis.prompt?.('请粘贴 beat_rhythm_align.py 输出的 JSON（含 bpm / downbeats / beats / onsets / sceneCuts）：', '');
+      if (!raw) return;
+      try {
+        const parsed = JSON.parse(raw);
+        if (U.buildBeatSyncSpec) {
+          project.beatSyncSpec = U.buildBeatSyncSpec(project, project.secondTimeline, {
+            engine: parsed.engine || 'librosa',
+            bpm: parsed.bpm || project.beatSyncSpec?.bpm || 120,
+            beats: parsed.beats || [],
+            downbeats: parsed.downbeats || [],
+            onsets: parsed.onsets || [],
+            sceneCuts: parsed.sceneCuts || [],
+            durationSec: parsed.durationSec || project?.sliceSpec?.totalDurationSec || 30
+          });
+        }
+        if (U.buildPerSecondTimeline) {
+          project.secondTimeline = U.buildPerSecondTimeline(project, project.scriptTable, { beatSyncSpec: project.beatSyncSpec });
+        }
+        if (U.buildRollArchitectureSpec) {
+          project.rollArchitecture = U.buildRollArchitectureSpec(project, project.scriptTable, project.secondTimeline);
+        }
+        notify(`已导入 ${parsed.engine || 'librosa'} 实测鼓点（${project.beatSyncSpec?.bpm} BPM）并对齐逐秒脚本`, true);
+      } catch {
+        notify('JSON 格式无效，请粘贴 beat_rhythm_align.py 完整输出', false);
+      }
+    });
+
+    hostEl.querySelector('[data-sls-rebuild-timeline]')?.addEventListener('click', () => {
+      if (U.buildBeatSyncSpec) {
+        project.beatSyncSpec = U.buildBeatSyncSpec(project, null, { durationSec: project?.sliceSpec?.totalDurationSec || 30 });
+      }
+      if (U.buildPerSecondTimeline) {
+        project.secondTimeline = U.buildPerSecondTimeline(project, project.scriptTable, { beatSyncSpec: project.beatSyncSpec });
+      }
+      if (U.buildRollArchitectureSpec) {
+        project.rollArchitecture = U.buildRollArchitectureSpec(project, project.scriptTable, project.secondTimeline);
+      }
+      notify(`已重算 ${project.secondTimeline.length} 秒逐秒多轨脚本与鼓点对齐`, true);
+    });
+
+    hostEl.querySelector('[data-sls-export-timeline-csv]')?.addEventListener('click', () => {
+      if (typeof callbacks.onExportTimelineCsv === 'function') {
+        callbacks.onExportTimelineCsv(project);
+      } else if (U.exportPerSecondTimelineCsv) {
+        const csv = U.exportPerSecondTimelineCsv(project);
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${String(project.title || project.id || 'timeline').replace(/[^\w\u4e00-\u9fa5-]+/g, '-').slice(0, 40)}-逐秒多轨脚本.csv`;
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        notify('已导出逐秒多轨 CSV', false);
+      }
+    });
+
+    hostEl.querySelectorAll('[data-sls-tl-filter]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        timelineFilterByProject.set(project.id, btn.dataset.slsTlFilter || 'ALL');
+        mountInto(hostEl, project, callbacks);
+      });
+    });
+
+    hostEl.querySelector('[data-sls-tl-expand]')?.addEventListener('click', () => {
+      timelineExpandedByProject.set(project.id, !(timelineExpandedByProject.get(project.id) === true));
+      mountInto(hostEl, project, callbacks);
+    });
+
+    hostEl.querySelectorAll('[data-sls-tl-field]').forEach(inp => {
+      inp.addEventListener('change', e => {
+        const tr = e.target.closest('[data-sls-sec]');
+        const sec = Number(tr?.dataset.slsSec);
+        const field = e.target.dataset.slsTlField;
+        const item = (project.secondTimeline || []).find(x => Number(x.sec) === sec);
+        if (item && field) {
+          item[field] = String(e.target.value || '').trim();
+          notify('', false);
+        }
+      });
+    });
   }
 
   function renderCompactSummary(project = {}) {
@@ -460,6 +750,8 @@
     const lp = project.layerPrioritySpec;
     const md = project.motionDeconstruction;
     const bc = project.backgroundCore;
+    const bs = project.beatSyncSpec || {};
+    const tl = Array.isArray(project.secondTimeline) ? project.secondTimeline : [];
     const rows = Array.isArray(project.scriptTable) ? project.scriptTable : [];
     const filled = rows.filter(r => r.bgImageUrl || r.backgroundLayer?.imageUrl || r.refFrameUrl).length;
     const kws = (bc.extractedKeywords || []).slice(0, 6);
@@ -467,8 +759,10 @@
       <div class="sls-compact-summary">
         <div class="sls-compact-row">
           <span class="sls-badge-sep">背景/动效双层分离</span>
+          <span class="sls-badge-sep">剪映 A-F Roll 9轨</span>
           <span class="sls-badge-p0">动效 ${esc(lp.motionPriority || 'P0')} 优先</span>
           <span class="sls-badge-p0">背景轮播 ${esc(lp.bgCarouselPriority || 'P0')} (${Number(lp.carouselIntervalSec || 3.5)}s/图)</span>
+          <span class="sls-badge-p0">🥁 ${esc(String(bs.bpm || 120))} BPM · 逐秒 ${tl.length}s</span>
           <span>背景图已填充：<strong>${filled}/${rows.length} 镜</strong></span>
         </div>
         <div><strong>📐 对标画面理解与动效拆解：</strong>${esc((md.benchmarkVisualLogic || '').slice(0, 120))}</div>
