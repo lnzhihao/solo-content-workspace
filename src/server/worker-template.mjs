@@ -999,9 +999,10 @@ async function handleMedia(request, env, url) {
 }
 
 const CANVAS_PREFIX = '/api/canvas';
-const CANVAS_STAGES = new Set(['queued', 'brief', 'script', 'image', 'video', 'post', 'done']);
+const CANVAS_STAGES = new Set(['queued', 'brief', 'deconstruct', 'script', 'image', 'video', 'voice', 'bgm', 'post', 'qa', 'done']);
 const CANVAS_QUEUE_STATUSES = new Set(['queued', 'processing', 'waiting_review', 'paused', 'completed']);
-const CANVAS_STEPS = new Set(['queued', 'script', 'image', 'video', 'post', 'done']);
+const MANDATORY_CANVAS_STEPS = ['queued', 'deconstruct', 'script', 'image', 'video', 'voice', 'bgm', 'post', 'qa', 'done'];
+const CANVAS_STEPS = new Set(MANDATORY_CANVAS_STEPS);
 const CANVAS_MAX_BYTES = 512000;
 const canvasReadyDatabases = new WeakSet();
 
@@ -1138,6 +1139,9 @@ function canvasFormatProject(row) {
     lastLog: typeof parsed.lastLog === 'string' ? parsed.lastLog.slice(0, 400) : '',
     needsApproval: Boolean(parsed.needsApproval),
     skillsUsed: canvasSanitizeSkillsUsed(parsed.skillsUsed).length ? canvasSanitizeSkillsUsed(parsed.skillsUsed) : inferDefaultSkillsForProject(parsed),
+    requiredSteps: Array.isArray(parsed.requiredSteps) && parsed.requiredSteps.length === MANDATORY_CANVAS_STEPS.length
+      ? parsed.requiredSteps
+      : [...MANDATORY_CANVAS_STEPS],
     bgmTrack: canvasSanitizeBgmTrack(parsed.bgmTrack),
     gates: {
       scriptApproved: Boolean(gates.scriptApproved),
@@ -2461,6 +2465,9 @@ function formatGdriveCanvasItem(p) {
     lastLog: typeof p.lastLog === 'string' ? p.lastLog.slice(0, 400) : '',
     needsApproval: Boolean(p.needsApproval),
     skillsUsed: canvasSanitizeSkillsUsed(p.skillsUsed).length ? canvasSanitizeSkillsUsed(p.skillsUsed) : inferDefaultSkillsForProject(p),
+    requiredSteps: Array.isArray(p.requiredSteps) && p.requiredSteps.length === MANDATORY_CANVAS_STEPS.length
+      ? p.requiredSteps
+      : [...MANDATORY_CANVAS_STEPS],
     bgmTrack: canvasSanitizeBgmTrack(p.bgmTrack),
     gates: {
       scriptApproved: Boolean(gates.scriptApproved),
@@ -3137,6 +3144,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261209-14',
+    ts: '2026-12-09T13:35:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.14 · 加工中心 10 步长方形圆环闭环与身份规范固化',
+    detail: '1) 加工中心全面重构为 10 步标准长方形圆环闭环（入队→0积分拉片→脚本→生图→Flow/60FPS→男声配音→2000首免费BGM→混剪-14.8LUFS→封面盲审≥88→预览定版），左侧支持盲审<88打回循环，环内嵌 10 步交互详情面板，默认强制走完全部节点；2) 飞书「视频制作分身」群统一前缀规范写回全局规则。'
+  },
+  {
     id: 'log-20261209-13',
     ts: '2026-12-09T13:05:00+08:00',
     category: '版本发布',
@@ -3207,7 +3221,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.09.13',
+    version: 'v2026.12.09.14',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -3222,7 +3236,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.09.13',
+      version: 'v2026.12.09.14',
       layers: [
         {
           id: 'edge-portal',
@@ -3238,9 +3252,9 @@ async function handleSystemCatalog(request, env) {
         },
         {
           id: 'video-pipeline',
-          name: '3. 6 步精细化视频闭环与 Skill / BGM 挂载',
-          summary: '1.1 爆款筛选（过滤短剧与无关实拍）→ 1.2 待加工排队 → 1.3 6 步细化闭环 → 1.4 内容预览定版后入飞书留存表。',
-          specs: ['步骤链路：选题拆镜 → 脚本分镜 → Gemini 文生图 → Flow/60FPS → 男声与 2000 首免费 BGM 混音 → QA 盲审(≥88分)', 'Skill 留痕：每片记录运用 Skill 并汇总至 /api/skills/leaderboard', 'BGM 硬规则：严禁程序合成杂乱音效，统一从 2000 首 CC 免费库选曲']
+          name: '3. 10 步长方形圆环强制闭环与 Skill / BGM 挂载',
+          summary: '1.1 爆款筛选（过滤短剧与无关实拍）→ 1.2 待加工排队 → 1.3 10 步长方形圆环全节点闭环 → 1.4 内容预览定版后入飞书留存表。',
+          specs: ['10 步链路：入队 → 0积分拉片 → 脚本 → Gemini生图 → Flow/60FPS → 男声配音 → 2000首BGM → 混剪-14.8LUFS → 封面盲审≥88(不达标打回) → 预览', 'Skill 留痕：每片记录运用 Skill 并汇总至 /api/skills/leaderboard', 'BGM 硬规则：严禁程序合成杂乱音效，统一从 2000 首 CC 免费库选曲']
         },
         {
           id: 'compute-patrol',

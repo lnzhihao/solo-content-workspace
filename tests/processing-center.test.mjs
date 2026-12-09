@@ -43,7 +43,10 @@ test('ProcessingUtils summarizes concurrency, model/API consumption, partitionin
   runInNewContext(utilsCode, sandbox);
   const U = sandbox.globalThis.ProcessingUtils;
   assert.ok(U, 'ProcessingUtils exported');
-  assert.equal(U.STEPS.length, 6);
+  assert.equal(U.STEPS.length, 10);
+  assert.deepEqual(Array.from(U.MANDATORY_STEP_KEYS), [
+    'queued', 'deconstruct', 'script', 'image', 'video', 'voice', 'bgm', 'post', 'qa', 'done'
+  ]);
   assert.equal(U.clampConcurrency(null, 3), 3);
   assert.equal(U.clampConcurrency(undefined, 3), 3);
   assert.equal(U.clampConcurrency('', 3), 3);
@@ -76,11 +79,11 @@ test('ProcessingUtils summarizes concurrency, model/API consumption, partitionin
       id: 'p-post',
       title: '后期配音四号',
       workDate: '2026-12-08',
-      stage: 'post',
+      stage: 'voice',
       queueStatus: 'processing',
-      currentStep: 'post',
+      currentStep: 'voice',
       queueOrder: 25,
-      voiceSpec: 'MiniMax 克隆音色 xisha_ip_20261208'
+      voiceSpec: 'MiniMax 沉稳男声 male-qn-jingying-jingpin'
     },
     { id: 'p-rev', title: '待定稿三号', workDate: '2026-12-08', stage: 'script', queueStatus: 'waiting_review', currentStep: 'script', queueOrder: 5 }
   ];
@@ -96,7 +99,7 @@ test('ProcessingUtils summarizes concurrency, model/API consumption, partitionin
   assert.equal(summary.counts.queued, 1);
   assert.equal(summary.counts.completed, 1);
   assert.equal(summary.activeItems[0].id, 'p-act2');
-  assert.equal(summary.activeItems[0].pct, 60);
+  assert.equal(summary.activeItems[0].pct, 50);
 
   // resolveStepResource checks
   const imgRes = U.resolveStepResource(items[2], 'image');
@@ -113,10 +116,21 @@ test('ProcessingUtils summarizes concurrency, model/API consumption, partitionin
   assert.equal(cjRes.api, 'POST api.chanjing.cc/open/v1/create_video');
   assert.equal(cjRes.billingTag, '时长消耗');
 
+  const voiceRes = U.resolveStepResource(items[5], 'voice');
+  assert.equal(voiceRes.model, 'MiniMax speech-2.8-turbo');
+  assert.equal(voiceRes.api, 'POST api.minimaxi.com/v1/t2a_v2');
+  assert.equal(voiceRes.isConsuming, true);
+
+  const bgmRes = U.resolveStepResource(items[5], 'bgm');
+  assert.equal(bgmRes.model, '2000首免费轻音乐');
+  assert.equal(bgmRes.api, 'GET /api/bgm/library');
+
   const postRes = U.resolveStepResource(items[5], 'post');
-  assert.equal(postRes.model, 'MiniMax speech-2.8-turbo');
-  assert.equal(postRes.api, 'POST api.minimaxi.com/v1/t2a_v2');
-  assert.equal(postRes.isConsuming, true);
+  assert.equal(postRes.model, 'FFmpeg -14.8 LUFS');
+  assert.equal(postRes.api, 'local://ffmpeg-remotion');
+
+  const qaRes = U.resolveStepResource(items[5], 'qa');
+  assert.equal(qaRes.model, 'ROI + 盲审≥88');
 
   const queuedRes = U.resolveStepResource(items[1], 'queued');
   assert.equal(queuedRes.isConsuming, false);
@@ -246,9 +260,11 @@ test('built online worker bundles animated flowchart, backlog view, and updated 
   assert.ok(js.includes('鼠标拖拽卡片调整优先顺序'));
   assert.ok(js.includes('Google 套餐直出'));
   assert.ok(js.includes('renderWorkflowDetailDrawer'));
-  assert.ok(js.includes('③ 文生图首尾帧'));
-  assert.ok(js.includes('④ 图生视频 / 60FPS'));
-  assert.ok(js.includes('⑤ 配音与 BGM 混音'));
+  assert.ok(js.includes('pc-ring-stadium'));
+  assert.ok(js.includes('pc-ring-node'));
+  assert.ok(js.includes('10步全节点必走'));
+  assert.ok(js.includes('盲审&lt;88打回'));
+  assert.ok(js.includes('FFmpeg -14.8 LUFS'));
   assert.ok(js.includes('pc-skills-used-row'));
 
   const html = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/index.html`), {})).text();
@@ -634,6 +650,6 @@ test('relevant business filtering, BGM 2000 library, GitHub skills, leaderboard 
 
   const catRes = await (await worker.fetch(new Request(`${ORIGIN}/api/system/catalog`), env)).json();
   assert.equal(catRes.ok, true);
-  assert.equal(catRes.version, 'v2026.12.09.13');
+  assert.equal(catRes.version, 'v2026.12.09.14');
   assert.ok(Array.isArray(catRes.architectureBlueprint?.layers) && catRes.architectureBlueprint.layers.length >= 4);
 });

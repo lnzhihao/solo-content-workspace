@@ -1,79 +1,18 @@
 (() => {
   const STEPS = [
-    {
-      key: 'queued',
-      shortName: '入队',
-      shortLabel: '0 · 排队待拉片',
-      label: '0 · 排队待拉片',
-      desc: '竞品链接已入队，待启动 0 积分拉片',
-      defaultModel: '—',
-      defaultApi: '无消耗',
-      apiShort: '待启动',
-      billingTag: '0 消耗',
-      pct: 0
-    },
-    {
-      key: 'script',
-      shortName: '脚本',
-      shortLabel: '① 1:1 复刻脚本',
-      label: '① 1:1 复刻脚本',
-      desc: '0 积分 ffprobe 抽帧拆镜 + 1:1 逐镜脚本',
-      defaultModel: 'Gemini 2.5 Pro',
-      defaultApi: 'POST generativelanguage.googleapis.com',
-      apiShort: 'ffprobe + Gemini',
-      billingTag: 'Token',
-      pct: 20
-    },
-    {
-      key: 'image',
-      shortName: '生图',
-      shortLabel: '② Gemini 生图',
-      label: '② Gemini 1:1 生图',
-      desc: '逐镜生成首尾关键帧并预检',
-      defaultModel: 'Gemini 2.5 Flash Image',
-      defaultApi: 'POST generativelanguage.googleapis.com/v1beta',
-      apiShort: 'Gemini Image',
-      billingTag: '生图消耗',
-      pct: 40
-    },
-    {
-      key: 'video',
-      shortName: '出片',
-      shortLabel: '③ Flow 出片',
-      label: '③ Google Flow 出片',
-      desc: '关键帧驱动生成动态镜头',
-      defaultModel: 'Veo 3.1 Fast',
-      defaultApi: 'POST labs.google/fx/tools/flow',
-      apiShort: 'Google Flow',
-      billingTag: 'Ultra 额度',
-      pct: 60
-    },
-    {
-      key: 'post',
-      shortName: '配音合成',
-      shortLabel: '④ 后期合成配音',
-      label: '④ 后期合成配音',
-      desc: 'MiniMax 克隆配音 + BGM + 字幕封面合成',
-      defaultModel: 'MiniMax speech-2.8-turbo',
-      defaultApi: 'POST api.minimaxi.com/v1/t2a_v2',
-      apiShort: 'MiniMax TTS',
-      billingTag: 'TTS 消耗',
-      pct: 80
-    },
-    {
-      key: 'done',
-      shortName: '内容预览',
-      shortLabel: '⑤ 已直出内容预览',
-      label: '⑤ 已直出内容预览',
-      desc: '已落库「内容预览」待审片定版',
-      defaultModel: 'Google Drive',
-      defaultApi: 'POST /api/media/videos',
-      apiShort: 'Drive 预览',
-      billingTag: '已完成',
-      pct: 100
-    }
+    { key: 'queued', shortName: '入队', shortLabel: '01 入队排期', label: '01 · 选题入队与积分评估', desc: '竞品对标入队，完成 Google AI Ultra 零积分预估', defaultModel: '排队调度', defaultApi: '无消耗', apiShort: '待启动', billingTag: '0 消耗', pct: 0 },
+    { key: 'deconstruct', shortName: '拉片', shortLabel: '02 0积分拉片', label: '02 · 0积分 ffprobe 拆镜', desc: '0 积分 ffprobe 抽帧拆镜与逐镜节奏拆解', defaultModel: 'ffprobe 0积分', defaultApi: 'local://ffprobe-0credit', apiShort: '0积分拉片', billingTag: '0 消耗', pct: 10 },
+    { key: 'script', shortName: '脚本', shortLabel: '03 脚本分镜', label: '03 · 1:1 复刻逐镜脚本', desc: '提炼前3秒钩子与逐镜台词、画面物理规范', defaultModel: 'Gemini 2.5 Pro', defaultApi: 'POST generativelanguage.googleapis.com', apiShort: 'Gemini 脚本', billingTag: 'Token', pct: 20 },
+    { key: 'image', shortName: '生图', shortLabel: '04 首尾关键帧', label: '04 · Gemini 1:1 首尾生图', desc: '生成深色曜石科技风首尾关键帧并预检一致性', defaultModel: 'Gemini 2.5 Flash Image', defaultApi: 'POST generativelanguage.googleapis.com/v1beta', apiShort: 'Gemini 生图', billingTag: 'Ultra 额度', pct: 35 },
+    { key: 'video', shortName: '出片', shortLabel: '05 Flow/60FPS', label: '05 · Flow 出片 / 60FPS 动效', desc: 'Veo 3.1 / Remotion 60FPS 高密物理动效生成', defaultModel: 'Veo 3.1 Fast', defaultApi: 'POST labs.google/fx/tools/flow', apiShort: 'Google Flow', billingTag: 'Ultra 额度', pct: 50 },
+    { key: 'voice', shortName: '配音', shortLabel: '06 男声配音', label: '06 · 沉稳男声配音', desc: 'MiniMax 沉稳男声（male-qn-jingying-jingpin）+ 剪气口', defaultModel: 'MiniMax speech-2.8-turbo', defaultApi: 'POST api.minimaxi.com/v1/t2a_v2', apiShort: 'MiniMax TTS', billingTag: 'TTS 消耗', pct: 65 },
+    { key: 'bgm', shortName: 'BGM', shortLabel: '07 BGM 选曲', label: '07 · 2000首轻音乐库选曲', desc: '从 2,000 首免费 CC 轻音乐/抖音风库匹配专属 BGM', defaultModel: '2000首免费轻音乐', defaultApi: 'GET /api/bgm/library', apiShort: 'CC 轻音乐库', billingTag: '0 消耗', pct: 75 },
+    { key: 'post', shortName: '混剪', shortLabel: '08 终混合成', label: '08 · 终混合成 (-14.8 LUFS)', desc: '安全区单行字幕 + 人声 BGM 对齐 + -14.8 LUFS 终混', defaultModel: 'FFmpeg -14.8 LUFS', defaultApi: 'local://ffmpeg-remotion', apiShort: '本地终混', billingTag: '0 消耗', pct: 85 },
+    { key: 'qa', shortName: '质检', shortLabel: '09 封面与盲审', label: '09 · 9:16 封面与盲审(≥88)', desc: 'guizang 9:16 封面 + ROI 检测 + 盲审<88打回重修', defaultModel: 'ROI + 盲审≥88', defaultApi: 'local://video-qa-gate', apiShort: '盲审<88打回', billingTag: '质量闸门', pct: 95 },
+    { key: 'done', shortName: '预览', shortLabel: '10 预览定版', label: '10 · 已直出内容预览', desc: '已同步 Drive 20 TB + 边缘流，定版后入飞书留存表', defaultModel: 'Google Drive', defaultApi: 'POST /api/media/videos', apiShort: 'Drive 预览', billingTag: '已完成', pct: 100 }
   ];
 
+  const MANDATORY_STEP_KEYS = STEPS.map(s => s.key);
   const STEP_MAP = new Map(STEPS.map((s, idx) => [s.key, { ...s, index: idx }]));
   const VALID_QUEUE_STATUSES = new Set(['queued', 'processing', 'waiting_review', 'paused', 'completed']);
   const QUEUE_PRIORITY = {
@@ -90,7 +29,7 @@
     paused: '已暂停',
     completed: '已出片'
   };
-  const CONSUMING_STEPS = new Set(['script', 'image', 'video', 'post']);
+  const CONSUMING_STEPS = new Set(['deconstruct', 'script', 'image', 'video', 'voice', 'bgm', 'post', 'qa']);
 
   function clampConcurrency(value, fallback = 3) {
     if (value === null || value === undefined || String(value).trim() === '') return fallback;
@@ -112,10 +51,14 @@
     if (project.queueStatus === 'completed' || project.stage === 'done' || project.status === '已出片') return 'done';
     if (typeof project.currentStep === 'string' && STEP_MAP.has(project.currentStep)) return project.currentStep;
     if (project.stage === 'queued') return 'queued';
+    if (project.stage === 'deconstruct') return 'deconstruct';
     if (project.stage === 'brief' || project.stage === 'script') return 'script';
     if (project.stage === 'image') return 'image';
     if (project.stage === 'video') return 'video';
+    if (project.stage === 'voice') return 'voice';
+    if (project.stage === 'bgm') return 'bgm';
     if (project.stage === 'post') return 'post';
+    if (project.stage === 'qa') return 'qa';
     if (project.gates?.videoReady) return 'post';
     if (project.gates?.imagesApproved) return 'video';
     if (project.gates?.scriptApproved) return 'image';
@@ -182,14 +125,20 @@
           model = clean[1] || clean[0] || meta.defaultModel;
         }
       }
-    } else if (key === 'post') {
+    } else if (key === 'voice') {
       const voiceSpec = String(project?.voiceSpec || '').trim();
-      if (voiceSpec && !/minimax/i.test(voiceSpec)) {
-        model = 'ffmpeg 本地合成';
-        api = 'local://ffmpeg';
-        apiShort = '本地 ffmpeg';
+      if (voiceSpec && /local|edge/i.test(voiceSpec)) {
+        model = '本地免费 TTS';
+        api = 'local://tts';
+        apiShort = '本地 TTS';
         billingTag = '0 消耗';
       }
+    } else if (key === 'bgm') {
+      const bgmTitle = String(project?.bgmTrack?.title || '').trim();
+      if (bgmTitle) model = bgmTitle;
+    } else if (key === 'post') {
+      const postSpec = String(project?.postSpec || '').trim();
+      if (postSpec) model = postSpec;
     }
 
     if (key === activeStep) {
@@ -715,6 +664,7 @@
 
   globalThis.ProcessingUtils = {
     STEPS,
+    MANDATORY_STEP_KEYS,
     QUEUE_STATUS_LABELS,
     CREDIT_ROUTES,
     clampConcurrency,

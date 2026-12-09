@@ -2816,3 +2816,287 @@
   gap: 6px;
   margin-top: auto;
 }
+
+/* ===== 10-Step Rectangular Stadium Ring (加工中心长方形圆环闭环) ===== */
+.pc-ring-stadium {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 22px;
+  border: 2px solid #cbe4d3;
+  background: linear-gradient(180deg, #fafdfb 0%, #f3faf5 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.pc-ring-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.pc-ring-bottom {
+  flex-direction: row-reverse;
+}
+
+.pc-ring-node {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 8px;
+  border-radius: 12px;
+  border: 1.5px solid #d5e5da;
+  background: #ffffff;
+  color: #1f3327;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+}
+
+.pc-ring-node:hover {
+  transform: translateY(-1px);
+  border-color: #16a34a;
+}
+
+.pc-ring-node[data-state="done"] {
+  background: #effaf2;
+  border-color: #86efac;
+}
+
+.pc-ring-node[data-state="current"] {
+  background: #dcfce7;
+  border-color: #16a34a;
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.18);
+}
+
+.pc-ring-node[data-state="waiting"] {
+  background: #fef9c3;
+  border-color: #eab308;
+}
+
+.pc-ring-node.is-inspected {
+  box-shadow: 0 0 0 2px #14532d;
+  border-color: #14532d;
+}
+
+.pc-ring-node-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.pc-ring-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #e7f0ea;
+  color: #1f5132;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.pc-ring-node[data-state="done"] .pc-ring-num {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.pc-ring-node[data-state="current"] .pc-ring-num {
+  background: #14532d;
+  color: #ffffff;
+}
+
+.pc-ring-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: #102a1a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pc-ring-badge {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #16a34a;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.pc-ring-node[data-state="waiting"] .pc-ring-badge {
+  background: #ca8a04;
+}
+
+.pc-ring-model {
+  font-size: 10.5px;
+  color: #536b5c;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pc-ring-conn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #8eb39a;
+  padding: 0 1px;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.pc-ring-conn[data-edge-state="done"],
+.pc-ring-conn[data-edge-state="flowing"] {
+  color: #16a34a;
+}
+
+.pc-ring-middle {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.pc-ring-rail-left,
+.pc-ring-rail-right {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 78px;
+  padding: 6px;
+  border-radius: 14px;
+}
+
+.pc-ring-rail-left {
+  border: 1.5px dashed #f59e0b;
+  background: #fffbeb;
+}
+
+.pc-ring-loop-pill {
+  border: none;
+  background: transparent;
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 2px 4px;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.pc-ring-loop-pill:hover {
+  text-decoration: underline;
+}
+
+.pc-ring-rail-right {
+  border: 1.5px solid #bbf7d0;
+  background: #f0fdf4;
+  color: #15803d;
+}
+
+.pc-ring-turn-arrow {
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.pc-ring-turn-lbl {
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pc-ring-center-pane {
+  border-radius: 14px;
+  border: 1px solid #d5e6da;
+  background: #ffffff;
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pc-ring-center-pane .pc-loop-workbench {
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  box-shadow: none;
+}
+
+.pc-ring-center-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pc-ring-center-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: #143622;
+}
+
+.pc-ring-mandatory-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e9f6ed;
+  color: #15803d;
+}
+
+.pc-ring-progress-text {
+  font-size: 11px;
+  font-weight: 700;
+  color: #16a34a;
+  font-variant-numeric: tabular-nums;
+}
+
+.pc-ring-expand-btn {
+  padding: 3px 9px;
+  font-size: 11px;
+}
+
+@media (max-width: 900px) {
+  .pc-ring-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .pc-ring-bottom {
+    direction: ltr;
+  }
+  .pc-ring-conn {
+    display: none;
+  }
+  .pc-ring-middle {
+    grid-template-columns: 1fr;
+  }
+  .pc-ring-rail-left,
+  .pc-ring-rail-right {
+    flex-direction: row;
+    min-width: 0;
+  }
+}
+

@@ -344,12 +344,15 @@
     const g = project.gates || (project.gates = { scriptApproved: false, imagesApproved: false, videoReady: false });
     project.currentStep = nextStepKey;
     project.stage = nextStepKey;
+    if (Array.isArray(U.MANDATORY_STEP_KEYS) && (!Array.isArray(project.requiredSteps) || project.requiredSteps.length !== U.MANDATORY_STEP_KEYS.length)) {
+      project.requiredSteps = [...U.MANDATORY_STEP_KEYS];
+    }
     if (nextStepKey === 'queued') {
       g.scriptApproved = false;
       g.imagesApproved = false;
       g.videoReady = false;
       project.queueStatus = 'queued';
-    } else if (nextStepKey === 'script') {
+    } else if (nextStepKey === 'deconstruct' || nextStepKey === 'script') {
       g.scriptApproved = false;
       g.imagesApproved = false;
       g.videoReady = false;
@@ -368,7 +371,7 @@
       for (const n of project.nodes || []) {
         if (n.kind === 'script' || n.kind === 'image') n.status = '已定稿';
       }
-    } else if (nextStepKey === 'post') {
+    } else if (nextStepKey === 'voice' || nextStepKey === 'bgm' || nextStepKey === 'post' || nextStepKey === 'qa') {
       g.scriptApproved = true;
       g.imagesApproved = true;
       g.videoReady = true;
@@ -629,55 +632,94 @@
     const isCompleted = qs === 'completed';
     const isProcessing = qs === 'processing';
     const isWaiting = qs === 'waiting_review';
+    const inspectedKey = activeStepTabByProject.get(project.id) || curStep;
+    const inspectedMeta = U.stepMeta(inspectedKey);
+
+    const renderRingNode = (s, sIdx) => {
+      const state = isCompleted || sIdx < curIdx
+        ? 'done'
+        : sIdx === curIdx
+          ? (isWaiting ? 'waiting' : 'current')
+          : 'pending';
+      const res = U.resolveStepResource(project, s.key);
+      const isCurrent = state === 'current' || state === 'waiting';
+      const isInspected = inspectedKey === s.key;
+      const numText = state === 'done' ? '✓' : String(sIdx + 1).padStart(2, '0');
+      return `
+        <button
+          type="button"
+          class="pc-ring-node ${isInspected ? 'is-inspected' : ''}"
+          data-pc-ring-step="${esc(project.id)}:${esc(s.key)}"
+          data-state="${state}"
+          data-inspected="${isInspected ? 'true' : 'false'}"
+          title="${esc(s.label)} · ${esc(res.model)} · ${esc(res.api)}"
+        >
+          <span class="pc-ring-node-head">
+            <span class="pc-ring-num">${numText}</span>
+            <span class="pc-ring-name">${esc(s.shortName)}</span>
+            ${isCurrent ? `<span class="pc-ring-badge">${isWaiting ? '待定' : '进行'}</span>` : ''}
+          </span>
+          <span class="pc-ring-model">${esc(res.model)}</span>
+        </button>
+      `;
+    };
+
+    const renderConnector = (fromIdx, dirArrow) => {
+      const edgeState = isCompleted || fromIdx < curIdx - 1
+        ? 'done'
+        : (fromIdx === curIdx - 1 && isProcessing) || (fromIdx === curIdx && isProcessing)
+          ? 'flowing'
+          : fromIdx < curIdx
+            ? 'done'
+            : 'pending';
+      return `<span class="pc-ring-conn" data-edge-state="${edgeState}" aria-hidden="true">${dirArrow}</span>`;
+    };
+
+    const topSteps = U.STEPS.slice(0, 5);
+    const bottomSteps = U.STEPS.slice(5, 10);
+    const rightTurnState = isCompleted || 4 < curIdx - 1
+      ? 'done'
+      : (4 === curIdx && isProcessing) || (4 === curIdx - 1 && isProcessing)
+        ? 'flowing'
+        : 4 < curIdx
+          ? 'done'
+          : 'pending';
 
     return `
-      <div class="pc-flow" aria-label="加工流程进度">
-        ${U.STEPS.map((s, sIdx) => {
-          const state = isCompleted || sIdx < curIdx
-            ? 'done'
-            : sIdx === curIdx
-              ? (isWaiting ? 'waiting' : 'current')
-              : 'pending';
-          const res = U.resolveStepResource(project, s.key);
-          const isCurrent = state === 'current' || state === 'waiting';
-          const dotText = state === 'done' ? '✓' : (sIdx === 0 ? '0' : String(sIdx));
-          const locatorLabel = state === 'current'
-            ? (isProcessing ? '● 当前进行中' : '● 当前位置')
-            : state === 'waiting'
-              ? '⏸ 待定稿'
-              : '';
+      <div class="pc-flow pc-ring-stadium" data-step="${esc(curStep)}" aria-label="加工10步长方形圆环闭环">
+        <div class="pc-ring-row pc-ring-top">
+          ${topSteps.map((s, idx) => renderRingNode(s, idx) + (idx < 4 ? renderConnector(idx, '→') : '')).join('')}
+        </div>
 
-          let edgeHtml = '';
-          if (sIdx < U.STEPS.length - 1) {
-            const edgeState = isCompleted || sIdx < curIdx - 1
-              ? 'done'
-              : (sIdx === curIdx - 1 && isProcessing) || (sIdx === curIdx && isProcessing)
-                ? 'flowing'
-                : sIdx < curIdx
-                  ? 'done'
-                  : 'pending';
-            edgeHtml = `
-              <div class="pc-flow-edge" data-edge-state="${edgeState}" aria-hidden="true">
-                <span class="pc-flow-track"></span>
-                ${edgeState === 'flowing' ? '<span class="pc-flow-spark"></span>' : ''}
-              </div>
-            `;
-          }
+        <div class="pc-ring-middle">
+          <div class="pc-ring-rail-left" title="盲审未达 88 分自动左侧闭环打回重修">
+            <button type="button" class="pc-ring-loop-pill" data-pc-bounce-qa="${esc(project.id)}" title="盲审<88分打回 02 拉片重修">↻ 盲审&lt;88打回</button>
+          </div>
 
-          return `
-            <div class="pc-flow-node" data-state="${state}" title="${esc(s.label)} · ${esc(res.model)} · ${esc(res.api)}">
-              ${locatorLabel ? `<span class="pc-flow-locator">${locatorLabel}</span>` : ''}
-              <div class="pc-flow-head">
-                <span class="pc-flow-dot">${dotText}</span>
-                <span class="pc-flow-name">${esc(s.shortName)}</span>
+          <div class="pc-ring-center-pane">
+            <div class="pc-ring-center-head">
+              <div class="pc-ring-center-title">
+                <span class="pc-ring-mandatory-tag">10步全节点必走</span>
+                <strong>${esc(inspectedMeta.label)}</strong>
+                <span class="pc-ring-progress-text">${U.stepProgressPercent(curStep)}%</span>
               </div>
-              <div class="pc-flow-model">${esc(res.model)}</div>
-              <div class="pc-flow-api">${esc(res.apiShort)}</div>
-              ${isCurrent && res.isConsuming ? '<span class="pc-flow-shimmer" aria-hidden="true"></span>' : ''}
+              <button type="button" class="pc-btn pc-ring-expand-btn" data-pc-toggle-wf="${esc(project.id)}">${expandedCenterIds.has(project.id) ? '收起明细' : '展开明细'}</button>
             </div>
-            ${edgeHtml}
-          `;
-        }).join('')}
+            ${renderWorkflowDetailDrawer(project)}
+          </div>
+
+          <div class="pc-ring-rail-right" data-edge-state="${rightTurnState}" aria-hidden="true">
+            <span class="pc-ring-turn-arrow">↓</span>
+            <span class="pc-ring-turn-lbl">配音混剪</span>
+          </div>
+        </div>
+
+        <div class="pc-ring-row pc-ring-bottom" aria-label="后段闭环 06→10">
+          ${bottomSteps.map((s, bIdx) => {
+            const absIdx = bIdx + 5;
+            return renderRingNode(s, absIdx) + (bIdx < 4 ? renderConnector(absIdx, '←') : '');
+          }).join('')}
+        </div>
       </div>
     `;
   }
@@ -1866,7 +1908,9 @@
     const clipNodes = nodes.filter(n => normKind(n) === 'clip');
     const finalNode = nodes.find(n => normKind(n) === 'final');
 
-    const curStepKey = activeStepTabByProject.get(project.id) || (['queued', 'paused'].includes(project.queueStatus) ? 'topic' : 'script');
+    const curStep = U.deriveStep(project);
+    const curStepKey = activeStepTabByProject.get(project.id) || curStep;
+    const isExpanded = expandedCenterIds.has(project.id);
     const scriptRows = Array.isArray(project.scriptTable) ? project.scriptTable : [];
     const scriptText = scriptNode?.hookText || scriptNode?.scriptContent || scriptNode?.data?.prompt || project.stepNote || '等待拆解对标脚本与逐镜钩子';
     const imgImgs = imageNodes.map(n => {
@@ -1877,35 +1921,34 @@
     const t2iPrompt = imgImgs.map(x => x.prompt).filter(Boolean).join('\n') || '【Gemini 文生图】按脚本生成 9:16 深色曜石高密视觉首尾帧（无数字人、无水印）';
     const i2vPrompt = clipNodes.map(n => n.prompt || n.data?.prompt || '').filter(Boolean).join('\n') || '【Google Flow 图生视频】Veo 3.1 Fast 首尾帧物理推演（前0.2s稳锁首帧、末0.3s稳锁尾帧）';
     const clipSpec = clipNodes[0]?.modelSpec || 'Google Flow Veo 3.1 Fast / Remotion 60FPS';
-    const voiceInfo = project.voiceSpec || '沉稳磁性男声 male-qn-jingying-jingpin · -14.8 LUFS';
+    const voiceInfo = project.voiceSpec || '沉稳磁性男声 male-qn-jingying-jingpin · hiCreator 读 Hi Creator';
     const bgm = resolveProjectBgm(project);
     const projEst = estimateProjectCredits(project);
 
-    const stepTabs = [
-      { key: 'topic', label: '① 选题拆镜' },
-      { key: 'script', label: '② 脚本分镜' },
-      { key: 'image', label: '③ 文生图首尾帧' },
-      { key: 'video', label: '④ 图生视频 / 60FPS' },
-      { key: 'audio', label: '⑤ 配音与 BGM 混音' },
-      { key: 'qa', label: '⑥ 质检与预览交付' }
-    ];
-
     let paneHtml = '';
-    if (curStepKey === 'topic') {
+    if (curStepKey === 'queued') {
       paneHtml = `
         <div class="pc-loop-pane">
           <div class="pc-loop-kv">
             <div><span>对标来源</span><strong>${esc(briefNode?.benchmark || `${project.sourcePlatform || '抖音'} @${project.sourceAuthor || 'AI博主'}`)}</strong></div>
-            <div><span>画面比例 / 声线</span><strong>${esc(project.aspect || '9:16')} · 沉稳男声（无数字人）</strong></div>
-            <div><span>生成前算力预估</span><strong>${esc(projEst.summaryText)}</strong></div>
+            <div><span>算力预估</span><strong>${esc(projEst.summaryText)}</strong></div>
           </div>
-          <p class="pc-wf-text">${esc(briefNode?.notes || project.notes || '遵循 Google AI Ultra 零积分优先闭环：先定脚本与首尾帧提示词，再进入 Flow / Remotion 合成。')}</p>
+          ${isExpanded ? `<p class="pc-wf-text">${esc(briefNode?.notes || project.notes || '遵循 Google AI Ultra 零积分优先闭环，默认强制经过全部 10 个标准节点。')}</p>` : ''}
+        </div>`;
+    } else if (curStepKey === 'deconstruct') {
+      paneHtml = `
+        <div class="pc-loop-pane">
+          <div class="pc-loop-kv">
+            <div><span>0 积分拉片</span><strong>ffprobe 抽帧拆镜 + 逐秒节奏标定</strong></div>
+            <div><span>规格标准</span><strong>${esc(project.aspect || '9:16')} · AI 博主强制深色曜石 #06080F + 纯动态无数字人</strong></div>
+          </div>
+          ${isExpanded ? `<p class="pc-wf-text">${esc(project.stepNote || '已对标拆解开场 3s 钩子、镜头切换节奏与安全区排版约束。')}</p>` : ''}
         </div>`;
     } else if (curStepKey === 'script') {
       paneHtml = `
         <div class="pc-loop-pane">
           <p class="pc-wf-text">${esc(scriptText)}</p>
-          ${scriptRows.length ? `
+          ${isExpanded && scriptRows.length ? `
             <div class="pc-shot-list">
               ${scriptRows.slice(0, 6).map(s => `
                 <div class="pc-shot-row">
@@ -1928,28 +1971,59 @@
         <div class="pc-loop-pane">
           <div class="pc-loop-kv">
             <div><span>渲染引擎</span><strong>${esc(clipSpec)}</strong></div>
-            <div><span>帧率规格</span><strong>真 60FPS · Annex-B 零漂移 · ROI 质检</strong></div>
+            <div><span>帧率规格</span><strong>真 60FPS · Annex-B 零漂移 · 首尾帧稳锁</strong></div>
           </div>
-          <p class="pc-wf-text">${esc(i2vPrompt)}</p>
+          ${isExpanded ? `<p class="pc-wf-text">${esc(i2vPrompt)}</p>` : ''}
         </div>`;
-    } else if (curStepKey === 'audio') {
+    } else if (curStepKey === 'voice') {
       paneHtml = `
         <div class="pc-loop-pane">
           <div class="pc-loop-kv">
             <div><span>口播音色</span><strong>${esc(voiceInfo)}</strong></div>
-            <div><span>当前轻音乐 BGM</span><strong>🎵 ${esc(bgm.title)}（${esc(bgm.style || '轻音乐')} · ${esc(bgm.durationText || '03:00')}）</strong></div>
+            <div><span>气口裁剪</span><strong>去除冗余停顿 &amp; 禁女声/禁尖锐个人音色</strong></div>
           </div>
           <div class="pc-bgm-inline-ops">
-            ${bgm.audioUrl ? `<audio controls preload="none" src="${esc(bgm.audioUrl)}" style="height:32px;max-width:260px;"></audio>` : ''}
+            <button type="button" class="pc-btn" data-pc-open-voices="1">🎙️ 打开音色库</button>
+          </div>
+        </div>`;
+    } else if (curStepKey === 'bgm') {
+      paneHtml = `
+        <div class="pc-loop-pane">
+          <div class="pc-loop-kv">
+            <div><span>当前轻音乐 BGM</span><strong>🎵 ${esc(bgm.title)}（${esc(bgm.style || '轻音乐')} · ${esc(bgm.durationText || '03:00')}）</strong></div>
+            <div><span>曲库来源</span><strong>2,000 首免费 CC 轻音乐/抖音风库（禁合成音效）</strong></div>
+          </div>
+          <div class="pc-bgm-inline-ops">
+            ${bgm.audioUrl ? `<audio controls preload="none" src="${esc(bgm.audioUrl)}" style="height:30px;max-width:240px;"></audio>` : ''}
             <button type="button" class="pc-btn primary" data-pc-pick-bgm="${esc(project.id)}">🎵 从 2000 首免费库换曲</button>
+          </div>
+        </div>`;
+    } else if (curStepKey === 'post') {
+      paneHtml = `
+        <div class="pc-loop-pane">
+          <div class="pc-loop-kv">
+            <div><span>声音终混</span><strong>FFmpeg -14.8 LUFS · 人声闪避 BGM</strong></div>
+            <div><span>字幕规范</span><strong>安全区单行粗黑边字 · 禁双字幕/孤字</strong></div>
+          </div>
+          ${isExpanded ? `<p class="pc-wf-text">${esc(finalNode?.specText || '1080×1920 · 真 60FPS · -14.8 LUFS 演播室级终混')}</p>` : ''}
+        </div>`;
+    } else if (curStepKey === 'qa') {
+      paneHtml = `
+        <div class="pc-loop-pane">
+          <div class="pc-loop-kv">
+            <div><span>封面与质检</span><strong>guizang 9:16 封面 + ROI 边框检测</strong></div>
+            <div><span>盲审门禁</span><strong>≥88 分放行预览 · &lt;88 分强制沿左环打回重修</strong></div>
+          </div>
+          <div class="pc-bgm-inline-ops">
+            <button type="button" class="pc-btn warn" data-pc-bounce-qa="${esc(project.id)}">↻ 盲审&lt;88 打回拉片重修</button>
           </div>
         </div>`;
     } else {
       paneHtml = `
         <div class="pc-loop-pane">
           <div class="pc-loop-kv">
-            <div><span>盲审与质检门禁</span><strong>≥88 分达标 · 0 P0 · 0 Warnings</strong></div>
             <div><span>内容预览交付</span><strong>${esc(finalNode?.linkedVideoId || project.linkedVideoId || '待出片后直传 Drive 边缘流')}</strong></div>
+            <div><span>飞书同步</span><strong>看板审片定版后同步「视频制作分身」</strong></div>
           </div>
           <div class="pc-bgm-inline-ops">
             ${project.linkedVideoId
@@ -1960,16 +2034,7 @@
         </div>`;
     }
 
-    return `
-      <div class="pc-workflow-drawer pc-loop-workbench">
-        <div class="pc-loop-tabs" role="tablist">
-          ${stepTabs.map(t => `
-            <button type="button" class="pc-loop-tab ${curStepKey === t.key ? 'is-active' : ''}" data-pc-loop-tab="${esc(project.id)}:${esc(t.key)}">${esc(t.label)}</button>
-          `).join('')}
-        </div>
-        ${paneHtml}
-      </div>
-    `;
+    return `<div class="pc-workflow-drawer pc-loop-workbench">${paneHtml}</div>`;
   }
 
   function renderCenter() {
@@ -2198,7 +2263,7 @@
                     <details class="pc-more-menu">
                       <summary class="pc-btn">更多</summary>
                       <div class="pc-more-pop">
-                        <button type="button" class="pc-btn" data-pc-toggle-wf="${esc(p.id)}">${showDrawer ? '收起闭环明细' : '展开6步闭环'}</button>
+                        <button type="button" class="pc-btn" data-pc-toggle-wf="${esc(p.id)}">${expandedCenterIds.has(p.id) ? '收起闭环明细' : '展开10步明细'}</button>
                         <button type="button" class="pc-btn" data-pc-pick-bgm="${esc(p.id)}">🎵 更换 BGM</button>
                         ${!isCompleted ? `
                           <button type="button" class="pc-btn" data-pc-qstatus="${esc(p.id)}:queued">退回待加工库</button>
@@ -2231,7 +2296,6 @@
                 </div>
 
                 ${renderFlowDiagram(p)}
-                ${showDrawer ? renderWorkflowDetailDrawer(p) : ''}
               </div>
             </article>
           `;
@@ -2285,12 +2349,34 @@
         renderCenter();
       };
     });
+    root.querySelectorAll('[data-pc-ring-step]').forEach(btn => {
+      btn.onclick = () => {
+        const [pid, stepKey] = btn.dataset.pcRingStep.split(':');
+        activeStepTabByProject.set(pid, stepKey);
+        expandedCenterIds.add(pid);
+        renderCenter();
+      };
+    });
     root.querySelectorAll('[data-pc-loop-tab]').forEach(btn => {
       btn.onclick = () => {
         const [pid, stepKey] = btn.dataset.pcLoopTab.split(':');
         activeStepTabByProject.set(pid, stepKey);
         expandedCenterIds.add(pid);
         renderCenter();
+      };
+    });
+    root.querySelectorAll('[data-pc-open-voices]').forEach(btn => {
+      btn.onclick = () => root.querySelector('#pc-voice-library-btn')?.click();
+    });
+    root.querySelectorAll('[data-pc-bounce-qa]').forEach(btn => {
+      btn.onclick = async () => {
+        const proj = projects.find(p => p.id === btn.dataset.pcBounceQa);
+        if (!proj) return;
+        proj.queueStatus = 'processing';
+        proj.stepNote = '盲审未达 88 分，已沿闭环打回 02 拉片重修';
+        applyStepState(proj, 'deconstruct');
+        activeStepTabByProject.set(proj.id, 'deconstruct');
+        await saveProject(proj, `已打回 02 拉片重修：${proj.title}`);
       };
     });
     root.querySelectorAll('[data-pc-pick-bgm]').forEach(btn => {
@@ -2316,7 +2402,7 @@
           if (!confirm(`当前并发已达 ${summary.activeConcurrency}/${maxConcurrency} 条上限，确定仍要继续吗？`)) return;
         }
         proj.queueStatus = 'processing';
-        if (U.deriveStep(proj) === 'queued') applyStepState(proj, 'script');
+        if (U.deriveStep(proj) === 'queued') applyStepState(proj, 'deconstruct');
         if (!proj.startedAt) proj.startedAt = new Date().toISOString();
         await saveProject(proj, `已恢复加工：${proj.title}`);
       };
