@@ -38,7 +38,7 @@
       ['updates', '系统日志'],
       ['profile', '我的画像']
     ])}
-    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.09.24</small></div>`;
+    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.09.25</small></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';

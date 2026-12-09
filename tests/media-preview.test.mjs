@@ -310,7 +310,7 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(shell.includes("'video-preview', '内容预览'"));
   assert.ok(shell.includes("'materials', '手机操控'"));
   assert.ok(shell.includes('pa-nav-section'));
-  assert.ok(shell.includes('v2026.12.09.24'));
+  assert.ok(shell.includes('v2026.12.09.25'));
 
   const libRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/prompt-skill-library.js`), {});
   assert.equal(libRes.status, 200);
