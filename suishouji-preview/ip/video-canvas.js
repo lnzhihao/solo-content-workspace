@@ -99,6 +99,26 @@
     const stage = opts.stage || (opts.queueStatus === 'queued' ? 'queued' : 'script');
     const queueStatus = opts.queueStatus || (stage === 'queued' ? 'queued' : 'processing');
     const currentStep = opts.currentStep || (stage === 'queued' ? 'queued' : 'script');
+    const U = globalThis.ProcessingUtils || {};
+    const sliceSpec = opts.sliceSpec || (U.computeSliceRule ? U.computeSliceRule(30) : { totalDurationSec: 30, sliceSec: 5, sampleSec: 3, maxSliceSec: 15, label: '5秒/镜（硬上限≤15s）' });
+    const layerPrioritySpec = opts.layerPrioritySpec || (U.DEFAULT_LAYER_PRIORITY_SPEC ? { ...U.DEFAULT_LAYER_PRIORITY_SPEC } : {
+      separateBackgroundAndMotion: true,
+      motionPriority: 'P0',
+      motionPriorityRank: 1,
+      bgCarouselPriority: 'P0',
+      bgCarouselPriorityRank: 1,
+      carouselIntervalSec: 3.5,
+      maxStaticBgHoldSec: 4.5
+    });
+    const scriptTable = Array.isArray(opts.scriptTable) && opts.scriptTable.length
+      ? opts.scriptTable
+      : (U.buildAutoSlicedScriptTable ? U.buildAutoSlicedScriptTable(sliceSpec.totalDurationSec || 30, { refFrameUrl: opts.sourceCoverUrl || '', title }) : []);
+    const motionDeconstruction = opts.motionDeconstruction || (U.buildMotionDeconstructionSpec
+      ? U.buildMotionDeconstructionSpec({ title, benchmark, notes: opts.notes || '' }, scriptTable)
+      : { motionPriority: 'P0', benchmarkVisualLogic: '', targetTransitionSec: 0.18, layers: [], keyMoments: [] });
+    const backgroundCore = opts.backgroundCore || (U.buildBackgroundCoreSpec
+      ? U.buildBackgroundCoreSpec({ title, sourceCoverUrl: opts.sourceCoverUrl || '' }, scriptTable)
+      : { carouselPriority: 'P0', carouselIntervalSec: 3.5, maxHoldSec: 4.5, extractedKeywords: [], slots: [], candidateGallery: [] });
 
     return {
       id,
@@ -121,6 +141,13 @@
       benchmark,
       productName,
       voiceSpec,
+      characterSpec: opts.characterSpec || { mode: 'single', castCount: 1, lipSyncRule: '单人旁白限定嘴型' },
+      sliceSpec,
+      audioTrackMode: opts.audioTrackMode || 'continuous_full_track',
+      layerPrioritySpec,
+      motionDeconstruction,
+      backgroundCore,
+      scriptTable,
       notes: '',
       gates: {
         scriptApproved: false,
@@ -860,26 +887,31 @@
         <section class="vc-handoff-readonly" id="vc-handoff-readonly">
           <div class="vc-handoff-head">
             <div>
-              <h3>✅ 定稿剧本交接包（只读参考）</h3>
+              <h3>✅ 定稿剧本交接包（只读参考 · 背景/动效双层分离）</h3>
               <p>切片规格：<b>${esc(project?.sliceSpec?.label || `${sliceRule.sliceSec}秒/镜（硬上限≤15s）`)}</b> · 共 <b>${scriptRows.length}</b> 镜 · 人物：<b>${esc(castText)}</b> · 音轨：<b>${esc(audioText)}</b>${project.handoffJsonPath ? ` · <code>${esc(project.handoffJsonPath)}</code>` : ''}</p>
             </div>
             <button type="button" class="vc-btn primary" id="vc-goto-script-editor">去剧本加工厂编辑剧本 ↗</button>
           </div>
+          ${globalThis.ScriptLayersStudio?.renderCompactSummary ? globalThis.ScriptLayersStudio.renderCompactSummary(project) : ''}
           <div class="vc-handoff-shots">
             ${scriptRows.length ? scriptRows.map((row, idx) => {
               const shotNo = row.shotNo || `S${String(idx + 1).padStart(2, '0')}`;
-              const uiMotion = row.uiMotionDesc || row.motionDesc || '由上及下 UI 弹簧动效';
-              const copyPrompt = row.combinedPrompt || `【${shotNo} ${row.duration || ''} | ${row.shotScale || row.frameRatioDesc || '70%主场景'}】场景：${row.sceneDesc || ''}；动效：${uiMotion}；口播(${row.speakerRole || '旁白'})：${row.line || ''}`;
+              const bgDesc = row.bgDesc || row.backgroundLayer?.desc || row.sceneDesc || '按锁图参考帧执行场景生成';
+              const bgSec = row.bgCarouselSec || row.backgroundLayer?.carouselSec || project.layerPrioritySpec?.carouselIntervalSec || 3.5;
+              const motPri = row.motionPriority || row.motionLayer?.priority || project.layerPrioritySpec?.motionPriority || 'P0';
+              const motHier = row.motionHierarchy || row.motionLayer?.hierarchy || '';
+              const uiMotion = row.uiMotionDesc || row.motionDesc || row.motionLayer?.desc || '由上及下 UI 弹簧动效';
+              const copyPrompt = row.combinedPrompt || `【${shotNo} ${row.duration || ''} | ${row.shotScale || row.frameRatioDesc || '70%主场景'}】[背景层(${bgSec}s轮播)] ${bgDesc}；[动效层-${motPri}] ${motHier ? `${motHier} · ` : ''}${uiMotion}；[口播(${row.speakerRole || '旁白'})] ${row.line || ''}`;
               return `
                 <article class="vc-handoff-shot-card">
                   <div class="vc-handoff-shot-top">
                     <strong>${esc(shotNo)} · ${esc(row.duration || '')}</strong>
-                    <span>${esc(row.shotScale || row.frameRatioDesc || '70%主场景')}</span>
+                    <span>${esc(row.shotScale || row.frameRatioDesc || '70%主场景')} · 背景${esc(String(bgSec))}s · 动效${esc(motPri)}</span>
                   </div>
-                  <p class="vc-handoff-shot-scene">${esc(row.sceneDesc || '按锁图参考帧执行场景生成')}</p>
+                  <p class="vc-handoff-shot-scene">${esc(bgDesc)}</p>
                   ${row.line ? `<p class="vc-handoff-shot-line">🎙️ ${esc(row.speakerRole || '旁白')}：${esc(row.line)}</p>` : ''}
                   <div class="vc-handoff-shot-foot">
-                    <small>${esc(uiMotion)}</small>
+                    <small>${esc(motHier ? `[${motPri}] ${motHier} · ${uiMotion}` : uiMotion)}</small>
                     <button type="button" class="vc-btn" data-vc-copy-shot="${idx}" data-vc-prompt="${esc(copyPrompt)}">复制生图/Flow提示词</button>
                   </div>
                 </article>

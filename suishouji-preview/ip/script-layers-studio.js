@@ -1,0 +1,487 @@
+(() => {
+  const U = globalThis.ProcessingUtils || {};
+  const activeSlotByProject = new Map();
+  const searchStateByProject = new Map();
+
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function ensureProjectLayerFields(project = {}) {
+    if (!project || typeof project !== 'object') return project;
+    const defPriority = U.DEFAULT_LAYER_PRIORITY_SPEC || {
+      separateBackgroundAndMotion: true,
+      motionPriority: 'P0',
+      motionPriorityRank: 1,
+      bgCarouselPriority: 'P0',
+      bgCarouselPriorityRank: 1,
+      carouselIntervalSec: 3.5,
+      maxStaticBgHoldSec: 4.5
+    };
+    project.layerPrioritySpec = {
+      ...defPriority,
+      ...(project.layerPrioritySpec && typeof project.layerPrioritySpec === 'object' ? project.layerPrioritySpec : {}),
+      separateBackgroundAndMotion: true
+    };
+    if (!Array.isArray(project.scriptTable) || !project.scriptTable.length) {
+      if (U.buildAutoSlicedScriptTable) {
+        project.scriptTable = U.buildAutoSlicedScriptTable(project?.sliceSpec?.totalDurationSec || 30, {
+          castMode: project?.characterSpec?.mode || 'single',
+          refFrameUrl: project?.sourceCoverUrl || '',
+          bgmTitle: project?.bgmTrack?.title || '',
+          title: project?.title || ''
+        });
+      } else {
+        project.scriptTable = [];
+      }
+    }
+    if (!project.motionDeconstruction || typeof project.motionDeconstruction !== 'object') {
+      project.motionDeconstruction = U.buildMotionDeconstructionSpec
+        ? U.buildMotionDeconstructionSpec(project, project.scriptTable)
+        : { motionPriority: 'P0', benchmarkVisualLogic: '', targetTransitionSec: 0.18, layers: [], keyMoments: [] };
+    }
+    if (!project.backgroundCore || typeof project.backgroundCore !== 'object') {
+      project.backgroundCore = U.buildBackgroundCoreSpec
+        ? U.buildBackgroundCoreSpec(project, project.scriptTable)
+        : { carouselPriority: 'P0', carouselIntervalSec: 3.5, maxHoldSec: 4.5, extractedKeywords: [], slots: [], candidateGallery: [] };
+    }
+    return project;
+  }
+
+  function toThumbUrl(url) {
+    if (!url) return '';
+    return U.toProxyCoverUrl ? U.toProxyCoverUrl(url) : url;
+  }
+
+  function getSearchState(project) {
+    let st = searchStateByProject.get(project.id);
+    if (!st) {
+      const kws = project?.backgroundCore?.extractedKeywords?.length
+        ? project.backgroundCore.extractedKeywords
+        : (U.extractCopyKeywords ? U.extractCopyKeywords(`${project.title || ''} ${(project.scriptTable || []).map(r => r.line || '').join(' ')}`) : []);
+      st = {
+        query: kws.slice(0, 5).join(' '),
+        includeWeb: false,
+        loading: false,
+        error: '',
+        candidates: Array.isArray(project?.backgroundCore?.candidateGallery) ? project.backgroundCore.candidateGallery : []
+      };
+      searchStateByProject.set(project.id, st);
+    }
+    return st;
+  }
+
+  async function searchMaterialImagesForProject(project, queryOverride, opts = {}) {
+    ensureProjectLayerFields(project);
+    const st = getSearchState(project);
+    const q = String(queryOverride !== undefined ? queryOverride : st.query || '').trim();
+    st.query = q;
+    st.loading = true;
+    st.error = '';
+
+    const rows = Array.isArray(project.scriptTable) ? project.scriptTable : [];
+    const scriptText = [project.title, ...rows.map(r => `${r.line || ''} ${r.bgDesc || ''}`)].filter(Boolean).join('\n');
+    const lines = rows.map(r => ({
+      shotNo: r.shotNo,
+      duration: r.duration,
+      line: r.line || '',
+      bgDesc: r.bgDesc || r.backgroundLayer?.desc || r.sceneDesc || '',
+      keywords: r.bgKeywords || r.backgroundLayer?.keywords || []
+    }));
+
+    const localCtx = typeof opts.getVisualContext === 'function' ? opts.getVisualContext() : { sampleList: [], frameIds: globalThis.MaterialFrameIds || new Set() };
+    const localRes = U.searchLocalMaterialImages
+      ? U.searchLocalMaterialImages(q || scriptText, { ...localCtx, extraCandidates: st.candidates }, { limit: 24 })
+      : { queryKeywords: [], items: [] };
+
+    let cloudItems = [];
+    let queryKeywords = localRes.queryKeywords || [];
+    let slotMatches = [];
+    try {
+      const res = await fetch('/api/materials/search-images', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          q,
+          scriptText,
+          lines,
+          includeWeb: Boolean(st.includeWeb),
+          carouselIntervalSec: project.layerPrioritySpec?.carouselIntervalSec || 3.5,
+          limit: 24
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.ok) {
+          cloudItems = Array.isArray(data.items) ? data.items : [];
+          if (Array.isArray(data.queryKeywords) && data.queryKeywords.length) queryKeywords = data.queryKeywords;
+          slotMatches = Array.isArray(data.slotMatches) ? data.slotMatches : [];
+        }
+      }
+    } catch {
+      /* fallback to local results seamlessly */
+    }
+
+    const mergedMap = new Map();
+    for (const c of [...cloudItems, ...(localRes.items || [])]) {
+      const url = String(c?.imageUrl || c?.coverUrl || '').trim();
+      if (!url || mergedMap.has(url)) continue;
+      mergedMap.set(url, {
+        id: c.id || '',
+        title: c.title || '',
+        imageUrl: url,
+        source: c.source || 'benchmarks_pool',
+        sourceLabel: c.sourceLabel || '素材池',
+        score: Number(c.score || 1),
+        keywordsMatched: Array.isArray(c.keywordsMatched) ? c.keywordsMatched : []
+      });
+    }
+    const merged = [...mergedMap.values()].sort((a, b) => b.score - a.score);
+    st.candidates = merged;
+    st.loading = false;
+    project.backgroundCore.extractedKeywords = queryKeywords.length ? queryKeywords : project.backgroundCore.extractedKeywords;
+    project.backgroundCore.candidateGallery = merged.slice(0, 30);
+    return { candidates: merged, queryKeywords, slotMatches };
+  }
+
+  function renderStudioHtml(project, opts = {}) {
+    ensureProjectLayerFields(project);
+    const lp = project.layerPrioritySpec;
+    const md = project.motionDeconstruction;
+    const bc = project.backgroundCore;
+    const rows = Array.isArray(project.scriptTable) ? project.scriptTable : [];
+    const activeSlotIdx = Math.min(Math.max(0, activeSlotByProject.get(project.id) || 0), Math.max(0, rows.length - 1));
+    const activeShotNo = rows[activeSlotIdx]?.shotNo || 'S01';
+    const st = getSearchState(project);
+    const filledCnt = rows.filter(r => r.bgImageUrl || r.backgroundLayer?.imageUrl || r.refFrameUrl).length;
+    const keywords = (bc.extractedKeywords && bc.extractedKeywords.length)
+      ? bc.extractedKeywords
+      : (U.extractCopyKeywords ? U.extractCopyKeywords(`${project.title || ''} ${rows.map(r => r.line || '').join(' ')}`) : []);
+    const candidates = st.candidates.length ? st.candidates : (bc.candidateGallery || []);
+
+    return `
+      <section class="sls-panel" data-sls-root="${esc(project.id)}" aria-label="背景层与动效层分离双核心工程">
+        <div class="sls-priority-bar">
+          <div class="sls-priority-card">
+            <div class="sls-priority-head">
+              <strong>⚡ 动效优先层（与背景彻底分离）</strong>
+              <div>
+                <span class="sls-badge-sep">层分离已启用</span>
+                <span class="sls-badge-p0">${esc(lp.motionPriority || 'P0')} 最高优先</span>
+              </div>
+            </div>
+            <div class="sls-controls-row">
+              <label>动效优先级
+                <select data-sls-motion-priority>
+                  <option value="P0" ${lp.motionPriority === 'P0' ? 'selected' : ''}>P0 最高优先（先拆解先渲染）</option>
+                  <option value="P1" ${lp.motionPriority === 'P1' ? 'selected' : ''}>P1 高优先</option>
+                  <option value="P2" ${lp.motionPriority === 'P2' ? 'selected' : ''}>P2 标准</option>
+                </select>
+              </label>
+              <label>转场时长(s)
+                <input type="number" step="0.02" min="0.08" max="1" style="width:62px;" data-sls-trans-sec value="${Number(md.targetTransitionSec || 0.18)}">
+              </label>
+            </div>
+          </div>
+          <div class="sls-priority-card">
+            <div class="sls-priority-head">
+              <strong>🖼️ 背景图轮播优先层（文案关键词驱动）</strong>
+              <span class="sls-badge-p0">${esc(lp.bgCarouselPriority || 'P0')} 轮播 · ${filledCnt}/${rows.length} 镜已填</span>
+            </div>
+            <div class="sls-controls-row">
+              <label>轮播优先级
+                <select data-sls-carousel-priority>
+                  <option value="P0" ${lp.bgCarouselPriority === 'P0' ? 'selected' : ''}>P0 高频轮播切换</option>
+                  <option value="P1" ${lp.bgCarouselPriority === 'P1' ? 'selected' : ''}>P1 常规轮播</option>
+                </select>
+              </label>
+              <label>每张驻留(s)
+                <input type="number" step="0.5" min="1.5" max="8" style="width:62px;" data-sls-carousel-sec value="${Number(lp.carouselIntervalSec || 3.5)}">
+              </label>
+              <span style="font-size:11px;color:#4a6757;">单图驻留上限 ≤ ${Number(lp.maxStaticBgHoldSec || 4.5)}s</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="sls-two-col">
+          <div class="sls-module-card" aria-label="对标画面理解与动效拆解板块">
+            <div class="sls-module-head">
+              <div>
+                <h4>📐 板块 ① · 对标画面理解与动效拆解</h4>
+                <p>根据对标画面与口播语义理解独立拆解动效层级、节奏卡点与弹簧参数（不与背景混写）</p>
+              </div>
+              <button type="button" class="sls-btn" data-sls-sync-motion="1">⚡ 同步逐镜动效拆解</button>
+            </div>
+            <textarea class="sls-ta" rows="3" data-sls-motion-logic placeholder="记录对标画面的视觉节奏理解、为何切镜以及动效拆解核心规律…">${esc(md.benchmarkVisualLogic || '')}</textarea>
+            <div class="sls-layer-list">
+              ${(md.layers || []).slice(0, 4).map(l => `
+                <div class="sls-layer-item">
+                  <strong>[${esc(l.priority || 'P0')}] ${esc(l.layerName)}</strong>
+                  <span>${esc(l.animationSpec)} · <code>${esc(l.easingOrSpring)}</code></span>
+                </div>
+              `).join('')}
+            </div>
+            ${rows.length ? `
+              <div style="font-size:11px;color:#41604e;">
+                逐镜动效节拍：${rows.slice(0, 5).map(r => `<span class="sls-kw-chip" style="cursor:default;">${esc(r.shotNo)} [${esc(r.motionPriority || r.motionLayer?.priority || 'P0')}] ${esc((r.motionHierarchy || r.motionLayer?.hierarchy || '弹簧UI').slice(0, 16))}</span>`).join(' ')}
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="sls-module-card" aria-label="背景图核心工程与填充板块">
+            <div class="sls-module-head">
+              <div>
+                <h4>🧩 板块 ② · 背景图核心工程与填充</h4>
+                <p>依据文案关键词搜索素材图库，一键高优先级轮播填充背景图（禁止单图长驻）</p>
+              </div>
+              <button type="button" class="sls-btn primary" data-sls-autofill="1">${st.loading ? '检索填充中…' : '✨ 按文案关键词一键填充背景图'}</button>
+            </div>
+            <div class="sls-search-bar">
+              <input type="search" class="sls-search-input" data-sls-kw-input value="${esc(st.query)}" placeholder="输入或微调文案关键词（如：海外达人 邮件 工作流）">
+              <label style="font-size:11.5px;display:inline-flex;align-items:center;gap:4px;">
+                <input type="checkbox" data-sls-web-toggle ${st.includeWeb ? 'checked' : ''}> 联合全网图搜
+              </label>
+              <button type="button" class="sls-btn" data-sls-search="1">${st.loading ? '搜图中…' : '🔍 搜素材图'}</button>
+            </div>
+            ${keywords.length ? `
+              <div class="sls-kw-chips" title="点击关键词追加搜索">
+                <span style="font-size:11px;color:#52705e;">文案提取词：</span>
+                ${keywords.slice(0, 10).map(kw => `<button type="button" class="sls-kw-chip" data-sls-pick-kw="${esc(kw)}">${esc(kw)}</button>`).join('')}
+              </div>
+            ` : ''}
+            <div class="sls-slots-strip" aria-label="分镜背景图轮播槽位">
+              ${rows.map((r, idx) => {
+                const rawImg = r.bgImageUrl || r.backgroundLayer?.imageUrl || r.refFrameUrl || '';
+                const thumb = toThumbUrl(rawImg);
+                const cSec = r.bgCarouselSec || r.backgroundLayer?.carouselSec || lp.carouselIntervalSec || 3.5;
+                return `
+                  <button type="button" class="sls-slot-pill ${idx === activeSlotIdx ? 'is-active' : ''}" data-sls-slot-idx="${idx}" title="点击选中 ${esc(r.shotNo)} 后可在下方点选候选图替换">
+                    <div class="sls-slot-thumb">
+                      ${thumb ? `<img src="${esc(thumb)}" alt="${esc(r.shotNo)}" loading="lazy" referrerpolicy="no-referrer">` : '待填充'}
+                    </div>
+                    <div class="sls-slot-meta">
+                      <strong>${esc(r.shotNo || 'S' + (idx + 1))}</strong> · ${esc(String(cSec))}s轮播
+                    </div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+            ${candidates.length ? `
+              <div class="sls-gallery" aria-label="关键词匹配素材背景图列表">
+                ${candidates.slice(0, 12).map((c, cIdx) => {
+                  const thumb = toThumbUrl(c.imageUrl);
+                  return `
+                    <div class="sls-cand-card">
+                      <div class="sls-cand-thumb">
+                        ${thumb ? `<img src="${esc(thumb)}" alt="${esc(c.title || '素材图')}" loading="lazy" referrerpolicy="no-referrer">` : ''}
+                        <span class="sls-cand-src">${esc(c.sourceLabel || c.source || '素材池')}</span>
+                      </div>
+                      <div class="sls-cand-body">
+                        <div class="sls-cand-title" title="${esc(c.title)}">${esc(c.title || '素材背景图')}</div>
+                        <div class="sls-cand-kw">${c.keywordsMatched?.length ? `命中: ${esc(c.keywordsMatched.slice(0, 3).join('·'))}` : `相关度 ${esc(String(c.score || 1))}`}</div>
+                        <button type="button" class="sls-btn" data-sls-assign="${cIdx}">设为 ${esc(activeShotNo)} 背景</button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            ` : `<div style="font-size:11.5px;color:#5a7766;padding:6px 0;">点击「🔍 搜素材图」或「✨ 按文案关键词一键填充背景图」自动检索匹配高相关背景图。</div>`}
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  function mountInto(hostEl, project, callbacks = {}) {
+    if (!hostEl || !project) return;
+    ensureProjectLayerFields(project);
+    hostEl.innerHTML = renderStudioHtml(project, callbacks);
+
+    const notify = (msg, rerender = true) => {
+      if (typeof callbacks.onMutate === 'function') callbacks.onMutate(project, msg);
+      if (rerender) mountInto(hostEl, project, callbacks);
+    };
+
+    hostEl.querySelector('[data-sls-motion-priority]')?.addEventListener('change', e => {
+      project.layerPrioritySpec.motionPriority = e.target.value;
+      project.motionDeconstruction.motionPriority = e.target.value;
+      for (const r of project.scriptTable || []) {
+        r.motionPriority = e.target.value;
+        if (r.motionLayer) r.motionLayer.priority = e.target.value;
+      }
+      notify(`已将动效层优先级设为 ${e.target.value}`, true);
+    });
+
+    hostEl.querySelector('[data-sls-trans-sec]')?.addEventListener('change', e => {
+      const val = Math.min(1, Math.max(0.08, Number(e.target.value) || 0.18));
+      project.motionDeconstruction.targetTransitionSec = Math.round(val * 100) / 100;
+      notify('', false);
+    });
+
+    hostEl.querySelector('[data-sls-carousel-priority]')?.addEventListener('change', e => {
+      project.layerPrioritySpec.bgCarouselPriority = e.target.value;
+      project.backgroundCore.carouselPriority = e.target.value;
+      notify(`已将背景轮播优先级设为 ${e.target.value}`, true);
+    });
+
+    hostEl.querySelector('[data-sls-carousel-sec]')?.addEventListener('change', e => {
+      const val = Math.min(8, Math.max(1.5, Number(e.target.value) || 3.5));
+      project.layerPrioritySpec.carouselIntervalSec = val;
+      project.backgroundCore.carouselIntervalSec = val;
+      for (const r of project.scriptTable || []) {
+        r.bgCarouselSec = val;
+        if (r.backgroundLayer) r.backgroundLayer.carouselSec = val;
+      }
+      notify(`背景轮播间隔已调整为 ${val}s/张`, true);
+    });
+
+    hostEl.querySelector('[data-sls-motion-logic]')?.addEventListener('change', e => {
+      project.motionDeconstruction.benchmarkVisualLogic = e.target.value;
+      notify('', false);
+    });
+
+    hostEl.querySelector('[data-sls-sync-motion]')?.addEventListener('click', () => {
+      if (U.buildMotionDeconstructionSpec) {
+        const nextSpec = U.buildMotionDeconstructionSpec(project, project.scriptTable);
+        project.motionDeconstruction = { ...project.motionDeconstruction, ...nextSpec };
+      }
+      for (const r of project.scriptTable || []) {
+        r.motionPriority = project.layerPrioritySpec.motionPriority || 'P0';
+        r.motionHierarchy = r.motionHierarchy || '顶层进度HUD → 主舞台UI弹簧 → 局部聚焦';
+        r.motionRhythm = r.motionRhythm || '0.00s 弹簧入场 → 局部聚焦放大 → 0.16s 擦除转场';
+        r.motionParams = r.motionParams || 'spring(ω=14.5, ζ=0.72) · 60fps';
+        r.motionLayer = {
+          priority: r.motionPriority,
+          hierarchy: r.motionHierarchy,
+          rhythm: r.motionRhythm,
+          params: r.motionParams,
+          desc: r.uiMotionDesc || r.motionDesc || ''
+        };
+      }
+      notify('已同步 P0 动效拆解与逐镜层级参数', true);
+    });
+
+    const kwInput = hostEl.querySelector('[data-sls-kw-input]');
+    if (kwInput) {
+      kwInput.addEventListener('input', e => {
+        getSearchState(project).query = e.target.value;
+      });
+    }
+    hostEl.querySelector('[data-sls-web-toggle]')?.addEventListener('change', e => {
+      getSearchState(project).includeWeb = Boolean(e.target.checked);
+    });
+
+    hostEl.querySelectorAll('[data-sls-pick-kw]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const st = getSearchState(project);
+        const cur = st.query.trim();
+        const kw = btn.dataset.slsPickKw || '';
+        if (kw && !cur.includes(kw)) st.query = cur ? `${cur} ${kw}` : kw;
+        mountInto(hostEl, project, callbacks);
+      });
+    });
+
+    hostEl.querySelectorAll('[data-sls-slot-idx]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeSlotByProject.set(project.id, Number(btn.dataset.slsSlotIdx) || 0);
+        mountInto(hostEl, project, callbacks);
+      });
+    });
+
+    hostEl.querySelector('[data-sls-search]')?.addEventListener('click', async () => {
+      const q = kwInput ? kwInput.value : getSearchState(project).query;
+      mountInto(hostEl, project, callbacks);
+      const { candidates } = await searchMaterialImagesForProject(project, q, callbacks);
+      notify(`按关键词检索到 ${candidates.length} 张素材背景图`, true);
+    });
+
+    hostEl.querySelector('[data-sls-autofill]')?.addEventListener('click', async () => {
+      const q = kwInput ? kwInput.value : getSearchState(project).query;
+      const { candidates, slotMatches } = await searchMaterialImagesForProject(project, q, callbacks);
+      if (U.autoFillBackgroundCarousel) {
+        const filled = U.autoFillBackgroundCarousel(project.scriptTable, candidates, {
+          carouselIntervalSec: project.layerPrioritySpec?.carouselIntervalSec || 3.5,
+          overwriteExisting: true,
+          title: project.title,
+          extraKeywords: project.backgroundCore?.extractedKeywords || []
+        });
+        project.scriptTable = filled.scriptTable;
+        project.backgroundCore.slots = filled.slots;
+        project.backgroundCore.candidateGallery = candidates.slice(0, 30);
+        notify(`已按文案关键词轮播填充 ${filled.filledCount}/${project.scriptTable.length} 镜背景图（${filled.distinctImageCount} 张去重轮播）`, true);
+      } else if (slotMatches.length) {
+        project.backgroundCore.slots = slotMatches;
+        notify(`已更新 ${slotMatches.length} 镜背景图匹配`, true);
+      }
+    });
+
+    hostEl.querySelectorAll('[data-sls-assign]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const cIdx = Number(btn.dataset.slsAssign);
+        const st = getSearchState(project);
+        const candidates = st.candidates.length ? st.candidates : (project.backgroundCore?.candidateGallery || []);
+        const cand = candidates[cIdx];
+        const rows = project.scriptTable || [];
+        const slotIdx = Math.min(Math.max(0, activeSlotByProject.get(project.id) || 0), Math.max(0, rows.length - 1));
+        const row = rows[slotIdx];
+        if (!cand || !row) return;
+        row.bgImageUrl = cand.imageUrl;
+        row.refFrameUrl = cand.imageUrl;
+        row.bgSource = cand.source || 'keyword_search';
+        row.backgroundLayer = {
+          ...(row.backgroundLayer || {}),
+          desc: row.bgDesc || row.sceneDesc || '',
+          keywords: row.bgKeywords || cand.keywordsMatched || [],
+          imageUrl: cand.imageUrl,
+          carouselSec: row.bgCarouselSec || project.layerPrioritySpec?.carouselIntervalSec || 3.5,
+          carouselOrder: slotIdx + 1,
+          source: cand.source || 'keyword_search',
+          matchedTitle: cand.title || ''
+        };
+        if (U.buildBackgroundCoreSpec) {
+          project.backgroundCore = {
+            ...project.backgroundCore,
+            ...U.buildBackgroundCoreSpec(project, project.scriptTable),
+            candidateGallery: candidates.slice(0, 30)
+          };
+        }
+        notify(`已将素材图填入 ${row.shotNo || 'S01'} 背景层`, true);
+      });
+    });
+  }
+
+  function renderCompactSummary(project = {}) {
+    ensureProjectLayerFields(project);
+    const lp = project.layerPrioritySpec;
+    const md = project.motionDeconstruction;
+    const bc = project.backgroundCore;
+    const rows = Array.isArray(project.scriptTable) ? project.scriptTable : [];
+    const filled = rows.filter(r => r.bgImageUrl || r.backgroundLayer?.imageUrl || r.refFrameUrl).length;
+    const kws = (bc.extractedKeywords || []).slice(0, 6);
+    return `
+      <div class="sls-compact-summary">
+        <div class="sls-compact-row">
+          <span class="sls-badge-sep">背景/动效双层分离</span>
+          <span class="sls-badge-p0">动效 ${esc(lp.motionPriority || 'P0')} 优先</span>
+          <span class="sls-badge-p0">背景轮播 ${esc(lp.bgCarouselPriority || 'P0')} (${Number(lp.carouselIntervalSec || 3.5)}s/图)</span>
+          <span>背景图已填充：<strong>${filled}/${rows.length} 镜</strong></span>
+        </div>
+        <div><strong>📐 对标画面理解与动效拆解：</strong>${esc((md.benchmarkVisualLogic || '').slice(0, 120))}</div>
+        <div><strong>🧩 背景图核心工程关键词：</strong>${kws.length ? kws.map(k => `<code>${esc(k)}</code>`).join(' · ') : '待提取'}</div>
+      </div>
+    `;
+  }
+
+  globalThis.ScriptLayersStudio = {
+    ensureProjectLayerFields,
+    searchMaterialImagesForProject,
+    renderStudioHtml,
+    mountInto,
+    renderCompactSummary
+  };
+})();

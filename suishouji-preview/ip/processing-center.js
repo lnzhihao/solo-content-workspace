@@ -566,11 +566,28 @@
     base.audioTrackMode = item.audioTrackMode || 'continuous_full_track';
     base.characterSpec = item.characterSpec || { mode: 'single', castCount: 1, lipSyncRule: '单人旁白限定嘴型' };
     base.sliceSpec = item.sliceSpec || (U.computeSliceRule ? U.computeSliceRule(30) : { totalDurationSec: 30, sliceSec: 5, sampleSec: 3, maxSliceSec: 15, label: '5秒/镜（硬上限≤15s）' });
+    base.layerPrioritySpec = item.layerPrioritySpec || (U.DEFAULT_LAYER_PRIORITY_SPEC ? { ...U.DEFAULT_LAYER_PRIORITY_SPEC } : {
+      separateBackgroundAndMotion: true,
+      motionPriority: 'P0',
+      motionPriorityRank: 1,
+      bgCarouselPriority: 'P0',
+      bgCarouselPriorityRank: 1,
+      carouselIntervalSec: 3.5,
+      maxStaticBgHoldSec: 4.5
+    });
     if (Array.isArray(item.scriptTable) && item.scriptTable.length) {
       base.scriptTable = item.scriptTable;
     } else if (!Array.isArray(base.scriptTable) || !base.scriptTable.length) {
-      base.scriptTable = U.buildAutoSlicedScriptTable ? U.buildAutoSlicedScriptTable(base.sliceSpec.totalDurationSec || 30, { refFrameUrl: item.sourceCoverUrl || '' }) : [];
+      base.scriptTable = U.buildAutoSlicedScriptTable
+        ? U.buildAutoSlicedScriptTable(base.sliceSpec.totalDurationSec || 30, { refFrameUrl: item.sourceCoverUrl || '', title })
+        : [];
     }
+    base.motionDeconstruction = item.motionDeconstruction || (U.buildMotionDeconstructionSpec
+      ? U.buildMotionDeconstructionSpec(base, base.scriptTable)
+      : { motionPriority: 'P0', benchmarkVisualLogic: '', targetTransitionSec: 0.18, layers: [], keyMoments: [] });
+    base.backgroundCore = item.backgroundCore || (U.buildBackgroundCoreSpec
+      ? U.buildBackgroundCoreSpec(base, base.scriptTable)
+      : { carouselPriority: 'P0', carouselIntervalSec: 3.5, maxHoldSec: 4.5, extractedKeywords: [], slots: [], candidateGallery: [] });
     base.voiceTrack = item.voiceTrack || DEFAULT_PINNED_VOICE_TRACK;
     base.voiceSpec = item.voiceSpec || `MiniMax 固定男声 ${base.voiceTrack.id}（${base.voiceTrack.name}）· ${base.voiceTrack.speed || 1.14}x · -14.8 LUFS`;
     base.bgmTrack = item.bgmTrack || pickDefaultBgmTrack(`${title} ${item.groupName || ''}`);
@@ -2973,14 +2990,18 @@
         </div>`;
     }
     if (inspectedKey === 'deconstruct') {
+      const md = project.motionDeconstruction || {};
+      const lp = project.layerPrioritySpec || {};
       return `
         <div class="pc-workflow-drawer pc-loop-workbench">
           <div class="pc-loop-pane">
             <div class="pc-loop-kv">
-              <div><span>0 积分拉片</span><strong>ffprobe 每 3 秒抽帧拆镜 + 画面比例标定</strong></div>
-              <div><span>规格标准</span><strong>${esc(project.aspect || '9:16')} · AI 博主强制深色曜石 #06080F + 纯动态无数字人</strong></div>
+              <div><span>0 积分拉片 + 动效优先</span><strong>ffprobe 抽帧拆镜 · 动效 ${esc(lp.motionPriority || 'P0')} / 背景轮播 ${esc(lp.bgCarouselPriority || 'P0')}</strong></div>
+              <div><span>规格标准</span><strong>${esc(project.aspect || '9:16')} · 背景层与动效层双分离 · 深色曜石 #06080F</strong></div>
             </div>
-            ${isExpanded ? `<p class="pc-wf-text">${esc(project.stepNote || '已对标拆解开场 3s 钩子、镜头切换节奏与安全区排版约束。')}</p>` : ''}
+            ${md.benchmarkVisualLogic ? `<p class="pc-wf-text"><strong>对标画面与动效理解：</strong>${esc(md.benchmarkVisualLogic)}</p>` : ''}
+            ${globalThis.ScriptLayersStudio?.renderCompactSummary ? globalThis.ScriptLayersStudio.renderCompactSummary(project) : ''}
+            ${isExpanded ? `<p class="pc-wf-text">${esc(project.stepNote || '已对标拆解开场 3s 钩子、背景关键词图搜槽位与独立动效层级约束。')}</p>` : ''}
           </div>
         </div>`;
     }
@@ -2997,27 +3018,34 @@
       <div class="pc-workflow-drawer pc-loop-workbench">
         <div class="pc-loop-pane">
           <div class="pc-loop-kv">
-            <div><span>6板块切片规格</span><strong>${esc(project?.sliceSpec?.label || sliceRule.label)} · ${scriptRows.length || 0} 镜</strong></div>
+            <div><span>6板块切片 + 双分离</span><strong>${esc(project?.sliceSpec?.label || sliceRule.label)} · ${scriptRows.length || 0} 镜 · 背景/动效双 P0</strong></div>
             <div><span>人物与音轨</span><strong>${esc(castLabel)} · ${esc(audioLabel)}</strong></div>
           </div>
+          ${globalThis.ScriptLayersStudio?.renderCompactSummary ? globalThis.ScriptLayersStudio.renderCompactSummary(project) : ''}
           <p class="pc-wf-text">${esc(scriptText)}</p>
           <div class="pc-handoff-meta">
             <span>剧本交接包：<code>${esc(handoffFile)}</code>${convMeta ? ` · ${esc(convMeta)}` : ''}</span>
             <div class="pc-bgm-inline-ops">
               <button type="button" class="pc-btn" data-sf-open-editor="${esc(project.id)}">📊 打开6板块剧本表</button>
               <button type="button" class="pc-btn" data-pc-copy-stage1="${esc(project.id)}">📋 复制对话1剧本指令</button>
-              <button type="button" class="pc-btn" data-pc-export-csv="${esc(project.id)}">📥 导出6板块Excel</button>
+              <button type="button" class="pc-btn" data-pc-export-csv="${esc(project.id)}">📥 导出6+3分离Excel</button>
             </div>
           </div>
           ${isExpanded && scriptRows.length ? `
             <div class="pc-shot-list">
-              ${scriptRows.slice(0, 6).map(s => `
-                <div class="pc-shot-row">
-                  <strong>${esc(s.shotNo || 'S01')} (${esc(s.duration || '0-5s')})</strong>
-                  <span>${esc(s.line || s.sceneDesc || '')}</span>
-                  <small>${esc(s.uiMotionDesc || s.motionDesc || s.tuneNote || '')}</small>
-                </div>
-              `).join('')}
+              ${scriptRows.slice(0, 6).map(s => {
+                const bgKws = Array.isArray(s.bgKeywords) ? s.bgKeywords : (Array.isArray(s.backgroundLayer?.keywords) ? s.backgroundLayer.keywords : []);
+                const bgSec = s.bgCarouselSec || s.backgroundLayer?.carouselSec || 3.5;
+                const motPri = s.motionPriority || s.motionLayer?.priority || 'P0';
+                const motHier = s.motionHierarchy || s.motionLayer?.hierarchy || s.uiMotionDesc || s.motionDesc || '';
+                return `
+                  <div class="pc-shot-row">
+                    <strong>${esc(s.shotNo || 'S01')} (${esc(s.duration || '0-5s')})</strong>
+                    <span>${esc(s.line || s.bgDesc || s.sceneDesc || '')}</span>
+                    <small>背景[${esc(String(bgSec))}s轮播${bgKws.length ? `·词:${esc(bgKws.slice(0, 3).join('/'))}` : ''}] ｜ 动效[${esc(motPri)}] ${esc(motHier || s.tuneNote || '')}</small>
+                  </div>
+                `;
+              }).join('')}
             </div>
           ` : ''}
         </div>
@@ -3461,10 +3489,12 @@
           </div>
         </div>
 
+        <div id="sf-layers-studio-host"></div>
+
         <div class="vc-bitable-head" style="padding:10px 14px;">
           <div>
-            <h3>📊 6板块 Excel 剧本工作台（${scriptRows.length} 镜）</h3>
-            <p>固定顺序：①画面比例与时间裁剪 → ②每3秒截图 → ③画面文字描述 → ④口播/人物嘴型 → ⑤音乐 → ⑥UI由上及下动效（定稿后视频加工厂不再改剧本）。</p>
+            <h3>📊 6板块 Excel 剧本工作台（${scriptRows.length} 镜 · 背景层 / 动效层双分离）</h3>
+            <p>固定顺序：①画面比例与时间裁剪 → ②每3秒截图 → ③纯背景层（文案关键词搜图 + 高优先级轮播） → ④口播/人物嘴型 → ⑤音乐 → ⑥独立动效层拆解（P0 优先 · 与背景分离）。</p>
           </div>
         </div>
 
@@ -3474,18 +3504,27 @@
               <tr>
                 <th style="min-width:155px;">1. 画面比例与时间裁剪</th>
                 <th style="width:136px;">2. 画面截图（每3秒）</th>
-                <th style="min-width:170px;">3. 画面文字描述</th>
+                <th style="min-width:210px;">3. 纯背景层与轮播填图</th>
                 <th style="min-width:180px;">4. 口播内容与嘴型</th>
                 <th style="min-width:130px;">5. 音乐与音效</th>
-                <th style="min-width:215px;">6. UI 与由上及下动效</th>
+                <th style="min-width:235px;">6. 动效层拆解（P0 优先）</th>
               </tr>
             </thead>
             <tbody>
               ${scriptRows.map((row, idx) => {
-                const refRaw = String(row.refFrameUrl || '').trim();
+                const bgl = row.backgroundLayer && typeof row.backgroundLayer === 'object' ? row.backgroundLayer : {};
+                const ml = row.motionLayer && typeof row.motionLayer === 'object' ? row.motionLayer : {};
+                const bgDesc = row.bgDesc || bgl.desc || row.sceneDesc || '';
+                const bgImg = row.bgImageUrl || bgl.imageUrl || row.refFrameUrl || '';
+                const bgKeywords = Array.isArray(row.bgKeywords) ? row.bgKeywords.join(', ') : (Array.isArray(bgl.keywords) ? bgl.keywords.join(', ') : '');
+                const bgCarouselSec = row.bgCarouselSec || bgl.carouselSec || proj.layerPrioritySpec?.carouselIntervalSec || 3.5;
+                const refRaw = String(bgImg || row.refFrameUrl || '').trim();
                 const refImg = refRaw ? normalizeDriveImage(refRaw).primary : '';
-                const uiMotion = row.uiMotionDesc || row.motionDesc || '';
-                const autoPrompt = row.combinedPrompt || `【${row.shotNo || 'S' + String(idx + 1).padStart(2, '0')} ${row.duration || ''} | ${row.shotScale || row.frameRatioDesc || '70%主场景'}】场景：${row.sceneDesc || ''}；动效：${uiMotion}；口播(${row.speakerRole || '旁白'})：${row.line || ''}`;
+                const uiMotion = row.uiMotionDesc || row.motionDesc || ml.desc || '';
+                const motPriority = row.motionPriority || ml.priority || proj.layerPrioritySpec?.motionPriority || 'P0';
+                const motHierarchy = row.motionHierarchy || ml.hierarchy || '顶层HUD → 主舞台弹簧UI';
+                const motRhythm = row.motionRhythm || ml.rhythm || '';
+                const autoPrompt = row.combinedPrompt || `【${row.shotNo || 'S' + String(idx + 1).padStart(2, '0')} ${row.duration || ''} | ${row.shotScale || row.frameRatioDesc || '70%主场景'}】[背景层(${bgCarouselSec}s轮播)] ${bgDesc}${bgKeywords ? `（关键词:${bgKeywords}）` : ''}；[动效层-${motPriority}] ${motHierarchy} · ${uiMotion}；[口播(${row.speakerRole || '旁白'})] ${row.line || ''}`;
                 return `
                   <tr data-sf-shot-idx="${idx}">
                     <td>
@@ -3498,9 +3537,16 @@
                     <td class="vc-cell-ref">
                       ${refImg ? `<a href="${esc(refImg)}" target="_blank" rel="noopener noreferrer"><img class="vc-ref-thumb" src="${esc(U.toProxyCoverUrl ? U.toProxyCoverUrl(refImg) : refImg)}" referrerpolicy="no-referrer" alt="每3s参考截图" loading="lazy"></a>` : '<div class="vc-ref-empty">待填每3s截图</div>'}
                       <input class="vc-cell-in" data-sf-field="sampleTimeSec" value="${esc(row.sampleTimeSec || '')}" placeholder="采样点如 3s" style="margin-top:4px;">
-                      <input class="vc-cell-in" data-sf-field="refFrameUrl" value="${esc(row.refFrameUrl || '')}" placeholder="截图 URL / Drive ID" style="margin-top:4px;">
+                      <input class="vc-cell-in" data-sf-field="refFrameUrl" value="${esc(row.refFrameUrl || bgImg || '')}" placeholder="截图 URL / Drive ID" style="margin-top:4px;">
                     </td>
-                    <td><textarea class="vc-cell-ta" rows="4" data-sf-field="sceneDesc" placeholder="基于画面比例锁死场景描述（防 Flow 发散）">${esc(row.sceneDesc || '')}</textarea></td>
+                    <td>
+                      <textarea class="vc-cell-ta" rows="2" data-sf-field="bgDesc" placeholder="纯背景层描述（与动效彻底分离，支持轮播切换）">${esc(bgDesc)}</textarea>
+                      <input class="vc-cell-in" data-sf-field="bgKeywords" value="${esc(bgKeywords)}" placeholder="文案提取搜图关键词(逗号分隔)" style="margin-top:4px;">
+                      <div style="display:flex;gap:4px;margin-top:4px;">
+                        <input class="vc-cell-in" data-sf-field="bgImageUrl" value="${esc(bgImg)}" placeholder="填充背景图 URL" style="flex:1;">
+                        <input class="vc-cell-in" data-sf-field="bgCarouselSec" value="${esc(String(bgCarouselSec))}" placeholder="3.5" style="width:52px;" title="背景轮播间隔(秒)">
+                      </div>
+                    </td>
                     <td>
                       <input class="vc-cell-in" data-sf-field="speakerRole" value="${esc(row.speakerRole || '单人旁白')}" placeholder="单人旁白 / 角色A·B" style="margin-bottom:4px;">
                       <textarea class="vc-cell-ta" rows="2" data-sf-field="line" placeholder="口播台词（整条连贯音轨对应句）">${esc(row.line || row.adaptedLine || '')}</textarea>
@@ -3511,7 +3557,12 @@
                       <input class="vc-cell-in" data-sf-field="tuneNote" value="${esc(row.tuneNote || '')}" placeholder="微调备注" style="margin-top:4px;">
                     </td>
                     <td>
-                      <textarea class="vc-cell-ta" rows="2" data-sf-field="uiMotionDesc" placeholder="UI 由上及下动效与字幕节奏">${esc(uiMotion)}</textarea>
+                      <div style="display:flex;gap:4px;">
+                        <input class="vc-cell-in" data-sf-field="motionPriority" value="${esc(motPriority)}" placeholder="P0" style="width:46px;" title="动效优先级">
+                        <input class="vc-cell-in" data-sf-field="motionHierarchy" value="${esc(motHierarchy)}" placeholder="动效层级（HUD→主舞台→聚焦）" style="flex:1;">
+                      </div>
+                      <input class="vc-cell-in" data-sf-field="motionRhythm" value="${esc(motRhythm)}" placeholder="节奏卡点与弹簧参数" style="margin-top:4px;">
+                      <textarea class="vc-cell-ta" rows="2" data-sf-field="uiMotionDesc" placeholder="UI 由上及下动效与代码动画（独立于背景图）" style="margin-top:4px;">${esc(uiMotion)}</textarea>
                       <textarea class="vc-cell-ta" rows="2" data-sf-field="combinedPrompt" placeholder="综合图文/Flow启动词" style="margin-top:4px;">${esc(autoPrompt)}</textarea>
                       <div class="vc-shot-row-btns">
                         <button type="button" class="vc-btn" data-sf-shot-copy="${idx}">复制启动词</button>
@@ -3538,22 +3589,51 @@
       };
       if (U.computeSliceRule) proj.sliceSpec = U.computeSliceRule(totalDurationSec);
       proj.audioTrackMode = audioTrackMode;
+      if (globalThis.ScriptLayersStudio?.ensureProjectLayerFields) {
+        globalThis.ScriptLayersStudio.ensureProjectLayerFields(proj);
+      }
       proj.directorChecks = proj.directorChecks || {};
       editorPane.querySelectorAll('[data-sf-director-chk]').forEach(chk => {
         proj.directorChecks[chk.dataset.sfDirectorChk] = Boolean(chk.checked);
       });
-      const rows = [...editorPane.querySelectorAll('tr[data-sf-shot-idx]')].map(tr => {
+      const rows = [...editorPane.querySelectorAll('tr[data-sf-shot-idx]')].map((tr, i) => {
         const readVal = f => tr.querySelector(`[data-sf-field="${f}"]`)?.value || '';
+        const prevRow = Array.isArray(proj.scriptTable) ? proj.scriptTable[i] || {} : {};
         const uiMotionDesc = readVal('uiMotionDesc');
         const shotScale = readVal('shotScale');
+        const bgDesc = readVal('bgDesc') || readVal('sceneDesc');
+        const bgKeywords = String(readVal('bgKeywords') || '')
+          .split(/[,，、\n]+/)
+          .map(s => s.trim())
+          .filter(Boolean);
+        const bgImageUrl = readVal('bgImageUrl') || prevRow.bgImageUrl || '';
+        const refFrameUrl = readVal('refFrameUrl') || bgImageUrl;
+        const bgCarouselSec = Math.min(8, Math.max(1.5, Number(readVal('bgCarouselSec')) || proj.layerPrioritySpec?.carouselIntervalSec || 3.5));
+        const motionPriority = readVal('motionPriority') || proj.layerPrioritySpec?.motionPriority || 'P0';
+        const motionHierarchy = readVal('motionHierarchy') || prevRow.motionHierarchy || '顶层HUD → 主舞台弹簧UI';
+        const motionRhythm = readVal('motionRhythm') || prevRow.motionRhythm || '';
         return {
-          shotNo: readVal('shotNo'),
+          ...prevRow,
+          shotNo: readVal('shotNo') || `S${String(i + 1).padStart(2, '0')}`,
           duration: readVal('duration'),
           shotScale,
           frameRatioDesc: shotScale,
           sampleTimeSec: readVal('sampleTimeSec'),
-          refFrameUrl: readVal('refFrameUrl'),
-          sceneDesc: readVal('sceneDesc'),
+          refFrameUrl,
+          sceneDesc: bgDesc,
+          bgDesc,
+          bgKeywords,
+          bgImageUrl,
+          bgCarouselSec,
+          bgCarouselOrder: i + 1,
+          backgroundLayer: {
+            ...(prevRow.backgroundLayer || {}),
+            desc: bgDesc,
+            keywords: bgKeywords,
+            imageUrl: bgImageUrl,
+            carouselSec: bgCarouselSec,
+            carouselOrder: i + 1
+          },
           speakerRole: readVal('speakerRole'),
           line: readVal('line'),
           lipSyncNote: readVal('lipSyncNote'),
@@ -3561,12 +3641,44 @@
           tuneNote: readVal('tuneNote'),
           uiMotionDesc,
           motionDesc: uiMotionDesc,
+          motionPriority,
+          motionHierarchy,
+          motionRhythm,
+          motionLayer: {
+            ...(prevRow.motionLayer || {}),
+            priority: motionPriority,
+            hierarchy: motionHierarchy,
+            rhythm: motionRhythm,
+            desc: uiMotionDesc
+          },
           combinedPrompt: readVal('combinedPrompt')
         };
       });
       proj.scriptTable = rows;
+      if (U.buildBackgroundCoreSpec) {
+        proj.backgroundCore = U.buildBackgroundCoreSpec(proj, rows);
+      }
+      if (U.buildMotionDeconstructionSpec) {
+        proj.motionDeconstruction = {
+          ...U.buildMotionDeconstructionSpec(proj, rows),
+          benchmarkVisualLogic: proj.motionDeconstruction?.benchmarkVisualLogic || ''
+        };
+      }
       return rows;
     };
+
+    const layersHost = editorPane.querySelector('#sf-layers-studio-host');
+    if (layersHost && globalThis.ScriptLayersStudio?.mountInto) {
+      globalThis.ScriptLayersStudio.mountInto(layersHost, proj, {
+        getVisualContext,
+        onMutate: (_proj, msg) => {
+          if (msg) {
+            toast(msg);
+            renderScriptFactory();
+          }
+        }
+      });
+    }
 
     editorPane.querySelector('#sf-editor-project-select')?.addEventListener('change', e => {
       sfActiveEditorProjectId = e.target.value;
@@ -3580,11 +3692,23 @@
         proj.scriptTable = U.buildAutoSlicedScriptTable(dur, {
           castMode,
           refFrameUrl: proj.sourceCoverUrl || '',
-          bgmTitle: proj.bgmTrack?.title || ''
+          bgmTitle: proj.bgmTrack?.title || '',
+          title: proj.title || '',
+          keywords: proj.backgroundCore?.extractedKeywords || [],
+          backgroundGallery: proj.backgroundCore?.candidateGallery || []
         });
+        if (U.buildMotionDeconstructionSpec) {
+          proj.motionDeconstruction = {
+            ...U.buildMotionDeconstructionSpec(proj, proj.scriptTable),
+            benchmarkVisualLogic: proj.motionDeconstruction?.benchmarkVisualLogic || ''
+          };
+        }
+        if (U.buildBackgroundCoreSpec) {
+          proj.backgroundCore = U.buildBackgroundCoreSpec(proj, proj.scriptTable);
+        }
       }
       renderScriptFactory();
-      toast(`已按 ${proj.sliceSpec?.sliceSec || 5}s/镜 自动生成 ${proj.scriptTable.length} 镜切片`);
+      toast(`已按 ${proj.sliceSpec?.sliceSec || 5}s/镜 自动生成 ${proj.scriptTable.length} 镜切片（背景/动效双分离）`);
     });
     editorPane.querySelector('#sf-export-csv')?.addEventListener('click', () => {
       collectEditorState();
@@ -3599,6 +3723,10 @@
         sampleTimeSec: `${rows.length * 3}s`,
         refFrameUrl: proj.sourceCoverUrl || '',
         sceneDesc: '',
+        bgDesc: '',
+        bgKeywords: [],
+        bgImageUrl: '',
+        bgCarouselSec: proj.layerPrioritySpec?.carouselIntervalSec || 3.5,
         speakerRole: proj.characterSpec?.mode === 'dual' ? '角色A' : '单人旁白',
         line: '',
         lipSyncNote: '',
@@ -3606,6 +3734,9 @@
         tuneNote: '',
         uiMotionDesc: '由上及下 UI 弹簧动效',
         motionDesc: '由上及下 UI 弹簧动效',
+        motionPriority: 'P0',
+        motionHierarchy: '顶层HUD → 主舞台弹簧UI',
+        motionRhythm: '',
         combinedPrompt: ''
       });
       renderScriptFactory();

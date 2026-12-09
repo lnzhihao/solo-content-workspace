@@ -74,6 +74,7 @@ export default {async fetch(request,env){
   if(url.pathname.startsWith('/api/canvas/')) return handleCanvas(request,env,url);
   if(url.pathname === '/api/conversations/progress') return handleConversationProgress(request,env,url);
   if(url.pathname === '/api/benchmarks' || url.pathname.startsWith('/api/benchmarks/')) return handleBenchmarks(request,env,url);
+  if(url.pathname === '/api/materials/search-images') return handleMaterialImageSearch(request,env,url);
   if(url.pathname.startsWith('/api/runner/')) return handleRunner(request,env,url);
   if(url.pathname === '/api/system/catalog') return handleSystemCatalog(request,env);
   if(url.pathname === '/api/system/logs') return handleSystemLogs(request,env,url);
@@ -1336,6 +1337,178 @@ function canonicalSortJson(value) {
   return value;
 }
 
+function canvasSanitizeLayerPrioritySpec(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const interval = Number(src.carouselIntervalSec);
+  const maxHold = Number(src.maxStaticBgHoldSec);
+  return {
+    separateBackgroundAndMotion: src.separateBackgroundAndMotion !== false,
+    motionPriority: typeof src.motionPriority === 'string' && src.motionPriority.trim() ? src.motionPriority.trim().slice(0, 16) : 'P0',
+    motionPriorityRank: Number.isFinite(Number(src.motionPriorityRank)) ? Math.max(1, Math.round(Number(src.motionPriorityRank))) : 1,
+    bgCarouselPriority: typeof src.bgCarouselPriority === 'string' && src.bgCarouselPriority.trim() ? src.bgCarouselPriority.trim().slice(0, 16) : 'P0',
+    bgCarouselPriorityRank: Number.isFinite(Number(src.bgCarouselPriorityRank)) ? Math.max(1, Math.round(Number(src.bgCarouselPriorityRank))) : 1,
+    carouselIntervalSec: Number.isFinite(interval) && interval > 0 ? Math.min(8, Math.max(1.5, Math.round(interval * 10) / 10)) : 3.5,
+    maxStaticBgHoldSec: Number.isFinite(maxHold) && maxHold > 0 ? Math.min(10, Math.max(2, Math.round(maxHold * 10) / 10)) : 4.5
+  };
+}
+
+function canvasSanitizeMotionDeconstruction(raw, fallbackTitle = '') {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const str = (v, max = 300) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const layers = Array.isArray(src.layers) && src.layers.length
+    ? src.layers.slice(0, 12).map((l, idx) => ({
+        layerName: str(l?.layerName, 60) || `动效层${idx + 1}`,
+        role: str(l?.role, 80) || 'UI/景深动态表达',
+        priority: str(l?.priority, 16) || 'P0',
+        enterTiming: str(l?.enterTiming, 40) || '0.00s',
+        animationSpec: str(l?.animationSpec, 160) || '阻尼弹簧入场 + 局部放大',
+        easingOrSpring: str(l?.easingOrSpring, 80) || 'spring(ω=14.5, ζ=0.72)',
+        sfxSync: str(l?.sfxSync, 80) || 'whoosh/click ±16ms'
+      }))
+    : [
+        { layerName: '顶层进度HUD层', role: '章节进度条与节点状态', priority: 'P0', enterTiming: '0.00s', animationSpec: '顶部由上及下滑入 + 金色进度流动', easingOrSpring: 'easeOutCubic', sfxSync: 'ding 卡点' },
+        { layerName: '主舞台UI交互层', role: '数据卡片/终端/弹窗动效', priority: 'P0', enterTiming: '0.12s', animationSpec: '错峰弹簧弹出 + 光标波纹聚焦', easingOrSpring: 'spring(ω=14.5, ζ=0.72)', sfxSync: 'click/pop ±16ms' },
+        { layerName: '转场与光效层', role: '切镜动势与微景深分离', priority: 'P0', enterTiming: '切镜前0.16s', animationSpec: '0.16s 横移/擦除转场（零叠化重影）', easingOrSpring: 'cubic-bezier(0.22,1,0.36,1)', sfxSync: 'whoosh/impact' }
+      ];
+  const keyMoments = Array.isArray(src.keyMoments)
+    ? src.keyMoments.slice(0, 60).map((m, idx) => ({
+        shotNo: str(m?.shotNo, 16) || `S${String(idx + 1).padStart(2, '0')}`,
+        timecode: str(m?.timecode, 32) || '',
+        visualCue: str(m?.visualCue, 160) || '',
+        semanticIntent: str(m?.semanticIntent, 200) || '',
+        motionType: str(m?.motionType, 80) || '由上及下弹簧动效',
+        priority: str(m?.priority, 16) || 'P0',
+        params: str(m?.params, 160) || 'spring(ω=14.5, ζ=0.72)'
+      }))
+    : [];
+  const transSec = Number(src.targetTransitionSec);
+  return {
+    motionPriority: str(src.motionPriority, 16) || 'P0',
+    benchmarkVisualLogic: str(src.benchmarkVisualLogic, 1500) || (fallbackTitle ? `围绕「${String(fallbackTitle).slice(0, 60)}」对标画面切镜节奏与语义重心拆解动效层级，动效独立于静态背景图优先驱动视线聚焦。` : '根据对标画面语义与节奏独立拆解动效层级、弹簧曲线与转场参数。'),
+    targetTransitionSec: Number.isFinite(transSec) && transSec > 0 ? Math.min(2, Math.max(0.08, Math.round(transSec * 100) / 100)) : 0.18,
+    layers,
+    keyMoments
+  };
+}
+
+function canvasSanitizeBackgroundCore(raw, fallbackTitle = '') {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const str = (v, max = 300) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const interval = Number(src.carouselIntervalSec);
+  const maxHold = Number(src.maxHoldSec);
+  const extractedKeywords = Array.isArray(src.extractedKeywords) && src.extractedKeywords.length
+    ? [...new Set(src.extractedKeywords.map(k => str(String(k || ''), 40)).filter(Boolean))].slice(0, 30)
+    : extractMaterialKeywordsServer(fallbackTitle).slice(0, 12);
+  const searchSources = Array.isArray(src.searchSources) && src.searchSources.length
+    ? src.searchSources.map(s => str(String(s || ''), 40)).filter(Boolean).slice(0, 8)
+    : ['benchmarks_pool', 'media_videos', 'material_frames', 'everyinfra_media'];
+  const slots = Array.isArray(src.slots)
+    ? src.slots.slice(0, 60).map((s, idx) => ({
+        shotNo: str(s?.shotNo, 16) || `S${String(idx + 1).padStart(2, '0')}`,
+        duration: str(s?.duration, 32) || '',
+        keywords: Array.isArray(s?.keywords) ? s.keywords.map(k => str(String(k || ''), 40)).filter(Boolean).slice(0, 12) : [],
+        bgDesc: str(s?.bgDesc, 260) || '',
+        matchedImageUrl: canvasSanitizeCoverUrl(s?.matchedImageUrl || ''),
+        matchedTitle: str(s?.matchedTitle, 140) || '',
+        matchedSource: str(s?.matchedSource, 40) || '',
+        matchScore: Number.isFinite(Number(s?.matchScore)) ? Number(s.matchScore) : 0,
+        carouselOrder: Number.isSafeInteger(Number(s?.carouselOrder)) ? Number(s.carouselOrder) : idx + 1,
+        carouselSec: Number.isFinite(Number(s?.carouselSec)) && Number(s.carouselSec) > 0 ? Math.min(8, Math.max(1.5, Number(s.carouselSec))) : 3.5,
+        status: str(s?.status, 24) || (s?.matchedImageUrl ? 'filled' : 'pending')
+      }))
+    : [];
+  const candidateGallery = Array.isArray(src.candidateGallery)
+    ? src.candidateGallery.slice(0, 40).map(c => ({
+        id: str(c?.id, 80),
+        title: str(c?.title, 140),
+        imageUrl: canvasSanitizeCoverUrl(c?.imageUrl || c?.coverUrl || ''),
+        source: str(c?.source, 40),
+        score: Number.isFinite(Number(c?.score)) ? Number(c.score) : 0,
+        keywordsMatched: Array.isArray(c?.keywordsMatched) ? c.keywordsMatched.map(k => str(String(k || ''), 40)).filter(Boolean).slice(0, 8) : []
+      })).filter(c => c.imageUrl)
+    : [];
+  return {
+    carouselPriority: str(src.carouselPriority, 16) || 'P0',
+    carouselIntervalSec: Number.isFinite(interval) && interval > 0 ? Math.min(8, Math.max(1.5, Math.round(interval * 10) / 10)) : 3.5,
+    maxHoldSec: Number.isFinite(maxHold) && maxHold > 0 ? Math.min(10, Math.max(2, Math.round(maxHold * 10) / 10)) : 4.5,
+    autoKeywordExtract: src.autoKeywordExtract !== false,
+    extractedKeywords,
+    searchSources,
+    slots,
+    candidateGallery
+  };
+}
+
+function canvasSanitizeScriptTable(rows) {
+  if (!Array.isArray(rows)) return [];
+  const str = (v, max = 800) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  return rows.slice(0, 60).map((r, idx) => {
+    const row = r && typeof r === 'object' ? r : {};
+    const bgIn = row.backgroundLayer && typeof row.backgroundLayer === 'object' ? row.backgroundLayer : {};
+    const motIn = row.motionLayer && typeof row.motionLayer === 'object' ? row.motionLayer : {};
+    const bgImageUrl = canvasSanitizeCoverUrl(row.bgImageUrl || bgIn.imageUrl || row.refFrameUrl || '');
+    const bgKeywordsRaw = Array.isArray(row.bgKeywords)
+      ? row.bgKeywords
+      : (Array.isArray(bgIn.keywords) ? bgIn.keywords : (typeof (row.bgKeywords || bgIn.keywords) === 'string' ? String(row.bgKeywords || bgIn.keywords).split(/[,，、\s]+/) : []));
+    const bgKeywords = [...new Set(bgKeywordsRaw.map(k => str(String(k || ''), 40)).filter(Boolean))].slice(0, 12);
+    const bgDesc = str(row.bgDesc || bgIn.desc || row.sceneDesc, 500);
+    const carouselSecRaw = Number(row.bgCarouselSec ?? bgIn.carouselSec);
+    const bgCarouselSec = Number.isFinite(carouselSecRaw) && carouselSecRaw > 0 ? Math.min(8, Math.max(1.5, Math.round(carouselSecRaw * 10) / 10)) : 3.5;
+    const bgCarouselOrder = Number.isSafeInteger(Number(row.bgCarouselOrder ?? bgIn.carouselOrder)) ? Number(row.bgCarouselOrder ?? bgIn.carouselOrder) : idx + 1;
+    const bgSource = str(row.bgSource || bgIn.source, 40) || (bgImageUrl ? 'manual' : '');
+
+    const motionPriority = str(row.motionPriority || motIn.priority, 16) || 'P0';
+    const motionHierarchy = str(row.motionHierarchy || motIn.hierarchy, 200) || '顶层进度HUD → 中层动态UI → 底层微景深';
+    const motionRhythm = str(row.motionRhythm || motIn.rhythm, 240) || '0.0s 弹簧入场 → 局部放大聚焦 → 0.16s 干脆转场';
+    const motionParams = str(row.motionParams || motIn.params, 200) || 'spring(ω=14.5, ζ=0.72) · 60fps';
+    const uiMotionDesc = str(row.uiMotionDesc || row.motionDesc || motIn.desc, 500);
+
+    return {
+      ...row,
+      shotNo: str(row.shotNo, 20) || `S${String(idx + 1).padStart(2, '0')}`,
+      duration: str(row.duration, 40),
+      shotScale: str(row.shotScale || row.frameRatioDesc, 160),
+      frameRatioDesc: str(row.frameRatioDesc || row.shotScale, 160),
+      sampleTimeSec: str(row.sampleTimeSec, 40),
+      refFrameUrl: canvasSanitizeCoverUrl(row.refFrameUrl || bgImageUrl || ''),
+      sceneDesc: bgDesc || str(row.sceneDesc, 500),
+      speakerRole: str(row.speakerRole, 80),
+      line: str(row.line || row.adaptedLine, 500),
+      lipSyncNote: str(row.lipSyncNote, 160),
+      musicCue: str(row.musicCue, 240),
+      uiMotionDesc,
+      motionDesc: uiMotionDesc,
+      tuneNote: str(row.tuneNote, 200),
+      combinedPrompt: str(row.combinedPrompt, 800),
+      bgDesc,
+      bgKeywords,
+      bgImageUrl,
+      bgCarouselSec,
+      bgCarouselOrder,
+      bgSource,
+      motionPriority,
+      motionHierarchy,
+      motionRhythm,
+      motionParams,
+      backgroundLayer: {
+        desc: bgDesc,
+        keywords: bgKeywords,
+        imageUrl: bgImageUrl,
+        carouselSec: bgCarouselSec,
+        carouselOrder: bgCarouselOrder,
+        source: bgSource
+      },
+      motionLayer: {
+        priority: motionPriority,
+        hierarchy: motionHierarchy,
+        rhythm: motionRhythm,
+        params: motionParams,
+        desc: uiMotionDesc
+      }
+    };
+  });
+}
+
 function buildCanonicalDispatchEnvelope(p = {}) {
   const taskType = canvasNormalizeTaskType(p.taskType);
   const gates = p.gates && typeof p.gates === 'object' ? p.gates : {};
@@ -1369,7 +1542,10 @@ function buildCanonicalDispatchEnvelope(p = {}) {
       imagesApproved: Boolean(gates.imagesApproved),
       videoReady: Boolean(gates.videoReady)
     },
-    scriptTable: Array.isArray(p.scriptTable) ? p.scriptTable : [],
+    layerPrioritySpec: canvasSanitizeLayerPrioritySpec(p.layerPrioritySpec),
+    motionDeconstruction: canvasSanitizeMotionDeconstruction(p.motionDeconstruction, p.title || ''),
+    backgroundCore: canvasSanitizeBackgroundCore(p.backgroundCore, p.title || ''),
+    scriptTable: canvasSanitizeScriptTable(p.scriptTable),
     nodes: Array.isArray(p.nodes) ? p.nodes : [],
     edges: Array.isArray(p.edges) ? p.edges : [],
     graphicMeta: canvasSanitizeGraphicMeta(p.graphicMeta),
@@ -1629,6 +1805,10 @@ function canvasFormatProject(row) {
     characterSpec: parsed.characterSpec && typeof parsed.characterSpec === 'object' ? parsed.characterSpec : { mode: 'single', castCount: 1, lipSyncRule: '单人旁白限定嘴型' },
     sliceSpec: parsed.sliceSpec && typeof parsed.sliceSpec === 'object' ? parsed.sliceSpec : { totalDurationSec: 30, sliceSec: 5, sampleSec: 3, maxSliceSec: 15 },
     audioTrackMode: typeof parsed.audioTrackMode === 'string' && parsed.audioTrackMode ? parsed.audioTrackMode.slice(0, 40) : 'continuous_full_track',
+    layerPrioritySpec: canvasSanitizeLayerPrioritySpec(parsed.layerPrioritySpec),
+    motionDeconstruction: canvasSanitizeMotionDeconstruction(parsed.motionDeconstruction, row.title),
+    backgroundCore: canvasSanitizeBackgroundCore(parsed.backgroundCore, row.title),
+    scriptTable: canvasSanitizeScriptTable(parsed.scriptTable),
     gates: {
       scriptApproved: Boolean(gates.scriptApproved),
       imagesApproved: Boolean(gates.imagesApproved),
@@ -1805,7 +1985,10 @@ async function handleCanvas(request, env, url) {
       characterSpec: body.characterSpec && typeof body.characterSpec === 'object' ? body.characterSpec : { mode: 'single', castCount: 1, lipSyncRule: '单人旁白限定嘴型' },
       sliceSpec: body.sliceSpec && typeof body.sliceSpec === 'object' ? body.sliceSpec : { totalDurationSec: 30, sliceSec: 5, sampleSec: 3, maxSliceSec: 15 },
       audioTrackMode: typeof body.audioTrackMode === 'string' && body.audioTrackMode ? body.audioTrackMode.slice(0, 40) : 'continuous_full_track',
-      scriptTable: Array.isArray(body.scriptTable) ? body.scriptTable.slice(0, 60) : [],
+      layerPrioritySpec: canvasSanitizeLayerPrioritySpec(body.layerPrioritySpec ?? prev?.layerPrioritySpec),
+      motionDeconstruction: canvasSanitizeMotionDeconstruction(body.motionDeconstruction ?? prev?.motionDeconstruction, title),
+      backgroundCore: canvasSanitizeBackgroundCore(body.backgroundCore ?? prev?.backgroundCore, title),
+      scriptTable: canvasSanitizeScriptTable(body.scriptTable),
       nodes: body.nodes,
       edges: body.edges
     };
@@ -2187,29 +2370,71 @@ function buildFullCanvasNodesFromBenchmark(pid, bm, queueStatus, workDate) {
     { id: `${pid}-e5`, from: nImg2, to: nClip1 },
     { id: `${pid}-e6`, from: nClip1, to: nFinal }
   ];
-  const scriptTable = [
+  const extractedKw = extractMaterialKeywordsServer(`${title} ${bm?.keyword || ''} ${bm?.category || ''}`);
+  const layerPrioritySpec = canvasSanitizeLayerPrioritySpec({});
+  const motionDeconstruction = canvasSanitizeMotionDeconstruction({
+    motionPriority: 'P0',
+    benchmarkVisualLogic: `对标「${title.slice(0, 50)}」视觉与节奏：背景层保持每 3.5s 高频轮播（${coverUrl ? '已填充首张封面参考' : '待关键词填充'}），动效层以 P0 最高优先级独立叠加顶栏进度、弹簧卡片与局部放大聚焦。`,
+    keyMoments: [
+      { shotNo: 'S01', timecode: '0-3s', visualCue: '开场痛点主题与视觉锚点', semanticIntent: '3秒强钩子立住主题', motionType: '弹簧切入+关键词高亮', priority: 'P0', params: 'spring(ω=14.5, ζ=0.72)' },
+      { shotNo: 'S02', timecode: '3-25s', visualCue: '多维卡片/实操界面与流程推演', semanticIntent: '高密度拆解步骤与对比数据', motionType: '局部放大聚焦+逐字敲击', priority: 'P0', params: 'cubic-bezier(0.22,1,0.36,1)' }
+    ]
+  }, title);
+  const backgroundCore = canvasSanitizeBackgroundCore({
+    carouselPriority: 'P0',
+    carouselIntervalSec: 3.5,
+    maxHoldSec: 4.5,
+    extractedKeywords: extractedKw,
+    slots: [
+      { shotNo: 'S01', duration: '0-3s', keywords: extractedKw.slice(0, 4), bgDesc: '深色曜石网格背景 + 居中高密主题底板', matchedImageUrl: coverUrl, matchedTitle: title.slice(0, 60), matchedSource: 'benchmark_cover', matchScore: coverUrl ? 95 : 0, carouselOrder: 1, carouselSec: 3.0, status: coverUrl ? 'filled' : 'pending' },
+      { shotNo: 'S02', duration: '3-25s', keywords: extractedKw.slice(0, 6), bgDesc: '深色实操/终端/数据对比背景底图（按文案关键词轮播切换）', matchedImageUrl: '', matchedTitle: '', matchedSource: '', matchScore: 0, carouselOrder: 2, carouselSec: 3.5, status: 'pending' }
+    ]
+  }, title);
+  const scriptTable = canvasSanitizeScriptTable([
     {
       shotNo: 'S01',
       duration: '0-3s',
       line: `开场钩子：对标「${title.slice(0, 28)}」核心痛点`,
-      sceneDesc: '深色曜石网格背景 + 居中高密主题卡',
+      sceneDesc: '深色曜石网格背景底图 + 居中高密视觉锚点（纯背景层，不含动效）',
+      bgDesc: '深色曜石网格背景底图 + 居中高密视觉锚点',
+      bgKeywords: extractedKw.slice(0, 4),
+      bgImageUrl: coverUrl,
+      bgCarouselSec: 3.0,
+      bgCarouselOrder: 1,
+      bgSource: coverUrl ? 'benchmark_cover' : '',
+      motionPriority: 'P0',
+      motionHierarchy: '顶层进度HUD → 中层弹簧主题卡 → 底层微推镜',
+      motionRhythm: '0.0s 弹簧切入 + 92→34Hz 重低音卡点',
+      motionParams: 'spring(ω=14.5, ζ=0.72) · 60fps',
+      uiMotionDesc: '0.24s 弹簧切入 + 92→34Hz 重低音卡点',
       motionDesc: '0.24s 弹簧切入 + 92→34Hz 重低音卡点',
       refFrameUrl: coverUrl,
       tuneNote: '首帧无冷淡入，字号≥56px',
-      combinedPrompt: `【S01 文生图+动效】${title.slice(0, 48)} 暗黑科技开场卡`
+      combinedPrompt: `【S01 背景+P0动效】背景：${title.slice(0, 32)} 暗黑曜石底图；动效(P0)：0.24s 弹簧切入`
     },
     {
       shotNo: 'S02',
       duration: '3-25s',
       line: '核心方法论拆解与实操步骤',
-      sceneDesc: '多维卡片/终端日志/数据对比动态展示',
+      sceneDesc: '多维卡片/终端日志/数据对比背景图层（按关键词每3.5s轮播切换）',
+      bgDesc: '多维卡片/终端日志/数据对比背景图层（按关键词每3.5s轮播切换）',
+      bgKeywords: extractedKw.slice(0, 6),
+      bgImageUrl: '',
+      bgCarouselSec: 3.5,
+      bgCarouselOrder: 2,
+      bgSource: '',
+      motionPriority: 'P0',
+      motionHierarchy: 'UI卡片物理弹簧层 → 局部放大聚焦 → 0.16s擦除转场',
+      motionRhythm: '每3.5s随背景轮播同步微互动与光标波纹',
+      motionParams: '60FPS 物理弹簧推演 + Google Flow 3D 溶边素材',
+      uiMotionDesc: '60FPS 物理弹簧推演 + Google Flow 3D 溶边素材',
       motionDesc: '60FPS 物理弹簧推演 + Google Flow 3D 溶边素材',
       refFrameUrl: '',
       tuneNote: '单行安全区字幕 ≤14字，沉稳男声配音',
-      combinedPrompt: `【S02 图生视频】基于首尾帧生成 3D 流畅数据流转镜头`
+      combinedPrompt: '【S02 背景轮播+P0动效】按关键词填充背景轮播，叠加60FPS弹簧与局部聚焦'
     }
-  ];
-  return { nodes, edges, scriptTable };
+  ]);
+  return { nodes, edges, scriptTable, layerPrioritySpec, motionDeconstruction, backgroundCore };
 }
 
 function resolveEnqueueFactoryTarget(body = {}) {
@@ -2316,6 +2541,9 @@ function buildBenchmarkCanvasPayload(pid, bm, spec, maxOrder, workDate, defaultB
     bgmTrack: defaultBgm,
     notes: `来源：AI爆款素材库 (${bm.keyword || bm.category})\n原链接：${sourceUrl}\n点赞：${bm.likes} 评论：${bm.comments} 转发：${bm.shares}`,
     gates,
+    layerPrioritySpec: fullCanvas.layerPrioritySpec,
+    motionDeconstruction: fullCanvas.motionDeconstruction,
+    backgroundCore: fullCanvas.backgroundCore,
     scriptTable: fullCanvas.scriptTable,
     nodes: fullCanvas.nodes,
     edges: fullCanvas.edges
@@ -3778,6 +4006,10 @@ function formatGdriveCanvasItem(p) {
     characterSpec: p.characterSpec && typeof p.characterSpec === 'object' ? p.characterSpec : { mode: 'single', castCount: 1, lipSyncRule: '单人旁白限定嘴型' },
     sliceSpec: p.sliceSpec && typeof p.sliceSpec === 'object' ? p.sliceSpec : { totalDurationSec: 30, sliceSec: 5, sampleSec: 3, maxSliceSec: 15 },
     audioTrackMode: typeof p.audioTrackMode === 'string' && p.audioTrackMode ? p.audioTrackMode.slice(0, 40) : 'continuous_full_track',
+    layerPrioritySpec: canvasSanitizeLayerPrioritySpec(p.layerPrioritySpec),
+    motionDeconstruction: canvasSanitizeMotionDeconstruction(p.motionDeconstruction, p.title || p.id),
+    backgroundCore: canvasSanitizeBackgroundCore(p.backgroundCore, p.title || p.id),
+    scriptTable: canvasSanitizeScriptTable(p.scriptTable),
     gates: {
       scriptApproved: Boolean(gates.scriptApproved),
       imagesApproved: Boolean(gates.imagesApproved),
@@ -3914,7 +4146,10 @@ async function handleCanvasGdrive(request, env, url) {
       characterSpec: body.characterSpec && typeof body.characterSpec === 'object' ? body.characterSpec : { mode: 'single', castCount: 1, lipSyncRule: '单人旁白限定嘴型' },
       sliceSpec: body.sliceSpec && typeof body.sliceSpec === 'object' ? body.sliceSpec : { totalDurationSec: 30, sliceSec: 5, sampleSec: 3, maxSliceSec: 15 },
       audioTrackMode: typeof body.audioTrackMode === 'string' && body.audioTrackMode ? body.audioTrackMode.slice(0, 40) : 'continuous_full_track',
-      scriptTable: Array.isArray(body.scriptTable) ? body.scriptTable.slice(0, 60) : [],
+      layerPrioritySpec: canvasSanitizeLayerPrioritySpec(body.layerPrioritySpec ?? prev?.layerPrioritySpec),
+      motionDeconstruction: canvasSanitizeMotionDeconstruction(body.motionDeconstruction ?? prev?.motionDeconstruction, title),
+      backgroundCore: canvasSanitizeBackgroundCore(body.backgroundCore ?? prev?.backgroundCore, title),
+      scriptTable: canvasSanitizeScriptTable(body.scriptTable),
       nodes: body.nodes,
       edges: body.edges,
       createdAt: prev?.createdAt || nowIso,
@@ -5552,5 +5787,367 @@ async function handleSkillsLeaderboard(request, env, url) {
     projectCount: projects.length,
     videoCount: videos.length,
     items
+  });
+}
+
+const MATERIAL_STOPWORDS = new Set([
+  '的', '了', '在', '是', '我', '你', '他', '她', '它', '们', '这', '那', '有', '和', '与', '或',
+  '也', '都', '就', '会', '要', '把', '被', '让', '给', '到', '从', '向', '对', '把', '用', '做',
+  '一个', '怎么', '如何', '为什么', '每天', '今天', '现在', '已经', '可以', '需要', '进行', '通过',
+  '关于', '以及', '还有', '然后', '或者', '但是', '如果', '这个', '那个', '一些', '全部', '所有',
+  'the', 'and', 'for', 'with', 'that', 'this', 'from', 'how', 'why', 'what', 'you', 'are', 'can'
+]);
+
+const MATERIAL_DOMAIN_TERMS = [
+  'hicreator', 'kol', 'agent', 'ai', 'excel', 'ppt', 'saas', 'api', 'mcp', 'n8n', 'coze', 'dify',
+  'cursor', 'claude', 'codex', 'deepseek', 'gemini', 'openai', 'chatgpt', 'remotion', 'flow', 'veo',
+  'shopify', 'tiktok', 'youtube', 'github', 'workflow', 'crm', 'roi', 'edm',
+  '海外达人', '达人建联', '海外增长', '一人公司', '自动化', '工作流', '智能体', '提示词',
+  '爆款', '复刻', '代码', '终端', '表格', '看板', '邮箱', '邮件', '剪辑', '动效', '口播', '配音',
+  '字幕', '封面', '背景', '数据', '漏斗', '转化', '收益', '时钟', '跨时区', '品牌', '出海', '跨境',
+  '独立站', '自媒体', '小红书', '抖音', '视频', '教程', '实操', '工具', '神器', '清单', '模板'
+];
+
+function extractMaterialKeywordsServer(text = '', extraKeywords = []) {
+  const scores = new Map();
+  const addKw = (raw, weight = 1) => {
+    const k = String(raw || '').trim();
+    if (!k || k.length < 2 || k.length > 36) return;
+    const low = k.toLowerCase();
+    if (MATERIAL_STOPWORDS.has(low)) return;
+    scores.set(low, { term: k, score: (scores.get(low)?.score || 0) + weight });
+  };
+
+  const extraList = Array.isArray(extraKeywords)
+    ? extraKeywords
+    : String(extraKeywords || '').split(/[,，、;；|\s]+/);
+  for (const ek of extraList) addKw(ek, 5);
+
+  const rawText = String(text || '');
+  const lowText = rawText.toLowerCase();
+  for (const dt of MATERIAL_DOMAIN_TERMS) {
+    if (lowText.includes(dt)) addKw(dt, 4);
+  }
+  for (const en of rawText.match(/[A-Za-z][A-Za-z0-9_.-]{1,24}/g) || []) {
+    addKw(en, 3);
+  }
+  for (const zhSeg of rawText.match(/[\u4e00-\u9fa5]{2,12}/g) || []) {
+    if (zhSeg.length <= 4) {
+      addKw(zhSeg, 2);
+    } else {
+      for (let i = 0; i <= zhSeg.length - 2; i++) {
+        addKw(zhSeg.slice(i, i + 2), 1.5);
+        if (i <= zhSeg.length - 3) addKw(zhSeg.slice(i, i + 3), 2);
+      }
+    }
+  }
+  return [...scores.values()]
+    .sort((a, b) => b.score - a.score || b.term.length - a.term.length)
+    .map(x => x.term)
+    .slice(0, 24);
+}
+
+function scoreMaterialCandidateServer(item, keywords = []) {
+  const titleLow = String(item?.title || '').toLowerCase();
+  const kwLow = String(item?.keyword || item?.tagsText || '').toLowerCase();
+  const catLow = String(item?.category || item?.groupName || '').toLowerCase();
+  const authorLow = String(item?.author || '').toLowerCase();
+  let score = 0;
+  const matched = [];
+  for (const rawKw of keywords) {
+    const k = String(rawKw || '').trim().toLowerCase();
+    if (!k) continue;
+    if (titleLow.includes(k)) {
+      score += 12 + Math.min(6, k.length);
+      matched.push(rawKw);
+    } else if (kwLow.includes(k) || catLow.includes(k)) {
+      score += 8;
+      matched.push(rawKw);
+    } else if (authorLow.includes(k)) {
+      score += 5;
+      matched.push(rawKw);
+    }
+  }
+  const likes = Math.max(0, Number(item?.likes || 0) || 0);
+  if (score > 0 && likes > 0) {
+    score += Math.min(6, Math.round(Math.log10(likes + 10) * 1.2 * 10) / 10);
+  }
+  return { score: Math.round(score * 10) / 10, keywordsMatched: [...new Set(matched)].slice(0, 8) };
+}
+
+function matchSlotsToMaterialCandidates(lines = [], candidates = [], carouselIntervalSec = 3.5) {
+  const pool = Array.isArray(candidates) ? candidates.filter(c => c && c.imageUrl) : [];
+  if (!Array.isArray(lines) || !lines.length || !pool.length) return [];
+  const usedCounts = new Map();
+  let prevUrl = '';
+  return lines.map((lineObj, idx) => {
+    const shotNo = String(lineObj?.shotNo || `S${String(idx + 1).padStart(2, '0')}`);
+    const duration = String(lineObj?.duration || '');
+    const shotText = [lineObj?.line, lineObj?.bgDesc, lineObj?.sceneDesc, lineObj?.title].filter(Boolean).join(' ');
+    const shotKws = extractMaterialKeywordsServer(shotText, lineObj?.keywords || lineObj?.bgKeywords || []);
+    const ranked = pool.map(cand => {
+      const scored = scoreMaterialCandidateServer(cand, shotKws);
+      const useCnt = usedCounts.get(cand.imageUrl) || 0;
+      const sameAsPrevPenalty = cand.imageUrl === prevUrl && pool.length > 1 ? 50 : 0;
+      const repeatPenalty = useCnt * 14;
+      const effective = scored.score + (cand.baseScore || 0) * 0.25 - sameAsPrevPenalty - repeatPenalty;
+      return { cand, effective, matched: scored.keywordsMatched };
+    }).sort((a, b) => b.effective - a.effective);
+
+    const best = ranked[0];
+    const picked = best?.cand || pool[idx % pool.length];
+    prevUrl = picked.imageUrl;
+    usedCounts.set(picked.imageUrl, (usedCounts.get(picked.imageUrl) || 0) + 1);
+    return {
+      shotNo,
+      duration,
+      keywords: shotKws.slice(0, 6),
+      matchedImageUrl: picked.imageUrl,
+      matchedTitle: picked.title || '',
+      matchedSource: picked.source || 'benchmarks_pool',
+      matchScore: Math.max(1, Math.round(best?.effective || 1)),
+      keywordsMatched: best?.matched?.length ? best.matched : shotKws.slice(0, 3),
+      carouselOrder: idx + 1,
+      carouselSec: carouselIntervalSec,
+      status: 'filled'
+    };
+  });
+}
+
+async function handleMaterialImageSearch(request, env, url) {
+  if (request.method !== 'GET' && request.method !== 'POST') {
+    return response({ error: 'METHOD_NOT_ALLOWED' }, 405);
+  }
+  let body = {};
+  if (request.method === 'POST') {
+    try { body = await request.json(); } catch { body = {}; }
+  }
+  const q = String(body.q ?? url.searchParams.get('q') ?? '').trim().slice(0, 120);
+  const scriptText = String(body.scriptText ?? url.searchParams.get('scriptText') ?? '').trim().slice(0, 8000);
+  const rawKeywords = body.keywords ?? url.searchParams.get('keywords') ?? '';
+  const lines = Array.isArray(body.lines) ? body.lines.slice(0, 60) : [];
+  const excludeDrama = (body.excludeDrama ?? url.searchParams.get('excludeDrama')) !== '0';
+  const includeWeb = body.includeWeb === true || body.includeWeb === 1 || url.searchParams.get('includeWeb') === '1';
+  const limit = Math.max(1, Math.min(60, Number(body.limit ?? url.searchParams.get('limit') ?? 24) || 24));
+  const carouselIntervalSec = Math.min(8, Math.max(1.5, Number(body.carouselIntervalSec || 3.5) || 3.5));
+
+  const combinedText = [q, scriptText, ...lines.map(l => `${l?.line || ''} ${l?.bgDesc || ''}`)].filter(Boolean).join(' ');
+  let queryKeywords = extractMaterialKeywordsServer(combinedText, rawKeywords);
+  if (!queryKeywords.length) queryKeywords = ['AI', '工作流', '数据'];
+
+  const rawCandidates = [];
+
+  if (useGdriveStore(env)) {
+    const [{ items: bmItems }, { videos }] = await Promise.all([
+      loadMergedBenchmarksGdrive(env),
+      loadMergedVideosGdrive(env)
+    ]);
+    for (const r of bmItems || []) {
+      if (!r?.coverUrl) continue;
+      if (excludeDrama && isDramaBenchmarkRow(r)) continue;
+      rawCandidates.push({
+        id: r.id || '',
+        title: r.title || '',
+        keyword: r.keyword || '',
+        category: r.category || '',
+        author: r.author || '',
+        platform: r.platform || '抖音',
+        likes: Number(r.likes || 0),
+        imageUrl: r.coverUrl,
+        sourceUrl: r.sourceUrl || '',
+        source: 'benchmarks_pool',
+        sourceLabel: '爆款素材池'
+      });
+    }
+    for (const v of videos || []) {
+      const cov = v?.coverUrl || (v?.videoFileId ? '' : '');
+      if (!cov) continue;
+      rawCandidates.push({
+        id: v.id || '',
+        title: v.title || v.douyinTitle || v.xhsTitle || '',
+        keyword: `${v.groupName || ''} ${v.douyinTags || ''}`,
+        category: v.groupName || '成片参考',
+        author: v.requester || 'xisha',
+        platform: '内容预览',
+        likes: v.featured ? 50000 : 5000,
+        imageUrl: cov,
+        sourceUrl: v.videoUrl || '',
+        source: 'media_videos',
+        sourceLabel: '成片封面库'
+      });
+    }
+  } else if (env.DB) {
+    try {
+      await benchmarkSchema(env.DB);
+      const bmRows = await env.DB.prepare(
+        "SELECT id,platform,author,title,source_url,cover_url,likes,category,keyword FROM ai_benchmark_pool WHERE cover_url != '' ORDER BY likes DESC LIMIT 600"
+      ).all();
+      for (const r of bmRows.results || []) {
+        if (excludeDrama && isDramaBenchmarkRow(r)) continue;
+        rawCandidates.push({
+          id: r.id || '',
+          title: r.title || '',
+          keyword: r.keyword || '',
+          category: r.category || '',
+          author: r.author || '',
+          platform: r.platform || '抖音',
+          likes: Number(r.likes || 0),
+          imageUrl: r.cover_url,
+          sourceUrl: r.source_url || '',
+          source: 'benchmarks_pool',
+          sourceLabel: '爆款素材池'
+        });
+      }
+    } catch { /* fallback if benchmark table absent */ }
+    try {
+      await mediaSchema(env.DB);
+      const vRows = await env.DB.prepare(
+        "SELECT id,title,group_name,external_cover_url,douyin_title,xhs_title,featured FROM media_videos WHERE external_cover_url != '' ORDER BY updated_at DESC LIMIT 120"
+      ).all();
+      for (const v of vRows.results || []) {
+        rawCandidates.push({
+          id: v.id || '',
+          title: v.title || v.douyin_title || v.xhs_title || '',
+          keyword: v.group_name || '',
+          category: v.group_name || '成片参考',
+          author: '内容预览',
+          platform: '内容预览',
+          likes: v.featured ? 50000 : 5000,
+          imageUrl: v.external_cover_url,
+          sourceUrl: '',
+          source: 'media_videos',
+          sourceLabel: '成片封面库'
+        });
+      }
+    } catch { /* fallback if media_videos absent */ }
+  }
+
+  // Bundled note-edition cover assets (if bundled in ASSETS)
+  try {
+    const notesAsset = ASSETS?.['/ip/notes-batch.json']?.body;
+    if (notesAsset) {
+      const notesList = JSON.parse(notesAsset);
+      if (Array.isArray(notesList)) {
+        for (const n of notesList) {
+          const coverKey = `/ip/note-covers/${n?.id}.webp`;
+          if (!n?.id || !ASSETS?.[coverKey]) continue;
+          rawCandidates.push({
+            id: `note-${n.id}`,
+            title: n.title || '',
+            keyword: Array.isArray(n.tags) ? n.tags.join(' ') : '',
+            category: '小红书图文封面',
+            author: '内置素材帧',
+            platform: '小红书',
+            likes: Number(n?.benchmark?.likes || 500),
+            imageUrl: coverKey,
+            sourceUrl: n.sourceUrl || '',
+            source: 'material_frames',
+            sourceLabel: '内置素材帧'
+          });
+        }
+      }
+    }
+  } catch { /* ignore bundled parse errors */ }
+
+  // Optional live web image search via EveryInfra Search media tool
+  const everyInfraKey = typeof env?.EVERYINFRA_API_KEY === 'string' ? env.EVERYINFRA_API_KEY.trim() : '';
+  if (includeWeb && everyInfraKey) {
+    try {
+      const searchQ = (q || queryKeywords.slice(0, 4).join(' ')).trim();
+      const eiRes = await fetch('https://api.everyinfra.com/api/v1/search', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${everyInfraKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tool: 'media', params: { q: searchQ, num: 12 } }),
+        signal: AbortSignal.timeout(12000)
+      });
+      if (eiRes.ok) {
+        const eiData = await eiRes.json();
+        const eiList = Array.isArray(eiData?.images) ? eiData.images : (Array.isArray(eiData?.results) ? eiData.results : []);
+        for (let i = 0; i < eiList.length; i++) {
+          const r = eiList[i];
+          const imgUrl = canvasSanitizeHttpUrl(r?.imageUrl || r?.image_url || r?.thumbnailUrl || r?.thumbnail || r?.url);
+          if (!imgUrl) continue;
+          rawCandidates.push({
+            id: `ei-${i + 1}-${crypto.randomUUID().slice(0, 6)}`,
+            title: String(r?.title || searchQ).slice(0, 140),
+            keyword: searchQ,
+            category: '全网图搜',
+            author: String(r?.source || r?.domain || 'EveryInfra'),
+            platform: '全网图搜',
+            likes: 1000,
+            imageUrl: imgUrl,
+            sourceUrl: canvasSanitizeHttpUrl(r?.link || r?.pageUrl || r?.url),
+            source: 'everyinfra_media',
+            sourceLabel: 'EveryInfra 全网图搜'
+          });
+        }
+      }
+    } catch { /* graceful fallback to cloud/local pool */ }
+  }
+
+  const scoredList = [];
+  const seenUrls = new Set();
+  for (const cand of rawCandidates) {
+    const cleanUrl = String(cand.imageUrl || '').trim();
+    if (!cleanUrl || seenUrls.has(cleanUrl)) continue;
+    const scored = scoreMaterialCandidateServer(cand, queryKeywords);
+    const hasFilterText = Boolean(q || scriptText || rawKeywords);
+    if (hasFilterText && scored.score <= 0 && rawCandidates.length > limit) continue;
+    seenUrls.add(cleanUrl);
+    scoredList.push({
+      id: cand.id,
+      title: cand.title,
+      imageUrl: cleanUrl,
+      rawCoverUrl: cleanUrl,
+      source: cand.source,
+      sourceLabel: cand.sourceLabel,
+      platform: cand.platform,
+      author: cand.author,
+      category: cand.category,
+      likes: cand.likes,
+      sourceUrl: cand.sourceUrl,
+      keywordsMatched: scored.keywordsMatched,
+      score: scored.score || 1,
+      baseScore: scored.score || 1
+    });
+  }
+
+  // If strict keyword filter returned too few, top up with top-scored fallback items from pool
+  if (scoredList.length < Math.min(6, limit) && rawCandidates.length > scoredList.length) {
+    for (const cand of rawCandidates) {
+      if (scoredList.length >= limit) break;
+      const cleanUrl = String(cand.imageUrl || '').trim();
+      if (!cleanUrl || seenUrls.has(cleanUrl)) continue;
+      seenUrls.add(cleanUrl);
+      scoredList.push({
+        id: cand.id,
+        title: cand.title,
+        imageUrl: cleanUrl,
+        rawCoverUrl: cleanUrl,
+        source: cand.source,
+        sourceLabel: cand.sourceLabel,
+        platform: cand.platform,
+        author: cand.author,
+        category: cand.category,
+        likes: cand.likes,
+        sourceUrl: cand.sourceUrl,
+        keywordsMatched: [],
+        score: 0.5,
+        baseScore: 0.5
+      });
+    }
+  }
+
+  scoredList.sort((a, b) => b.score - a.score || b.likes - a.likes);
+  const items = scoredList.slice(0, limit);
+  const slotMatches = lines.length ? matchSlotsToMaterialCandidates(lines, items, carouselIntervalSec) : [];
+
+  return response({
+    ok: true,
+    queryKeywords,
+    total: scoredList.length,
+    includeWebUsed: Boolean(includeWeb && everyInfraKey),
+    items,
+    slotMatches
   });
 }

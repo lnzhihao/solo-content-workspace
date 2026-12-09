@@ -135,7 +135,16 @@ export async function upsertProcessingItems(items, { base = BASE, workspaceId = 
   for (const raw of items) {
     const sourceUrl = String(raw.sourceUrl || raw.url || '').trim();
     const matched = (raw.id && byId.get(raw.id)) || (sourceUrl ? byUrl.get(normalizeUrl(sourceUrl)) : null);
-    const title = String(raw.title || matched?.title || '').trim();
+    let handoffData = null;
+    if (raw.handoffJsonPath && !raw.handoffJsonPath.startsWith('http')) {
+      try {
+        const parsedHandoff = JSON.parse(await readFile(raw.handoffJsonPath, 'utf8'));
+        if (parsedHandoff && typeof parsedHandoff === 'object') handoffData = parsedHandoff;
+      } catch {
+        /* ignore unreadable handoffJsonPath */
+      }
+    }
+    const title = String(raw.title || matched?.title || handoffData?.title || '').trim();
     if (!title) continue;
 
     const id = matched ? matched.id : deriveProjectId({ ...raw, title });
@@ -209,10 +218,25 @@ export async function upsertProcessingItems(items, { base = BASE, workspaceId = 
       voiceTrack: raw.voiceTrack || matched?.voiceTrack || DEFAULT_PINNED_VOICE,
       voiceSpec: String(raw.voiceSpec || matched?.voiceSpec || `MiniMax 固定男声 ${DEFAULT_PINNED_VOICE.id}（${DEFAULT_PINNED_VOICE.name}）· 1.14x · -14.8 LUFS`).slice(0, 200),
       bgmTrack: raw.bgmTrack || matched?.bgmTrack || DEFAULT_BGM_FALLBACK[0],
-      characterSpec: raw.characterSpec || matched?.characterSpec || { mode: 'single', castCount: 1, lipSyncRule: '单人旁白限定嘴型' },
-      sliceSpec: raw.sliceSpec || matched?.sliceSpec || { totalDurationSec: 30, sliceSec: 5, sampleSec: 3, maxSliceSec: 15 },
-      audioTrackMode: raw.audioTrackMode || matched?.audioTrackMode || 'continuous_full_track',
-      scriptTable: Array.isArray(raw.scriptTable) && raw.scriptTable.length ? raw.scriptTable : (Array.isArray(matched?.scriptTable) ? matched.scriptTable : []),
+      characterSpec: raw.characterSpec || handoffData?.characterSpec || matched?.characterSpec || { mode: 'single', castCount: 1, lipSyncRule: '单人旁白限定嘴型' },
+      sliceSpec: raw.sliceSpec || handoffData?.sliceSpec || matched?.sliceSpec || { totalDurationSec: 30, sliceSec: 5, sampleSec: 3, maxSliceSec: 15 },
+      audioTrackMode: raw.audioTrackMode || handoffData?.audioTrackMode || matched?.audioTrackMode || 'continuous_full_track',
+      layerPrioritySpec: raw.layerPrioritySpec || handoffData?.layerPrioritySpec || matched?.layerPrioritySpec || {
+        separateBackgroundAndMotion: true,
+        motionPriority: 'P0',
+        motionPriorityRank: 1,
+        bgCarouselPriority: 'P0',
+        bgCarouselPriorityRank: 1,
+        carouselIntervalSec: 3.5,
+        maxStaticBgHoldSec: 4.5
+      },
+      motionDeconstruction: raw.motionDeconstruction || handoffData?.motionDeconstruction || matched?.motionDeconstruction || undefined,
+      backgroundCore: raw.backgroundCore || handoffData?.backgroundCore || matched?.backgroundCore || undefined,
+      scriptTable: Array.isArray(raw.scriptTable) && raw.scriptTable.length
+        ? raw.scriptTable
+        : (Array.isArray(handoffData?.scriptTable) && handoffData.scriptTable.length
+            ? handoffData.scriptTable
+            : (Array.isArray(matched?.scriptTable) ? matched.scriptTable : [])),
       nodes: Array.isArray(raw.nodes) && raw.nodes.length ? raw.nodes : (Array.isArray(matched?.nodes) && matched.nodes.length ? matched.nodes : defaults.nodes),
       edges: Array.isArray(raw.edges) && raw.edges.length ? raw.edges : (Array.isArray(matched?.edges) && matched.edges.length ? matched.edges : defaults.edges)
     };
@@ -276,6 +300,15 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       characterSpec: args['character-spec'] ? JSON.parse(args['character-spec']) : undefined,
       sliceSpec: args['slice-spec'] ? JSON.parse(args['slice-spec']) : undefined,
       audioTrackMode: args['audio-track-mode'] || undefined,
+      layerPrioritySpec: args['layer-priority-file']
+        ? JSON.parse(await readFile(args['layer-priority-file'], 'utf8'))
+        : (args['layer-priority'] ? JSON.parse(args['layer-priority']) : undefined),
+      motionDeconstruction: args['motion-deconstruction-file']
+        ? JSON.parse(await readFile(args['motion-deconstruction-file'], 'utf8'))
+        : (args['motion-deconstruction'] ? JSON.parse(args['motion-deconstruction']) : undefined),
+      backgroundCore: args['background-core-file']
+        ? JSON.parse(await readFile(args['background-core-file'], 'utf8'))
+        : (args['background-core'] ? JSON.parse(args['background-core']) : undefined),
       scriptTable: args['script-table-file'] ? JSON.parse(await readFile(args['script-table-file'], 'utf8')) : undefined
     }];
   } else {

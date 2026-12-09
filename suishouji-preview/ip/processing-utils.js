@@ -421,16 +421,20 @@
     const slug = String(project.id || 'video').replace(/[^A-Za-z0-9._-]+/g, '-');
     const outDir = `~/Desktop/视频/${slug}`;
     const sliceRule = computeSliceRule(project?.sliceSpec?.totalDurationSec || 30);
+    const priority = project?.layerPrioritySpec || DEFAULT_LAYER_PRIORITY_SPEC;
+    const kwHint = (project?.backgroundCore?.extractedKeywords || extractCopyKeywords(project?.title || '')).slice(0, 6).join('、');
     return [
-      '[对话1 · 剧本加工厂定稿（01 入队 → 02 每3秒截帧拉片 → 03 6板块Excel剧本）]',
+      '[对话1 · 剧本加工厂定稿（01 入队 → 02 每3秒截帧拉片 → 03 6板块+动效拆解+背景核心工程）]',
       `项目ID：${project.id}`,
       `标题：${project.title}`,
       `生产日期：${project.workDate || ''} | 分组：${project.groupName || '竞品复刻'} | 画幅：${project.aspect || '9:16'}`,
       `自适应切片规格：${sliceRule.label}（每 ${sliceRule.sampleSec}s 截参考图，单镜硬上限 ≤15s）`,
+      `双层分离与双优先级：背景层与动效层彻底分离 | 动效优先级=${priority.motionPriority || 'P0'}（最高） | 背景轮播优先级=${priority.bgCarouselPriority || 'P0'}（每${priority.carouselIntervalSec || 3.5}s切换，单图≤${priority.maxStaticBgHoldSec || 4.5}s）`,
+      kwHint ? `文案关键词图搜种子：${kwHint}` : '',
       authorLine ? `对标账号与原作：${authorLine}` : '',
       '执行范围（本对话到此完结，严禁生图/调用视频模型出片）：',
       '1. 对对标账号/作品做 0 积分 ffprobe 每 3 秒抽帧截图，先定人物限定（单人旁白 vs 双人对话嘴型）与画面比例（远/中/近景 + 70%主场景占比）。',
-      `2. 按 6 大板块 Excel 框架落盘 ${outDir}/director_brief.md 与 ${outDir}/handoff.json（①画面比例与时间裁剪 → ②每3s截图 → ③画面文字描述 → ④口播/人物嘴型 → ⑤音乐 → ⑥UI由上及下动效），并写死整条完整连贯音轨台词及 Hi Creator 读音标注。`,
+      `2. 按 6 大板块 Excel 框架 + 两大独立工程板块落盘 ${outDir}/director_brief.md 与 ${outDir}/handoff.json：① 画面比例与时间裁剪 → ② 每3s截图 → ③ 纯背景层描述（与动效分离）→ ④ 口播/人物嘴型 → ⑤ 音乐 → ⑥ P0动效层；外加独立板块【对标画面理解与动效拆解】与【背景图核心工程与填充（按文案关键词检索并高轮播填充背景图）】。`,
       `3. 完成后执行 node /Users/linzhihao/Desktop/codex/solo-content-workspace/scripts/upsert-processing-item.mjs --id "${project.id}" --title "${project.title}" --phase handoff --brief-path "${outDir}/director_brief.md" --handoff-path "${outDir}/handoff.json" --stage1-conv "<当前对话ID>" 回写看板断点后结束本对话。`
     ].filter(Boolean).join('\n');
   }
@@ -441,16 +445,19 @@
     const handoffPath = String(project?.handoffJsonPath || '').trim() || `~/Desktop/视频/${project.id}/handoff.json`;
     const briefPath = String(project?.directorBriefPath || '').trim() || `~/Desktop/视频/${project.id}/director_brief.md`;
     const sliceRule = computeSliceRule(project?.sliceSpec?.totalDurationSec || 30);
+    const priority = project?.layerPrioritySpec || DEFAULT_LAYER_PRIORITY_SPEC;
+    const filledBgCount = (Array.isArray(project?.scriptTable) ? project.scriptTable : []).filter(r => r?.bgImageUrl || r?.backgroundLayer?.imageUrl || r?.refFrameUrl).length;
     return [
       '[对话2 · 视频加工厂出片（04 锁图防发散 → 05 短切片出片 → 06 整条连贯音轨 → 07 BGM → 08 混剪 → 09 质检 → 10 预览）]',
       `项目ID：${project.id}`,
       `标题：${project.title}`,
       `切片与音轨约束：${sliceRule.label} · 整条完整音轨一次性直出（视频按音轨精细对齐，严禁碎段配音割裂）`,
+      `分层渲染优先级：动效层=${priority.motionPriority || 'P0'}（高优先独立渲染） · 背景轮播=${priority.bgCarouselPriority || 'P0'}（每${priority.carouselIntervalSec || 3.5}s切换 · 已填背景 ${filledBgCount} 镜）`,
       `交接文件（直接读取，禁止重拉片改选题）：${handoffPath}`,
       `编导稿参考：${briefPath}`,
       project.stage1ConvId ? `来源对话1 ID：${project.stage1ConvId}` : '',
       `选定音色：${voice} | 选定 BGM：${bgmName}`,
-      '执行要求：先以 6 板块文字描述+Gemini 1:1 图片锁死每镜场景（≤15s短切片）→ Google Flow Veo 3.1 / Remotion 60FPS 出片并拼接 → 整条连贯音轨 + 2000 首免费库 BGM + -14.8 LUFS 终混 + UI 由上及下动效 → guizang 9:16 封面与盲审(≥88分，不足打回) → 通过 scripts/upload-preview-gdrive.mjs 直出「内容预览」看板（此阶段不同步飞书）。'
+      '执行要求：严格按【背景图核心工程】填充底图并保持 ≤4.5s 高频轮播切换 + 以【对标画面理解与动效拆解】P0 优先级独立渲染顶层进度/弹簧 UI/局部聚焦与 0.16s 转场 → 整条连贯音轨 + 2000 首免费库 BGM + -14.8 LUFS 终混 → guizang 9:16 封面与盲审(≥88分，不足打回) → 通过 scripts/upload-preview-gdrive.mjs 直出「内容预览」看板（此阶段不同步飞书）。'
     ].filter(Boolean).join('\n');
   }
 
@@ -869,14 +876,349 @@
     ].filter(Boolean).join('\n');
   }
 
+  const DEFAULT_LAYER_PRIORITY_SPEC = {
+    separateBackgroundAndMotion: true,
+    motionPriority: 'P0',
+    motionPriorityRank: 1,
+    bgCarouselPriority: 'P0',
+    bgCarouselPriorityRank: 1,
+    carouselIntervalSec: 3.5,
+    maxStaticBgHoldSec: 4.5
+  };
+
   const SCRIPT_FRAMEWORK_COLUMNS = [
     { key: 'frameRatio', title: '1. 画面比例与时间裁剪', hint: '远/中/近景 · 70%主场景占比 · 切片起止秒数（≤15s）' },
     { key: 'screenshot', title: '2. 画面截图（每3秒）', hint: '每 3 秒截取参考关键帧防 Google Flow 发散' },
-    { key: 'sceneDesc', title: '3. 画面文字描述', hint: '基于构图比例与参考帧锁死场景细节' },
+    { key: 'sceneDesc', title: '3. 画面文字描述', hint: '纯背景层视觉描述（与动效分离 · 含文案关键词与轮播底图）' },
     { key: 'voiceover', title: '4. 口播内容与嘴型', hint: '人物限定（单人旁白/双人对话）+ 口播词（视觉优先）' },
     { key: 'music', title: '5. 音乐与音效', hint: '轻快纯器乐 BGM 节奏点 + SFX 拟音' },
-    { key: 'uiMotion', title: '6. UI 与由上及下动效', hint: '1:1 复刻 UI 与由上及下动效/字幕节拍' }
+    { key: 'uiMotion', title: '6. UI 与由上及下动效', hint: 'P0 动效优先层（独立层级/弹簧节奏/参数 · 1:1 对标拆解）' }
   ];
+
+  const SCRIPT_EXTENDED_SECTIONS = [
+    {
+      key: 'motionDeconstruction',
+      title: '板块 ① · 对标画面理解与动效拆解（P0 优先层）',
+      hint: '根据对标画面与口播语义理解，独立拆解动效层级、节奏卡点、弹簧曲线与转场参数'
+    },
+    {
+      key: 'backgroundCore',
+      title: '板块 ② · 背景图核心工程与填充（P0 高频轮播）',
+      hint: '依据文案/口播关键词自动检索素材库并高频轮播填充每镜背景图（≤3.5-4.5s/图）'
+    }
+  ];
+
+  const COPY_STOPWORDS = new Set([
+    '的', '了', '在', '是', '我', '你', '他', '她', '它', '们', '这', '那', '有', '和', '与', '或',
+    '也', '都', '就', '会', '要', '把', '被', '让', '给', '到', '从', '向', '对', '用', '做', '再',
+    '一个', '怎么', '如何', '为什么', '每天', '今天', '现在', '已经', '可以', '需要', '进行', '通过',
+    '关于', '以及', '还有', '然后', '或者', '但是', '如果', '这个', '那个', '一些', '全部', '所有',
+    '对应', '在此', '填写', '时间段', '口播', '片段', '整条', '音轨', '直出', '对齐',
+    'the', 'and', 'for', 'with', 'that', 'this', 'from', 'how', 'why', 'what', 'you', 'are', 'can'
+  ]);
+
+  const DOMAIN_COPY_KEYWORDS = [
+    'hicreator', 'kol', 'agent', 'ai', 'excel', 'ppt', 'saas', 'api', 'mcp', 'n8n', 'coze', 'dify',
+    'cursor', 'claude', 'codex', 'deepseek', 'gemini', 'openai', 'chatgpt', 'remotion', 'flow', 'veo',
+    'shopify', 'tiktok', 'youtube', 'github', 'workflow', 'crm', 'roi', 'edm',
+    '海外达人', '达人建联', '海外增长', '一人公司', '自动化', '工作流', '智能体', '提示词',
+    '爆款', '复刻', '代码', '终端', '表格', '看板', '邮箱', '邮件', '剪辑', '动效', '口播', '配音',
+    '字幕', '封面', '背景', '数据', '漏斗', '转化', '收益', '时钟', '跨时区', '品牌', '出海', '跨境',
+    '独立站', '自媒体', '小红书', '抖音', '视频', '教程', '实操', '工具', '神器', '清单', '模板'
+  ];
+
+  function extractCopyKeywords(text = '', extraKeywords = []) {
+    const scores = new Map();
+    const addKw = (raw, weight = 1) => {
+      const k = String(raw || '').trim();
+      if (!k || k.length < 2 || k.length > 36) return;
+      const low = k.toLowerCase();
+      if (COPY_STOPWORDS.has(low)) return;
+      scores.set(low, { term: k, score: (scores.get(low)?.score || 0) + weight });
+    };
+    const extras = Array.isArray(extraKeywords)
+      ? extraKeywords
+      : String(extraKeywords || '').split(/[,，、;；|\s]+/);
+    for (const ek of extras) addKw(ek, 5);
+
+    const rawText = String(text || '');
+    const lowText = rawText.toLowerCase();
+    for (const dt of DOMAIN_COPY_KEYWORDS) {
+      if (lowText.includes(dt)) addKw(dt, 4);
+    }
+    for (const en of rawText.match(/[A-Za-z][A-Za-z0-9_.-]{1,24}/g) || []) {
+      addKw(en, 3);
+    }
+    for (const zhSeg of rawText.match(/[\u4e00-\u9fa5]{2,12}/g) || []) {
+      if (zhSeg.length <= 4) {
+        addKw(zhSeg, 2);
+      } else {
+        for (let i = 0; i <= zhSeg.length - 2; i++) {
+          addKw(zhSeg.slice(i, i + 2), 1.5);
+          if (i <= zhSeg.length - 3) addKw(zhSeg.slice(i, i + 3), 2);
+        }
+      }
+    }
+    return [...scores.values()]
+      .sort((a, b) => b.score - a.score || b.term.length - a.term.length)
+      .map(x => x.term)
+      .slice(0, 16);
+  }
+
+  function scoreCandidateForKeywords(item, keywords = []) {
+    const titleLow = String(item?.title || '').toLowerCase();
+    const textLow = String(item?.text || item?.keyword || item?.category || item?.groupName || '').toLowerCase();
+    const authorLow = String(item?.author || '').toLowerCase();
+    let score = 0;
+    const matched = [];
+    for (const rawKw of keywords) {
+      const k = String(rawKw || '').trim().toLowerCase();
+      if (!k) continue;
+      if (titleLow.includes(k)) {
+        score += 12 + Math.min(6, k.length);
+        matched.push(rawKw);
+      } else if (textLow.includes(k)) {
+        score += 8;
+        matched.push(rawKw);
+      } else if (authorLow.includes(k)) {
+        score += 4;
+        matched.push(rawKw);
+      }
+    }
+    const likes = Math.max(0, Number(item?.likes || 0) || 0);
+    if (score > 0 && likes > 0) {
+      score += Math.min(6, Math.round(Math.log10(likes + 10) * 1.2 * 10) / 10);
+    }
+    return { score: Math.round(score * 10) / 10, keywordsMatched: [...new Set(matched)].slice(0, 6) };
+  }
+
+  function searchLocalMaterialImages(queryOrText = '', ctx = {}, opts = {}) {
+    const queryKeywords = extractCopyKeywords(queryOrText, opts.extraKeywords || []);
+    const limit = Math.max(1, Math.min(60, Number(opts.limit || 24)));
+    const frameIds = ctx.frameIds instanceof Set ? ctx.frameIds : new Set();
+    const rawPool = [];
+
+    for (const cand of Array.isArray(ctx.extraCandidates) ? ctx.extraCandidates : []) {
+      const url = String(cand?.imageUrl || cand?.coverUrl || '').trim();
+      if (!url) continue;
+      rawPool.push({
+        id: cand.id || '',
+        title: cand.title || '',
+        text: cand.keyword || cand.category || '',
+        author: cand.author || '',
+        likes: Number(cand.likes || 0),
+        imageUrl: url,
+        source: cand.source || 'benchmarks_pool',
+        sourceLabel: cand.sourceLabel || '云端素材池'
+      });
+    }
+    for (const s of Array.isArray(ctx.sampleList) ? ctx.sampleList : []) {
+      if (!s?.id) continue;
+      const url = frameIds.has(s.id) ? `/ip/frames/${encodeURIComponent(s.id)}.webp` : String(s.coverUrl || '').trim();
+      if (!url) continue;
+      rawPool.push({
+        id: s.id,
+        title: s.title || s.text || s.id,
+        text: s.text || '',
+        author: s.author || '',
+        likes: Number(s.likes || 0),
+        imageUrl: url,
+        source: 'material_frames',
+        sourceLabel: '内置素材帧'
+      });
+    }
+    for (const v of Array.isArray(ctx.videos) ? ctx.videos : []) {
+      const cov = String(v?.coverUrl || '').trim();
+      if (!cov) continue;
+      rawPool.push({
+        id: v.id || '',
+        title: v.title || v.douyinTitle || v.xhsTitle || '',
+        text: `${v.groupName || ''} ${v.douyinTags || ''}`,
+        author: v.requester || 'xisha',
+        likes: v.featured ? 50000 : 5000,
+        imageUrl: cov,
+        source: 'media_videos',
+        sourceLabel: '成片封面库'
+      });
+    }
+
+    const seen = new Set();
+    const out = [];
+    for (const item of rawPool) {
+      if (!item.imageUrl || seen.has(item.imageUrl)) continue;
+      const scored = scoreCandidateForKeywords(item, queryKeywords);
+      if (queryKeywords.length && scored.score <= 0 && rawPool.length > limit) continue;
+      seen.add(item.imageUrl);
+      out.push({
+        ...item,
+        score: scored.score || 0.5,
+        keywordsMatched: scored.keywordsMatched
+      });
+    }
+    out.sort((a, b) => b.score - a.score || b.likes - a.likes);
+    return { queryKeywords, items: out.slice(0, limit) };
+  }
+
+  function autoFillBackgroundCarousel(scriptTable = [], candidates = [], opts = {}) {
+    const rows = Array.isArray(scriptTable) ? scriptTable : [];
+    const pool = (Array.isArray(candidates) ? candidates : []).filter(c => c && (c.imageUrl || c.coverUrl)).map(c => ({
+      ...c,
+      imageUrl: String(c.imageUrl || c.coverUrl || '').trim()
+    }));
+    const intervalSec = Math.min(8, Math.max(1.5, Number(opts.carouselIntervalSec || 3.5) || 3.5));
+    const overwriteExisting = Boolean(opts.overwriteExisting);
+    const usedCounts = new Map();
+    let prevUrl = '';
+    const slots = [];
+
+    const nextRows = rows.map((row, idx) => {
+      const r = row && typeof row === 'object' ? row : {};
+      const shotNo = r.shotNo || `S${String(idx + 1).padStart(2, '0')}`;
+      const shotText = [r.line, r.adaptedLine, r.bgDesc, r.sceneDesc, opts.title].filter(Boolean).join(' ');
+      const shotKws = extractCopyKeywords(shotText, r.bgKeywords || r.backgroundLayer?.keywords || opts.extraKeywords || []);
+      const existingImg = String(r.bgImageUrl || r.backgroundLayer?.imageUrl || '').trim();
+
+      let chosen = null;
+      if (existingImg && !overwriteExisting && existingImg !== prevUrl) {
+        chosen = { imageUrl: existingImg, title: r.backgroundLayer?.matchedTitle || '已填背景图', source: r.bgSource || r.backgroundLayer?.source || 'manual', score: 100 };
+      } else if (pool.length) {
+        const ranked = pool.map(cand => {
+          const sc = scoreCandidateForKeywords({ ...cand, text: `${cand.keyword || ''} ${cand.text || ''}` }, shotKws);
+          const used = usedCounts.get(cand.imageUrl) || 0;
+          const adjacentPenalty = cand.imageUrl === prevUrl && pool.length > 1 ? 60 : 0;
+          const repeatPenalty = used * 15;
+          const eff = sc.score + Number(cand.score || 0) * 0.2 - adjacentPenalty - repeatPenalty;
+          return { cand, eff, matched: sc.keywordsMatched };
+        }).sort((a, b) => b.eff - a.eff);
+        const top = ranked[0];
+        if (top) {
+          chosen = {
+            imageUrl: top.cand.imageUrl,
+            title: top.cand.title || '',
+            source: top.cand.source || 'benchmarks_pool',
+            score: Math.max(1, Math.round(top.eff))
+          };
+        }
+      }
+
+      const finalUrl = chosen?.imageUrl || existingImg || '';
+      if (finalUrl) {
+        prevUrl = finalUrl;
+        usedCounts.set(finalUrl, (usedCounts.get(finalUrl) || 0) + 1);
+      }
+      const bgDesc = String(r.bgDesc || r.backgroundLayer?.desc || r.sceneDesc || '').trim();
+      const bgSource = chosen?.source || r.bgSource || r.backgroundLayer?.source || (finalUrl ? 'keyword_search' : '');
+      const bgCarouselSec = Math.min(4.5, Math.max(1.5, Number(r.bgCarouselSec || r.backgroundLayer?.carouselSec || intervalSec) || intervalSec));
+      const bgLayer = {
+        desc: bgDesc,
+        keywords: shotKws.slice(0, 6),
+        imageUrl: finalUrl,
+        carouselSec: bgCarouselSec,
+        carouselOrder: idx + 1,
+        source: bgSource,
+        matchedTitle: chosen?.title || ''
+      };
+      slots.push({
+        shotNo,
+        duration: r.duration || '',
+        keywords: bgLayer.keywords,
+        bgDesc,
+        matchedImageUrl: finalUrl,
+        matchedTitle: chosen?.title || '',
+        matchedSource: bgSource,
+        matchScore: chosen?.score || 0,
+        carouselOrder: idx + 1,
+        carouselSec: bgCarouselSec,
+        status: finalUrl ? 'filled' : 'pending'
+      });
+      return {
+        ...r,
+        bgDesc,
+        bgKeywords: bgLayer.keywords,
+        bgImageUrl: finalUrl,
+        bgCarouselSec,
+        bgCarouselOrder: idx + 1,
+        bgSource,
+        refFrameUrl: r.refFrameUrl || finalUrl,
+        backgroundLayer: bgLayer
+      };
+    });
+
+    const distinctImages = new Set(slots.map(s => s.matchedImageUrl).filter(Boolean));
+    return {
+      scriptTable: nextRows,
+      slots,
+      filledCount: slots.filter(s => s.matchedImageUrl).length,
+      distinctImageCount: distinctImages.size,
+      carouselIntervalSec: intervalSec
+    };
+  }
+
+  function buildMotionDeconstructionSpec(project = {}, scriptTable = []) {
+    const existing = project?.motionDeconstruction && typeof project.motionDeconstruction === 'object' ? project.motionDeconstruction : {};
+    const rows = Array.isArray(scriptTable) && scriptTable.length ? scriptTable : (Array.isArray(project.scriptTable) ? project.scriptTable : []);
+    const keyMoments = rows.map((r, idx) => {
+      const ml = r.motionLayer && typeof r.motionLayer === 'object' ? r.motionLayer : {};
+      return {
+        shotNo: r.shotNo || `S${String(idx + 1).padStart(2, '0')}`,
+        timecode: r.duration || '',
+        visualCue: r.bgDesc || r.sceneDesc || '主舞台背景锚点',
+        semanticIntent: r.line || `第 ${idx + 1} 镜语义推进`,
+        motionType: r.motionHierarchy || ml.hierarchy || '顶层HUD → 主舞台弹簧UI',
+        priority: r.motionPriority || ml.priority || 'P0',
+        params: r.motionParams || ml.params || r.uiMotionDesc || 'spring(ω=14.5, ζ=0.72)'
+      };
+    });
+    return {
+      motionPriority: existing.motionPriority || 'P0',
+      benchmarkVisualLogic: existing.benchmarkVisualLogic || `基于「${String(project?.title || '当前对标').slice(0, 60)}」画面与口播语义拆解：背景底图每 ${project?.layerPrioritySpec?.carouselIntervalSec || 3.5}s 轮播切换，P0 动效层独立承载章节进度、弹簧卡片、局部高倍放大与 0.16s 擦除转场。`,
+      targetTransitionSec: Number(existing.targetTransitionSec || 0.18),
+      layers: Array.isArray(existing.layers) && existing.layers.length ? existing.layers : [
+        { layerName: '顶层进度HUD层', role: '章节进度条与节点状态', priority: 'P0', enterTiming: '0.00s', animationSpec: '顶部由上及下滑入 + 金色进度流动', easingOrSpring: 'easeOutCubic', sfxSync: 'ding 卡点' },
+        { layerName: '主舞台UI交互层', role: '数据卡片/终端/弹窗动效', priority: 'P0', enterTiming: '0.12s', animationSpec: '错峰弹簧弹出 + 光标波纹聚焦', easingOrSpring: 'spring(ω=14.5, ζ=0.72)', sfxSync: 'click/pop ±16ms' },
+        { layerName: '转场与光效层', role: '切镜动势与微景深分离', priority: 'P0', enterTiming: '切镜前0.16s', animationSpec: '0.16s 横移/擦除转场（零叠化重影）', easingOrSpring: 'cubic-bezier(0.22,1,0.36,1)', sfxSync: 'whoosh/impact' }
+      ],
+      keyMoments
+    };
+  }
+
+  function buildBackgroundCoreSpec(project = {}, scriptTable = []) {
+    const existing = project?.backgroundCore && typeof project.backgroundCore === 'object' ? project.backgroundCore : {};
+    const rows = Array.isArray(scriptTable) && scriptTable.length ? scriptTable : (Array.isArray(project.scriptTable) ? project.scriptTable : []);
+    const allText = [project.title, ...rows.map(r => `${r.line || ''} ${r.bgDesc || ''} ${r.sceneDesc || ''}`)].filter(Boolean).join(' ');
+    const extractedKeywords = extractCopyKeywords(allText, existing.extractedKeywords || []);
+    const intervalSec = Number(existing.carouselIntervalSec || project?.layerPrioritySpec?.carouselIntervalSec || 3.5);
+    const slots = rows.map((r, idx) => {
+      const bgl = r.backgroundLayer && typeof r.backgroundLayer === 'object' ? r.backgroundLayer : {};
+      const imgUrl = String(r.bgImageUrl || bgl.imageUrl || r.refFrameUrl || '').trim();
+      const kws = Array.isArray(r.bgKeywords) && r.bgKeywords.length
+        ? r.bgKeywords
+        : (Array.isArray(bgl.keywords) && bgl.keywords.length ? bgl.keywords : extractCopyKeywords(`${r.line || ''} ${r.bgDesc || ''}`).slice(0, 5));
+      return {
+        shotNo: r.shotNo || `S${String(idx + 1).padStart(2, '0')}`,
+        duration: r.duration || '',
+        keywords: kws,
+        bgDesc: r.bgDesc || bgl.desc || r.sceneDesc || '',
+        matchedImageUrl: imgUrl,
+        matchedTitle: bgl.matchedTitle || (imgUrl ? `背景图 #${idx + 1}` : ''),
+        matchedSource: r.bgSource || bgl.source || (imgUrl ? 'manual' : ''),
+        matchScore: imgUrl ? 90 : 0,
+        carouselOrder: Number(r.bgCarouselOrder || bgl.carouselOrder || idx + 1),
+        carouselSec: Number(r.bgCarouselSec || bgl.carouselSec || intervalSec),
+        status: imgUrl ? 'filled' : 'pending'
+      };
+    });
+    return {
+      carouselPriority: existing.carouselPriority || 'P0',
+      carouselIntervalSec: intervalSec,
+      maxHoldSec: Number(existing.maxHoldSec || project?.layerPrioritySpec?.maxStaticBgHoldSec || 4.5),
+      autoKeywordExtract: existing.autoKeywordExtract !== false,
+      extractedKeywords,
+      searchSources: Array.isArray(existing.searchSources) && existing.searchSources.length ? existing.searchSources : ['benchmarks_pool', 'media_videos', 'material_frames', 'everyinfra_media'],
+      slots,
+      candidateGallery: Array.isArray(existing.candidateGallery) ? existing.candidateGallery : []
+    };
+  }
 
   function computeSliceRule(totalDurationSec = 30) {
     const raw = Number(totalDurationSec);
@@ -905,6 +1247,8 @@
     const castMode = opts.castMode === 'dual' ? 'dual' : 'single';
     const baseCover = String(opts.refFrameUrl || '').trim();
     const bgmLabel = String(opts.bgmTitle || '轻快纯器乐 BGM（整条连贯混音）').trim();
+    const gallery = Array.isArray(opts.backgroundGallery) ? opts.backgroundGallery : [];
+    const defaultCarouselSec = Math.min(4.5, Math.max(2.5, Math.min(3.5, rule.sliceSec)));
     const rows = [];
     for (let i = 0; i < rule.sliceCount; i++) {
       const start = i * rule.sliceSec;
@@ -915,21 +1259,56 @@
       const lipSyncNote = castMode === 'dual' ? '双人对话各自独立音色与嘴型' : '纯视觉/单旁白无多余数字人嘴型';
       const shotNo = `S${String(i + 1).padStart(2, '0')}`;
       const duration = `${start}-${end}s`;
+      const lineText = i === 0 ? '【前3秒钩子】在此填写对应时间段口播词（整条连贯音轨对齐）…' : `【${duration}】对应口播片段（整条音轨直出，不拆碎段）…`;
+      const bgDesc = `【${duration} 纯背景层】深色曜石空间与主场景构图（与动效分离，支持高频轮播切换）`;
+      const shotImg = gallery[i]?.imageUrl || (i === 0 ? baseCover : '');
+      const kws = extractCopyKeywords(`${opts.title || ''} ${lineText}`, opts.keywords || []);
+      const motionHierarchy = i === 0
+        ? '顶层进度HUD → 钩子主标题弹簧入场 → 局部聚焦放大'
+        : '章节进度流动 → 数据/UI组件错峰弹簧 → 0.16s干脆擦除转场';
+      const motionRhythm = `0.00s 弹簧入场(ω=14.5,ζ=0.72) → ${Math.min(2.2, Math.max(1.0, rule.sliceSec * 0.45)).toFixed(1)}s 焦点交互 → 切镜`;
+      const motionParams = 'P0 动效优先 · 60fps 阻尼弹簧 + 光标波纹（独立于背景图轮播）';
+      const uiMotionDesc = '顶部标题/数据卡片由上及下弹簧入场，关键词弹出对齐音轨';
       rows.push({
         shotNo,
         duration,
         shotScale,
         frameRatioDesc: shotScale,
         sampleTimeSec: `${sampleAt}s`,
-        refFrameUrl: baseCover,
-        sceneDesc: `【${duration}】基于画面比例锁死场景结构与主体位置，防 Flow 画面发散`,
+        refFrameUrl: shotImg,
+        sceneDesc: bgDesc,
+        bgDesc,
+        bgKeywords: kws.slice(0, 6),
+        bgImageUrl: shotImg,
+        bgCarouselSec: defaultCarouselSec,
+        bgCarouselOrder: i + 1,
+        bgSource: shotImg ? (gallery[i]?.source || 'benchmark_cover') : '',
+        backgroundLayer: {
+          desc: bgDesc,
+          keywords: kws.slice(0, 6),
+          imageUrl: shotImg,
+          carouselSec: defaultCarouselSec,
+          carouselOrder: i + 1,
+          source: shotImg ? (gallery[i]?.source || 'benchmark_cover') : ''
+        },
         speakerRole,
-        line: i === 0 ? '【前3秒钩子】在此填写对应时间段口播词（整条连贯音轨对齐）…' : `【${duration}】对应口播片段（整条音轨直出，不拆碎段）…`,
+        line: lineText,
         lipSyncNote,
         musicCue: i === 0 ? `${bgmLabel} · 开场重拍切入` : `${bgmLabel} · 保持律动跟拍`,
-        uiMotionDesc: '顶部标题/数据卡片由上及下弹簧入场，关键词弹出对齐音轨',
-        motionDesc: '顶部标题/数据卡片由上及下弹簧入场，关键词弹出对齐音轨',
-        tuneNote: `${rule.sliceSec}s切片锁图`,
+        uiMotionDesc,
+        motionDesc: uiMotionDesc,
+        motionPriority: 'P0',
+        motionHierarchy,
+        motionRhythm,
+        motionParams,
+        motionLayer: {
+          priority: 'P0',
+          hierarchy: motionHierarchy,
+          rhythm: motionRhythm,
+          params: motionParams,
+          desc: uiMotionDesc
+        },
+        tuneNote: `${rule.sliceSec}s切片 · 背景${defaultCarouselSec}s轮播`,
         combinedPrompt: ''
       });
     }
@@ -948,26 +1327,45 @@
       '3.画面文字描述',
       '4.口播内容与人物嘴型',
       '5.音乐与音效',
-      '6.UI与由上及下动效'
+      '6.UI与由上及下动效',
+      '7.背景层(纯背景与轮播参数)',
+      '8.文案关键词与填充背景图',
+      '9.动效层拆解(P0优先级/层级/节奏)'
     ].map(csvEscapeCell).join(',');
     const rows = Array.isArray(project.scriptTable) && project.scriptTable.length
       ? project.scriptTable
       : buildAutoSlicedScriptTable(project?.sliceSpec?.totalDurationSec || 30, {
           castMode: project?.characterSpec?.mode || 'single',
           refFrameUrl: project?.sourceCoverUrl || '',
-          bgmTitle: project?.bgmTrack?.title || ''
+          bgmTitle: project?.bgmTrack?.title || '',
+          title: project?.title || ''
         });
     const lines = rows.map((r, idx) => {
       const shot = r.shotNo || `S${String(idx + 1).padStart(2, '0')}`;
       const dur = r.duration || '';
       const ratio = r.frameRatioDesc || r.shotScale || '70%主场景 + 30%主体';
+      const bgl = r.backgroundLayer && typeof r.backgroundLayer === 'object' ? r.backgroundLayer : {};
+      const ml = r.motionLayer && typeof r.motionLayer === 'object' ? r.motionLayer : {};
+      const bgDesc = r.bgDesc || bgl.desc || r.sceneDesc || '';
+      const bgImg = r.bgImageUrl || bgl.imageUrl || r.refFrameUrl || '';
+      const bgKws = Array.isArray(r.bgKeywords) ? r.bgKeywords : (Array.isArray(bgl.keywords) ? bgl.keywords : []);
+      const carouselSec = r.bgCarouselSec || bgl.carouselSec || 3.5;
+      const carouselOrder = r.bgCarouselOrder || bgl.carouselOrder || (idx + 1);
+      const motPriority = r.motionPriority || ml.priority || 'P0';
+      const motHierarchy = r.motionHierarchy || ml.hierarchy || '顶层HUD → 主舞台弹簧UI';
+      const motRhythm = r.motionRhythm || ml.rhythm || '';
+      const motParams = r.motionParams || ml.params || '';
+
       const col1 = `${shot} | ${dur} | ${ratio}`;
-      const col2 = [r.sampleTimeSec ? `采样点:${r.sampleTimeSec}` : '', r.refFrameUrl || '待补每3s参考图'].filter(Boolean).join(' | ');
-      const col3 = r.sceneDesc || '';
+      const col2 = [r.sampleTimeSec ? `采样点:${r.sampleTimeSec}` : '', r.refFrameUrl || bgImg || '待补每3s参考图'].filter(Boolean).join(' | ');
+      const col3 = bgDesc;
       const col4 = [r.speakerRole || '单人旁白', r.line || r.adaptedLine || '', r.lipSyncNote || ''].filter(Boolean).join(' | ');
       const col5 = r.musicCue || project?.bgmTrack?.title || '轻快纯器乐BGM';
-      const col6 = r.uiMotionDesc || r.motionDesc || '由上及下UI动效';
-      return [col1, col2, col3, col4, col5, col6].map(csvEscapeCell).join(',');
+      const col6 = r.uiMotionDesc || r.motionDesc || ml.desc || '由上及下UI动效';
+      const col7 = `[纯背景层 · 轮播#${carouselOrder} · ${carouselSec}s切换] ${bgDesc}`;
+      const col8 = [bgKws.length ? `关键词:${bgKws.join('、')}` : '', bgImg ? `背景图:${bgImg}` : '待按关键词填充背景图'].filter(Boolean).join(' | ');
+      const col9 = [`[${motPriority} 动效优先]`, motHierarchy, motRhythm, motParams].filter(Boolean).join(' | ');
+      return [col1, col2, col3, col4, col5, col6, col7, col8, col9].map(csvEscapeCell).join(',');
     });
     return '\uFEFF' + [header, ...lines].join('\r\n');
   }
@@ -986,7 +1384,14 @@
     PHASE_LABELS,
     QUEUE_STATUS_LABELS,
     CREDIT_ROUTES,
+    DEFAULT_LAYER_PRIORITY_SPEC,
     SCRIPT_FRAMEWORK_COLUMNS,
+    SCRIPT_EXTENDED_SECTIONS,
+    extractCopyKeywords,
+    searchLocalMaterialImages,
+    autoFillBackgroundCarousel,
+    buildMotionDeconstructionSpec,
+    buildBackgroundCoreSpec,
     computeSliceRule,
     buildAutoSlicedScriptTable,
     exportScriptTableCsv,

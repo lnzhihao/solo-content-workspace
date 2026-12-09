@@ -1022,3 +1022,269 @@ test('ProcessingUtils adaptive slice rules, 6-part Excel CSV export, and canvas 
   assert.equal(saveRes.project.audioTrackMode, 'continuous_full_track');
   assert.equal(saveRes.project.scriptTable.length, 6);
 });
+
+test('ProcessingUtils & ScriptLayersStudio separate background/motion layers, boost dual priorities, extract copywriting keywords, and auto-fill carousel', async () => {
+  const utilsCode = await readFile(new URL('../suishouji-preview/ip/processing-utils.js', import.meta.url), 'utf8');
+  const studioCode = await readFile(new URL('../suishouji-preview/ip/script-layers-studio.js', import.meta.url), 'utf8');
+  let fetchCalledUrl = '';
+  const sandbox = {
+    globalThis: {},
+    fetch: async (url, init) => {
+      fetchCalledUrl = String(url);
+      const body = init?.body ? JSON.parse(init.body) : {};
+      return {
+        ok: true,
+        async json() {
+          return {
+            ok: true,
+            queryKeywords: ['海外达人', '邮件', '自动化'],
+            items: [
+              { id: 'img-cloud-1', title: '海外达人自动化工作流看板', imageUrl: 'https://cdn.example.com/bg-cloud-1.jpg', source: 'benchmarks_pool', sourceLabel: '对标素材库', score: 18, keywordsMatched: ['海外达人', '工作流'] },
+              { id: 'img-cloud-2', title: '批量发邮件统计仪表盘', imageUrl: 'https://cdn.example.com/bg-cloud-2.jpg', source: 'everyinfra_web', sourceLabel: '全网图搜', score: 15, keywordsMatched: ['邮件', '自动化'] }
+            ],
+            slotMatches: [{ shotNo: body?.lines?.[0]?.shotNo || 'S01', imageUrl: 'https://cdn.example.com/bg-cloud-1.jpg' }]
+          };
+        }
+      };
+    }
+  };
+  runInNewContext(utilsCode, sandbox);
+  runInNewContext(studioCode, sandbox);
+  const U = sandbox.globalThis.ProcessingUtils;
+  const S = sandbox.globalThis.ScriptLayersStudio;
+  assert.ok(U && S);
+
+  assert.equal(U.DEFAULT_LAYER_PRIORITY_SPEC.separateBackgroundAndMotion, true);
+  assert.equal(U.DEFAULT_LAYER_PRIORITY_SPEC.motionPriority, 'P0');
+  assert.equal(U.DEFAULT_LAYER_PRIORITY_SPEC.bgCarouselPriority, 'P0');
+  assert.ok(U.DEFAULT_LAYER_PRIORITY_SPEC.carouselIntervalSec <= 4.5);
+  assert.equal(U.SCRIPT_EXTENDED_SECTIONS.length, 2);
+  assert.equal(U.SCRIPT_EXTENDED_SECTIONS[0].key, 'motionDeconstruction');
+  assert.equal(U.SCRIPT_EXTENDED_SECTIONS[1].key, 'backgroundCore');
+
+  const kws = U.extractCopyKeywords('AI自动化工作流：用10分钟给海外达人批量发邮件跟进ROI转化');
+  assert.ok(kws.length >= 3);
+  assert.ok(kws.some(k => /工作流|自动化|海外达人|邮件|ROI/i.test(k)));
+
+  const localRes = U.searchLocalMaterialImages('海外达人 邮件 自动化', {
+    sampleList: [
+      { id: 's1', title: '海外达人邀约截图', coverUrl: 'https://cdn.example.com/local-1.jpg', tags: ['海外达人', '邀约'] },
+      { id: 's2', title: '纯风景无关联图', coverUrl: 'https://cdn.example.com/local-2.jpg', tags: ['风景'] },
+      { id: 's3', title: '邮件自动化看板', coverUrl: 'https://cdn.example.com/local-3.jpg', tags: ['邮件', '自动化'] }
+    ]
+  });
+  assert.ok(localRes.items.length >= 2);
+  assert.equal(localRes.items[0].keywordsMatched.length >= 1, true);
+
+  const table = U.buildAutoSlicedScriptTable(20, {
+    title: 'AI工作流自动化海外达人邮件批处理',
+    castMode: 'single',
+    refFrameUrl: 'https://cdn.example.com/cover.jpg'
+  });
+  assert.equal(table.length, 4);
+  assert.equal(table[0].motionPriority, 'P0');
+  assert.ok(table[0].backgroundLayer && table[0].motionLayer);
+  assert.ok(table[0].bgCarouselSec <= 4.5);
+
+  const filled = U.autoFillBackgroundCarousel(table, [
+    { imageUrl: 'https://cdn.example.com/bg1.jpg', title: '图1', source: 'benchmarks_pool', keywordsMatched: ['自动化'] },
+    { imageUrl: 'https://cdn.example.com/bg2.jpg', title: '图2', source: 'benchmarks_pool', keywordsMatched: ['海外达人'] },
+    { imageUrl: 'https://cdn.example.com/bg3.jpg', title: '图3', source: 'media_videos', keywordsMatched: ['邮件'] }
+  ], { carouselIntervalSec: 3.5, overwriteExisting: true, title: 'AI工作流自动化' });
+  assert.equal(filled.filledCount, 4);
+  assert.equal(filled.distinctImageCount, 3);
+  assert.notEqual(filled.scriptTable[0].bgImageUrl, filled.scriptTable[1].bgImageUrl);
+  assert.notEqual(filled.scriptTable[1].bgImageUrl, filled.scriptTable[2].bgImageUrl);
+  assert.notEqual(filled.scriptTable[2].bgImageUrl, filled.scriptTable[3].bgImageUrl);
+
+  const motionSpec = U.buildMotionDeconstructionSpec({ title: 'AI博主拆解' }, filled.scriptTable);
+  const bgSpec = U.buildBackgroundCoreSpec({ title: 'AI博主拆解' }, filled.scriptTable, filled.candidateGallery);
+  assert.equal(motionSpec.motionPriority, 'P0');
+  assert.ok(motionSpec.layers.length >= 2);
+  assert.equal(bgSpec.carouselPriority, 'P0');
+  assert.equal(bgSpec.slots.length, 4);
+
+  const csv = U.exportScriptTableCsv({ id: 'cp-sep-1', title: '双层分离CSV', scriptTable: filled.scriptTable });
+  assert.ok(csv.includes('6.UI与由上及下动效'));
+  assert.ok(csv.includes('7.背景层(纯背景与轮播参数)'));
+  assert.ok(csv.includes('8.文案关键词与填充背景图'));
+  assert.ok(csv.includes('9.动效层拆解(P0优先级/层级/节奏)'));
+
+  const s1Prompt = U.buildStage1Instruction({ id: 'cp-sep-1', title: '测试双板块' });
+  const s2Prompt = U.buildStage2Instruction({ id: 'cp-sep-1', title: '测试双板块' });
+  assert.ok(s1Prompt.includes('对标画面理解与动效拆解') && s1Prompt.includes('背景图核心工程与填充'));
+  assert.ok(s2Prompt.includes('背景图核心工程') && s2Prompt.includes('对标画面理解与动效拆解') && s2Prompt.includes('轮播'));
+
+  const proj = { id: 'cp-studio-1', title: '海外达人自动化发邮件工作流', scriptTable: filled.scriptTable };
+  S.ensureProjectLayerFields(proj);
+  const html = S.renderStudioHtml(proj);
+  assert.ok(html.includes('对标画面理解与动效拆解') && html.includes('背景图核心工程与填充'));
+  const compact = S.renderCompactSummary(proj);
+  assert.ok(compact.includes('背景/动效双层分离') && compact.includes('动效 P0 优先'));
+
+  const searched = await S.searchMaterialImagesForProject(proj, '海外达人 邮件 自动化');
+  assert.equal(fetchCalledUrl, '/api/materials/search-images');
+  assert.ok(searched.candidates.some(c => c.imageUrl === 'https://cdn.example.com/bg-cloud-1.jpg'));
+  assert.ok(searched.candidates.some(c => c.imageUrl === 'https://cdn.example.com/bg-cloud-2.jpg'));
+});
+
+test('Worker separates background/motion layers across /api/materials/search-images, canvas, benchmark enqueue, and bundles ScriptLayersStudio', async () => {
+  const builtWorker = (await import(`../build/online-worker.mjs?sep=${Date.now()}`)).default;
+  const htmlRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/index.html`), {});
+  assert.equal(htmlRes.status, 200);
+  const indexHtml = await htmlRes.text();
+  assert.ok(indexHtml.includes('script-layers-studio.css') && indexHtml.includes('script-layers-studio.js'));
+
+  const studioJsRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/script-layers-studio.js`), {});
+  const studioCssRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/script-layers-studio.css`), {});
+  assert.equal(studioJsRes.status, 200);
+  assert.equal(studioCssRes.status, 200);
+
+  const db = createSqliteD1();
+  const envD1 = { DB: db };
+  const h = { 'content-type': 'application/json', 'x-workspace-id': WORKSPACE_ID, origin: ORIGIN };
+
+  // Initialize tables via /api/canvas/projects GET then seed ai_benchmark_pool via /api/benchmarks/batch & /enqueue
+  await builtWorker.fetch(new Request(`${ORIGIN}/api/canvas/projects`), envD1);
+  const batchRes = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/benchmarks/batch`, {
+    method: 'POST',
+    headers: h,
+    body: JSON.stringify({
+      items: [{
+        id: 'bm-d1-sep-1',
+        title: 'AI工作流海外达人自动化发邮件实操教程',
+        sourceUrl: 'https://www.douyin.com/video/9988776655',
+        coverUrl: 'https://cdn.example.com/d1-bench-cover.jpg',
+        platform: '抖音',
+        author: 'AI工具侠',
+        likes: 3200,
+        category: 'AI博主',
+        keyword: '海外达人 邮件 自动化'
+      }]
+    })
+  }), envD1)).json();
+  assert.equal(batchRes.ok, true);
+
+  const enqueueRes = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/benchmarks/enqueue`, {
+    method: 'POST',
+    headers: h,
+    body: JSON.stringify({ ids: ['bm-d1-sep-1'], workDate: '2026-12-09' })
+  }), envD1)).json();
+  assert.equal(enqueueRes.ok, true);
+  assert.equal(enqueueRes.enqueued, 1);
+
+  const projectsAfterEnqueue = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/canvas/projects`), envD1)).json();
+  const enqueuedProj = projectsAfterEnqueue.projects.find(p => p.id === enqueueRes.createdIds[0]);
+  assert.ok(enqueuedProj);
+  assert.equal(enqueuedProj.layerPrioritySpec?.separateBackgroundAndMotion, true);
+  assert.equal(enqueuedProj.layerPrioritySpec?.motionPriority, 'P0');
+  assert.equal(enqueuedProj.layerPrioritySpec?.bgCarouselPriority, 'P0');
+  assert.ok(enqueuedProj.motionDeconstruction && enqueuedProj.backgroundCore);
+
+  const searchPost = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/materials/search-images`, {
+    method: 'POST',
+    headers: h,
+    body: JSON.stringify({
+      q: '海外达人 邮件 自动化',
+      lines: [
+        { shotNo: 'S01', duration: '0-5s', line: '给海外达人批量发邮件自动化工作流' },
+        { shotNo: 'S02', duration: '5-10s', line: '实测回复率翻倍的数据看板' }
+      ],
+      carouselIntervalSec: 3.2,
+      limit: 12
+    })
+  }), envD1)).json();
+  assert.equal(searchPost.ok, true);
+  assert.ok(searchPost.items.length >= 1);
+  assert.ok(searchPost.items.some(i => i.imageUrl === 'https://cdn.example.com/d1-bench-cover.jpg'));
+  assert.equal(searchPost.slotMatches.length, 2);
+  assert.equal(searchPost.slotMatches[0].carouselSec, 3.2);
+
+  const searchGet = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/materials/search-images?q=${encodeURIComponent('海外达人 邮件')}`), envD1)).json();
+  assert.equal(searchGet.ok, true);
+  assert.ok(searchGet.items.length >= 1);
+
+  // Verify GDrive fallback search + canvas persistence of separated layers
+  const kvStore = new Map();
+  const envGdrive = {
+    STATE_KV: {
+      async get(k, type) { return kvStore.has(k) ? (type === 'json' ? JSON.parse(kvStore.get(k)) : kvStore.get(k)) : null; },
+      async put(k, v) { kvStore.set(k, typeof v === 'string' ? v : JSON.stringify(v)); }
+    },
+    GDRIVE_FETCH_OVERRIDE: {
+      videos: { videos: [{ id: 'vid-gd-1', title: '自动化邮件回复数据大盘', coverUrl: 'https://cdn.example.com/gd-vid.jpg', channel: 'AI实战' }] },
+      canvas: { projects: [] },
+      benchmarks: { items: [{ id: 'bm-gd-1', title: '海外达人邮件自动化模板', coverUrl: 'https://cdn.example.com/gd-bm.jpg', tags: ['海外达人', '邮件'] }] }
+    }
+  };
+  const gdSearch = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/materials/search-images`, {
+    method: 'POST',
+    headers: h,
+    body: JSON.stringify({ q: '海外达人 邮件 自动化', lines: [{ shotNo: 'S01', duration: '0-5s', line: '海外达人邮件自动化' }] })
+  }), envGdrive)).json();
+  assert.equal(gdSearch.ok, true);
+  assert.ok(gdSearch.items.some(i => i.imageUrl === 'https://cdn.example.com/gd-bm.jpg'));
+
+  // Persist separated layers via POST /api/canvas/projects
+  const canvasSave = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/canvas/projects`, {
+    method: 'POST',
+    headers: h,
+    body: JSON.stringify({
+      id: 'cp-20261209-sep-layers',
+      title: '背景动效双分离与核心工程持久化验证',
+      workDate: '2026-12-09',
+      layerPrioritySpec: {
+        separateBackgroundAndMotion: true,
+        motionPriority: 'P0',
+        bgCarouselPriority: 'P0',
+        carouselIntervalSec: 3.5,
+        maxStaticBgHoldSec: 4.5
+      },
+      motionDeconstruction: {
+        motionPriority: 'P0',
+        benchmarkVisualLogic: 'UI卡片由上及下弹性错峰进入，严格与背景切换解耦',
+        targetTransitionSec: 0.16,
+        layers: [{ layerName: '进度HUD', priority: 'P0', animationSpec: '顶部进度条平稳推进', easingOrSpring: 'linear' }]
+      },
+      backgroundCore: {
+        carouselPriority: 'P0',
+        carouselIntervalSec: 3.5,
+        maxHoldSec: 4.5,
+        extractedKeywords: ['工作流', '邮件', '数据看板'],
+        slots: [{ shotNo: 'S01', keywords: ['工作流'], imageUrl: 'https://cdn.example.com/d1-bench-cover.jpg', carouselSec: 3.5 }]
+      },
+      scriptTable: [
+        {
+          shotNo: 'S01',
+          duration: '0-5s',
+          bgDesc: '纯背景：海外达人工作流概览',
+          bgKeywords: ['工作流', '海外达人'],
+          bgImageUrl: 'https://cdn.example.com/d1-bench-cover.jpg',
+          bgCarouselSec: 3.5,
+          motionPriority: 'P0',
+          motionHierarchy: '顶层HUD → 卡片弹簧',
+          uiMotionDesc: '顶部标题由上及下弹簧落位',
+          line: '给海外达人自动发邮件'
+        }
+      ],
+      nodes: [{ id: 'n1', kind: 'script', title: '剧本', x: 10, y: 10 }],
+      edges: []
+    })
+  }), envD1)).json();
+  assert.equal(canvasSave.ok, true);
+  assert.equal(canvasSave.project.layerPrioritySpec.separateBackgroundAndMotion, true);
+  assert.equal(canvasSave.project.layerPrioritySpec.motionPriority, 'P0');
+  assert.equal(canvasSave.project.layerPrioritySpec.bgCarouselPriority, 'P0');
+  assert.equal(canvasSave.project.motionDeconstruction.motionPriority, 'P0');
+  assert.ok(canvasSave.project.motionDeconstruction.benchmarkVisualLogic.includes('弹性'));
+  assert.deepEqual(Array.from(canvasSave.project.backgroundCore.extractedKeywords), ['工作流', '邮件', '数据看板']);
+  assert.equal(canvasSave.project.scriptTable[0].backgroundLayer.imageUrl, 'https://cdn.example.com/d1-bench-cover.jpg');
+  assert.equal(canvasSave.project.scriptTable[0].motionLayer.priority, 'P0');
+
+  const canvasList = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/canvas/projects`), envD1)).json();
+  const reloaded = canvasList.projects.find(p => p.id === 'cp-20261209-sep-layers');
+  assert.ok(reloaded);
+  assert.equal(reloaded.layerPrioritySpec.bgCarouselPriority, 'P0');
+  assert.equal(reloaded.scriptTable[0].bgCarouselSec, 3.5);
+  assert.equal(reloaded.scriptTable[0].motionPriority, 'P0');
+});
