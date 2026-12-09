@@ -212,10 +212,12 @@
       :is(#content-workspace-frame,#workspace-connection) { left: 0; width: 100%; height: calc(100dvh - 60px); }
       #personal-assistant-entry { margin-bottom: 12px; }
     }
-    @media (min-width: 761px) {
+    @media (min-width: 901px) {
       #shell { --sidew: clamp(180px, 17vw, 220px); }
       #shell > aside { width: var(--sidew); padding: 22px 14px; }
       #content-workspace-navigation { gap: 8px; }
+    }
+    @media (min-width: 761px) {
       #shell.pa-home > main { padding-top: 24px; }
       #shell.pa-home #pa-personal-tools { float: right; margin: 0 0 8px 12px; }
       #shell.pa-home #pa-personal-tools[open] { float: none; margin: 0 0 12px; }

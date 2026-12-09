@@ -103,10 +103,10 @@ aside:has(> nav .pa-nav-section) { overflow-y: auto; }
 @media(max-width:900px) {
   #shell { --pa-mobile-head:54px; flex-direction:column; }
   #shell > aside { position:fixed; inset:0 0 auto; z-index:30; display:flex; flex-flow:row nowrap;
-    align-items:center; justify-content:space-between; width:100%; height:var(--pa-mobile-head);
-    padding:0 14px; border:0; border-bottom:1px solid #e6eee9; background:#ffffff; }
-  #shell > aside > .brand { display:flex; margin:0; padding:0; font-size:17px; }
-  #workspace-menu-toggle { display:block; padding:7px 12px; border:1px solid #dbe6df; border-radius:12px; background:#f2f7f4; color:#155c30; font:inherit; cursor:pointer; transition:background .16s ease; }
+    align-items:center; justify-content:space-between; gap:12px; width:100% !important; height:var(--pa-mobile-head);
+    padding:0 14px !important; border:0; border-bottom:1px solid #e6eee9; background:#ffffff; box-sizing:border-box; }
+  #shell > aside > .brand { display:flex; align-items:center; gap:8px; flex:none; white-space:nowrap; margin:0; padding:0; font-size:17px; }
+  #workspace-menu-toggle { display:block; flex:none; white-space:nowrap; padding:7px 12px; border:1px solid #dbe6df; border-radius:999px; background:#f2f7f4; color:#155c30; font:inherit; cursor:pointer; transition:background .16s ease; }
   #shell #content-workspace-navigation { display:none; }
   #shell.workspace-menu-open #content-workspace-navigation { display:grid; align-items:stretch; position:absolute; top:100%; right:8px;
     width:min(22rem,calc(100vw - 16px)); max-height:calc(100dvh - var(--pa-mobile-head) - 12px); overflow:auto;
