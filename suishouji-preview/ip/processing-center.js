@@ -39,6 +39,8 @@
     styles: [],
     items: [],
     targetProjectId: '',
+    targetTitle: '',
+    onSelect: null,
     error: ''
   };
   let bmState = {
@@ -420,7 +422,8 @@
         douyinTags,
         xhsTitle,
         xhsBody,
-        xhsTags
+        xhsTags,
+        bgmTrack: project.bgmTrack || null
       })
     });
     const data = await res.json();
@@ -1734,12 +1737,13 @@
   function resolveProjectBgm(project = {}) {
     if (project.bgmTrack && project.bgmTrack.title) return project.bgmTrack;
     return {
-      id: 'bgm-0001',
-      title: 'April Showers (默认轻音乐)',
-      artist: 'ProleteR',
-      style: 'Lo-Fi 轻松律动',
-      durationText: '04:29',
-      audioUrl: 'https://archive.org/download/DWK123/ProleteR_-_01_-_April_Showers.mp3'
+      id: '',
+      title: '未选音乐（点击选曲）',
+      artist: '',
+      style: '2000首免费库',
+      durationText: '',
+      audioUrl: '',
+      isUnset: true
     };
   }
 
@@ -1777,13 +1781,15 @@
     const listEl = dlg.querySelector('#pc-bgm-list');
     const pagerEl = dlg.querySelector('#pc-bgm-pager');
     const targetProj = bgmState.targetProjectId ? projects.find(p => p.id === bgmState.targetProjectId) : null;
+    const hasBindTarget = Boolean(targetProj || typeof bgmState.onSelect === 'function');
+    const targetLabel = bgmState.targetTitle || targetProj?.title || '';
     if (styleEl && bgmState.styles.length && styleEl.options.length <= 1) {
       styleEl.innerHTML = `<option value="">全部曲风 (${bgmState.total})</option>` +
         bgmState.styles.map(s => `<option value="${esc(s.name)}" ${bgmState.style === s.name ? 'selected' : ''}>${esc(s.name)} (${s.count})</option>`).join('');
     }
     if (summaryEl) {
-      summaryEl.textContent = targetProj
-        ? `当前为「${targetProj.title}」选配 BGM · 共 ${bgmState.total} 首免版权轻音乐/抖音风（匹配 ${bgmState.matched} 首）`
+      summaryEl.textContent = hasBindTarget
+        ? `当前为「${targetLabel || '当前视频'}」选配 BGM · 共 ${bgmState.total} 首免版权轻音乐/抖音风（匹配 ${bgmState.matched} 首）`
         : `云端免费轻音乐库：共 ${bgmState.total} 首 CC 可商用曲目（匹配 ${bgmState.matched} 首）· 严禁使用程序合成杂乱音效`;
     }
     if (listEl) {
@@ -1798,7 +1804,7 @@
             <div class="pc-bgm-item-meta">${esc(t.artist || 'CC 创作者')} · ${esc(t.durationText || '02:30')} · ${esc(String(t.bpm || 96))} BPM · ${esc(t.license || 'CC')}</div>
             <div class="pc-bgm-item-ops">
               <button type="button" class="pc-btn" data-bgm-play="${esc(t.audioUrl)}" data-bgm-title="${esc(t.title)}">▶ 试听</button>
-              ${targetProj
+              ${hasBindTarget
                 ? `<button type="button" class="pc-btn primary" data-bgm-bind="${esc(t.id)}">设为本片 BGM</button>`
                 : `<button type="button" class="pc-btn" data-bgm-copy="${esc(t.audioUrl)}">复制直链</button>`}
             </div>
@@ -1818,8 +1824,11 @@
     }
   }
 
-  function openBgmLibraryDialog(targetProjectId = '') {
-    bgmState.targetProjectId = targetProjectId || '';
+  function openBgmLibraryDialog(targetOrOpts = '') {
+    const opts = (targetOrOpts && typeof targetOrOpts === 'object') ? targetOrOpts : { targetProjectId: targetOrOpts };
+    bgmState.targetProjectId = opts.targetProjectId || '';
+    bgmState.targetTitle = opts.title || '';
+    bgmState.onSelect = typeof opts.onSelect === 'function' ? opts.onSelect : null;
     let dlg = document.getElementById('pc-bgm-library-dialog');
     if (!dlg) {
       dlg = document.createElement('dialog');
@@ -1882,13 +1891,27 @@
         }
         if (btn.dataset.bgmBind) {
           const track = bgmState.items.find(x => x.id === btn.dataset.bgmBind);
+          if (!track) return;
+          const trackPayload = { id: track.id, title: track.title, artist: track.artist, style: track.style, durationText: track.durationText, audioUrl: track.audioUrl };
+          if (typeof bgmState.onSelect === 'function') {
+            btn.disabled = true;
+            try {
+              await bgmState.onSelect(trackPayload);
+              dlg.querySelector('#pc-bgm-audio')?.pause();
+              dlg.close();
+            } finally {
+              btn.disabled = false;
+            }
+            return;
+          }
           const proj = projects.find(p => p.id === bgmState.targetProjectId);
-          if (track && proj) {
-            proj.bgmTrack = { id: track.id, title: track.title, artist: track.artist, style: track.style, durationText: track.durationText, audioUrl: track.audioUrl };
+          if (proj) {
+            proj.bgmTrack = trackPayload;
             const curSkills = new Set(resolveProjectSkills(proj));
             curSkills.add('bgm-light-music-2000');
             proj.skillsUsed = [...curSkills];
             await saveProject(proj, `已为本片绑定 BGM：${track.title}`);
+            dlg.querySelector('#pc-bgm-audio')?.pause();
             dlg.close();
           }
         }
@@ -1990,12 +2013,12 @@
       paneHtml = `
         <div class="pc-loop-pane">
           <div class="pc-loop-kv">
-            <div><span>当前轻音乐 BGM</span><strong>🎵 ${esc(bgm.title)}（${esc(bgm.style || '轻音乐')} · ${esc(bgm.durationText || '03:00')}）</strong></div>
+            <div><span>当前轻音乐 BGM</span><strong>${bgm.isUnset ? '🔇 未选音乐（点击右侧选曲）' : `🎵 ${esc(bgm.title)}（${esc(bgm.style || '轻音乐')} · ${esc(bgm.durationText || '03:00')}）`}</strong></div>
             <div><span>曲库来源</span><strong>2,000 首免费 CC 轻音乐/抖音风库（禁合成音效）</strong></div>
           </div>
           <div class="pc-bgm-inline-ops">
             ${bgm.audioUrl ? `<audio controls preload="none" src="${esc(bgm.audioUrl)}" style="height:30px;max-width:240px;"></audio>` : ''}
-            <button type="button" class="pc-btn primary" data-pc-pick-bgm="${esc(project.id)}">🎵 从 2000 首免费库换曲</button>
+            <button type="button" class="pc-btn primary" data-pc-pick-bgm="${esc(project.id)}">${bgm.isUnset ? '🎵 选择音乐（2000首免费库）' : '🎵 从 2000 首免费库换曲'}</button>
           </div>
         </div>`;
     } else if (curStepKey === 'post') {
@@ -2285,7 +2308,7 @@
                     ${esc(res.model)}
                   </span>
                   <span class="pc-chip pc-chip-est" title="单条生成前积分预估">${esc(projEst.summaryText)}</span>
-                  <button type="button" class="pc-chip pc-chip-bgm" data-pc-pick-bgm="${esc(p.id)}" title="点击更换免费轻音乐 BGM">🎵 ${esc(bgm.title)}</button>
+                  <button type="button" class="pc-chip pc-chip-bgm ${bgm.isUnset ? 'is-unset' : ''}" data-pc-pick-bgm="${esc(p.id)}" title="点击选择或更换免费轻音乐 BGM">🎵 ${esc(bgm.isUnset ? '音乐选择（未选）' : bgm.title)}</button>
                   ${p.linkedVideoId ? `<span class="pc-chip"><code>${esc(p.linkedVideoId)}</code></span>` : ''}
                   ${p.sourceUrl ? `<a class="pc-mini-link" href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">原作 ↗</a>` : ''}
                 </div>
@@ -2521,6 +2544,7 @@
     filterBenchmarkByAuthor,
     openProjectCanvas,
     openProjectByVideo,
+    openBgmPicker: openBgmLibraryDialog,
     reload: () => loadProjects(true),
     refreshSystem: () => pollSystemMetrics(),
     refreshConversations: () => pollConvProgress(true)

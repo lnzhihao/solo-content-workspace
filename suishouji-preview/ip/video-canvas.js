@@ -766,6 +766,7 @@
             <button type="button" class="vc-btn" id="vc-arrange-btn">自动整理</button>
             <button type="button" class="vc-btn" id="vc-add-img-btn">+ 图片节点</button>
             <button type="button" class="vc-btn" id="vc-add-clip-btn">+ 视频镜头</button>
+            <button type="button" class="vc-btn" id="vc-pick-bgm-btn">🎵 音乐选择</button>
             <button type="button" class="vc-btn" id="vc-copy-all-btn">复制全流程指令</button>
             <button type="button" class="vc-btn primary" id="vc-save-btn">${saving ? '保存中…' : '保存画布'}</button>
           </div>
@@ -787,6 +788,7 @@
           </div>
           <div class="vc-gates-meta">
             <span>共 ${project.nodes.length} 个节点 · ${(project.edges || []).length} 条连线</span>
+            <span class="vp-mono-pill">🎵 ${esc(project.bgmTrack?.title || '未选音乐')}</span>
             ${project.linkedVideoId ? `<span class="vp-mono-pill">关联片号：${esc(project.linkedVideoId)}</span>` : ''}
           </div>
         </div>
@@ -1038,6 +1040,23 @@
       selectedNodeId = newId;
       dirty = true;
       render();
+    };
+
+    hostEl.querySelector('#vc-pick-bgm-btn').onclick = () => {
+      if (!globalThis.ProcessingCenter?.openBgmPicker) {
+        toast('音乐库组件尚未就绪，请先切换到加工中心');
+        return;
+      }
+      globalThis.ProcessingCenter.openBgmPicker({
+        title: project.title,
+        currentTrack: project.bgmTrack || null,
+        onSelect: async track => {
+          project.bgmTrack = track;
+          dirty = true;
+          render();
+          toast(`已选配音乐：${track.title}（请点击保存画布持久化）`);
+        }
+      });
     };
 
     hostEl.querySelector('#vc-add-clip-btn').onclick = () => {

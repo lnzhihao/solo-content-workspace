@@ -344,6 +344,52 @@ test('built online worker bundles video-preview assets and navigation', async ()
   const pcJs = await pcJsRes.text();
   assert.match(pcJs, /\/api\/conversations\/progress/);
   assert.match(pcJs, /\/api\/bgm\/library/);
+  assert.ok(pcJs.includes('openBgmPicker'));
+  assert.ok(pcJs.includes('未选音乐（点击选曲）'));
   assert.equal(pcJs.includes('pc-conv-trigger'), false);
   assert.equal(pcJs.includes('fetch(`${ACCEL_BASE}/system`'), false);
+
+  assert.ok(jsText.includes('vp-pick-bgm'));
+  assert.ok(jsText.includes('vp-bgm-bar'));
+  assert.ok(jsText.includes('data-vp-nobgm'));
+  assert.ok(cssText.includes('.vp-bgm-bar'));
+
+  const db = createSqliteD1();
+  const payload = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]);
+  const initRes = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/upload/init`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({ fileId: 'mf-bgm-vid', filename: 'bgm.mp4', mimeType: 'video/mp4', sizeBytes: payload.length })
+  }), { DB: db });
+  const init = await initRes.json();
+  await builtWorker.fetch(new Request(`${ORIGIN}/api/media/upload/chunk`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({ fileId: init.fileId, chunkIndex: 0, dataB64: Buffer.from(payload).toString('base64') })
+  }), { DB: db });
+  const createBgmRes = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({
+      id: 'vid-20261209-bgm1',
+      title: 'BGM 选曲测试',
+      videoFileId: init.fileId,
+      bgmTrack: { id: 'bgm-0001', title: 'April Showers', style: 'Lo-Fi 轻松律动', audioUrl: 'https://archive.org/download/DWK123/a.mp3' }
+    })
+  }), { DB: db });
+  assert.equal(createBgmRes.status, 200);
+  const createdBgm = await createBgmRes.json();
+  assert.equal(createdBgm.video.bgmTrack.title, 'April Showers');
+
+  const patchBgmRes = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos/vid-20261209-bgm1`, {
+    method: 'PATCH',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({
+      bgmTrack: { id: 'bgm-0002', title: '600 Light Years', style: '温暖电影氛围', audioUrl: 'https://archive.org/download/Macroform2011/b.mp3' }
+    })
+  }), { DB: db });
+  assert.equal(patchBgmRes.status, 200);
+  const patchedBgm = await patchBgmRes.json();
+  assert.equal(patchedBgm.video.bgmTrack.id, 'bgm-0002');
+  assert.equal(patchedBgm.video.bgmTrack.title, '600 Light Years');
 });

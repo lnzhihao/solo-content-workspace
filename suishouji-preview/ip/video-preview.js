@@ -18,6 +18,8 @@
   let groupFilter = '';
   let statusFilter = '';
   let ultraOnly = false;
+  let noBgmOnly = false;
+  let uploadBgmTrack = null;
   let searchQuery = '';
   let activeVideoId = '';
   let playbackRate = 1;
@@ -48,6 +50,10 @@
   function renderIterPills(badges, extraClass = '') {
     if (!Array.isArray(badges) || !badges.length) return '';
     return `<div class="vp-iter-pills ${extraClass}">${badges.map(b => `<span class="vp-iter-pill is-${esc(b.tone || 'neutral')}">${esc(b.label)}</span>`).join('')}</div>`;
+  }
+
+  function hasVideoBgm(v) {
+    return Boolean(v?.bgmTrack && (v.bgmTrack.title || v.bgmTrack.audioUrl));
   }
 
   function isGoogleUltraVideo(v) {
@@ -427,6 +433,13 @@
           </div>
           <label>抖音文案 / 标签（可选）<textarea id="vp-in-douyin" rows="2" placeholder="标题 / 正文 / #标签"></textarea></label>
           <label>小红书去品牌文案 / 标签（可选）<textarea id="vp-in-xhs" rows="2" placeholder="标题 / 正文 / #标签（严格去品牌）"></textarea></label>
+          <div class="vp-upload-bgm-row">
+            <span id="vp-upload-bgm-label">🎵 音乐选择：未选配（可从 2000 首免费轻音乐库选曲）</span>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="secondary vp-mini-btn" id="vp-upload-bgm-pick">🎵 选择音乐</button>
+              <button type="button" class="secondary vp-mini-btn" id="vp-upload-bgm-clear" hidden>清除</button>
+            </div>
+          </div>
           <div id="vp-upload-progress" class="vp-progress-wrap" hidden>
             <span id="vp-upload-status">准备上传…</span>
             <div class="vp-progress-bar"><div id="vp-upload-bar" class="vp-progress-fill"></div></div>
@@ -437,6 +450,31 @@
         </form>`;
       document.body.append(uploadDialog);
       uploadDialog.querySelector('#vp-upload-close').onclick = () => uploadDialog.close();
+      const syncUploadBgmLabel = () => {
+        const lbl = uploadDialog.querySelector('#vp-upload-bgm-label');
+        const clr = uploadDialog.querySelector('#vp-upload-bgm-clear');
+        if (lbl) lbl.textContent = uploadBgmTrack ? `🎵 已选音乐：${uploadBgmTrack.title}（${uploadBgmTrack.style || '轻音乐'}）` : '🎵 音乐选择：未选配（可从 2000 首免费轻音乐库选曲）';
+        if (clr) clr.hidden = !uploadBgmTrack;
+      };
+      uploadDialog.querySelector('#vp-upload-bgm-pick').onclick = () => {
+        if (!globalThis.ProcessingCenter?.openBgmPicker) {
+          toast('请先打开加工中心或刷新页面后选曲');
+          return;
+        }
+        globalThis.ProcessingCenter.openBgmPicker({
+          title: uploadDialog.querySelector('#vp-in-title')?.value?.trim() || '新上传视频',
+          currentTrack: uploadBgmTrack,
+          onSelect: async track => {
+            uploadBgmTrack = track;
+            syncUploadBgmLabel();
+            toast(`已选配 BGM：${track.title}`);
+          }
+        });
+      };
+      uploadDialog.querySelector('#vp-upload-bgm-clear').onclick = () => {
+        uploadBgmTrack = null;
+        syncUploadBgmLabel();
+      };
       uploadDialog.querySelector('#vp-file-video').addEventListener('change', event => {
         const f = event.target.files?.[0];
         const titleInput = uploadDialog.querySelector('#vp-in-title');
@@ -486,7 +524,8 @@
                 externalDownloadUrl: `https://drive.google.com/uc?export=download&id=${driveVidId}`,
                 externalCoverUrl: driveCovId ? `https://drive.google.com/thumbnail?id=${driveCovId}&sz=w800` : '',
                 douyinBody,
-                xhsBody
+                xhsBody,
+                bgmTrack: uploadBgmTrack
               })
             });
             const saveData = await saveRes.json();
@@ -494,6 +533,8 @@
             bar.style.width = '100%';
             uploadDialog.close();
             event.target.reset();
+            uploadBgmTrack = null;
+            syncUploadBgmLabel();
             progressBox.hidden = true;
             toast('Google Drive 视频已登记到内容预览');
             await loadVideos(true);
@@ -524,7 +565,8 @@
               videoFileId,
               coverFileId,
               douyinBody,
-              xhsBody
+              xhsBody,
+              bgmTrack: uploadBgmTrack
             })
           });
           const saveData = await saveRes.json();
@@ -532,6 +574,8 @@
           bar.style.width = '100%';
           uploadDialog.close();
           event.target.reset();
+          uploadBgmTrack = null;
+          syncUploadBgmLabel();
           progressBox.hidden = true;
           toast('视频已上传到内容预览');
           await loadVideos(true);
@@ -626,6 +670,7 @@
       }
       if (statusFilter && v.status !== statusFilter) return false;
       if (ultraOnly && !isGoogleUltraVideo(v)) return false;
+      if (noBgmOnly && hasVideoBgm(v)) return false;
       if (!q) return true;
       const code = getVideoCode(v.id, codeMap);
       const numOnly = code.replace(/^#/, '');
@@ -829,6 +874,16 @@
             </select>
           </label>
         </div>
+        <div class="vp-bgm-bar ${hasVideoBgm(video) ? 'has-bgm' : 'no-bgm'}" id="vp-bgm-bar">
+          <div class="vp-bgm-info">
+            <span class="vp-bgm-title" id="vp-bgm-title">${hasVideoBgm(video) ? `🎵 ${esc(video.bgmTrack.title)}${video.bgmTrack.style ? ` · ${esc(video.bgmTrack.style)}` : ''}` : '🔇 当前未选配音乐（无 BGM）'}</span>
+            ${hasVideoBgm(video) && video.bgmTrack.audioUrl ? `<audio id="vp-bgm-mini-audio" controls preload="none" src="${esc(video.bgmTrack.audioUrl)}"></audio>` : ''}
+          </div>
+          <div class="vp-bgm-ops">
+            <button type="button" class="secondary vp-mini-btn" id="vp-pick-bgm">🎵 选择音乐</button>
+            <button type="button" class="secondary vp-mini-btn" id="vp-append-bgm-note">+ 加配乐指令</button>
+          </div>
+        </div>
         <div class="vp-notes-head">
           <label for="vp-review-notes" style="margin:0;">修改意见</label>
           <button type="button" class="secondary vp-mini-btn" id="vp-insert-tc">+ 插入时间码</button>
@@ -873,6 +928,7 @@
             ${isGoogleUltraVideo(video) ? '<span class="vp-ultra-badge">✨ Google 套餐直出</span>' : ''}
           </div>
           ${video.specText ? `<div class="vp-source-line" title="${esc(video.specText)}">规格：${esc(video.specText)}</div>` : ''}
+          <div class="vp-source-line" id="vp-meta-bgm-line">音乐选择：${hasVideoBgm(video) ? `${esc(video.bgmTrack.title)}${video.bgmTrack.style ? `（${esc(video.bgmTrack.style)}）` : ''}` : '未选配（无音乐）'}</div>
           <div class="vp-source-line">运用 Skill：video-1to1-iteration-engine · Google Flow / Remotion 60FPS · 免费轻音乐库</div>
           ${video.sourcePath ? `<div class="vp-source-line" title="${esc(video.sourcePath)}">源文件：${esc(video.sourcePath)}</div>` : ''}
           <div style="margin-top:8px;text-align:right;">
@@ -920,6 +976,65 @@
       notesEl.value = cur && !cur.endsWith('\n') ? `${cur}\n${tc}` : `${cur}${tc}`;
       notesEl.focus();
       notesEl.setSelectionRange(notesEl.value.length, notesEl.value.length);
+    };
+
+    const syncBgmBar = targetVideo => {
+      const bar = reviewEl.querySelector('#vp-bgm-bar');
+      const metaLine = reviewEl.querySelector('#vp-meta-bgm-line');
+      const hasBgm = hasVideoBgm(targetVideo);
+      if (bar) {
+        bar.classList.toggle('has-bgm', hasBgm);
+        bar.classList.toggle('no-bgm', !hasBgm);
+        const infoEl = bar.querySelector('.vp-bgm-info');
+        if (infoEl) {
+          infoEl.innerHTML = `<span class="vp-bgm-title" id="vp-bgm-title">${hasBgm ? `🎵 ${esc(targetVideo.bgmTrack.title)}${targetVideo.bgmTrack.style ? ` · ${esc(targetVideo.bgmTrack.style)}` : ''}` : '🔇 当前未选配音乐（无 BGM）'}</span>${hasBgm && targetVideo.bgmTrack.audioUrl ? `<audio id="vp-bgm-mini-audio" controls preload="none" src="${esc(targetVideo.bgmTrack.audioUrl)}"></audio>` : ''}`;
+        }
+      }
+      if (metaLine) {
+        metaLine.textContent = `音乐选择：${hasBgm ? `${targetVideo.bgmTrack.title}${targetVideo.bgmTrack.style ? `（${targetVideo.bgmTrack.style}）` : ''}` : '未选配（无音乐）'}`;
+      }
+    };
+
+    reviewEl.querySelector('#vp-pick-bgm').onclick = () => {
+      if (!globalThis.ProcessingCenter?.openBgmPicker) {
+        toast('音乐库组件尚未就绪，请刷新后重试');
+        return;
+      }
+      globalThis.ProcessingCenter.openBgmPicker({
+        title: video.title,
+        currentTrack: video.bgmTrack || null,
+        onSelect: async track => {
+          const res = await fetch('/api/media/videos/' + encodeURIComponent(video.id), {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ bgmTrack: track })
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            toast(data.message || '保存 BGM 失败');
+            return;
+          }
+          const idx = videos.findIndex(v => v.id === video.id);
+          if (idx >= 0) videos[idx] = data.video;
+          Object.assign(video, data.video);
+          persistSwrCache();
+          syncBgmBar(video);
+          render();
+          toast(`已为本片选配音乐：${track.title}`);
+        }
+      });
+    };
+
+    reviewEl.querySelector('#vp-append-bgm-note').onclick = () => {
+      const notesEl = reviewEl.querySelector('#vp-review-notes');
+      const bgmDesc = hasVideoBgm(video)
+        ? `${video.bgmTrack.title}（${video.bgmTrack.style || '轻音乐'}）`
+        : '从 2000 首免费轻音乐库选曲';
+      const line = `[00:00] 加配 BGM：${bgmDesc}，人声侧链闪避并定容至 -14.8 LUFS`;
+      const cur = notesEl.value.trim();
+      notesEl.value = cur ? `${cur}\n${line}` : line;
+      notesEl.focus();
+      toast('已写入加配乐修改意见');
     };
 
     reviewEl.querySelector('#vp-copy-revision').onclick = () => {
@@ -1075,6 +1190,7 @@
         : `D1 媒体库 · 已用 ${formatMB(storageInfo.totalBytes)} / ${formatMB(storageInfo.storageLimitBytes)}`;
 
     const ultraCount = videos.filter(isGoogleUltraVideo).length;
+    const noBgmCount = videos.filter(v => !hasVideoBgm(v)).length;
     const activePrefix = groupFilter.startsWith('prefix:') ? groupFilter.slice(7) : '';
 
     galleryPane.innerHTML = `
@@ -1115,8 +1231,9 @@
 
         <div class="vp-filters">
           <div class="vp-chips" role="group" aria-label="快速筛选">
-            <button type="button" class="vp-chip" aria-pressed="${groupFilter === '' && !ultraOnly}" data-vp-group="">全部 (${videos.length})</button>
+            <button type="button" class="vp-chip" aria-pressed="${groupFilter === '' && !ultraOnly && !noBgmOnly}" data-vp-group="">全部 (${videos.length})</button>
             <button type="button" class="vp-chip is-ultra" aria-pressed="${ultraOnly}" data-vp-ultra="1">Google 直出 (${ultraCount})</button>
+            <button type="button" class="vp-chip is-nobgm" aria-pressed="${noBgmOnly}" data-vp-nobgm="1">无音乐 (${noBgmCount})</button>
             ${activePrefix ? `<button type="button" class="vp-chip" aria-pressed="true" data-vp-group="">${esc(activePrefix)} (${rows.length}) ×</button>` : ''}
             <select id="vp-group-select" aria-label="按系列分组筛选">
               <option value="">全部分组 (${groups.length})</option>
@@ -1198,13 +1315,19 @@
     galleryPane.querySelectorAll('[data-vp-group]').forEach(btn => {
       btn.onclick = () => {
         groupFilter = btn.dataset.vpGroup;
-        if (groupFilter === '') ultraOnly = false;
+        if (groupFilter === '') { ultraOnly = false; noBgmOnly = false; }
         render();
       };
     });
     galleryPane.querySelectorAll('[data-vp-ultra]').forEach(btn => {
       btn.onclick = () => {
         ultraOnly = !ultraOnly;
+        render();
+      };
+    });
+    galleryPane.querySelectorAll('[data-vp-nobgm]').forEach(btn => {
+      btn.onclick = () => {
+        noBgmOnly = !noBgmOnly;
         render();
       };
     });

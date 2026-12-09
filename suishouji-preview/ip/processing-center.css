@@ -2680,6 +2680,12 @@
   color: #155c30 !important;
 }
 
+.pc-chip-bgm.is-unset {
+  border-color: #fcd34d !important;
+  background: #fffbeb !important;
+  color: #92400e !important;
+}
+
 .pc-loop-workbench {
   margin-top: 4px;
   padding: 10px 12px;

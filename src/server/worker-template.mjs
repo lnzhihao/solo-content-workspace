@@ -421,7 +421,8 @@ async function mediaSchema(db) {
     ['external_video_url', "ALTER TABLE media_videos ADD COLUMN external_video_url TEXT NOT NULL DEFAULT ''"],
     ['external_cover_url', "ALTER TABLE media_videos ADD COLUMN external_cover_url TEXT NOT NULL DEFAULT ''"],
     ['external_download_url', "ALTER TABLE media_videos ADD COLUMN external_download_url TEXT NOT NULL DEFAULT ''"],
-    ['file_size_bytes', 'ALTER TABLE media_videos ADD COLUMN file_size_bytes INTEGER NOT NULL DEFAULT 0']
+    ['file_size_bytes', 'ALTER TABLE media_videos ADD COLUMN file_size_bytes INTEGER NOT NULL DEFAULT 0'],
+    ['bgm_track_json', "ALTER TABLE media_videos ADD COLUMN bgm_track_json TEXT NOT NULL DEFAULT ''"]
   ];
   for (const [name, sql] of migrations) {
     if (!colNames.has(name)) {
@@ -480,6 +481,7 @@ function mediaFormatVideo(row) {
     xhsTags: row.xhs_tags || '',
     notes: row.notes || '',
     sourcePath: row.source_path || '',
+    bgmTrack: (() => { try { return row.bgm_track_json ? canvasSanitizeBgmTrack(JSON.parse(row.bgm_track_json)) : null; } catch { return null; } })(),
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
@@ -930,19 +932,24 @@ async function handleMedia(request, env, url) {
     }
 
     const id = typeof body.id === 'string' && MEDIA_ID_RE.test(body.id) ? body.id : 'vid-' + crypto.randomUUID();
-    const prevRow = await env.DB.prepare('SELECT video_file_id, cover_file_id FROM media_videos WHERE id=?').bind(id).first();
+    const prevRow = await env.DB.prepare('SELECT video_file_id, cover_file_id, bgm_track_json FROM media_videos WHERE id=?').bind(id).first();
     const workDate = mediaDeriveWorkDate(body.workDate, id, null);
     const str = (v, max = 8000) => typeof v === 'string' ? v.slice(0, max) : '';
+    let nextBgmJson = prevRow?.bgm_track_json || '';
+    if (body.bgmTrack !== undefined) {
+      const sanitizedBgm = canvasSanitizeBgmTrack(body.bgmTrack);
+      nextBgmJson = sanitizedBgm ? JSON.stringify(sanitizedBgm) : '';
+    }
     await env.DB.prepare(
-      'INSERT INTO media_videos(id,title,group_name,status,video_file_id,cover_file_id,duration_text,spec_text,douyin_title,douyin_body,douyin_tags,xhs_title,xhs_body,xhs_tags,notes,source_path,work_date,storage_provider,external_video_url,external_cover_url,external_download_url,file_size_bytes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
-      'ON CONFLICT(id) DO UPDATE SET title=excluded.title,group_name=excluded.group_name,status=excluded.status,video_file_id=excluded.video_file_id,cover_file_id=excluded.cover_file_id,duration_text=excluded.duration_text,spec_text=excluded.spec_text,douyin_title=excluded.douyin_title,douyin_body=excluded.douyin_body,douyin_tags=excluded.douyin_tags,xhs_title=excluded.xhs_title,xhs_body=excluded.xhs_body,xhs_tags=excluded.xhs_tags,notes=excluded.notes,source_path=excluded.source_path,work_date=excluded.work_date,storage_provider=excluded.storage_provider,external_video_url=excluded.external_video_url,external_cover_url=excluded.external_cover_url,external_download_url=excluded.external_download_url,file_size_bytes=excluded.file_size_bytes,updated_at=CURRENT_TIMESTAMP'
+      'INSERT INTO media_videos(id,title,group_name,status,video_file_id,cover_file_id,duration_text,spec_text,douyin_title,douyin_body,douyin_tags,xhs_title,xhs_body,xhs_tags,notes,source_path,work_date,storage_provider,external_video_url,external_cover_url,external_download_url,file_size_bytes,bgm_track_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
+      'ON CONFLICT(id) DO UPDATE SET title=excluded.title,group_name=excluded.group_name,status=excluded.status,video_file_id=excluded.video_file_id,cover_file_id=excluded.cover_file_id,duration_text=excluded.duration_text,spec_text=excluded.spec_text,douyin_title=excluded.douyin_title,douyin_body=excluded.douyin_body,douyin_tags=excluded.douyin_tags,xhs_title=excluded.xhs_title,xhs_body=excluded.xhs_body,xhs_tags=excluded.xhs_tags,notes=excluded.notes,source_path=excluded.source_path,work_date=excluded.work_date,storage_provider=excluded.storage_provider,external_video_url=excluded.external_video_url,external_cover_url=excluded.external_cover_url,external_download_url=excluded.external_download_url,file_size_bytes=excluded.file_size_bytes,bgm_track_json=excluded.bgm_track_json,updated_at=CURRENT_TIMESTAMP'
     ).bind(
       id, title, groupName, status, videoFileId, coverFileId,
       str(body.durationText, 40), str(body.specText, 120),
       str(body.douyinTitle, 300), str(body.douyinBody, 4000), str(body.douyinTags, 500),
       str(body.xhsTitle, 300), str(body.xhsBody, 4000), str(body.xhsTags, 500),
       str(body.notes, 4000), str(body.sourcePath, 400), workDate,
-      storageProvider, str(externalVideoUrl, 500), str(externalCoverUrl, 500), str(externalDownloadUrl, 500), fileSizeBytes
+      storageProvider, str(externalVideoUrl, 500), str(externalCoverUrl, 500), str(externalDownloadUrl, 500), fileSizeBytes, nextBgmJson
     ).run();
 
     if (prevRow) {
@@ -975,13 +982,18 @@ async function handleMedia(request, env, url) {
       const nextTitle = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 160) : existing.title;
       const nextGroup = typeof body.groupName === 'string' && body.groupName.trim() ? body.groupName.trim().slice(0, 60) : existing.group_name;
       const strOr = (v, fb, max = 4000) => typeof v === 'string' ? v.slice(0, max) : fb;
+      let nextBgmJson = existing.bgm_track_json || '';
+      if (body.bgmTrack !== undefined) {
+        const sanitizedBgm = canvasSanitizeBgmTrack(body.bgmTrack);
+        nextBgmJson = sanitizedBgm ? JSON.stringify(sanitizedBgm) : '';
+      }
       await env.DB.prepare(
-        'UPDATE media_videos SET title=?,group_name=?,status=?,work_date=?,notes=?,douyin_title=?,douyin_body=?,douyin_tags=?,xhs_title=?,xhs_body=?,xhs_tags=?,updated_at=CURRENT_TIMESTAMP WHERE id=?'
+        'UPDATE media_videos SET title=?,group_name=?,status=?,work_date=?,notes=?,douyin_title=?,douyin_body=?,douyin_tags=?,xhs_title=?,xhs_body=?,xhs_tags=?,bgm_track_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?'
       ).bind(
         nextTitle, nextGroup, nextStatus, nextWorkDate, strOr(body.notes, existing.notes),
         strOr(body.douyinTitle, existing.douyin_title, 300), strOr(body.douyinBody, existing.douyin_body), strOr(body.douyinTags, existing.douyin_tags, 500),
         strOr(body.xhsTitle, existing.xhs_title, 300), strOr(body.xhsBody, existing.xhs_body), strOr(body.xhsTags, existing.xhs_tags, 500),
-        id
+        nextBgmJson, id
       ).run();
       const updated = await env.DB.prepare('SELECT mv.*, COALESCE(mf.size_bytes, 0) AS video_size_bytes FROM media_videos mv LEFT JOIN media_files mf ON mf.id = mv.video_file_id WHERE mv.id=?').bind(id).first();
       return response({ ok: true, video: mediaFormatVideo(updated) });
@@ -2282,6 +2294,7 @@ function formatGdriveVideoItem(v) {
     xhsTags: v.xhsTags || '',
     notes: v.notes || '',
     sourcePath: v.sourcePath || '',
+    bgmTrack: canvasSanitizeBgmTrack(v.bgmTrack),
     createdAt: v.createdAt || new Date().toISOString(),
     updatedAt: v.updatedAt || new Date().toISOString()
   };
@@ -2369,6 +2382,7 @@ async function handleMediaGdrive(request, env, url, route) {
       xhsTags: str(body.xhsTags, 500),
       notes: str(body.notes, 4000),
       sourcePath: str(body.sourcePath, 400),
+      bgmTrack: canvasSanitizeBgmTrack(body.bgmTrack !== undefined ? body.bgmTrack : prev?.bgmTrack),
       createdAt: prev?.createdAt || nowIso,
       updatedAt: nowIso
     });
@@ -2410,6 +2424,7 @@ async function handleMediaGdrive(request, env, url, route) {
         xhsTitle: strOr(body.xhsTitle, existing.xhsTitle, 300),
         xhsBody: strOr(body.xhsBody, existing.xhsBody),
         xhsTags: strOr(body.xhsTags, existing.xhsTags, 500),
+        bgmTrack: body.bgmTrack !== undefined ? canvasSanitizeBgmTrack(body.bgmTrack) : canvasSanitizeBgmTrack(existing.bgmTrack),
         updatedAt: new Date().toISOString().replace('T', ' ').slice(0, 19)
       });
       overlay.upserts[id] = updated;
