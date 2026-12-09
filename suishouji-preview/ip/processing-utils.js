@@ -1,18 +1,27 @@
 (() => {
   const STEPS = [
-    { key: 'queued', shortName: '入队', shortLabel: '01 入队排期', label: '01 · 选题入队与积分评估', desc: '竞品对标入队，完成 Google AI Ultra 零积分预估', defaultModel: '排队调度', defaultApi: '无消耗', apiShort: '待启动', billingTag: '0 消耗', pct: 0 },
-    { key: 'deconstruct', shortName: '拉片', shortLabel: '02 0积分拉片', label: '02 · 0积分 ffprobe 拆镜', desc: '0 积分 ffprobe 抽帧拆镜与逐镜节奏拆解', defaultModel: 'ffprobe 0积分', defaultApi: 'local://ffprobe-0credit', apiShort: '0积分拉片', billingTag: '0 消耗', pct: 10 },
-    { key: 'script', shortName: '脚本', shortLabel: '03 脚本分镜', label: '03 · 1:1 复刻逐镜脚本', desc: '提炼前3秒钩子与逐镜台词、画面物理规范', defaultModel: 'Gemini 2.5 Pro', defaultApi: 'POST generativelanguage.googleapis.com', apiShort: 'Gemini 脚本', billingTag: 'Token', pct: 20 },
-    { key: 'image', shortName: '生图', shortLabel: '04 首尾关键帧', label: '04 · Gemini 1:1 首尾生图', desc: '生成深色曜石科技风首尾关键帧并预检一致性', defaultModel: 'Gemini 2.5 Flash Image', defaultApi: 'POST generativelanguage.googleapis.com/v1beta', apiShort: 'Gemini 生图', billingTag: 'Ultra 额度', pct: 35 },
-    { key: 'video', shortName: '出片', shortLabel: '05 Flow/60FPS', label: '05 · Flow 出片 / 60FPS 动效', desc: 'Veo 3.1 / Remotion 60FPS 高密物理动效生成', defaultModel: 'Veo 3.1 Fast', defaultApi: 'POST labs.google/fx/tools/flow', apiShort: 'Google Flow', billingTag: 'Ultra 额度', pct: 50 },
-    { key: 'voice', shortName: '配音', shortLabel: '06 男声配音', label: '06 · 沉稳男声配音', desc: 'MiniMax 沉稳男声（male-qn-jingying-jingpin）+ 剪气口', defaultModel: 'MiniMax speech-2.8-turbo', defaultApi: 'POST api.minimaxi.com/v1/t2a_v2', apiShort: 'MiniMax TTS', billingTag: 'TTS 消耗', pct: 65 },
-    { key: 'bgm', shortName: 'BGM', shortLabel: '07 BGM 选曲', label: '07 · 2000首轻音乐库选曲', desc: '从 2,000 首免费 CC 轻音乐/抖音风库匹配专属 BGM', defaultModel: '2000首免费轻音乐', defaultApi: 'GET /api/bgm/library', apiShort: 'CC 轻音乐库', billingTag: '0 消耗', pct: 75 },
-    { key: 'post', shortName: '混剪', shortLabel: '08 终混合成', label: '08 · 终混合成 (-14.8 LUFS)', desc: '安全区单行字幕 + 人声 BGM 对齐 + -14.8 LUFS 终混', defaultModel: 'FFmpeg -14.8 LUFS', defaultApi: 'local://ffmpeg-remotion', apiShort: '本地终混', billingTag: '0 消耗', pct: 85 },
-    { key: 'qa', shortName: '质检', shortLabel: '09 封面与盲审', label: '09 · 9:16 封面与盲审(≥88)', desc: 'guizang 9:16 封面 + ROI 检测 + 盲审<88打回重修', defaultModel: 'ROI + 盲审≥88', defaultApi: 'local://video-qa-gate', apiShort: '盲审<88打回', billingTag: '质量闸门', pct: 95 },
-    { key: 'done', shortName: '预览', shortLabel: '10 预览定版', label: '10 · 已直出内容预览', desc: '已同步 Drive 20 TB + 边缘流，定版后入飞书留存表', defaultModel: 'Google Drive', defaultApi: 'POST /api/media/videos', apiShort: 'Drive 预览', billingTag: '已完成', pct: 100 }
+    { key: 'queued', phase: 'stage1', shortName: '入队', shortLabel: '01 入队排期', label: '01 · 选题入队与积分评估', desc: '竞品对标入队，完成 Google AI Ultra 零积分预估', defaultModel: '排队调度', defaultApi: '无消耗', apiShort: '待启动', billingTag: '0 消耗', pct: 0 },
+    { key: 'deconstruct', phase: 'stage1', shortName: '拉片', shortLabel: '02 0积分拉片', label: '02 · 0积分 ffprobe 拆镜', desc: '0 积分 ffprobe 抽帧拆镜与逐镜节奏拆解', defaultModel: 'ffprobe 0积分', defaultApi: 'local://ffprobe-0credit', apiShort: '0积分拉片', billingTag: '0 消耗', pct: 10 },
+    { key: 'script', phase: 'stage1', shortName: '脚本', shortLabel: '03 脚本分镜', label: '03 · 1:1 复刻逐镜脚本', desc: '提炼前3秒钩子与逐镜台词、画面物理规范（对话1完结断点）', defaultModel: 'Gemini 2.5 Pro', defaultApi: 'POST generativelanguage.googleapis.com', apiShort: 'Gemini 脚本', billingTag: 'Token', pct: 20 },
+    { key: 'image', phase: 'stage2', shortName: '生图', shortLabel: '04 首尾关键帧', label: '04 · Gemini 1:1 首尾生图', desc: '对话2接单起点：生成深色曜石科技风首尾关键帧并预检一致性', defaultModel: 'Gemini 2.5 Flash Image', defaultApi: 'POST generativelanguage.googleapis.com/v1beta', apiShort: 'Gemini 生图', billingTag: 'Ultra 额度', pct: 35 },
+    { key: 'video', phase: 'stage2', shortName: '出片', shortLabel: '05 Flow/60FPS', label: '05 · Flow 出片 / 60FPS 动效', desc: 'Veo 3.1 / Remotion 60FPS 高密物理动效生成', defaultModel: 'Veo 3.1 Fast', defaultApi: 'POST labs.google/fx/tools/flow', apiShort: 'Google Flow', billingTag: 'Ultra 额度', pct: 50 },
+    { key: 'voice', phase: 'stage2', shortName: '配音', shortLabel: '06 男声配音', label: '06 · 沉稳男声配音', desc: 'MiniMax 沉稳男声（male-qn-jingying-jingpin）+ 剪气口', defaultModel: 'MiniMax speech-2.8-turbo', defaultApi: 'POST api.minimaxi.com/v1/t2a_v2', apiShort: 'MiniMax TTS', billingTag: 'TTS 消耗', pct: 65 },
+    { key: 'bgm', phase: 'stage2', shortName: 'BGM', shortLabel: '07 BGM 选曲', label: '07 · 2000首轻音乐库选曲', desc: '从 2,000 首免费 CC 轻音乐/抖音风库匹配专属 BGM', defaultModel: '2000首免费轻音乐', defaultApi: 'GET /api/bgm/library', apiShort: 'CC 轻音乐库', billingTag: '0 消耗', pct: 75 },
+    { key: 'post', phase: 'stage2', shortName: '混剪', shortLabel: '08 终混合成', label: '08 · 终混合成 (-14.8 LUFS)', desc: '安全区单行字幕 + 人声 BGM 对齐 + -14.8 LUFS 终混', defaultModel: 'FFmpeg -14.8 LUFS', defaultApi: 'local://ffmpeg-remotion', apiShort: '本地终混', billingTag: '0 消耗', pct: 85 },
+    { key: 'qa', phase: 'stage2', shortName: '质检', shortLabel: '09 封面与盲审', label: '09 · 9:16 封面与盲审(≥88)', desc: 'guizang 9:16 封面 + ROI 检测 + 盲审<88打回重修', defaultModel: 'ROI + 盲审≥88', defaultApi: 'local://video-qa-gate', apiShort: '盲审<88打回', billingTag: '质量闸门', pct: 95 },
+    { key: 'done', phase: 'stage2', shortName: '预览', shortLabel: '10 预览定版', label: '10 · 已直出内容预览', desc: '已同步 Drive 20 TB + 边缘流，定版后入飞书留存表', defaultModel: 'Google Drive', defaultApi: 'POST /api/media/videos', apiShort: 'Drive 预览', billingTag: '已完成', pct: 100 }
   ];
 
   const MANDATORY_STEP_KEYS = STEPS.map(s => s.key);
+  const STAGE1_STEP_KEYS = ['queued', 'deconstruct', 'script'];
+  const STAGE2_STEP_KEYS = ['image', 'video', 'voice', 'bgm', 'post', 'qa', 'done'];
+  const STAGE1_STEP_SET = new Set(STAGE1_STEP_KEYS);
+  const PHASE_LABELS = {
+    stage1: '① 编导定稿中',
+    handoff_ready: '✓ 编导已定稿·待生成',
+    stage2: '② 生成出片中',
+    completed: '已出片'
+  };
   const STEP_MAP = new Map(STEPS.map((s, idx) => [s.key, { ...s, index: idx }]));
   const VALID_QUEUE_STATUSES = new Set(['queued', 'processing', 'waiting_review', 'paused', 'completed']);
   const QUEUE_PRIORITY = {
@@ -63,6 +72,18 @@
     if (project.gates?.imagesApproved) return 'video';
     if (project.gates?.scriptApproved) return 'image';
     return 'script';
+  }
+
+  function deriveWorkflowPhase(project) {
+    if (!project) return 'stage1';
+    const qs = deriveQueueStatus(project);
+    const step = deriveStep(project);
+    if (qs === 'completed' || step === 'done') return 'completed';
+    if (qs === 'waiting_review' && (step === 'script' || (Boolean(project?.gates?.scriptApproved) && step === 'image'))) {
+      return 'handoff_ready';
+    }
+    if (STAGE1_STEP_SET.has(step)) return 'stage1';
+    return 'stage2';
   }
 
   function stepMeta(step) {
@@ -254,11 +275,22 @@
       post: 0,
       done: 0
     };
+    const byPhase = {
+      stage1: 0,
+      handoffReady: 0,
+      stage2: 0,
+      completed: 0
+    };
     const activeRaw = [];
     for (const p of projects) {
       const qs = deriveQueueStatus(p);
       const step = deriveStep(p);
+      const phase = deriveWorkflowPhase(p);
       byStep[step] = (byStep[step] || 0) + 1;
+      if (phase === 'stage1') byPhase.stage1 += 1;
+      else if (phase === 'handoff_ready') byPhase.handoffReady += 1;
+      else if (phase === 'stage2') byPhase.stage2 += 1;
+      else if (phase === 'completed') byPhase.completed += 1;
       if (qs === 'processing') {
         counts.processing += 1;
         activeRaw.push(p);
@@ -299,8 +331,43 @@
       isOverCapacity: activeConcurrency > max,
       counts,
       byStep,
+      byPhase,
       activeItems
     };
+  }
+
+  function buildStage1Instruction(project) {
+    const authorLine = [project.sourcePlatform, project.sourceAuthor, project.sourceUrl].filter(Boolean).join(' · ');
+    const slug = String(project.id || 'video').replace(/[^A-Za-z0-9._-]+/g, '-');
+    const outDir = `~/Desktop/视频/${slug}`;
+    return [
+      '[对话1 · 编导定稿（01 入队 → 02 0积分拉片 → 03 完整编导稿）]',
+      `项目ID：${project.id}`,
+      `标题：${project.title}`,
+      `生产日期：${project.workDate || ''} | 分组：${project.groupName || '竞品复刻'} | 画幅：${project.aspect || '9:16'}`,
+      authorLine ? `对标账号与原作：${authorLine}` : '',
+      '执行范围（本对话到此完结，严禁生图/调用视频模型出片）：',
+      '1. 对对标账号/作品做 0 积分 ffprobe 抽帧拆镜与原声节拍拆解，产接触表。',
+      `2. 形成完整可直接下单的编导稿并落盘：${outDir}/director_brief.md 与 ${outDir}/handoff.json（写死完整口播词及 Hi Creator 读音标注、逐镜编号/起止秒数/景别/画面物理规范、每镜生图与生视频 Prompt、选定音色 ID、2000 首免费库 BGM 曲目、9:16 封面主副标题≤2处文字）。`,
+      `3. 完成后执行 node /Users/linzhihao/Desktop/codex/solo-content-workspace/scripts/upsert-processing-item.mjs --id "${project.id}" --title "${project.title}" --phase handoff --brief-path "${outDir}/director_brief.md" --handoff-path "${outDir}/handoff.json" --stage1-conv "<当前对话ID>" 回写看板断点后结束本对话。`
+    ].filter(Boolean).join('\n');
+  }
+
+  function buildStage2Instruction(project) {
+    const bgmName = String(project?.bgmTrack?.title || '').trim() || '2000首免费库按赛道选曲';
+    const voice = String(project?.voiceSpec || '').trim() || 'male-qn-jingying-jingpin（沉稳磁性男声）';
+    const handoffPath = String(project?.handoffJsonPath || '').trim() || `~/Desktop/视频/${project.id}/handoff.json`;
+    const briefPath = String(project?.directorBriefPath || '').trim() || `~/Desktop/视频/${project.id}/director_brief.md`;
+    return [
+      '[对话2 · 生成出片（04 生图 → 05 出片 → 06 配音 → 07 BGM → 08 混剪 → 09 质检 → 10 预览）]',
+      `项目ID：${project.id}`,
+      `标题：${project.title}`,
+      `交接文件（直接读取，禁止重拉片改选题）：${handoffPath}`,
+      `编导稿参考：${briefPath}`,
+      project.stage1ConvId ? `来源对话1 ID：${project.stage1ConvId}` : '',
+      `选定音色：${voice} | 选定 BGM：${bgmName}`,
+      '执行要求：按交接包逐镜调用 Gemini 1:1 首尾生图 → Google Flow Veo 3.1 / Remotion 60FPS 出片 → MiniMax 沉稳男声配音 + 2000 首免费库 BGM + -14.8 LUFS 终混 → guizang 9:16 封面与盲审(≥88分，不足打回) → 通过 scripts/upload-preview-gdrive.mjs 直出「内容预览」看板（此阶段不同步飞书）。'
+    ].filter(Boolean).join('\n');
   }
 
   function buildQueueInstruction(project, queuePos, summary) {
@@ -320,7 +387,7 @@
       `生产日期：${project.workDate || ''} | 分组：${project.groupName || '竞品复刻'} | 画幅：${project.aspect || '9:16'}`,
       project.sourceUrl ? `对标原作：${[project.sourcePlatform, project.sourceAuthor, project.sourceUrl].filter(Boolean).join(' · ')}` : '',
       `阶段闸门：① 文案定稿=${g.scriptApproved ? '已通过' : '未定稿'} | ② 图片定稿=${g.imagesApproved ? '已通过' : '未定稿'} | ③ 视频出片=${g.videoReady ? '已完成' : '待出片'}`,
-      '执行要求：先 0 积分拉片写 1:1 脚本（文案定稿）→ 再 Gemini 1:1 生图预检（图片定稿）→ 再 Google Flow 图生视频 → 合成 MiniMax 配音（Hi Creator）/ BGM / 字幕 / 封面 → 通过 scripts/upload-preview-gdrive.mjs 直出「内容预览」看板（此阶段不同步飞书）。'
+      '执行要求（两段式）：对话1 完成 0积分拉片 + 1:1 编导定稿并落盘交接包（文案定稿）即完结；新开对话2 读取交接包执行 Gemini 1:1 生图（图片定稿）→ Google Flow / Remotion 60FPS 出片 → MiniMax 配音（Hi Creator）/ BGM / 字幕 / 封面 → 通过 scripts/upload-preview-gdrive.mjs 直出「内容预览」看板（此阶段不同步飞书）。'
     ].filter(Boolean).join('\n');
   }
 
@@ -665,11 +732,15 @@
   globalThis.ProcessingUtils = {
     STEPS,
     MANDATORY_STEP_KEYS,
+    STAGE1_STEP_KEYS,
+    STAGE2_STEP_KEYS,
+    PHASE_LABELS,
     QUEUE_STATUS_LABELS,
     CREDIT_ROUTES,
     clampConcurrency,
     deriveQueueStatus,
     deriveStep,
+    deriveWorkflowPhase,
     stepMeta,
     stepIndexOf,
     stepProgressPercent,
@@ -689,6 +760,8 @@
     partitionProjects,
     sortQueue,
     summarizePipeline,
+    buildStage1Instruction,
+    buildStage2Instruction,
     buildQueueInstruction
   };
 })();

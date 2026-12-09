@@ -133,17 +133,45 @@ export async function upsertProcessingItems(items, { base = BASE, workspaceId = 
   const results = [];
 
   for (const raw of items) {
-    const title = String(raw.title || '').trim();
-    if (!title) continue;
-
     const sourceUrl = String(raw.sourceUrl || raw.url || '').trim();
     const matched = (raw.id && byId.get(raw.id)) || (sourceUrl ? byUrl.get(normalizeUrl(sourceUrl)) : null);
-    const id = matched ? matched.id : deriveProjectId(raw);
+    const title = String(raw.title || matched?.title || '').trim();
+    if (!title) continue;
+
+    const id = matched ? matched.id : deriveProjectId({ ...raw, title });
     const workDate = String(raw.workDate || matched?.workDate || todayBeijingYMD()).slice(0, 10);
-    const queueStatus = raw.queueStatus || raw.status || matched?.queueStatus || 'queued';
-    const currentStep = raw.currentStep || raw.step || matched?.currentStep || (queueStatus === 'queued' ? 'queued' : queueStatus === 'completed' ? 'done' : 'script');
-    const stage = raw.stage || matched?.stage || (currentStep === 'done' ? 'done' : currentStep === 'video' ? 'video' : currentStep === 'images' ? 'images' : 'script');
-    const statusLabel = queueStatus === 'completed' ? '已完成' : queueStatus === 'processing' ? '进行中' : queueStatus === 'paused' ? '已暂停' : '待加工';
+    const phase = String(raw.phase || '').trim().toLowerCase();
+    const nowIso = new Date().toISOString();
+
+    let queueStatus = raw.queueStatus || raw.status || matched?.queueStatus || 'queued';
+    let currentStep = raw.currentStep || raw.step || matched?.currentStep || (queueStatus === 'queued' ? 'queued' : queueStatus === 'completed' ? 'done' : 'script');
+    let stage = raw.stage || matched?.stage || (currentStep === 'done' ? 'done' : currentStep === 'video' ? 'video' : currentStep === 'images' ? 'images' : currentStep);
+    let statusLabel = queueStatus === 'completed' ? '已完成' : queueStatus === 'processing' ? '进行中' : queueStatus === 'paused' ? '已暂停' : queueStatus === 'waiting_review' ? '待定稿' : '待加工';
+    let gates = matched?.gates && typeof matched.gates === 'object'
+      ? { ...matched.gates }
+      : { scriptApproved: false, imagesApproved: false, videoReady: false };
+    let directorApprovedAt = String(raw.directorApprovedAt || matched?.directorApprovedAt || '').slice(0, 40);
+
+    if (phase === 'stage1') {
+      queueStatus = raw.queueStatus || raw.status || 'processing';
+      currentStep = raw.currentStep || raw.step || 'deconstruct';
+      stage = raw.stage || currentStep;
+      statusLabel = queueStatus === 'queued' ? '待加工' : '进行中';
+    } else if (phase === 'handoff') {
+      queueStatus = 'waiting_review';
+      currentStep = 'script';
+      stage = 'script';
+      statusLabel = '编导定稿';
+      gates = { ...gates, scriptApproved: true };
+      if (!directorApprovedAt) directorApprovedAt = nowIso;
+    } else if (phase === 'stage2') {
+      queueStatus = raw.queueStatus || raw.status || 'processing';
+      currentStep = raw.currentStep || raw.step || 'image';
+      stage = raw.stage || currentStep;
+      statusLabel = queueStatus === 'completed' ? '已完成' : '进行中';
+      gates = { ...gates, scriptApproved: true };
+      if (!directorApprovedAt) directorApprovedAt = nowIso;
+    }
 
     if (!matched) maxOrder += 10;
     const defaults = buildDefaultNodes({ ...raw, title, sourceUrl }, id);
@@ -171,6 +199,12 @@ export async function upsertProcessingItems(items, { base = BASE, workspaceId = 
       benchmark: String(raw.benchmark || matched?.benchmark || '').slice(0, 500),
       notes: String(raw.notes || matched?.notes || (raw.localVideo ? `本机视频路径：${raw.localVideo}` : '')).slice(0, 4000),
       conversationId: String(raw.conversationId || raw.conversation || matched?.conversationId || '').slice(0, 80),
+      directorBriefPath: String(raw.directorBriefPath || matched?.directorBriefPath || '').slice(0, 400),
+      handoffJsonPath: String(raw.handoffJsonPath || matched?.handoffJsonPath || '').slice(0, 400),
+      stage1ConvId: String(raw.stage1ConvId || matched?.stage1ConvId || '').slice(0, 80),
+      stage2ConvId: String(raw.stage2ConvId || matched?.stage2ConvId || '').slice(0, 80),
+      directorApprovedAt,
+      gates,
       localVideoPath: String(raw.localVideoPath || raw.localVideo || matched?.localVideoPath || '').slice(0, 400),
       voiceTrack: raw.voiceTrack || matched?.voiceTrack || DEFAULT_PINNED_VOICE,
       voiceSpec: String(raw.voiceSpec || matched?.voiceSpec || `MiniMax 固定男声 ${DEFAULT_PINNED_VOICE.id}（${DEFAULT_PINNED_VOICE.name}）· 1.14x · -14.8 LUFS`).slice(0, 200),
@@ -209,22 +243,27 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const raw = await readFile(args.batch, 'utf8');
     items = JSON.parse(raw);
     if (!Array.isArray(items)) throw new Error('--batch file must contain a JSON array');
-  } else if (args.title) {
+  } else if (args.title || args.id) {
     items = [{
       id: args.id,
-      title: args.title,
+      title: args.title || '',
+      phase: args.phase || '',
       sourceUrl: args.url || '',
       sourceCoverUrl: args.cover || '',
       sourcePlatform: args.platform || '',
       sourceAuthor: args.author || '',
       sourceLikes: args.likes !== undefined ? Number(args.likes) : undefined,
       groupName: args.group || '对话爆款直入',
-      queueStatus: args.status || 'queued',
+      queueStatus: args.status || undefined,
       currentStep: args.step || undefined,
       stepNote: args.note || '',
       benchmark: args.benchmark || '',
       notes: args.notes || '',
       conversationId: args.conversation || '',
+      directorBriefPath: args['brief-path'] || '',
+      handoffJsonPath: args['handoff-path'] || '',
+      stage1ConvId: args['stage1-conv'] || '',
+      stage2ConvId: args['stage2-conv'] || '',
       localVideoPath: args['local-video'] || '',
       driveId: args['drive-id'] || '',
       workDate: args['work-date'] || undefined,

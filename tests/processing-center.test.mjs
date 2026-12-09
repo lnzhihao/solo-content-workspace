@@ -704,3 +704,70 @@ test('runner heartbeat stays 200 when STATE_KV put fails, skill leaderboard is f
   assert.match(pcCss, /\.pb-compact-toolbar \.pb-toolbar-search\s*\{[^}]*margin:\s*0/);
   assert.match(pcCss, /\.pc-runner-banner/);
 });
+
+test('two-stage workflow phase derivation, handoff instructions, canvas persistence, and UI hooks', async () => {
+  const utilsCode = await readFile(new URL('../suishouji-preview/ip/processing-utils.js', import.meta.url), 'utf8');
+  const sandbox = { globalThis: {} };
+  runInNewContext(utilsCode, sandbox);
+  const U = sandbox.globalThis.ProcessingUtils;
+
+  assert.deepEqual(Array.from(U.STAGE1_STEP_KEYS), ['queued', 'deconstruct', 'script']);
+  assert.deepEqual(Array.from(U.STAGE2_STEP_KEYS), ['image', 'video', 'voice', 'bgm', 'post', 'qa', 'done']);
+
+  const pStage1 = { id: 'p-s1', title: '编导任务', workDate: '2026-12-09', stage: 'deconstruct', queueStatus: 'processing', currentStep: 'deconstruct', sourcePlatform: '抖音', sourceAuthor: '某博主', sourceUrl: 'https://www.douyin.com/video/1' };
+  const pHandoff = { id: 'p-ho', title: '待生成任务', workDate: '2026-12-09', stage: 'script', queueStatus: 'waiting_review', currentStep: 'script', gates: { scriptApproved: true }, handoffJsonPath: '/tmp/handoff.json', directorBriefPath: '/tmp/director_brief.md', stage1ConvId: 'conv-s1' };
+  const pStage2 = { id: 'p-s2', title: '生成中任务', workDate: '2026-12-09', stage: 'video', queueStatus: 'processing', currentStep: 'video', gates: { scriptApproved: true, imagesApproved: true } };
+  const pDone = { id: 'p-dn', title: '已出片任务', workDate: '2026-12-09', stage: 'done', status: '已出片', queueStatus: 'completed', currentStep: 'done' };
+
+  assert.equal(U.deriveWorkflowPhase(pStage1), 'stage1');
+  assert.equal(U.deriveWorkflowPhase(pHandoff), 'handoff_ready');
+  assert.equal(U.deriveWorkflowPhase(pStage2), 'stage2');
+  assert.equal(U.deriveWorkflowPhase(pDone), 'completed');
+
+  const summary = U.summarizePipeline([pStage1, pHandoff, pStage2, pDone], 3);
+  assert.deepEqual(JSON.parse(JSON.stringify(summary.byPhase)), { stage1: 1, handoffReady: 1, stage2: 1, completed: 1 });
+
+  const s1Cmd = U.buildStage1Instruction(pStage1);
+  assert.ok(s1Cmd.includes('[对话1 · 编导定稿'));
+  assert.ok(s1Cmd.includes('director_brief.md'));
+  assert.ok(s1Cmd.includes('handoff.json'));
+  assert.ok(s1Cmd.includes('--phase handoff'));
+
+  const s2Cmd = U.buildStage2Instruction(pHandoff);
+  assert.ok(s2Cmd.includes('[对话2 · 生成出片'));
+  assert.ok(s2Cmd.includes('/tmp/handoff.json'));
+  assert.ok(s2Cmd.includes('来源对话1 ID：conv-s1'));
+
+  const env = { DB: createSqliteD1() };
+  const saveRes = await (await worker.fetch(new Request(`${ORIGIN}/api/canvas/projects`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({
+      id: 'cp-20261209-two1',
+      title: '两段式交接测试',
+      workDate: '2026-12-09',
+      stage: 'script',
+      queueStatus: 'waiting_review',
+      currentStep: 'script',
+      gates: { scriptApproved: true },
+      directorBriefPath: '/Users/linzhihao/Desktop/视频/test/director_brief.md',
+      handoffJsonPath: '/Users/linzhihao/Desktop/视频/test/handoff.json',
+      stage1ConvId: 'conv-stage1-abc',
+      stage2ConvId: 'conv-stage2-def',
+      directorApprovedAt: '2026-12-09T18:25:00Z',
+      nodes: [{ id: 'n1', kind: 'script', title: '脚本', x: 10, y: 10 }],
+      edges: []
+    })
+  }), env)).json();
+  assert.equal(saveRes.ok, true);
+  assert.equal(saveRes.project.directorBriefPath, '/Users/linzhihao/Desktop/视频/test/director_brief.md');
+  assert.equal(saveRes.project.handoffJsonPath, '/Users/linzhihao/Desktop/视频/test/handoff.json');
+  assert.equal(saveRes.project.stage1ConvId, 'conv-stage1-abc');
+  assert.equal(saveRes.project.stage2ConvId, 'conv-stage2-def');
+  assert.equal(saveRes.project.directorApprovedAt, '2026-12-09T18:25:00Z');
+
+  const pcSrc = await readFile(new URL('../suishouji-preview/ip/processing-center.js', import.meta.url), 'utf8');
+  for (const hook of ['pc-ring-handoff-gate', 'data-pc-finish-stage1', 'data-pc-start-stage2', 'data-pc-copy-stage1', 'data-pc-copy-stage2', '21:00']) {
+    assert.ok(pcSrc.includes(hook), `processing-center.js includes ${hook}`);
+  }
+});

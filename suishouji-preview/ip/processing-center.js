@@ -13,6 +13,7 @@
   let loaded = false;
   let loading = false;
   let activeTab = 'queue';
+  let phaseFilter = '';
   let statusFilter = '';
   let ultraOnly = false;
   let centerDateFilter = '';
@@ -740,10 +741,10 @@
         proj.voiceSpec = `MiniMax 固定男声 ${proj.voiceTrack.id}（${proj.voiceTrack.name}）· ${proj.voiceTrack.speed || 1.14}x · -14.8 LUFS`;
       }
     }
-    if (U.deriveStep(proj) === 'queued') applyStepState(proj, 'script');
-    proj.stepNote = `已开跑 · 配乐「${proj.bgmTrack.title}」+ 音色「${proj.voiceTrack.name}」`;
+    if (U.deriveStep(proj) === 'queued') applyStepState(proj, 'deconstruct');
+    proj.stepNote = `对话1启动：0积分拉片拆镜与编导定稿 · 配乐「${proj.bgmTrack.title}」+ 音色「${proj.voiceTrack.name}」`;
     if (!proj.startedAt) proj.startedAt = new Date().toISOString();
-    await saveProject(proj, `已送入加工中心（带配乐 ${proj.bgmTrack.title}）：${proj.title}`);
+    await saveProject(proj, `已启动对话1编导定稿（带配乐 ${proj.bgmTrack.title}）：${proj.title}`);
   }
 
   async function moveProjectOrder(pid, dir, scopeList) {
@@ -774,9 +775,11 @@
     const qs = U.deriveQueueStatus(project);
     const curStep = U.deriveStep(project);
     const curIdx = U.stepIndexOf(curStep);
+    const phase = U.deriveWorkflowPhase ? U.deriveWorkflowPhase(project) : 'stage1';
     const isCompleted = qs === 'completed';
     const isProcessing = qs === 'processing';
     const isWaiting = qs === 'waiting_review';
+    const isHandoffPassed = curIdx >= 3 || Boolean(project.gates?.scriptApproved) || isCompleted;
     const inspectedKey = activeStepTabByProject.get(project.id) || curStep;
     const inspectedMeta = U.stepMeta(inspectedKey);
 
@@ -796,6 +799,7 @@
           class="pc-ring-node ${isInspected ? 'is-inspected' : ''}"
           data-pc-ring-step="${esc(project.id)}:${esc(s.key)}"
           data-state="${state}"
+          data-phase="${esc(s.phase || '')}"
           data-inspected="${isInspected ? 'true' : 'false'}"
           title="${esc(s.label)} · ${esc(res.model)} · ${esc(res.api)}"
         >
@@ -831,9 +835,15 @@
           : 'pending';
 
     return `
-      <div class="pc-flow pc-ring-stadium" data-step="${esc(curStep)}" aria-label="加工10步长方形圆环闭环">
+      <div class="pc-flow pc-ring-stadium" data-step="${esc(curStep)}" data-phase="${esc(phase)}" aria-label="加工10步长方形圆环闭环">
         <div class="pc-ring-row pc-ring-top">
-          ${topSteps.map((s, idx) => renderRingNode(s, idx) + (idx < 4 ? renderConnector(idx, '→') : '')).join('')}
+          ${topSteps.map((s, idx) => {
+            const nodeHtml = renderRingNode(s, idx);
+            if (idx === 2) {
+              return nodeHtml + `<span class="pc-ring-handoff-gate" data-approved="${isHandoffPassed ? 'true' : 'false'}" title="对话1编导定稿完结断点 → 审核通过后新开对话2生成出片">编导完结｜1→2</span>`;
+            }
+            return nodeHtml + (idx < 4 ? renderConnector(idx, '→') : '');
+          }).join('')}
         </div>
 
         <div class="pc-ring-middle">
@@ -845,6 +855,7 @@
             <div class="pc-ring-center-head">
               <div class="pc-ring-center-title">
                 <span class="pc-ring-mandatory-tag">10步全节点必走</span>
+                <span class="pc-ring-phase-pill" data-phase="${esc(phase)}">${esc(U.PHASE_LABELS?.[phase] || '')}</span>
                 <strong>${esc(inspectedMeta.label)}</strong>
                 <span class="pc-ring-progress-text">${U.stepProgressPercent(curStep)}%</span>
               </div>
@@ -1670,7 +1681,7 @@
             <button type="button" class="pc-btn primary" id="pb-add-btn">+ 入库排队</button>
           </div>
         </div>
-        <div class="pb-queue-note">从爆款素材榜加入的任务在此排队；支持鼠标拖拽卡片调整优先顺序，点击「开始加工」送入加工中心。</div>
+        <div class="pb-queue-note">两段式节奏：选片入队 → 对话1「编导定稿（01-03 拆镜脚本）」完结停机 → 审核通过后开对话2「生成出片（04-10 生图出片混剪）」。支持鼠标拖拽卡片调整优先顺序，点击「启动对话1编导」开始加工。</div>
 
         ${backlogDates.length ? `
           <div class="pb-date-strip" role="group" aria-label="待加工日期总览">
@@ -1748,7 +1759,7 @@
                   <div class="pc-card-est">${esc(projEst.summaryText)}</div>
                 </div>
                 <div class="pb-card-foot">
-                  <button type="button" class="pc-btn primary pb-start-btn" data-pb-start="${esc(p.id)}">▶ 立即开始加工</button>
+                  <button type="button" class="pc-btn primary pb-start-btn" data-pb-start="${esc(p.id)}">▶ 启动对话1编导</button>
                   <div class="pb-foot-split">
                     <button type="button" class="pc-btn" data-pc-open-canvas="${esc(p.id)}">画布</button>
                     <button type="button" class="pc-btn danger pb-del-btn" data-pc-delete="${esc(p.id)}">移出</button>
@@ -2154,9 +2165,21 @@
           ${isExpanded ? `<p class="pc-wf-text">${esc(project.stepNote || '已对标拆解开场 3s 钩子、镜头切换节奏与安全区排版约束。')}</p>` : ''}
         </div>`;
     } else if (curStepKey === 'script') {
+      const handoffFile = project.handoffJsonPath || project.directorBriefPath || '对话1完结后落盘 director_brief.md / handoff.json';
+      const convMeta = [
+        project.stage1ConvId ? `对话1: ${project.stage1ConvId.slice(0, 8)}` : '',
+        project.stage2ConvId ? `对话2: ${project.stage2ConvId.slice(0, 8)}` : ''
+      ].filter(Boolean).join(' · ');
       paneHtml = `
         <div class="pc-loop-pane">
           <p class="pc-wf-text">${esc(scriptText)}</p>
+          <div class="pc-handoff-meta">
+            <span>两段式交接包：<code>${esc(handoffFile)}</code>${convMeta ? ` · ${esc(convMeta)}` : ''}</span>
+            <div class="pc-bgm-inline-ops">
+              <button type="button" class="pc-btn" data-pc-copy-stage1="${esc(project.id)}">📋 复制对话1指令</button>
+              <button type="button" class="pc-btn" data-pc-copy-stage2="${esc(project.id)}">📋 复制对话2指令</button>
+            </div>
+          </div>
           ${isExpanded && scriptRows.length ? `
             <div class="pc-shot-list">
               ${scriptRows.slice(0, 6).map(s => `
@@ -2170,10 +2193,22 @@
           ` : ''}
         </div>`;
     } else if (curStepKey === 'image') {
+      const handoffFile = project.handoffJsonPath || project.directorBriefPath || '对话1完结后落盘 director_brief.md / handoff.json';
+      const convMeta = [
+        project.stage1ConvId ? `对话1: ${project.stage1ConvId.slice(0, 8)}` : '',
+        project.stage2ConvId ? `对话2: ${project.stage2ConvId.slice(0, 8)}` : ''
+      ].filter(Boolean).join(' · ');
       paneHtml = `
         <div class="pc-loop-pane">
           ${imgImgs.some(x => x.src) ? `<div class="pc-wf-thumbs">${imgImgs.filter(x => x.src).slice(0, 4).map(x => `<img src="${esc(x.src)}" alt="${esc(x.title)}" loading="lazy" referrerpolicy="no-referrer">`).join('')}</div>` : ''}
           <p class="pc-wf-text">${esc(t2iPrompt)}</p>
+          <div class="pc-handoff-meta">
+            <span>两段式交接包：<code>${esc(handoffFile)}</code>${convMeta ? ` · ${esc(convMeta)}` : ''}</span>
+            <div class="pc-bgm-inline-ops">
+              <button type="button" class="pc-btn" data-pc-copy-stage1="${esc(project.id)}">📋 复制对话1指令</button>
+              <button type="button" class="pc-btn" data-pc-copy-stage2="${esc(project.id)}">📋 复制对话2指令</button>
+            </div>
+          </div>
         </div>`;
     } else if (curStepKey === 'video') {
       paneHtml = `
@@ -2509,6 +2544,8 @@
     const q = searchQuery.trim().toLowerCase();
     const filtered = centerList.filter(p => {
       const qs = U.deriveQueueStatus(p);
+      const phase = U.deriveWorkflowPhase(p);
+      if (phaseFilter && phase !== phaseFilter) return false;
       if (statusFilter && qs !== statusFilter) return false;
       if (ultraOnly && !U.isGoogleUltraDirect(p)) return false;
       if (q) {
@@ -2521,14 +2558,18 @@
 
     queuePane.innerHTML = `
       <div class="pc-status-bar">
-        <div class="pc-status-pills" role="group" aria-label="状态筛选">
-          <button type="button" class="pc-funnel-pill" aria-pressed="${statusFilter === '' && !ultraOnly}" data-pc-status="">全部 (${centerList.length})</button>
-          <button type="button" class="pc-funnel-pill" aria-pressed="${statusFilter === 'processing'}" data-pc-status="processing">加工中 (${scopedSummary.counts.processing})</button>
-          <button type="button" class="pc-funnel-pill" aria-pressed="${statusFilter === 'waiting_review'}" data-pc-status="waiting_review">待定稿 (${scopedSummary.counts.waitingReview})</button>
-          <button type="button" class="pc-funnel-pill" aria-pressed="${statusFilter === 'completed'}" data-pc-status="completed">已出片 (${scopedSummary.counts.completed})</button>
+        <div class="pc-status-pills" role="group" aria-label="两段式节奏筛选">
+          <button type="button" class="pc-funnel-pill" aria-pressed="${phaseFilter === '' && statusFilter === '' && !ultraOnly}" data-pc-phase="">全部 (${centerList.length})</button>
+          <button type="button" class="pc-funnel-pill" aria-pressed="${phaseFilter === 'stage1'}" data-pc-phase="stage1">① 编导定稿 (${scopedSummary.byPhase.stage1})</button>
+          <button type="button" class="pc-funnel-pill is-handoff" aria-pressed="${phaseFilter === 'handoff_ready'}" data-pc-phase="handoff_ready">✓ 编导已定稿·待生成 (${scopedSummary.byPhase.handoffReady})</button>
+          <button type="button" class="pc-funnel-pill" aria-pressed="${phaseFilter === 'stage2'}" data-pc-phase="stage2">② 生成出片 (${scopedSummary.byPhase.stage2})</button>
+          <button type="button" class="pc-funnel-pill" aria-pressed="${phaseFilter === 'completed'}" data-pc-phase="completed">已出片 (${scopedSummary.byPhase.completed})</button>
           <button type="button" class="pc-funnel-pill is-ultra" aria-pressed="${ultraOnly}" data-pc-ultra="1">✨ Google 套餐直出 (${ultraCount})</button>
         </div>
-        <input type="search" id="pc-search-input" class="pc-search-compact" value="${esc(searchQuery)}" placeholder="搜片号 / 标题 / Skill…">
+        <div class="pc-status-right">
+          <span class="pc-review-badge" title="每晚 21:00 自动盘点两段式漏斗、停滞任务与优化项，生成复盘报告并私聊同步飞书">🕘 21:00 每日卡点复盘</span>
+          <input type="search" id="pc-search-input" class="pc-search-compact" value="${esc(searchQuery)}" placeholder="搜片号 / 标题 / Skill…">
+        </div>
       </div>
 
       <div class="pc-queue-list">
@@ -2537,6 +2578,7 @@
           return filtered.map((p, idx) => {
           const qs = U.deriveQueueStatus(p);
           const step = U.deriveStep(p);
+          const phase = U.deriveWorkflowPhase(p);
           const nextStep = U.nextStepOf(step);
           const isCompleted = qs === 'completed';
           const res = U.resolveStepResource(p, step);
@@ -2570,11 +2612,15 @@
                     <span class="pc-pct-pill">${U.stepProgressPercent(step)}%</span>
                   </div>
                   <div class="pc-card-actions">
-                    ${!isCompleted ? `
+                    ${phase === 'stage1' ? `
+                      <button type="button" class="pc-btn primary" data-pc-finish-stage1="${esc(p.id)}">✓ 编导定稿完结</button>
+                      <button type="button" class="pc-btn" data-pc-copy-stage1="${esc(p.id)}">📋 对话1指令</button>
+                    ` : phase === 'handoff_ready' ? `
+                      <button type="button" class="pc-btn primary" data-pc-start-stage2="${esc(p.id)}">▶ 启动对话2出片</button>
+                      <button type="button" class="pc-btn" data-pc-copy-stage2="${esc(p.id)}">📋 对话2指令</button>
+                    ` : phase === 'stage2' ? `
                       ${step !== 'done' ? `<button type="button" class="pc-btn primary" data-pc-advance="${esc(p.id)}">推进 ${esc(nextStep.shortName)} →</button>` : ''}
-                      ${qs === 'processing'
-                        ? `<button type="button" class="pc-btn warn" data-pc-qstatus="${esc(p.id)}:waiting_review">待定稿</button>`
-                        : `<button type="button" class="pc-btn primary" data-pc-start="${esc(p.id)}">▶ 恢复加工</button>`}
+                      <button type="button" class="pc-btn" data-pc-copy-stage2="${esc(p.id)}">📋 对话2指令</button>
                     ` : `
                       <button type="button" class="pc-btn primary" data-pc-goto-preview="${esc(p.linkedVideoId || '')}">预览 →</button>
                     `}
@@ -2586,6 +2632,9 @@
                         <button type="button" class="pc-btn" data-pc-pick-voice="${esc(p.id)}">🎙️ 更换音色</button>
                         <button type="button" class="pc-btn" data-pc-pick-bgm="${esc(p.id)}">🎵 更换 BGM</button>
                         ${!isCompleted ? `
+                          ${qs === 'processing'
+                            ? `<button type="button" class="pc-btn warn" data-pc-qstatus="${esc(p.id)}:waiting_review">待定稿</button>`
+                            : `<button type="button" class="pc-btn" data-pc-start="${esc(p.id)}">▶ 恢复加工</button>`}
                           <button type="button" class="pc-btn" data-pc-qstatus="${esc(p.id)}:queued">退回待加工库</button>
                           ${p.linkedVideoId
                             ? `<button type="button" class="pc-btn" data-pc-goto-preview="${esc(p.linkedVideoId)}">预览 →</button>`
@@ -2665,11 +2714,83 @@
         renderCenter();
       };
     });
+    root.querySelectorAll('[data-pc-phase]').forEach(btn => {
+      btn.onclick = () => {
+        phaseFilter = btn.dataset.pcPhase;
+        statusFilter = '';
+        if (phaseFilter === '') ultraOnly = false;
+        renderCenter();
+      };
+    });
     root.querySelectorAll('[data-pc-status]').forEach(btn => {
       btn.onclick = () => {
         statusFilter = btn.dataset.pcStatus;
+        phaseFilter = '';
         if (statusFilter === '' && btn.dataset.pcStatus === '') ultraOnly = false;
         renderCenter();
+      };
+    });
+    root.querySelectorAll('[data-pc-finish-stage1]').forEach(btn => {
+      btn.onclick = async () => {
+        const proj = projects.find(p => p.id === btn.dataset.pcFinishStage1);
+        if (!proj) return;
+        const g = proj.gates || (proj.gates = { scriptApproved: false, imagesApproved: false, videoReady: false });
+        proj.currentStep = 'script';
+        proj.stage = 'script';
+        g.scriptApproved = true;
+        g.imagesApproved = false;
+        g.videoReady = false;
+        proj.queueStatus = 'waiting_review';
+        proj.status = '编导定稿';
+        proj.directorApprovedAt = new Date().toISOString();
+        proj.stepNote = '对话1编导已定稿，待新开对话2生成出片';
+        const scriptNode = (proj.nodes || []).find(n => n && (n.kind === 'script' || n.type === 'script'));
+        if (scriptNode) scriptNode.status = '已定稿';
+        await saveProject(proj, `编导定稿完结，已进入待生成：${proj.title}`);
+      };
+    });
+    root.querySelectorAll('[data-pc-start-stage2]').forEach(btn => {
+      btn.onclick = async () => {
+        const proj = projects.find(p => p.id === btn.dataset.pcStartStage2);
+        if (!proj) return;
+        if (U.deriveQueueStatus(proj) !== 'processing' && summary.activeConcurrency >= maxConcurrency) {
+          if (!confirm(`当前并发已达 ${summary.activeConcurrency}/${maxConcurrency} 条上限，确定仍要启动对话2出片吗？`)) return;
+        }
+        proj.queueStatus = 'processing';
+        proj.status = '进行中';
+        applyStepState(proj, 'image');
+        proj.stepNote = '已转入对话2：按编导交接包执行生图与出片';
+        if (!proj.startedAt) proj.startedAt = new Date().toISOString();
+        await saveProject(proj);
+        const cmd = U.buildStage2Instruction(proj);
+        await navigator.clipboard?.writeText(cmd).catch(() => {});
+        toast(`已启动对话2出片并复制指令：${proj.title}`);
+      };
+    });
+    root.querySelectorAll('[data-pc-copy-stage1]').forEach(btn => {
+      btn.onclick = async () => {
+        const proj = projects.find(p => p.id === btn.dataset.pcCopyStage1);
+        if (!proj) return;
+        const cmd = U.buildStage1Instruction(proj);
+        try {
+          await navigator.clipboard.writeText(cmd);
+          toast(`已复制对话1编导指令：${proj.title}`);
+        } catch {
+          toast('复制失败，请手动查看编导指令');
+        }
+      };
+    });
+    root.querySelectorAll('[data-pc-copy-stage2]').forEach(btn => {
+      btn.onclick = async () => {
+        const proj = projects.find(p => p.id === btn.dataset.pcCopyStage2);
+        if (!proj) return;
+        const cmd = U.buildStage2Instruction(proj);
+        try {
+          await navigator.clipboard.writeText(cmd);
+          toast(`已复制对话2出片指令：${proj.title}`);
+        } catch {
+          toast('复制失败，请手动查看出片指令');
+        }
       };
     });
     root.querySelectorAll('[data-pc-ultra]').forEach(btn => {

@@ -3190,6 +3190,104 @@ body:has(#data:not([hidden])) main > header #page-title {
     flex-direction: row;
     min-width: 0;
   }
+  .pc-ring-handoff-gate {
+    display: none;
+  }
+}
+
+/* ===== Two-Stage Rhythm & 21:00 Review Controls (两段式节奏与晚间复盘) ===== */
+.pc-status-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pc-review-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #d5e6da;
+  background: #f4faf6;
+  color: #166534;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pc-funnel-pill.is-handoff[aria-pressed="true"] {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #92400e;
+}
+
+.pc-ring-handoff-gate {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1.5px dashed #d97706;
+  background: #fffbeb;
+  color: #b45309;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  align-self: center;
+  flex-shrink: 0;
+}
+
+.pc-ring-handoff-gate[data-approved="true"] {
+  border-style: solid;
+  border-color: #16a34a;
+  background: #dcfce7;
+  color: #166534;
+}
+
+.pc-ring-phase-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #eef6f0;
+  color: #1f5132;
+  white-space: nowrap;
+}
+
+.pc-ring-phase-pill[data-phase="handoff_ready"] {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.pc-ring-phase-pill[data-phase="stage2"] {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.pc-ring-phase-pill[data-phase="completed"] {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.pc-handoff-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px dashed #cbd5e1;
+  background: #f8fafc;
+  font-size: 12px;
+  color: #334155;
+}
+
+.pc-handoff-meta code {
+  font-size: 11.5px;
+  color: #0f172a;
+  word-break: break-all;
 }
 
 .pc-bgm-item.is-selected {
