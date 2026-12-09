@@ -3367,6 +3367,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261209-18',
+    ts: '2026-12-09T19:40:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.18 · 零成本根治 KV 写配额打满（D1 单行 overlay 降级 + 修复 runner 25s 重复认领）',
+    detail: '1) kvWriteJson 在 KV 日写配额打满或写入异常时无缝降级写入 D1 单行 kv_overlay_store，并在读取时按最新时间戳融合 D1 与 KV 数据，避免数据回退或 500；2) 为 canvas project 增加 claimedStep 字段与 canRunnerClaimProject 校验，阻止同一 runner 在 25s tick 或租约过期后对同一环节重复认领与无效 KV 写入，仅在状态变化时上报 /api/runner/report。'
+  },
+  {
     id: 'log-20261209-17',
     ts: '2026-12-09T18:40:00+08:00',
     category: '版本发布',
@@ -3465,7 +3472,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.09.17',
+    version: 'v2026.12.09.18',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -3480,7 +3487,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.09.17',
+      version: 'v2026.12.09.18',
       endToEndFlow: [
         {
           step: '01 · 我发起需求',
