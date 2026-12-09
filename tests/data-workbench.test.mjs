@@ -56,3 +56,26 @@ test('built data page serves all module dependencies and keeps site branding',as
   assert.ok((await response.text()).length>100);
  }
 });
+
+test('benchmark boards serve real covers for user-sent items and enforce 9:16 video-preview parity',async()=>{
+ const worker=(await import('../build/online-worker.mjs?benchmark-covers')).default;
+ for(const frame of ['feishulaomao01.webp','feishubigao02.webp','feishuxinlengleng03.webp','feishujinxu04.webp','feishuskills05.webp','feishuworkflow06.webp']){
+  const res=await worker.fetch(new Request('https://preview.example/ip/frames/'+frame),{});
+  assert.equal(res.status,200,frame+' should be bundled and served');
+  assert.equal(res.headers.get('content-type'),'image/webp');
+ }
+ const dwJs=await (await worker.fetch(new Request('https://preview.example/ip/data-workbench.js'),{})).text();
+ assert.ok(dwJs.includes('/ip/frames/feishulaomao01.webp'));
+ assert.ok(dwJs.includes('data-us-preview'));
+ assert.ok(dwJs.includes('creator-rich-card'));
+ assert.ok(dwJs.includes('data-cloud-preview'));
+ const dwCss=await (await worker.fetch(new Request('https://preview.example/ip/data-workbench.css'),{})).text();
+ assert.ok(dwCss.includes('aspect-ratio:9/16')||dwCss.includes('aspect-ratio: 9 / 16'));
+ assert.ok(dwCss.includes('is-landscape'));
+ const pcJs=await (await worker.fetch(new Request('https://preview.example/ip/processing-center.js'),{})).text();
+ assert.ok(pcJs.includes('openBenchmarkPreviewDialog'));
+ assert.ok(pcJs.includes('data-bm-preview'));
+ const pcCss=await (await worker.fetch(new Request('https://preview.example/ip/processing-center.css'),{})).text();
+ assert.ok(pcCss.includes('aspect-ratio:9/16')||pcCss.includes('aspect-ratio: 9 / 16'));
+ assert.ok(pcCss.includes('#pc-bm-preview-dialog'));
+});

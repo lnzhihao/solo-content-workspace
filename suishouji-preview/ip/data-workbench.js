@@ -36,10 +36,14 @@
     {
       id: 'feishu-laomao-01',
       platform: '抖音',
+      mediaType: '视频',
+      durationText: '0:23',
+      likes: 86000,
       author: '添乱的老耄（飞书发来）',
       title: '拟人双猫厨房拌面反转对话 · 粤语萌宠 1:1 对标',
       url: 'https://v.douyin.com/uRIXQ1efrpU/',
-      coverUrl: '',
+      coverUrl: '/ip/frames/feishulaomao01.webp',
+      linkedVideoId: 'vid-20261209-03',
       category: '萌宠粤语',
       sentDate: '2026-12-08',
       note: '双猫同框反转冲突，高潮前置钩子，适合粤语双角色独立配音 1:1 复刻'
@@ -47,10 +51,14 @@
     {
       id: 'feishu-bigao-02',
       platform: '抖音',
+      mediaType: '视频',
+      durationText: '2:49',
+      likes: 112000,
       author: '比高（飞书发来）',
       title: '暗黑金高质感画中画拆解 · 个人 IP 节奏对标',
-      url: 'https://www.douyin.com/video/7716212854219083362',
-      coverUrl: '',
+      url: 'https://www.douyin.com/video/7716733857524993306',
+      coverUrl: '/ip/frames/feishubigao02.webp',
+      linkedVideoId: 'vid-20261208-62',
       category: '个人IP',
       sentDate: '2026-12-08',
       note: '分屏/景别切换 + 强视觉层次 + 节奏卡点，拒绝静态单一模板'
@@ -58,10 +66,13 @@
     {
       id: 'feishu-xinlengleng-03',
       platform: '抖音',
+      mediaType: '视频',
+      durationText: '0:30',
+      likes: 169000,
       author: '心冷冷（飞书发来）',
       title: '情绪反转与强节奏卡点对标视频',
       url: 'https://v.douyin.com/KBaZLmAl1Z4/',
-      coverUrl: '',
+      coverUrl: '/ip/frames/feishuxinlengleng03.webp',
       category: '个人IP',
       sentDate: '2026-12-08',
       note: '昨日飞书发来链接，强卡点镜头切换与情绪张力'
@@ -69,10 +80,13 @@
     {
       id: 'feishu-jinxu-04',
       platform: '抖音',
+      mediaType: '视频',
+      durationText: '0:15',
+      likes: 334000,
       author: '烬序（飞书发来）',
       title: '高质感画面构图与动态运镜对标视频',
       url: 'https://v.douyin.com/DyajGy4Syys/',
-      coverUrl: '',
+      coverUrl: '/ip/frames/feishujinxu04.webp',
       category: '个人IP',
       sentDate: '2026-12-08',
       note: '昨日飞书发来链接，高质感动态画面与分镜转场'
@@ -80,10 +94,13 @@
     {
       id: 'feishu-skills-05',
       platform: '抖音',
+      mediaType: '图文',
+      durationText: '图文',
+      likes: 5587,
       author: '飞书发来对标 · 技能表单',
       title: '结构化技能表单高节奏口播拆解',
       url: 'https://v.douyin.com/TeiQ6kuq-6s/',
-      coverUrl: '',
+      coverUrl: '/ip/frames/feishuskills05.webp',
       category: '个人IP',
       sentDate: '2026-12-08',
       note: '昨日飞书发来链接，清晰结构化信息流 + 画面分割'
@@ -91,22 +108,53 @@
     {
       id: 'feishu-workflow-06',
       platform: '抖音',
+      mediaType: '图文',
+      durationText: '图文',
+      likes: 17100,
       author: '飞书发来对标 · 学这个',
       title: 'AI 高质感工作流与分屏动态呈现对标',
       url: 'https://v.douyin.com/JVH698m2Dms/',
-      coverUrl: '',
+      coverUrl: '/ip/frames/feishuworkflow06.webp',
       category: '个人IP',
       sentDate: '2026-12-08',
       note: '昨日飞书发来链接，分屏动效 + 动态画面节奏参考'
     }
   ];
 
+  const DEFAULT_USER_SENT_MAP = new Map(DEFAULT_USER_SENT.map(x => [x.id, x]));
+
+  function toBenchCoverUrl(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    if (globalThis.ProcessingUtils?.toProxyCoverUrl) return globalThis.ProcessingUtils.toProxyCoverUrl(s);
+    if (s.startsWith('/') || s.startsWith('data:') || s.startsWith('blob:')) return s;
+    if (/\.heic(?:$|\?)|\.heif(?:$|\?)|format=heic|tplv-dy-resize/i.test(s)) {
+      return `https://wsrv.nl/?url=${encodeURIComponent(s)}&output=webp&w=540&q=80`;
+    }
+    return `/api/media/cover-proxy?url=${encodeURIComponent(s)}`;
+  }
+
   function loadUserSentItems() {
     try {
       const raw = JSON.parse(localStorage.getItem(USER_SENT_KEY) || '[]');
       if (Array.isArray(raw) && raw.length) {
-        const seen = new Set(raw.map(x => x.id));
-        return [...raw, ...DEFAULT_USER_SENT.filter(x => !seen.has(x.id))];
+        const merged = raw.map(item => {
+          const def = item?.id ? DEFAULT_USER_SENT_MAP.get(item.id) : null;
+          if (!def) return item;
+          const fixedUrl = (item.id === 'feishu-bigao-02' && String(item.url || '').includes('7716212854219083362')) ? def.url : (item.url || def.url);
+          return {
+            ...def,
+            ...item,
+            url: fixedUrl,
+            coverUrl: item.coverUrl || def.coverUrl,
+            mediaType: item.mediaType || def.mediaType,
+            durationText: item.durationText || def.durationText,
+            likes: Number.isFinite(Number(item.likes)) && Number(item.likes) > 0 ? Number(item.likes) : def.likes,
+            linkedVideoId: item.linkedVideoId || def.linkedVideoId || ''
+          };
+        });
+        const seen = new Set(merged.map(x => x.id));
+        return [...merged, ...DEFAULT_USER_SENT.filter(x => !seen.has(x.id))];
       }
     } catch { /* ignore */ }
     return [...DEFAULT_USER_SENT];
@@ -116,43 +164,96 @@
     try { localStorage.setItem(USER_SENT_KEY, JSON.stringify(list)); } catch { /* ignore */ }
   }
 
+  function openUserSentPreview(item) {
+    if (globalThis.ProcessingCenter?.openBenchmarkPreview) {
+      globalThis.ProcessingCenter.openBenchmarkPreview({
+        id: item.id,
+        platform: item.platform || '抖音',
+        mediaType: item.mediaType || '视频',
+        durationText: item.durationText || '',
+        author: item.author || '飞书发来',
+        title: item.title || '',
+        sourceUrl: item.url || '',
+        coverUrl: item.coverUrl || '',
+        likes: item.likes || 0,
+        publishDate: item.sentDate || '',
+        businessCategory: item.category || '对标爆款',
+        note: item.note || '',
+        linkedVideoId: item.linkedVideoId || '',
+        onEnqueue: (queueStatus) => {
+          if (globalThis.ProcessingCenter?.enqueueFromCapture) {
+            void globalThis.ProcessingCenter.enqueueFromCapture({
+              title: item.title,
+              sourceUrl: item.url,
+              sourceCoverUrl: item.coverUrl || '',
+              sourceLikes: item.likes || null,
+              sourcePlatform: item.platform || '抖音',
+              sourceAuthor: item.author || '飞书发来',
+              stepNote: '来自「我发给你的爆款」'
+            }, { autoStart: queueStatus === 'processing' });
+          }
+        }
+      });
+      return;
+    }
+    if (item.url) window.open(item.url, '_blank', 'noopener,noreferrer');
+  }
+
   function renderUserSent() {
     const items = loadUserSentItems();
+    const landscapeGuard = `if(this.naturalWidth>this.naturalHeight*1.05){this.classList.add('is-landscape');if(this.parentElement)this.parentElement.classList.add('is-landscape');}`;
     userSentPage.innerHTML = `
       <section class="panel">
         <div class="panel-head">
           <div>
             <h2>我发给你的爆款（${items.length}）</h2>
-            <p>集中收纳飞书发来的全部对标爆款链接，一键送入待加工库拆解复刻。</p>
+            <p>集中收纳飞书发来的全部对标爆款（9:16 实图封面 + 全量预览 + 一键入库复刻）。</p>
           </div>
           <button type="button" class="primary" id="us-add-toggle">+ 粘贴新爆款链接</button>
         </div>
         <form id="us-add-form" class="us-add-form" hidden>
           <input id="us-in-title" required maxlength="120" placeholder="爆款标题（例如：粤语双猫对话对标）">
           <input id="us-in-url" type="url" required maxlength="500" placeholder="粘贴抖音 / 小红书链接 https://...">
+          <input id="us-in-cover" type="url" maxlength="1000" placeholder="封面图链接（可选）">
+          <select id="us-in-type"><option value="视频">视频</option><option value="图文">图文</option></select>
           <select id="us-in-cat"><option value="个人IP">个人IP</option><option value="萌宠粤语">萌宠粤语</option><option value="其他爆款">其他爆款</option></select>
           <button type="submit" class="primary">保存到此板块</button>
         </form>
         <div class="matrix-cards">
-          ${items.map(item => `
+          ${items.map((item, idx) => {
+            const coverSrc = toBenchCoverUrl(item.coverUrl);
+            const isGraphic = item.mediaType === '图文';
+            const typeLabel = isGraphic ? '图文' : '▶ 视频';
+            const code = `#${String(idx + 1).padStart(2, '0')}`;
+            const likesLabel = item.likes ? `♥ ${fmtLikesShort(item.likes)}` : '';
+            const thumbInner = coverSrc
+              ? `<img loading="lazy" decoding="async" src="${esc(coverSrc)}" alt="${esc(item.title)}" referrerpolicy="no-referrer" onload="${landscapeGuard}" onerror="this.style.display='none';this.nextElementSibling.hidden=false;"><div class="matrix-thumb-fallback" hidden><strong>${esc(item.category || '对标爆款')}</strong><span>${esc(item.author || '飞书发来')}</span></div>`
+              : `<div class="matrix-thumb-fallback"><strong>${esc(item.category || '对标爆款')}</strong><span>${esc(item.author || '飞书发来')}</span></div>`;
+            return `
             <article class="matrix-card">
-              <a class="matrix-thumb" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">
-                ${item.coverUrl
-                  ? `<img loading="lazy" decoding="async" src="${esc(item.coverUrl)}" alt="${esc(item.title)}">`
-                  : `<div class="matrix-thumb-fallback"><strong>${esc(item.category || '对标爆款')}</strong><span>${esc(item.author || '飞书发来')}</span></div>`}
-                <span>${esc(item.platform || '抖音')} · ${esc(item.sentDate || '2026-12-08')}</span>
-              </a>
+              <button type="button" class="matrix-thumb" data-us-preview="${esc(item.id)}" aria-label="预览对标：${esc(item.title)}">
+                ${thumbInner}
+                <span class="us-badge-index">${esc(code)} · ${esc(item.platform || '抖音')}</span>
+                <span class="us-badge-type ${isGraphic ? 'is-graphic' : ''}">${esc(typeLabel)}</span>
+                ${!coverSrc ? '<span class="us-badge-nocover">待补封面</span>' : ''}
+                ${(item.durationText || likesLabel) ? `<span class="us-badge-bottom">${item.durationText ? esc(item.durationText) : ''}${item.durationText && likesLabel ? ' · ' : ''}${esc(likesLabel)}</span>` : ''}
+                ${!isGraphic ? '<span class="us-badge-play" aria-hidden="true">▶</span>' : ''}
+              </button>
               <div class="matrix-card-body">
-                <small class="matrix-source">${esc(item.author || '飞书发来')}</small>
+                <div class="matrix-meta-line">
+                  <small class="matrix-source">${esc(item.author || '飞书发来')}</small>
+                  <span class="us-cat-chip">${esc(item.category || '个人IP')}</span>
+                </div>
                 <h4 class="row-title">${esc(item.title)}</h4>
                 <small class="matrix-note">${esc(item.note || '')}</small>
                 <div class="row-actions">
                   <a class="secondary" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">看原作</a>
-                  <button type="button" class="primary" data-us-send="${esc(item.id)}">送入待加工库</button>
+                  <button type="button" class="primary" data-us-send="${esc(item.id)}">送待加工</button>
                 </div>
               </div>
             </article>
-          `).join('')}
+            `;
+          }).join('')}
         </div>
       </section>
     `;
@@ -163,13 +264,22 @@
       event.preventDefault();
       const title = form.querySelector('#us-in-title').value.trim();
       const url = utils.safeURL(form.querySelector('#us-in-url').value);
+      const rawCover = form.querySelector('#us-in-cover')?.value.trim() || '';
+      const coverUrl = rawCover ? (utils.safeURL(rawCover) || '') : '';
+      const mediaType = form.querySelector('#us-in-type')?.value || '视频';
       const category = form.querySelector('#us-in-cat').value;
       if (!title || !url) return toast('请填写标题与有效链接');
-      const next = [{ id: 'us-' + Date.now().toString(36), platform: url.includes('xiaohongshu') ? '小红书' : '抖音', author: '飞书发来', title, url, coverUrl: '', category, sentDate: new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10), note: '手动添加的对标爆款' }, ...loadUserSentItems()];
+      const next = [{ id: 'us-' + Date.now().toString(36), platform: url.includes('xiaohongshu') ? '小红书' : '抖音', mediaType, durationText: mediaType === '图文' ? '图文' : '', likes: 0, author: '飞书发来', title, url, coverUrl, category, sentDate: new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10), note: '手动添加的对标爆款' }, ...loadUserSentItems()];
       saveUserSentItems(next);
       renderUserSent();
       toast('已添加到「我发给你的爆款」');
     };
+    userSentPage.querySelectorAll('[data-us-preview]').forEach(btn => {
+      btn.onclick = () => {
+        const item = loadUserSentItems().find(x => x.id === btn.dataset.usPreview);
+        if (item) openUserSentPreview(item);
+      };
+    });
     userSentPage.querySelectorAll('[data-us-send]').forEach(btn => {
       btn.onclick = () => {
         const item = loadUserSentItems().find(x => x.id === btn.dataset.usSend);
@@ -178,6 +288,7 @@
             title: item.title,
             sourceUrl: item.url,
             sourceCoverUrl: item.coverUrl || '',
+            sourceLikes: item.likes || null,
             sourcePlatform: item.platform || '抖音',
             sourceAuthor: item.author || '飞书发来',
             stepNote: '来自「我发给你的爆款」'
@@ -301,8 +412,10 @@
       });
     const cloudSummaryEl = $('#data-cloud-creators-summary');
     const cloudListEl = $('#data-cloud-creators-list');
+    const creatorVideoById = new Map();
     if (cloudSummaryEl && cloudListEl) {
       const sortLabel = sortMode === 'scraped' ? '按抓取时间最新' : sortMode === 'posts' ? '按收录视频最多' : '按累计点赞最高';
+      const landscapeGuard = `if(this.naturalWidth>this.naturalHeight*1.05){this.classList.add('is-landscape');if(this.parentElement)this.parentElement.classList.add('is-landscape');}`;
       cloudSummaryEl.textContent = cloudCreatorsCache.loaded
         ? `☁️ 云端 AI 对标账号库：显示 ${cloudRows.length} / 共 ${cloudCreatorsCache.total} 位真实 AI 博主（${sortLabel}）`
         : '☁️ 正在同步云端 AI 对标账号榜…';
@@ -310,10 +423,51 @@
         const cats = (Array.isArray(c.categories) && c.categories.length ? c.categories : [c.category || 'AI博主']).slice(0, 4);
         const topVids = Array.isArray(c.topVideos) && c.topVideos.length
           ? c.topVideos
-          : (c.sampleTitle ? [{ id: c.sampleId, title: c.sampleTitle, likes: c.maxLikes, publishDate: c.latestDate, updatedAt: c.latestScrapedAt, sourceUrl: c.sampleUrl }] : []);
+          : (c.sampleTitle ? [{ id: c.sampleId, title: c.sampleTitle, likes: c.maxLikes, publishDate: c.latestDate, updatedAt: c.latestScrapedAt, sourceUrl: c.sampleUrl, coverUrl: c.sampleCover }] : []);
         const latestStr = String(c.latestScrapedAt || c.latestDate || '').slice(0, 16).replace('T', ' ');
-        return `<article class="row"><div><div class="row-title">#${idx + 1} ${esc(c.author)} ${cats.map(cat => `<span class="badge" style="margin-left:6px;font-size:11px;">${esc(cat)}</span>`).join('')}</div><small>${esc(c.platform || '抖音')} · 收录 <b>${esc(String(c.postCount || 0))}</b> 条视频 · 累计 ${esc(fmtLikesShort(c.totalLikes))} 赞（最高 ${esc(fmtLikesShort(c.maxLikes))} 赞）${latestStr ? ` · 最新抓取/发布 ${esc(latestStr)}` : ''}</small>${topVids.length ? `<ul style="margin:6px 0 4px;padding-left:18px;font-size:13px;line-height:1.6;">${topVids.map(v => `<li>${utils.safeURL(v.sourceUrl) ? `<a href="${esc(utils.safeURL(v.sourceUrl))}" target="_blank" rel="noopener noreferrer">${esc(v.title || '代表视频')}</a>` : esc(v.title || '代表视频')} <small>（♥ ${esc(fmtLikesShort(v.likes))} · ${esc(String(v.updatedAt || v.publishDate || '').slice(0, 10) || '近期')}）</small>${v.id ? ` <button type="button" class="secondary" style="min-height:24px;padding:1px 8px;font-size:11px;margin-left:4px;" data-cloud-enqueue="${esc(v.id)}">+ 送待加工</button>` : ''}</li>`).join('')}</ul>` : ''}</div><div class="row-actions"><button type="button" class="primary" data-cloud-view-videos="${esc(c.author)}">查看全部 ${esc(String(c.postCount || 0))} 条视频</button><button class="secondary" data-cloud-save="${esc(c.platform)}::${esc(c.author)}">⭐ 收藏为我的对标</button></div></article>`;
+        const leadVid = topVids[0] || { id: c.sampleId, title: c.sampleTitle, likes: c.maxLikes, sourceUrl: c.sampleUrl, coverUrl: c.sampleCover };
+        const leadCover = toBenchCoverUrl(c.sampleCover || leadVid?.coverUrl || '');
+        const leadKey = leadVid?.id || `creator-${idx}`;
+        creatorVideoById.set(leadKey, { ...leadVid, id: leadVid?.id || '', author: c.author, platform: c.platform || '抖音', businessCategory: c.category || cats[0] || 'AI博主' });
+        const leadThumb = leadCover
+          ? `<img loading="lazy" decoding="async" src="${esc(leadCover)}" alt="${esc(c.author)}" referrerpolicy="no-referrer" onload="${landscapeGuard}" onerror="this.style.display='none';this.nextElementSibling.hidden=false;"><div class="creator-cover-fallback" hidden><strong>@${esc(c.author)}</strong><span>${esc(c.category || 'AI博主')}</span></div>`
+          : `<div class="creator-cover-fallback"><strong>@${esc(c.author)}</strong><span>${esc(c.category || 'AI博主')}</span></div>`;
+        return `<article class="row creator-rich-card">
+          <button type="button" class="creator-lead-thumb" data-cloud-preview="${esc(leadKey)}" aria-label="预览 ${esc(c.author)} 代表作">
+            ${leadThumb}
+            <span class="us-badge-index">#${idx + 1}</span>
+            <span class="us-badge-type">▶ 代表作</span>
+            ${c.maxLikes ? `<span class="us-badge-bottom">♥ ${esc(fmtLikesShort(c.maxLikes))}</span>` : ''}
+          </button>
+          <div class="creator-rich-main">
+            <div class="row-title">${esc(c.author)} ${cats.map(cat => `<span class="badge" style="margin-left:6px;font-size:11px;">${esc(cat)}</span>`).join('')}</div>
+            <small>${esc(c.platform || '抖音')} · 收录 <b>${esc(String(c.postCount || 0))}</b> 条视频 · 累计 ${esc(fmtLikesShort(c.totalLikes))} 赞（最高 ${esc(fmtLikesShort(c.maxLikes))} 赞）${latestStr ? ` · 最新抓取/发布 ${esc(latestStr)}` : ''}</small>
+            ${topVids.length ? `<div class="creator-top-grid">${topVids.map((v, vIdx) => {
+              const vKey = v.id || `creator-${idx}-${vIdx}`;
+              creatorVideoById.set(vKey, { ...v, author: c.author, platform: c.platform || '抖音', businessCategory: v.category || c.category || 'AI博主' });
+              const vCover = toBenchCoverUrl(v.coverUrl || c.sampleCover || '');
+              return `<div class="creator-top-item">
+                <button type="button" class="creator-mini-thumb" data-cloud-preview="${esc(vKey)}" aria-label="预览：${esc(v.title || '代表视频')}">
+                  ${vCover ? `<img loading="lazy" decoding="async" src="${esc(vCover)}" alt="${esc(v.title || '代表视频')}" referrerpolicy="no-referrer" onload="${landscapeGuard}" onerror="this.style.display='none';">` : ''}
+                  <span class="creator-mini-play">▶</span>
+                </button>
+                <div class="creator-mini-info">
+                  <div class="creator-mini-title" title="${esc(v.title || '代表视频')}">${utils.safeURL(v.sourceUrl) ? `<a href="${esc(utils.safeURL(v.sourceUrl))}" target="_blank" rel="noopener noreferrer">${esc(v.title || '代表视频')}</a>` : esc(v.title || '代表视频')}</div>
+                  <div class="creator-mini-meta">
+                    <span>♥ ${esc(fmtLikesShort(v.likes))} · ${esc(String(v.updatedAt || v.publishDate || '').slice(0, 10) || '近期')}</span>
+                    ${v.id ? `<button type="button" class="secondary creator-mini-enqueue" data-cloud-enqueue="${esc(v.id)}">+ 送待加工</button>` : ''}
+                  </div>
+                </div>
+              </div>`;
+            }).join('')}</div>` : ''}
+          </div>
+          <div class="row-actions">
+            <button type="button" class="primary" data-cloud-view-videos="${esc(c.author)}">查看全部 ${esc(String(c.postCount || 0))} 条视频</button>
+            <button type="button" class="secondary" data-cloud-save="${esc(c.platform)}::${esc(c.author)}">⭐ 收藏为我的对标</button>
+          </div>
+        </article>`;
       }).join('') || (cloudCreatorsCache.loaded ? '<div class="empty">当前筛选条件下暂无云端 AI 博主</div>' : '');
+      cloudListEl._creatorVideoById = creatorVideoById;
     }
     const rows = utils.referenceAccounts(state.resources).filter(x => (!platform || x.platform === platform) && [x.name,x.platform,x.focus].some(v => String(v || '').toLocaleLowerCase().includes(query)));
     $('#data-account-summary').textContent = `⭐ 已收藏手动对标账号：显示 ${rows.length} / ${utils.referenceAccounts(state.resources).length} 个`;
@@ -332,6 +486,15 @@
   $('#data-account-sort').onchange = () => { renderAccounts(); void loadCloudCreators(); };
   accountsPage.addEventListener('click', async event => {
     const button = event.target.closest('button');if (!button) return;
+    if (button.dataset.cloudPreview) {
+      const vid = $('#data-cloud-creators-list')?._creatorVideoById?.get(button.dataset.cloudPreview);
+      if (vid && globalThis.ProcessingCenter?.openBenchmarkPreview) {
+        globalThis.ProcessingCenter.openBenchmarkPreview(vid);
+      } else if (vid?.sourceUrl) {
+        window.open(vid.sourceUrl, '_blank', 'noopener,noreferrer');
+      }
+      return;
+    }
     if (button.dataset.cloudViewVideos) {
       const targetAuthor = button.dataset.cloudViewVideos;
       selectTab('materials');
@@ -341,7 +504,7 @@
     if (button.dataset.cloudEnqueue) {
       button.disabled = true;
       try {
-        const res = await fetch('/api/benchmarks/enqueue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [button.dataset.cloudEnqueue] }) });
+        const res = await fetch('/api/benchmarks/enqueue', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001' }, body: JSON.stringify({ ids: [button.dataset.cloudEnqueue] }) });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         toast('已送入待加工队列与加工中心');
         button.textContent = '✓ 已送待加工';

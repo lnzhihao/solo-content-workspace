@@ -159,7 +159,7 @@
     loaded: false,
     loading: false,
     page: 1,
-    limit: 20,
+    limit: 24,
     total: 0,
     totalPages: 1,
     q: '',
@@ -2055,6 +2055,9 @@
             const likesText = U.formatLikesCompact(it.likes) || String(it.likes || 0);
             const savesText = it.collects ? (U.formatLikesCompact(it.collects) || String(it.collects)) : '';
             const bizCat = it.businessCategory || it.category || 'AI 工具教程与实操';
+            const isGraphic = it.mediaType === '图文' || /\/note\//.test(String(it.sourceUrl || ''));
+            const typeBadge = isGraphic ? '图文' : '▶ 视频';
+            const landscapeGuard = `if(this.naturalWidth>this.naturalHeight*1.05){this.classList.add('is-landscape');if(this.parentElement)this.parentElement.classList.add('is-landscape');}`;
             const fallbackPoster = `
               <div class="pb-pool-poster">
                 <span class="pb-pool-poster-plat">${esc(it.platform || '抖音')}</span>
@@ -2063,20 +2066,24 @@
               </div>
             `;
             const coverInner = coverSrc
-              ? `<img src="${esc(coverSrc)}" alt="${esc(it.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none';this.nextElementSibling.hidden=false;">${fallbackPoster.replace('<div class="pb-pool-poster">', '<div class="pb-pool-poster" hidden>')}`
+              ? `<img src="${esc(coverSrc)}" alt="${esc(it.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="${landscapeGuard}" onerror="this.style.display='none';this.nextElementSibling.hidden=false;">${fallbackPoster.replace('<div class="pb-pool-poster">', '<div class="pb-pool-poster" hidden>')}`
               : fallbackPoster;
-            const coverEl = it.sourceUrl
-              ? `<a class="pb-pool-cover" href="${esc(it.sourceUrl)}" target="_blank" rel="noopener noreferrer" title="打开原视频">${coverInner}</a>`
-              : `<div class="pb-pool-cover">${coverInner}</div>`;
+            const coverEl = `<button type="button" class="pb-pool-cover" data-bm-preview="${esc(it.id)}" aria-label="预览素材：${esc(it.title)}">${coverInner}</button>`;
             return `
             <article class="pb-pool-card">
               <div class="pb-pool-media">
                 ${coverEl}
                 <div class="pb-pool-overlay-top">
                   <span class="pb-metric-badge">${esc(it.platform || '抖音')}</span>
-                  <span class="pb-metric-badge is-likes">♥ ${esc(likesText)}</span>
+                  <span class="pb-metric-badge ${isGraphic ? 'is-graphic' : 'is-type'}">${esc(typeBadge)}</span>
                 </div>
-                ${savesText ? `<div class="pb-pool-overlay-bottom"><span class="pb-metric-badge is-saves">★ ${esc(savesText)}</span>${it.publishDate ? `<span class="pb-pool-date-chip">${esc(it.publishDate)}</span>` : ''}</div>` : (it.publishDate ? `<div class="pb-pool-overlay-bottom"><span class="pb-pool-date-chip">${esc(it.publishDate)}</span></div>` : '')}
+                <div class="pb-pool-overlay-bottom">
+                  <div class="pb-pool-bottom-pills">
+                    <span class="pb-metric-badge is-likes">♥ ${esc(likesText)}</span>
+                    ${savesText ? `<span class="pb-metric-badge is-saves">★ ${esc(savesText)}</span>` : (it.publishDate ? `<span class="pb-pool-date-chip">${esc(it.publishDate)}</span>` : '')}
+                  </div>
+                  ${!isGraphic ? '<span class="pb-pool-play-badge" aria-hidden="true">▶</span>' : ''}
+                </div>
               </div>
               <div class="pb-pool-card-body">
                 ${it.sourceUrl
@@ -2085,7 +2092,7 @@
                 <div class="pb-pool-card-meta"><span class="pb-cat-chip">${esc(bizCat)}</span>${it.author ? ` @${esc(it.author)}` : ''}</div>
               </div>
               <div class="pb-pool-card-ops">
-                <button type="button" class="pc-btn" data-bm-enqueue="${esc(it.id)}">+ 加入待加工</button>
+                <button type="button" class="pc-btn" data-bm-enqueue="${esc(it.id)}">+ 待加工</button>
                 <button type="button" class="pc-btn primary" data-bm-start="${esc(it.id)}">立即开跑</button>
               </div>
             </article>
@@ -2169,12 +2176,117 @@
     host.querySelector('#pb-clear-author')?.addEventListener('click', () => { bmState.author = ''; bmState.page = 1; void loadBenchmarkPool(true); });
     host.querySelector('#pb-pool-prev')?.addEventListener('click', () => { if (bmState.page > 1) { bmState.page--; void loadBenchmarkPool(true); } });
     host.querySelector('#pb-pool-next')?.addEventListener('click', () => { if (bmState.page < bmState.totalPages) { bmState.page++; void loadBenchmarkPool(true); } });
+    host.querySelectorAll('[data-bm-preview]').forEach(btn => {
+      btn.onclick = () => {
+        const hit = bmState.items.find(x => x.id === btn.dataset.bmPreview);
+        if (hit) openBenchmarkPreviewDialog(hit);
+      };
+    });
     host.querySelectorAll('[data-bm-enqueue]').forEach(btn => {
       btn.onclick = () => void enqueueBenchmarkIds([btn.dataset.bmEnqueue], 'queued');
     });
     host.querySelectorAll('[data-bm-start]').forEach(btn => {
       btn.onclick = () => void enqueueBenchmarkIds([btn.dataset.bmStart], 'processing');
     });
+  }
+
+  let bmPreviewDialog = null;
+  function ensureBenchmarkPreviewDialog() {
+    if (bmPreviewDialog) return bmPreviewDialog;
+    bmPreviewDialog = document.createElement('dialog');
+    bmPreviewDialog.id = 'pc-bm-preview-dialog';
+    bmPreviewDialog.innerHTML = `
+      <div class="pc-bm-preview-shell">
+        <div class="pc-bm-preview-head">
+          <div>
+            <span class="pc-bm-preview-badges" id="pc-bm-pv-badges"></span>
+            <h3 id="pc-bm-pv-title">素材预览</h3>
+          </div>
+          <button type="button" class="close" id="pc-bm-pv-close" aria-label="关闭">×</button>
+        </div>
+        <div class="pc-bm-preview-body">
+          <div class="pc-bm-preview-stage" id="pc-bm-pv-stage"></div>
+          <div class="pc-bm-preview-info" id="pc-bm-pv-info"></div>
+        </div>
+      </div>
+    `;
+    document.body.append(bmPreviewDialog);
+    bmPreviewDialog.querySelector('#pc-bm-pv-close').onclick = () => {
+      bmPreviewDialog.querySelector('video')?.pause();
+      bmPreviewDialog.close();
+    };
+    bmPreviewDialog.addEventListener('close', () => {
+      bmPreviewDialog.querySelector('video')?.pause();
+    });
+    return bmPreviewDialog;
+  }
+
+  function openBenchmarkPreviewDialog(item = {}) {
+    const dlg = ensureBenchmarkPreviewDialog();
+    const badgesEl = dlg.querySelector('#pc-bm-pv-badges');
+    const titleEl = dlg.querySelector('#pc-bm-pv-title');
+    const stageEl = dlg.querySelector('#pc-bm-pv-stage');
+    const infoEl = dlg.querySelector('#pc-bm-pv-info');
+    const isGraphic = item.mediaType === '图文' || /\/note\//.test(String(item.sourceUrl || ''));
+    const coverSrc = U.toProxyCoverUrl ? U.toProxyCoverUrl(item.coverUrl || '') : (item.coverUrl || '');
+    const cat = item.businessCategory || item.category || 'AI 爆款对标';
+    const likesStr = U.formatLikesCompact(item.likes) || (item.likes ? String(item.likes) : '0');
+    const savesStr = item.collects ? (U.formatLikesCompact(item.collects) || String(item.collects)) : '';
+    const commentsStr = item.comments ? (U.formatLikesCompact(item.comments) || String(item.comments)) : '';
+    const sharesStr = item.shares ? (U.formatLikesCompact(item.shares) || String(item.shares)) : '';
+    const landscapeGuard = `if(this.naturalWidth>this.naturalHeight*1.05){this.classList.add('is-landscape');if(this.parentElement)this.parentElement.classList.add('is-landscape');}`;
+
+    badgesEl.innerHTML = `
+      <span class="pb-cat-chip">${esc(item.platform || '抖音')}</span>
+      <span class="pb-cat-chip">${esc(isGraphic ? '图文' : '▶ 视频')}</span>
+      <span class="pb-cat-chip">${esc(cat)}</span>
+    `;
+    titleEl.textContent = item.title || '爆款对标预览';
+
+    stageEl.innerHTML = coverSrc
+      ? `<div class="pc-bm-stage-media"><img src="${esc(coverSrc)}" alt="${esc(item.title || '')}" referrerpolicy="no-referrer" onload="${landscapeGuard}"></div>`
+      : `<div class="pc-bm-stage-empty">暂无封面预览</div>`;
+
+    const linkedVid = item.linkedVideoId ? (videos || []).find(v => v.id === item.linkedVideoId) : null;
+    const driveId = linkedVid?.videoUrl && U.extractDriveFileId ? U.extractDriveFileId(linkedVid.videoUrl) : '';
+    const streamSrc = driveId ? `/api/media/gdrive-stream/${encodeURIComponent(driveId)}` : '';
+
+    infoEl.innerHTML = `
+      <div class="pc-bm-info-grid">
+        <div><span>来源博主</span><strong>${esc(item.author ? '@' + item.author : '未标注')}</strong></div>
+        <div><span>发布 / 收录</span><strong>${esc(item.publishDate || item.updatedAt?.slice(0, 10) || '近期')}</strong></div>
+        <div><span>互动数据</span><strong>♥ ${esc(likesStr)}${savesStr ? ` · ★ ${esc(savesStr)}` : ''}${commentsStr ? ` · 💬 ${esc(commentsStr)}` : ''}${sharesStr ? ` · ↗ ${esc(sharesStr)}` : ''}</strong></div>
+        ${item.durationText ? `<div><span>时长 / 形态</span><strong>${esc(item.durationText)}</strong></div>` : ''}
+      </div>
+      ${item.note || item.keyword ? `<div class="pc-bm-note-box"><strong>对标拆解 / 关键词</strong><p>${esc(item.note || item.keyword || '')}</p></div>` : ''}
+      <div class="pc-bm-preview-actions">
+        ${item.sourceUrl ? `<a class="pc-btn" href="${esc(item.sourceUrl)}" target="_blank" rel="noopener noreferrer">打开原视频 ↗</a>` : ''}
+        ${streamSrc ? `<button type="button" class="pc-btn" id="pc-bm-play-remake">▶ 试看已复刻成片</button>` : ''}
+        ${item.author && !String(item.author).includes('飞书发来') ? `<button type="button" class="pc-btn" id="pc-bm-filter-author">看该博主全部</button>` : ''}
+        <button type="button" class="pc-btn" id="pc-bm-pv-enqueue">+ 加入待加工</button>
+        <button type="button" class="pc-btn primary" id="pc-bm-pv-start">立即开跑</button>
+      </div>
+    `;
+
+    infoEl.querySelector('#pc-bm-play-remake')?.addEventListener('click', () => {
+      if (!streamSrc) return;
+      stageEl.innerHTML = `<video class="pc-bm-stage-video" controls autoplay playsinline preload="metadata" poster="${esc(coverSrc)}" src="${esc(streamSrc)}"></video>`;
+    });
+    infoEl.querySelector('#pc-bm-filter-author')?.addEventListener('click', () => {
+      dlg.close();
+      document.querySelector('[data-data-tab="materials"]')?.click();
+      filterBenchmarkByAuthor(item.author);
+    });
+    infoEl.querySelector('#pc-bm-pv-enqueue')?.addEventListener('click', async () => {
+      if (typeof item.onEnqueue === 'function') { item.onEnqueue('queued'); dlg.close(); return; }
+      if (item.id) { await enqueueBenchmarkIds([item.id], 'queued'); dlg.close(); }
+    });
+    infoEl.querySelector('#pc-bm-pv-start')?.addEventListener('click', async () => {
+      if (typeof item.onEnqueue === 'function') { item.onEnqueue('processing'); dlg.close(); return; }
+      if (item.id) { await enqueueBenchmarkIds([item.id], 'processing'); dlg.close(); }
+    });
+
+    if (!dlg.open) dlg.showModal();
   }
 
   function mountBenchmarkPool(hostEl) {
@@ -2295,7 +2407,7 @@
             `;
 
             const coverInner = vis.coverUrl
-              ? `<img src="${esc(vis.coverUrl)}" alt="${esc(parsed.cleanTitle)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none';this.nextElementSibling.hidden=false;">${posterHtml.replace('<div class="pb-poster">', '<div class="pb-poster" hidden>')}`
+              ? `<img src="${esc(vis.coverUrl)}" alt="${esc(parsed.cleanTitle)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="if(this.naturalWidth>this.naturalHeight*1.05){this.classList.add('is-landscape');if(this.parentElement)this.parentElement.classList.add('is-landscape');}" onerror="this.style.display='none';this.nextElementSibling.hidden=false;">${posterHtml.replace('<div class="pb-poster">', '<div class="pb-poster" hidden>')}`
               : posterHtml;
 
             const coverWrap = p.sourceUrl
@@ -3699,6 +3811,7 @@
     enqueueFromCapture,
     mountBenchmarkPool,
     filterBenchmarkByAuthor,
+    openBenchmarkPreview: openBenchmarkPreviewDialog,
     openProjectCanvas,
     openProjectByVideo,
     openBgmPicker: openBgmLibraryDialog,
