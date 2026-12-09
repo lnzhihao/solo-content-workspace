@@ -4683,6 +4683,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261209-26',
+    ts: '2026-12-09T22:02:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.26 · 修复内容预览制作时间 UTC+8 转换与 bigao-v6 零积分识别',
+    detail: '修复内容预览制作时间 UTC+8 转换（兼容无时区/本地遗留时间）以及 notes 误判 bigao-v6 积分问题，完成回归测试与线上发布。'
+  },
+  {
     id: 'log-20261209-25',
     ts: '2026-12-09T21:58:00+08:00',
     category: '版本发布',
@@ -4837,7 +4844,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.09.25',
+    version: 'v2026.12.09.26',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -4852,7 +4859,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.09.25',
+      version: 'v2026.12.09.26',
       endToEndFlow: [
         {
           step: '01 · 我发起需求',
