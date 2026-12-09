@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFile, writeFile, stat } from 'node:fs/promises';
+import { readFile, writeFile, stat, access } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { basename } from 'node:path';
@@ -109,6 +109,81 @@ export function driveUrls(videoDriveId, coverDriveId) {
   };
 }
 
+export async function resolveSiblingCover(videoPath) {
+  if (!videoPath || typeof videoPath !== 'string') return '';
+  const stem = videoPath.replace(/\.[^.]+$/, '');
+  const candidates = [
+    `${stem}-封面.png`,
+    `${stem}-封面.jpg`,
+    `${stem}-封面.jpeg`,
+    `${stem}-封面.webp`
+  ];
+  for (const candidate of candidates) {
+    try {
+      await access(candidate);
+      return candidate;
+    } catch {
+      /* Continue checking next suffix. */
+    }
+  }
+  return '';
+}
+
+export function parseImageDimensionsBuffer(buf) {
+  if (!buf || buf.length < 24) return null;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A, IHDR width/height at offset 16..24
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+    return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), format: 'png' };
+  }
+  // JPEG: FF D8 ... SOF0..SOF3 / SOF5..SOF7 / SOF9..SOF11 / SOF13..SOF15
+  if (buf[0] === 0xff && buf[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < buf.length) {
+      if (buf[i] !== 0xff) { i++; continue; }
+      const marker = buf[i + 1];
+      if (marker === 0xd9 || marker === 0xda) break;
+      if (marker === 0x00 || (marker >= 0xd0 && marker <= 0xd8)) { i += 2; continue; }
+      const segLen = buf.readUInt16BE(i + 2);
+      if (segLen < 2) break;
+      if ((marker >= 0xc0 && marker <= 0xc3) || (marker >= 0xc5 && marker <= 0xc7) || (marker >= 0xc9 && marker <= 0xcb) || (marker >= 0xcd && marker <= 0xcf)) {
+        return { width: buf.readUInt16BE(i + 7), height: buf.readUInt16BE(i + 5), format: 'jpeg' };
+      }
+      i += 2 + segLen;
+    }
+  }
+  // WebP: RIFF....WEBP (VP8X / VP8 / VP8L)
+  if (buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP' && buf.length >= 30) {
+    const chunk = buf.toString('ascii', 12, 16);
+    if (chunk === 'VP8X') {
+      const w = 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16));
+      const h = 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16));
+      return { width: w, height: h, format: 'webp' };
+    }
+    if (chunk === 'VP8 ' && buf[23] === 0x9d && buf[24] === 0x01 && buf[25] === 0x2a) {
+      return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff, format: 'webp' };
+    }
+  }
+  return null;
+}
+
+export async function probeImageDimensions(filePath) {
+  const buf = await readFile(filePath);
+  return parseImageDimensionsBuffer(buf);
+}
+
+export async function validatePreviewCover(coverPath, { allowNoCover = false, allowLandscapeCover = false } = {}) {
+  if (!coverPath) {
+    if (allowNoCover) return { ok: true, coverPath: '', dims: null };
+    throw new Error('MISSING_COVER: 每条成片必须提供 9:16 (1080×1920) guizang-social-card 封面图（或放置同名 -封面.png），严禁无封面直传');
+  }
+  await access(coverPath);
+  const dims = await probeImageDimensions(coverPath);
+  if (dims && !allowLandscapeCover && dims.width >= dims.height) {
+    throw new Error(`COVER_NOT_9X16_PORTRAIT: 封面 ${basename(coverPath)} 尺寸为 ${dims.width}×${dims.height}（非 9:16 竖屏），预览卡片会被裁切吞字，请先生成 1080×1920 竖版封面后再上传`);
+  }
+  return { ok: true, coverPath, dims };
+}
+
 async function registerVideo(base, payload) {
   const res = await fetch(`${base}/api/media/videos`, {
     method: 'POST',
@@ -128,6 +203,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const base = (args.base || DEFAULT_BASE).replace(/\/$/, '');
   const prepareOnly = args['prepare-only'] === 'true';
   const syncOnly = args['sync-only'] === 'true';
+  const allowNoCover = args['allow-no-cover'] === 'true';
+  const allowLandscapeCover = args['allow-landscape-cover'] === 'true';
 
   if (args.manifest) {
     const manifest = JSON.parse(await readFile(args.manifest, 'utf8'));
@@ -138,8 +215,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       records = [];
       for (const item of manifest) {
         console.log(`Processing ${item.id || item.title}...`);
+        const resolvedCoverPath = item.coverPath || await resolveSiblingCover(item.videoPath);
+        await validatePreviewCover(resolvedCoverPath, { allowNoCover, allowLandscapeCover });
         const vid = await uploadToDrive(item.videoPath, folderId, existingMap);
-        const cov = item.coverPath ? await uploadToDrive(item.coverPath, folderId, existingMap) : null;
+        const cov = resolvedCoverPath ? await uploadToDrive(resolvedCoverPath, folderId, existingMap) : null;
         records.push({
           ...item,
           storageProvider: 'gdrive',
@@ -197,10 +276,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       console.error('Usage: node scripts/upload-preview-gdrive.mjs --video <mp4> --title <title> [--cover <png>] [--group <group>]');
       process.exit(1);
     }
+    const resolvedCover = args.cover || await resolveSiblingCover(args.video);
+    await validatePreviewCover(resolvedCover, { allowNoCover, allowLandscapeCover });
     const folderId = await resolveFolderId(args['folder-id'] || DEFAULT_FOLDER_ID, args.folder || DEFAULT_FOLDER_NAME);
     const existingMap = await listFolderMap(folderId);
     const vid = await uploadToDrive(args.video, folderId, existingMap);
-    const cov = args.cover ? await uploadToDrive(args.cover, folderId, existingMap) : null;
+    const cov = resolvedCover ? await uploadToDrive(resolvedCover, folderId, existingMap) : null;
     const saved = await registerVideo(base, {
       id: args.id,
       title: args.title,

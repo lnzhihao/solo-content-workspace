@@ -1298,13 +1298,15 @@
     const localCover = localThumbUrl(v);
     const videoDriveId = extractDriveId(v?.videoUrl);
     const videoDriveThumb = videoDriveId ? `/api/media/gdrive-thumb/${encodeURIComponent(videoDriveId)}` : '';
+    const hasExplicitCover = Boolean((v?.coverUrl && String(v.coverUrl).trim()) || localCover);
     const primaryCover = cloudCover || v.coverUrl || videoDriveThumb || localCover || '';
     const fallbackCover = (primaryCover !== videoDriveThumb && videoDriveThumb)
       ? videoDriveThumb
       : ((cloudCover && v.coverUrl && cloudCover !== v.coverUrl) ? v.coverUrl : (localCover || ''));
     const isUltra = isGoogleUltraVideo(v);
+    const onLoadGuard = `if(this.naturalWidth>this.naturalHeight*1.05){this.classList.add('is-landscape');if(this.parentElement)this.parentElement.classList.add('is-landscape');}`;
     const thumbImg = primaryCover
-      ? `<img src="${esc(primaryCover)}" alt="${esc(v.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" ${fallbackCover ? `data-fallback="${esc(fallbackCover)}"` : ''} onerror="if(this.dataset.fallback){const f=this.dataset.fallback;delete this.dataset.fallback;this.src=f;}else{this.style.display='none';this.nextElementSibling.hidden=false;}"><div class="vp-thumb-placeholder" hidden>暂无封面</div>`
+      ? `<img src="${esc(primaryCover)}" alt="${esc(v.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" ${fallbackCover ? `data-fallback="${esc(fallbackCover)}"` : ''} onload="${onLoadGuard}" onerror="if(this.dataset.fallback){const f=this.dataset.fallback;delete this.dataset.fallback;this.src=f;}else{this.style.display='none';this.nextElementSibling.hidden=false;}"><div class="vp-thumb-placeholder" hidden>暂无封面</div>`
       : `<div class="vp-thumb-placeholder">暂无封面</div>`;
     const isRetired = v.status === '已淘汰';
     const iter = parseIterationMeta(v);
@@ -1315,6 +1317,7 @@
             ${thumbImg}
             <span class="vp-index-badge">${esc(code)}</span>
             <span class="vp-status-badge" data-status="${esc(v.status)}">${esc(v.status)}</span>
+            ${!hasExplicitCover ? '<span class="vp-nocover-badge">待补封面</span>' : ''}
             ${isRetired ? '<span class="vp-retired-stamp">已淘汰</span>' : ''}
             ${v.durationText ? `<span class="vp-duration-badge">${esc(v.durationText)}</span>` : ''}
             <span class="vp-play-badge" aria-hidden="true">▶</span>

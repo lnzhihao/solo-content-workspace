@@ -422,3 +422,54 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.equal(clearedBgm.video.bgmTrack, null);
   assert.equal(clearedBgm.video.voiceTrack.id, 'Chinese (Mandarin)_Reliable_Executive');
 });
+
+test('preview cover gate rejects missing or landscape covers and preview UI prevents landscape cropping', async () => {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const {
+    parseImageDimensionsBuffer,
+    resolveSiblingCover,
+    validatePreviewCover
+  } = await import('../scripts/upload-preview-gdrive.mjs');
+
+  function makeFakePng(w, h) {
+    const buf = Buffer.alloc(24);
+    buf.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+    buf.writeUInt32BE(w, 16);
+    buf.writeUInt32BE(h, 20);
+    return buf;
+  }
+
+  assert.deepEqual(parseImageDimensionsBuffer(makeFakePng(1080, 1920)), { width: 1080, height: 1920, format: 'png' });
+  assert.deepEqual(parseImageDimensionsBuffer(makeFakePng(1920, 1080)), { width: 1920, height: 1080, format: 'png' });
+
+  const dir = await mkdtemp(join(tmpdir(), 'vp-cover-test-'));
+  try {
+    const vidPath = join(dir, 'demo.mp4');
+    const portraitCover = join(dir, 'demo-封面.png');
+    const landscapeCover = join(dir, 'wide-封面.png');
+    await writeFile(vidPath, 'mp4');
+    await writeFile(portraitCover, makeFakePng(1080, 1920));
+    await writeFile(landscapeCover, makeFakePng(1920, 1080));
+
+    assert.equal(await resolveSiblingCover(vidPath), portraitCover);
+    const ok = await validatePreviewCover(portraitCover);
+    assert.equal(ok.ok, true);
+    assert.equal(ok.dims.height, 1920);
+
+    await assert.rejects(() => validatePreviewCover(''), /MISSING_COVER/);
+    await assert.rejects(() => validatePreviewCover(landscapeCover), /COVER_NOT_9X16_PORTRAIT/);
+
+    const allowedWide = await validatePreviewCover(landscapeCover, { allowLandscapeCover: true });
+    assert.equal(allowedWide.ok, true);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+
+  const vpJs = await readFile(new URL('../suishouji-preview/ip/video-preview.js', import.meta.url), 'utf8');
+  const vpCss = await readFile(new URL('../suishouji-preview/ip/video-preview.css', import.meta.url), 'utf8');
+  assert.ok(vpJs.includes('is-landscape'));
+  assert.ok(vpJs.includes('vp-nocover-badge'));
+  assert.ok(vpCss.includes('.vp-thumb img.is-landscape'));
+});

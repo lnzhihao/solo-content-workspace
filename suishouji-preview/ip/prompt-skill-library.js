@@ -208,8 +208,8 @@ VOICE_MODEL: "speech-2.8-turbo"
 VOICE_ID: "male-qn-jingying-jingpin"   # 沉稳磁性硬核男声（严禁女声与已停用音色 xisha_ip_20261208）
 BASE_SPEED: 1.14                        # 主段落语速；终局金句 Slogan 降至 1.04–1.09
 TARGET_LUFS: -14.5
-BGM_PATH: "/Users/linzhihao/Desktop/视频/bgm_library/tech_clean_bgm.mp3"
-BGM_SS: 8.0                             # 跳过前奏弱拍直入稳定科技氛围铺底
+BGM_PATH: "/Users/linzhihao/Desktop/视频/bgm_library/bright_piano_light_bgm.mp3"
+BGM_SS: 0.2                             # 轻快明朗纯钢琴轻音乐（禁用诡异暗黑合成音 tech_clean_bgm.mp3）
 
 CHAPTER_TABS:
   - "01 开源炸场"
@@ -324,8 +324,8 @@ VOICE_MODEL: "speech-2.8-turbo"
 VOICE_ID: "male-qn-jingying-jingpin"   # 沉稳磁性专业男声（严禁女声与 xisha_ip_20261208）
 BASE_SPEED: 1.14                        # 含英文/收尾句降为 1.10–1.12
 TARGET_LUFS: -14.5
-BGM_PATH: "/Users/linzhihao/Desktop/视频/bgm_library/tech_clean_bgm.mp3"
-BGM_SS: 8.0
+BGM_PATH: "/Users/linzhihao/Desktop/视频/bgm_library/bright_piano_light_bgm.mp3"
+BGM_SS: 0.2
 BGM_VOL: 0.22
 
 CHAPTER_TABS: ["痛点", "洗数据", "做看板", "领模板"]
