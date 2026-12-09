@@ -41,7 +41,7 @@
   if(button.dataset.handoffsMd){const row=records().find(x=>x.id===button.dataset.handoffsMd);if(row)downloadKnowledge('交接记录.md',HandoffTools.markdown(row,state.projects),'text/markdown');}
  });
  const oldTitle=document.title,eyebrow=document.querySelector('.eyebrow'),oldEyebrow=eyebrow?.innerHTML;
- const syncTheme=()=>{const active=!root.hidden;document.body.classList.toggle('handoffs-active',active);document.title=active?'Coders 交接记录 · 个人助理':oldTitle;if(eyebrow)eyebrow.innerHTML=active?'个人助理 <span>/</span> Coders 交接记录':oldEyebrow;};
+ const syncTheme=()=>{const active=!root.hidden;document.body.classList.toggle('handoffs-active',active);document.title=active?'Coders 交接记录 · 内容中台':oldTitle;if(eyebrow)eyebrow.innerHTML=active?'内容中台 <span>/</span> Coders 交接记录':oldEyebrow;};
  new MutationObserver(syncTheme).observe(root,{attributes:true,attributeFilter:['hidden']});syncTheme();draw();
  $('#handoff-form')?.addEventListener('submit',draw);
 })();

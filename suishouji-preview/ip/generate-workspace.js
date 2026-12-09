@@ -114,7 +114,7 @@
  aiBtn.disabled=true;aiBtn.textContent='AI 生成 · 待接入授权';aiBtn.title='当前请使用模板初稿；接入模型并授权后再开启服务调用。';
  const pricing=modelPanel.querySelector('.notice');if(pricing)pricing.textContent='文本、图像、配音与视频模型均待接入。费用、可用模型和音色请在服务商官方文档核实；本页不会发起付费调用。';
  modelPanel.querySelector('h2').textContent='模型接入';modelPanel.querySelector('.panel-head p').textContent='接入后再逐项验证剧情、图像、粤语配音和视频效果。';
-  function brand(){document.body.classList.add('light-workspace');document.title='个人助理';$('#page-title').textContent='创作｜编导分镜脚本';$('#page-subtitle').textContent='按 8-14 字短句撰写口播稿、核验 Hi Creator 音轨读音，再送入剪辑分步合成。';}
+  function brand(){document.body.classList.add('light-workspace');document.title='内容中台';$('#page-title').textContent='创作｜编导分镜脚本';$('#page-subtitle').textContent='按 8-14 字短句撰写口播稿、核验 Hi Creator 音轨读音，再送入剪辑分步合成。';}
  document.querySelector('.nav[data-view="generate"]').addEventListener('click',brand);
  if(!root.hidden)brand();
  select('brief');updateStatus();

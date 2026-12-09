@@ -58,7 +58,7 @@ export default {async fetch(request,env){
     const styles = ASSETS['/ip/sidebar.css'].body;
     const script = ASSETS['/workspace-shell.js'].body.replace(/<\/script/gi, '<\\/script');
     const page = html
-      .replace(/<title>[^<]*<\/title>/i, '<title>个人助理</title>')
+      .replace(/<title>[^<]*<\/title>/i, '<title>内容中台</title>')
       .replace('</head>', () => '<style id="workspace-sidebar-style">'+styles+'</style></head>')
       .replace('</body>', () => '<script data-workspace-origin="'+WORKSPACE_FRAME_ORIGIN+'">'+script+'</script></body>');
     return new Response(page,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});

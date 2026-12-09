@@ -5,7 +5,7 @@
   const oldHome = main?.querySelector('#home');
   if (!main || !oldNav || !oldHome) return;
 
-  const brand = '个人助理';
+  const brand = '内容中台';
   document.title = brand;
   document.querySelectorAll('#shell .brand span, #login .brand span')
     .forEach(label => { label.textContent = brand; });
@@ -13,7 +13,7 @@
   const navigation = document.createElement('div');
   navigation.id = 'content-workspace-navigation';
   navigation.setAttribute('role', 'navigation');
-  navigation.setAttribute('aria-label', '个人助理');
+  navigation.setAttribute('aria-label', '内容中台');
   const destination = ([view,title]) => `<button type="button" data-workspace-view="${view}">${title}</button>`;
   const group = (id, label, entries) => `
     <div class="pa-nav-section" role="group" aria-labelledby="nav-title-${id}">
@@ -48,7 +48,7 @@
   const frame = document.createElement('iframe');
   frame.id = 'content-workspace-frame';
   frame.allow = 'autoplay ' + origin + '; fullscreen ' + origin + '; clipboard-write ' + origin + '; web-share ' + origin;
-  frame.title = '个人助理工作台';
+  frame.title = '内容中台工作台';
   frame.hidden = true;
 
   const personalTools = document.createElement('details');
@@ -394,7 +394,7 @@
         <h2>进入工作站</h2>
         <p>聚合爆款素材榜、待加工排队队列、文生图/图生视频加工中心、Google Drive 内容预览、技能中心与代码/API 中台。</p>
         <div class="pa-portal-chips"><span>爆款素材榜</span><span>待加工库</span><span>加工中心</span><span>内容预览</span></div>
-        <span class="pa-portal-cta">进入个人助理工作站 →</span>
+        <span class="pa-portal-cta">进入内容中台工作站 →</span>
       </button>
       <button type="button" class="pa-portal-card" data-portal-enter="portfolio">
         <span class="pa-portal-badge">独立全宽页 · 可直接分享</span>
