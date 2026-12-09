@@ -5122,6 +5122,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261209-30',
+    ts: '2026-12-09T22:30:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.30 · 合入产出内容强制嵌入 hiCreator 广告点与功能点全链路规则与质检',
+    detail: '1) 将「产出内容必嵌 hiCreator 广告点与功能点（口播写为带空格的 Hi Creator 防吞音）」固化至三机共识文档、加工厂 6 板块模板、AI 生稿系统提示、mac-runner / upsert 脚本与质检门禁；2) 完整保留背景/动效双分离（T25）与待入库 embedHiCreator 显式开关（v28）。'
+  },
+  {
     id: 'log-20261209-29',
     ts: '2026-12-09T22:25:00+08:00',
     category: '版本发布',
@@ -5304,7 +5311,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.09.29',
+    version: 'v2026.12.09.30',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -5319,7 +5326,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.09.29',
+      version: 'v2026.12.09.30',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',
