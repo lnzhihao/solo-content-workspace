@@ -9,20 +9,18 @@ body .shell main > header {
 body .shell main > header #page-title {
   margin: 0; color: var(--text); font-size: clamp(24px, 2.4vw, 32px); line-height: 1.25;
 }
-.storage-info { max-width: 32em; font-size: 13px; color: var(--muted); }
-.storage-info summary { width: fit-content; margin-left: auto; padding: 6px; cursor: pointer; }
-.storage-info[open] p { margin: 4px 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
-body .view .panel { border-radius: 16px; min-width: 0; }
+body.light-workspace .workspace-back { display: none !important; }
+body .view .panel { border-radius: 20px; min-width: 0; }
 body #distribution .panel { min-height: 0; }
 body #projects .projects-top, #handoffs .panel-head:has(> #handoffs-new) { justify-content: flex-end; margin-bottom: 8px; }
 body #data .panel { padding: clamp(14px, 1.6vw, 24px); }
-body #data .data-tabs { margin-bottom: 14px; gap: clamp(14px, 2vw, 26px); }
-body #data .data-tab { min-height: 42px; font-size: 15px; }
+body #data .data-tabs { margin-bottom: 16px; gap: 6px; }
+body #data .data-tab { min-height: 36px; font-size: 14px; }
 #matrix-samples #matrix-coverage { margin: 0; font-size: 14px; font-weight: 600; }
 #matrix-samples .matrix-method { padding-block: 8px; margin: 5px 0; }
 #matrix-samples .matrix-filters { margin: 12px 0; }
 #matrix-samples #matrix-count { margin: 12px 0 8px; }
-body .view :is(input:not([type=checkbox]),select,textarea) { border-radius: 10px; }
+body .view :is(input:not([type=checkbox]):not([type=radio]),select,textarea) { border-radius: 12px; }
 body .view .row { gap: 12px; }
 body .view .row > div { min-width: 0; overflow-wrap: anywhere; }
 .edition-gallery { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,184px),1fr)); gap:16px; }
@@ -65,7 +63,6 @@ body .view .row > div { min-width: 0; overflow-wrap: anywhere; }
   #edition-queue { display:none; }
   #edition-body { display:block; overflow:visible; }
   .edition-full-cover { margin:0 auto 16px; max-width:250px; }
-  .storage-info[open] { max-width:60%; }
 }
 .api-table { width: 100%; border: 1px solid var(--line); border-radius: 14px; border-spacing: 0; overflow: hidden; text-align: left; }
 .api-table th { background: var(--soft); }
@@ -155,17 +152,21 @@ body.light-workspace .shell > main { width:100%; max-width:none; margin:0; paddi
 
 /* Scale the reading space with the available pane, including embedded views. */
 body.light-workspace {
-  --bg: #f6f8f6;
-  --line: #dce5de;
-  --muted: #58695f;
-  --text: #20352a;
-  --accent: #236c42;
-  --soft: #edf5ef;
+  --bg: #f7faf8;
+  --panel: #ffffff;
+  --line: #e4ece7;
+  --text: #182b20;
+  --muted: #687a6f;
+  --accent: #1c7440;
+  --soft: #eef7f1;
   --surface-radius: 20px;
+  --card-shadow: 0 2px 12px rgba(20, 62, 37, 0.04);
+  --card-shadow-hover: 0 6px 20px rgba(20, 62, 37, 0.08);
   --surface-space: clamp(18px, 2vw, 30px);
   --module-gap: clamp(14px, 1.4vw, 22px);
   font: 15px/1.65 ui-rounded, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   background: var(--bg);
+  color: var(--text);
 }
 body.light-workspace .shell > main {
   margin-block: 0;
@@ -183,20 +184,64 @@ body.light-workspace .shell main > header #page-title {
 .light-workspace .view .panel,
 body.light-workspace #data .panel {
   padding: var(--surface-space);
-  border-radius: var(--surface-radius);
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  box-shadow: var(--card-shadow);
   margin-bottom: var(--module-gap);
 }
 .light-workspace .view .panel-head { flex-wrap: wrap; gap: 10px 18px; }
-.light-workspace .view :is(.overview-metric,.stat,.edition-tile) { border-radius: 16px; }
+.light-workspace .view :is(.overview-metric,.stat,.edition-tile) {
+  border-radius: 18px;
+  border-color: var(--line);
+  box-shadow: var(--card-shadow);
+}
 .light-workspace :is(.overview-metrics,.overview-panels,.desk-queues,.desk-modules,.split) { gap: var(--module-gap); }
 .light-workspace :is(.desk-queues,.overview-panels,.split) > .panel { margin-block: 0; }
 .light-workspace .desk-queues { margin-bottom: var(--module-gap); }
-.light-workspace .desk-modules > button { padding: 16px 18px; border-radius: 14px; }
-.light-workspace .view :is(.primary,.secondary) { border-radius: 11px; font-family: inherit; }
-.light-workspace .view .actions { flex-wrap: wrap; align-items: center; }
-.light-workspace .view :is(input:not([type=checkbox]):not([type=radio]),select,textarea) {
-  border-radius: 11px;
+.light-workspace .desk-modules > button { padding: 16px 18px; border-radius: 16px; transition: box-shadow .16s ease, border-color .16s ease; }
+.light-workspace .view :is(.primary,.secondary),
+body.light-workspace :is(#data,#distribution,#handoffs,#projects,#generate-handoff) :is(.primary,.secondary) {
+  border-radius: 999px;
   font-family: inherit;
+  transition: all .16s ease;
+}
+.light-workspace .view .primary,
+body.light-workspace :is(#data,#distribution,#handoffs,#projects,#generate-handoff) .primary {
+  background: #1b6f3d;
+  border: 1px solid #1b6f3d;
+  color: #ffffff;
+}
+.light-workspace .view .primary:hover,
+body.light-workspace :is(#data,#distribution,#handoffs,#projects,#generate-handoff) .primary:hover {
+  background: #155930;
+  border-color: #155930;
+}
+.light-workspace .view .secondary,
+body.light-workspace :is(#data,#distribution,#handoffs,#projects,#generate-handoff) .secondary {
+  background: #ffffff;
+  border: 1px solid #dbe6df;
+  color: #244030;
+}
+.light-workspace .view .secondary:hover,
+body.light-workspace :is(#data,#distribution,#handoffs,#projects,#generate-handoff) .secondary:hover {
+  background: #f2f8f4;
+  border-color: #c7d9ce;
+}
+.light-workspace .view .actions { flex-wrap: wrap; align-items: center; }
+.light-workspace .view :is(input:not([type=checkbox]):not([type=radio]),select,textarea),
+body.light-workspace :is(#data,#distribution,#handoffs,#projects,#generate) :is(input:not([type=checkbox]):not([type=radio]),select,textarea) {
+  border-radius: 12px;
+  border: 1px solid #dbe6df;
+  padding: 9px 13px;
+  background: #fbfdfb;
+  font-family: inherit;
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+.light-workspace .view :is(input:not([type=checkbox]):not([type=radio]),select,textarea):focus,
+body.light-workspace :is(#data,#distribution,#handoffs,#projects,#generate) :is(input:not([type=checkbox]):not([type=radio]),select,textarea):focus {
+  outline: none;
+  border-color: #2b8a51;
+  box-shadow: 0 0 0 3px rgba(28, 116, 64, 0.12);
 }
 .light-workspace .view label { font-size: 13px; }
 .light-workspace :is(.overview-status,.panel-head p,.skill-launch) { line-height: 1.65; }
@@ -211,9 +256,10 @@ body.light-workspace #data .panel {
 #skill-results .skill-entry button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* Keep browsing controls together, with one clear reading surface for the selected skill. */
-#skills > .data-tabs { display: flex; width: fit-content; gap: 4px; padding: 4px; margin: 0 0 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
-#skills > .data-tabs button { border: 0; border-radius: 10px; background: transparent; color: var(--muted); padding: 8px 16px; font: inherit; cursor: pointer; }
-#skills > .data-tabs button[aria-current] { color: var(--text); background: var(--soft); font-weight: 650; }
+#skills > .data-tabs { display: flex; width: fit-content; gap: 6px; padding: 5px; margin: 0 0 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: 0 1px 4px rgba(20, 62, 37, 0.03); }
+#skills > .data-tabs button { border: 0; border-radius: 12px; background: transparent; color: var(--muted); padding: 7px 15px; font: inherit; cursor: pointer; transition: background .16s ease, color .16s ease; }
+#skills > .data-tabs button:hover { color: var(--text); background: #f2f7f4; }
+#skills > .data-tabs button[aria-current] { color: #155c30; background: #e8f5ec; font-weight: 650; }
 :is(#skill-library,#agent-library) .filter-summary { flex-wrap: wrap; justify-content: flex-start; padding-block: 12px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
 :is(#skill-library,#agent-library) .filter-summary span { margin-right: auto; }
 :is(#skill-library,#agent-library) .skill-browser { grid-template-columns: minmax(220px,.8fr) minmax(0,1.75fr); gap: var(--surface-space,22px); }
@@ -275,23 +321,46 @@ body :is(#data,#skills,#projects,#handoffs,.view) :is(.data-tabs,.distribution-t
 }
 
 /* Shared section switcher. Its size and active marker stay constant across pages. */
-body .view[id] .workspace-tabs {
-  display:flex; align-items:stretch; justify-content:flex-start; flex-wrap:nowrap;
-  gap:clamp(4px,1vw,16px); width:100%; max-width:100%; overflow-x:auto;
-  margin:0 0 16px; padding:0; border:0; border-bottom:1px solid var(--line); border-radius:0; background:transparent;
+body .view[id] .workspace-tabs,
+body.light-workspace #data .data-tabs,
+body.light-workspace #handoffs .handoffs-tabs {
+  display:flex; align-items:center; justify-content:flex-start; flex-wrap:nowrap;
+  gap:6px; width:fit-content; max-width:100%; overflow-x:auto;
+  margin:0 0 18px; padding:5px; border:1px solid var(--line); border-radius:16px;
+  background:var(--panel); box-shadow:0 1px 4px rgba(20, 62, 37, 0.03);
+  scrollbar-width:none;
 }
-body .view[id] .workspace-tabs button,
-body .view[id] .workspace-tabs button:is([aria-current],[aria-selected],[aria-pressed]) {
-  position:relative; flex:none; min-height:44px; margin:0; padding:9px 8px;
-  border:0; border-bottom:3px solid transparent; border-radius:0; box-shadow:none;
+body .view[id] .workspace-tabs :is(button,a),
+body .view[id] .workspace-tabs :is(button,a):is([aria-current],[aria-selected],[aria-pressed]),
+body.light-workspace #data .data-tabs :is(button,a),
+body.light-workspace #handoffs .handoffs-tabs :is(button,a) {
+  position:relative; flex:none; display:inline-flex; align-items:center; min-height:36px; margin:0; padding:7px 15px;
+  border:0; border-radius:12px; box-shadow:none;
   background:transparent; color:var(--muted); font-family:inherit;
-  font-size:15px; font-weight:600; line-height:1.45; white-space:nowrap; cursor:pointer;
+  font-size:14px; font-weight:600; line-height:1.4; white-space:nowrap; text-decoration:none; cursor:pointer;
+  transition:background .16s ease, color .16s ease;
 }
-body .view[id] .workspace-tabs button:is([aria-current="page"],[aria-selected="true"],[aria-pressed="true"]) {
-  color:var(--text); border-bottom-color:#258249; background:var(--soft);
+body .view[id] .workspace-tabs :is(button,a):hover,
+body.light-workspace #data .data-tabs :is(button,a):hover,
+body.light-workspace #handoffs .handoffs-tabs :is(button,a):hover {
+  color:var(--text); background:#f2f7f4;
 }
-body .view[id] .workspace-tabs button::after {content:none}
-body .view[id] .workspace-tabs button:focus-visible {outline:2px solid #257644;outline-offset:-3px}
+body .view[id] .workspace-tabs :is(button,a):is([aria-current="page"],[aria-current],[aria-selected="true"],[aria-pressed="true"]),
+body.light-workspace #data .data-tabs :is(button,a):is([aria-current="page"],[aria-current],[aria-selected="true"],[aria-pressed="true"]),
+body.light-workspace #handoffs .handoffs-tabs :is(button,a):is([aria-current="page"],[aria-current],[aria-selected="true"],[aria-pressed="true"]) {
+  color:#155c30; background:#e8f5ec; font-weight:650;
+}
+body .view[id] .workspace-tabs :is(button,a)::after,
+body.light-workspace #data .data-tabs :is(button,a)::after,
+body.light-workspace #handoffs .handoffs-tabs :is(button,a)::after {content:none}
+body .view[id] .workspace-tabs :is(button,a):focus-visible,
+body.light-workspace #data .data-tabs :is(button,a):focus-visible,
+body.light-workspace #handoffs .handoffs-tabs :is(button,a):focus-visible {outline:2px solid #257644;outline-offset:-2px}
+
+#skill-lb-list .row { min-width:0; }
+#skill-lb-list small {
+  display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
 
 @media (min-width:651px) {
   #skill-library .catalog-filters { grid-template-columns:minmax(12em,2fr) repeat(2,minmax(8em,1fr)); }

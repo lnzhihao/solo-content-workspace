@@ -1,7 +1,7 @@
 /* Data-only composition; retains referencePosts and existing resource persistence. */
 (() => {
   const utils = DataWorkbenchUtils;
-  titles.data = ['爆款素材榜','抓取并分类可复刻 AI 爆款视频（默认隐藏暂不可做的短剧/漫剧），选好后先放入待加工库或直接放入剧本加工厂。'];
+  titles.data = ['爆款素材榜', ''];
   if (!$('#data').hidden) {$('#page-title').textContent=titles.data[0];$('#page-subtitle').textContent=titles.data[1];}
   const root = $('#data');
   // Remove static screenshot-derived placeholders; no observed account is prefilled.
@@ -19,7 +19,7 @@
   const accountsPage = document.createElement('div');
   accountsPage.id = 'data-accounts';
   accountsPage.hidden = true;
-  accountsPage.innerHTML = `<div class="panel"><div class="panel-head"><div><h2>对标账号库</h2><p>聚合云端真实 AI 博主，按标签分类、抓取时间与点赞筛选排序，直接查看高赞代表视频或查看该账号全部收录视频。</p></div><button class="primary" id="data-account-add">添加对标账号</button></div><div class="data-filters"><label>搜索账号或视频<input id="data-account-search" type="search" placeholder="博主名、分类标签或视频标题"></label><label>平台<select id="data-account-platform-filter"><option value="">全部平台</option><option>抖音</option><option>小红书</option><option>视频号</option><option>其他</option></select></label><label>标签分类<select id="data-account-category-filter"><option value="">全部分类</option></select></label><label>累计点赞<select id="data-account-min-likes"><option value="0">全部点赞</option><option value="10000">1万+ 赞</option><option value="100000">10万+ 赞</option><option value="500000">50万+ 赞</option></select></label><label>排序<select id="data-account-sort"><option value="likes">按点赞最高</option><option value="scraped">按抓取时间最新</option><option value="posts">按收录视频最多</option></select></label></div><div id="data-cloud-creators-summary" role="status" style="margin:6px 0 8px;font-weight:600;color:#14532d;">正在加载云端 AI 对标账号榜…</div><div id="data-cloud-creators-list" class="list" style="margin-bottom:18px;"></div><div id="data-account-summary" role="status"></div><div id="data-account-list" class="list"></div></div>`;
+  accountsPage.innerHTML = `<div class="panel"><div class="panel-head"><div id="data-cloud-creators-summary" role="status" style="font-weight:600;color:#14532d;">正在加载云端 AI 对标账号榜…</div><button class="primary" id="data-account-add">+ 添加账号</button></div><div class="data-filters"><label>搜索账号或视频<input id="data-account-search" type="search" placeholder="博主名、分类标签或视频标题"></label><label>平台<select id="data-account-platform-filter"><option value="">全部平台</option><option>抖音</option><option>小红书</option><option>视频号</option><option>其他</option></select></label><label>标签分类<select id="data-account-category-filter"><option value="">全部分类</option></select></label><label>累计点赞<select id="data-account-min-likes"><option value="0">全部点赞</option><option value="10000">1万+ 赞</option><option value="100000">10万+ 赞</option><option value="500000">50万+ 赞</option></select></label><label>排序<select id="data-account-sort"><option value="likes">按点赞最高</option><option value="scraped">按抓取时间最新</option><option value="posts">按收录视频最多</option></select></label></div><div id="data-cloud-creators-list" class="list" style="margin-bottom:18px;"></div><div id="data-account-summary" role="status"></div><div id="data-account-list" class="list"></div></div>`;
   const postsPage = document.createElement('div'); postsPage.id = 'data-posts'; postsPage.hidden = true;
   const sourcesPage = document.createElement('div'); sourcesPage.id = 'data-sources'; sourcesPage.hidden = true;
   sourcesPage.innerHTML = `<div class="panel"><div class="panel-head"><div><h2>采集服务</h2><p>手动作品资料可直接使用；自动采集需完成服务配置与费用授权。</p></div><button class="secondary" id="data-status-refresh">检查接入状态</button></div><p id="data-service-status" role="status">尚未检查接入状态，不会自动调用采集接口。</p></div>`;
@@ -211,13 +211,10 @@
     userSentPage.innerHTML = `
       <section class="panel">
         <div class="panel-head">
-          <div>
-            <h2>我发给你的爆款（${items.length}）</h2>
-            <p>集中收纳飞书发来的全部对标爆款（9:16 实图封面 + 全量预览 + 一键放入待加工库或剧本加工厂）。</p>
-          </div>
+          <h2>我发给你的爆款 (${items.length})</h2>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <button type="button" class="secondary pb-hc-toggle ${globalThis.ProcessingCenter?.getDefaultEmbedHiCreator?.() ? 'is-on' : 'is-off'}" id="us-hc-default-toggle" aria-pressed="${globalThis.ProcessingCenter?.getDefaultEmbedHiCreator?.() ? 'true' : 'false'}">${globalThis.ProcessingCenter?.getDefaultEmbedHiCreator?.() ? '🏷️ 待入库：嵌入 hiCreator' : '🚫 待入库：不嵌入 hiCreator'}</button>
-            <button type="button" class="primary" id="us-add-toggle">+ 粘贴新爆款链接</button>
+            <button type="button" class="secondary pb-hc-toggle ${globalThis.ProcessingCenter?.getDefaultEmbedHiCreator?.() ? 'is-on' : 'is-off'}" id="us-hc-default-toggle" aria-pressed="${globalThis.ProcessingCenter?.getDefaultEmbedHiCreator?.() ? 'true' : 'false'}">${globalThis.ProcessingCenter?.getDefaultEmbedHiCreator?.() ? '嵌入 hiCreator' : '不嵌 hiCreator'}</button>
+            <button type="button" class="primary" id="us-add-toggle">+ 添加链接</button>
           </div>
         </div>
         <form id="us-add-form" class="us-add-form" hidden>
@@ -256,9 +253,9 @@
                 <h4 class="row-title">${esc(item.title)}</h4>
                 <small class="matrix-note">${esc(item.note || '')}</small>
                 <div class="row-actions">
-                  <a class="secondary" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">看原作</a>
-                  <button type="button" class="secondary" data-us-backlog="${esc(item.id)}">+ 待加工库</button>
-                  <button type="button" class="primary" data-us-send="${esc(item.id)}">放入剧本加工</button>
+                  <a class="secondary" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">原作</a>
+                  <button type="button" class="secondary" data-us-backlog="${esc(item.id)}">+ 待加工</button>
+                  <button type="button" class="primary" data-us-send="${esc(item.id)}">做剧本</button>
                 </div>
               </div>
             </article>
@@ -277,7 +274,7 @@
         hcDefaultBtn.classList.toggle('is-on', next);
         hcDefaultBtn.classList.toggle('is-off', !next);
         hcDefaultBtn.setAttribute('aria-pressed', String(next));
-        hcDefaultBtn.textContent = next ? '🏷️ 待入库：嵌入 hiCreator' : '🚫 待入库：不嵌入 hiCreator';
+        hcDefaultBtn.textContent = next ? '嵌入 hiCreator' : '不嵌 hiCreator';
       };
     }
     const form = userSentPage.querySelector('#us-add-form');
@@ -457,14 +454,15 @@
       const sortLabel = sortMode === 'scraped' ? '按抓取时间最新' : sortMode === 'posts' ? '按收录视频最多' : '按累计点赞最高';
       const landscapeGuard = `if(this.naturalWidth>this.naturalHeight*1.05){this.classList.add('is-landscape');if(this.parentElement)this.parentElement.classList.add('is-landscape');}`;
       cloudSummaryEl.textContent = cloudCreatorsCache.loaded
-        ? `☁️ 云端 AI 对标账号库：显示 ${cloudRows.length} / 共 ${cloudCreatorsCache.total} 位真实 AI 博主（${sortLabel}）`
-        : '☁️ 正在同步云端 AI 对标账号榜…';
+        ? `共 ${cloudCreatorsCache.total} 位对标博主（当前显示 ${cloudRows.length} 位）`
+        : '正在同步云端对标账号…';
       cloudListEl.innerHTML = cloudRows.slice(0, 60).map((c, idx) => {
         const cats = (Array.isArray(c.categories) && c.categories.length ? c.categories : [c.category || 'AI博主']).slice(0, 4);
         const topVids = Array.isArray(c.topVideos) && c.topVideos.length
           ? c.topVideos
           : (c.sampleTitle ? [{ id: c.sampleId, title: c.sampleTitle, likes: c.maxLikes, publishDate: c.latestDate, updatedAt: c.latestScrapedAt, sourceUrl: c.sampleUrl, coverUrl: c.sampleCover }] : []);
         const latestStr = String(c.latestScrapedAt || c.latestDate || '').slice(0, 16).replace('T', ' ');
+        const latestShort = latestStr.length >= 16 ? latestStr.slice(5, 16) : latestStr;
         const leadVid = topVids[0] || { id: c.sampleId, title: c.sampleTitle, likes: c.maxLikes, sourceUrl: c.sampleUrl, coverUrl: c.sampleCover };
         const leadCover = toBenchCoverUrl(c.sampleCover || leadVid?.coverUrl || '');
         const leadKey = leadVid?.id || `creator-${idx}`;
@@ -481,7 +479,7 @@
           </button>
           <div class="creator-rich-main">
             <div class="row-title">${esc(c.author)} ${cats.map(cat => `<span class="badge" style="margin-left:6px;font-size:11px;">${esc(cat)}</span>`).join('')}</div>
-            <small>${esc(c.platform || '抖音')} · 收录 <b>${esc(String(c.postCount || 0))}</b> 条视频 · 累计 ${esc(fmtLikesShort(c.totalLikes))} 赞（最高 ${esc(fmtLikesShort(c.maxLikes))} 赞）${latestStr ? ` · 最新抓取/发布 ${esc(latestStr)}` : ''}</small>
+            <small>${esc(c.platform || '抖音')} · ${esc(String(c.postCount || 0))}条 · ${esc(fmtLikesShort(c.totalLikes))}赞${latestShort ? ` · ${esc(latestShort)}` : ''}</small>
             ${topVids.length ? `<div class="creator-top-grid">${topVids.map((v, vIdx) => {
               const vKey = v.id || `creator-${idx}-${vIdx}`;
               creatorVideoById.set(vKey, { ...v, author: c.author, platform: c.platform || '抖音', businessCategory: v.category || c.category || 'AI博主' });
@@ -495,15 +493,15 @@
                   <div class="creator-mini-title" title="${esc(v.title || '代表视频')}">${utils.safeURL(v.sourceUrl) ? `<a href="${esc(utils.safeURL(v.sourceUrl))}" target="_blank" rel="noopener noreferrer">${esc(v.title || '代表视频')}</a>` : esc(v.title || '代表视频')}</div>
                   <div class="creator-mini-meta">
                     <span>♥ ${esc(fmtLikesShort(v.likes))} · ${esc(String(v.updatedAt || v.publishDate || '').slice(0, 10) || '近期')}</span>
-                    ${v.id ? `<button type="button" class="secondary creator-mini-enqueue" data-cloud-enqueue="${esc(v.id)}">+ 放入待加工库</button>` : ''}
+                    ${v.id ? `<button type="button" class="secondary creator-mini-enqueue" data-cloud-enqueue="${esc(v.id)}">+ 待加工</button>` : ''}
                   </div>
                 </div>
               </div>`;
             }).join('')}</div>` : ''}
           </div>
           <div class="row-actions">
-            <button type="button" class="primary" data-cloud-view-videos="${esc(c.author)}">查看全部 ${esc(String(c.postCount || 0))} 条视频</button>
-            <button type="button" class="secondary" data-cloud-save="${esc(c.platform)}::${esc(c.author)}">⭐ 收藏为我的对标</button>
+            <button type="button" class="primary" data-cloud-view-videos="${esc(c.author)}">全部 (${esc(String(c.postCount || 0))})</button>
+            <button type="button" class="secondary" data-cloud-save="${esc(c.platform)}::${esc(c.author)}">收藏</button>
           </div>
         </article>`;
       }).join('') || (cloudCreatorsCache.loaded ? '<div class="empty">当前筛选条件下暂无云端 AI 博主</div>' : '');

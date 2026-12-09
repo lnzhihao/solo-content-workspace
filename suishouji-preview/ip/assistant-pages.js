@@ -98,85 +98,75 @@
     const activeDoc = profileData.markdownDocs.find(d => d.id === activeMdId) || profileData.markdownDocs[0] || null;
     if (activeDoc) activeMdId = activeDoc.id;
     const versionStr = profileData.updatedAt
-      ? `第 ${profileData.version} 版 · ${new Date(profileData.updatedAt).toLocaleString('zh-CN')}`
-      : '已加载默认基线（修改后自动同步云端）';
+      ? `v${profileData.version} · ${new Date(profileData.updatedAt).toLocaleString('zh-CN')}`
+      : '默认基线';
     profile.innerHTML = `
-      <div class="panel assistant-section">
+      <div class="panel assistant-section" style="border-radius:18px;">
         <div class="panel-head">
-          <div>
-            <h2>我的画像与偏好红线（云端跨设备同步）</h2>
-            <p>不仅保存 AI 协作画像，还可集中管理所有个人喜好条文与 Markdown（.md）规则文档，全对话通用。</p>
-          </div>
+          <h2>基础画像</h2>
           <span class="badge">${esc(versionStr)}</span>
         </div>
         <form id="profile-form">
           ${Object.entries(fields).map(([id, name]) => `<label>${name}<textarea name="${id}" maxlength="2000">${esc(profileData[id] || '')}</textarea></label>`).join('')}
-          <button class="primary" type="submit" ${profileSaving ? 'disabled' : ''}>保存基础画像到云端</button>
+          <button class="primary" type="submit" style="border-radius:999px;" ${profileSaving ? 'disabled' : ''}>保存</button>
         </form>
-        <p role="status" id="profile-status">${esc(versionStr)}</p>
       </div>
 
-      <div class="panel assistant-section" style="margin-top:14px;">
+      <div class="panel assistant-section" style="margin-top:14px;border-radius:18px;">
         <div class="panel-head">
-          <div>
-            <h3>我的喜好与红线清单（${profileData.preferences.length} 条）</h3>
-            <p>记录界面风格、AI 视频美学、音色、算力与工作流偏好，随时增删。</p>
-          </div>
+          <h3>喜好与红线（${profileData.preferences.length}）</h3>
         </div>
         <div style="display:flex;gap:8px;margin-bottom:12px;">
-          <input type="text" id="pref-new-input" maxlength="200" placeholder="新增一条喜好或禁用红线（例如：视频字幕必须单行居中）" style="flex:1;margin:0;">
-          <button type="button" class="primary" id="pref-add-btn">+ 添加喜好</button>
+          <input type="text" id="pref-new-input" maxlength="200" placeholder="新增喜好或红线" style="flex:1;margin:0;">
+          <button type="button" class="primary" id="pref-add-btn" style="border-radius:999px;">+ 添加</button>
         </div>
         <div class="list" id="pref-list">
           ${profileData.preferences.map((pref, idx) => `
             <div class="row" style="padding:10px 12px;">
               <div><strong>#${idx + 1}</strong> ${esc(pref)}</div>
-              <button type="button" class="secondary" data-pref-del="${idx}">删除</button>
+              <button type="button" class="secondary" data-pref-del="${idx}" style="border-radius:999px;">删除</button>
             </div>
           `).join('') || '<div class="empty">暂无喜好条目</div>'}
         </div>
       </div>
 
-      <div class="panel assistant-section" style="margin-top:14px;">
+      <div class="panel assistant-section" style="margin-top:14px;border-radius:18px;">
         <div class="panel-head">
-          <div>
-            <h3>喜好与规则 Markdown（.md）文档库（${profileData.markdownDocs.length} 份）</h3>
-            <p>支持直接在线编辑、粘贴或导入本机 <code>.md</code> 文件，跨设备保存到云端并随时复制导出。</p>
-          </div>
+          <h3>规则文档 (.md)（${profileData.markdownDocs.length}）</h3>
           <div class="row-actions">
-            <label class="secondary" style="display:inline-flex;align-items:center;padding:6px 12px;cursor:pointer;margin:0;">
-              导入 .md 文件
+            <label class="secondary" style="display:inline-flex;align-items:center;padding:6px 14px;border-radius:999px;cursor:pointer;margin:0;">
+              导入
               <input type="file" id="md-import-input" accept=".md,.markdown,.txt,text/markdown" hidden>
             </label>
-            <button type="button" class="primary" id="md-new-btn">+ 新建 .md 文档</button>
+            <button type="button" class="primary" id="md-new-btn" style="border-radius:999px;">+ 新建</button>
           </div>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;">
           ${profileData.markdownDocs.map(d => `
-            <button type="button" class="${d.id === activeMdId ? 'primary' : 'secondary'}" data-md-select="${esc(d.id)}">📄 ${esc(d.title)} (${esc(d.filename)})</button>
+            <button type="button" class="${d.id === activeMdId ? 'primary' : 'secondary'}" style="border-radius:999px;" data-md-select="${esc(d.id)}">${esc(d.title)}</button>
           `).join('')}
         </div>
         ${activeDoc ? `
-          <div style="display:grid;gap:10px;padding:12px;border:1px solid #dce6df;border-radius:12px;background:#f9fcfa;">
+          <div style="display:grid;gap:10px;padding:14px;border:1px solid #e1ebe4;border-radius:16px;background:#f9fcfa;">
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
               <label>文档标题<input type="text" id="md-doc-title" value="${esc(activeDoc.title)}" maxlength="120"></label>
               <label>文件名<input type="text" id="md-doc-filename" value="${esc(activeDoc.filename)}" maxlength="120"></label>
             </div>
-            <label>Markdown 正文内容
+            <label>正文内容
               <textarea id="md-doc-content" rows="12" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;">${esc(activeDoc.content)}</textarea>
             </label>
             <div class="actions">
-              <button type="button" class="primary" id="md-save-btn">保存当前 .md 到云端</button>
-              <button type="button" class="secondary" id="md-copy-btn">复制全文</button>
-              <button type="button" class="secondary" id="md-export-btn">下载 .md 文件</button>
-              ${profileData.markdownDocs.length > 1 ? `<button type="button" class="secondary" id="md-del-btn" style="color:#b91c1c;margin-left:auto;">删除此文档</button>` : ''}
+              <button type="button" class="primary" id="md-save-btn" style="border-radius:999px;">保存</button>
+              <button type="button" class="secondary" id="md-copy-btn" style="border-radius:999px;">复制</button>
+              <button type="button" class="secondary" id="md-export-btn" style="border-radius:999px;">下载</button>
+              ${profileData.markdownDocs.length > 1 ? `<button type="button" class="secondary" id="md-del-btn" style="color:#b91c1c;margin-left:auto;border-radius:999px;">删除</button>` : ''}
             </div>
           </div>
-        ` : '<div class="empty">暂无 Markdown 文档，点击右上角新建或导入。</div>'}
+        ` : '<div class="empty">暂无文档，可点击右上角新建或导入。</div>'}
       </div>
     `;
 
-    const statusEl = get('profile-status');
+    const statusEl = null;
     get('profile-form').onsubmit = async e => {
       e.preventDefault();
       const values = Object.fromEntries(new FormData(e.currentTarget));
@@ -290,66 +280,55 @@
       <button class="data-tab" data-skill-pane="github">GitHub 热门 Skill</button>
       <button class="data-tab" data-skill-pane="library">已挂载本地 Skill</button>
     </div>
-    <section class="panel" id="skill-leaderboard">
-      <div class="panel-head">
-        <div>
-          <h2>Skill 生产调用榜单（实时统计）</h2>
-          <p>基于剧本加工厂/视频加工厂任务与内容预览成片，统计每个 Skill 在视频生成过程中的真实调用次数。</p>
-        </div>
-        <button type="button" class="secondary" id="skill-lb-refresh">🔄 刷新榜单</button>
+    <section class="panel" id="skill-leaderboard" style="border-radius:18px;">
+      <div class="panel-head" style="margin-bottom:12px;">
+        <div id="skill-lb-summary" role="status" style="font-size:13px;color:#14532d;font-weight:600;">正在统计调用榜单…</div>
+        <button type="button" class="secondary" id="skill-lb-refresh" style="border-radius:999px;">刷新</button>
       </div>
-      <div id="skill-lb-summary" role="status" style="font-size:12.5px;color:#14532d;font-weight:600;margin-bottom:10px;">正在统计调用榜单…</div>
       <div id="skill-lb-list" class="list"></div>
     </section>
-    <section class="panel" id="skill-covers" hidden>
-      <div class="panel-head">
-        <div>
-          <h2>爆款封面样式库（85 张小红书爆款实解沉淀）</h2>
-          <p>覆盖 76 张 3:4 + 9 张 9:16 实测拆解：AI 博主深色曜石合规版（零数字人）与小红书高点击实战版双轨复用。</p>
-        </div>
+    <section class="panel" id="skill-covers" hidden style="border-radius:18px;">
+      <div class="panel-head" style="margin-bottom:12px;">
+        <h2>爆款封面样式库</h2>
         <div class="actions" style="margin:0;">
-          <button type="button" class="primary" id="cover-sync-copy">📋 复制三机同步 Skill 命令</button>
-          <a class="secondary" href="/skills/xhs-viral-cover-lab/SKILL.md" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">查看 SKILL.md ↗</a>
+          <button type="button" class="primary" id="cover-sync-copy" style="border-radius:999px;">复制同步命令</button>
+          <a class="secondary" href="/skills/xhs-viral-cover-lab/SKILL.md" target="_blank" rel="noopener noreferrer" style="text-decoration:none;border-radius:999px;">SKILL.md ↗</a>
         </div>
       </div>
-      <div id="cover-lab-banner" class="cover-lab-banner"></div>
       <div class="cover-toolbar">
         <div class="cover-filter-pills" id="cover-track-filters" role="group" aria-label="样式筛选">
-          <button type="button" class="secondary" data-cover-filter="all" aria-pressed="true">全部样式 (8)</button>
-          <button type="button" class="secondary" data-cover-filter="ai-dark" aria-pressed="false">AI博主深色合规 · 零数字人 (4)</button>
-          <button type="button" class="secondary" data-cover-filter="xhs-viral" aria-pressed="false">小红书高点击实战 (4)</button>
-          <button type="button" class="secondary" data-cover-filter="hooks" aria-pressed="false">6大钩子文案公式</button>
+          <button type="button" class="secondary" data-cover-filter="all" aria-pressed="true" style="border-radius:999px;">全部 (8)</button>
+          <button type="button" class="secondary" data-cover-filter="ai-dark" aria-pressed="false" style="border-radius:999px;">深色合规 (4)</button>
+          <button type="button" class="secondary" data-cover-filter="xhs-viral" aria-pressed="false" style="border-radius:999px;">小红书实战 (4)</button>
+          <button type="button" class="secondary" data-cover-filter="hooks" aria-pressed="false" style="border-radius:999px;">钩子公式</button>
         </div>
         <div class="cover-ratio-switch" role="group" aria-label="画幅预览切换">
-          <button type="button" class="secondary" data-cover-ratio="3:4" aria-pressed="true">3:4 小红书信息流</button>
-          <button type="button" class="secondary" data-cover-ratio="9:16" aria-pressed="false">9:16 含安全区框</button>
+          <button type="button" class="secondary" data-cover-ratio="3:4" aria-pressed="true" style="border-radius:999px;">3:4</button>
+          <button type="button" class="secondary" data-cover-ratio="9:16" aria-pressed="false" style="border-radius:999px;">9:16</button>
         </div>
       </div>
       <div id="cover-copy-status" role="status" class="cover-copy-status"></div>
       <div id="cover-style-grid" class="cover-style-grid"></div>
       <div id="cover-hook-grid" class="cover-hook-grid" hidden></div>
     </section>
-    <section class="panel" id="skill-github" hidden>
-      <div class="panel-head">
-        <div>
-          <h2>GitHub 实用 Skill 实时发现</h2>
-          <p>实时拉取 GitHub 上对视频制作、Agent 自动化、海外达人建联真正有用的高星 Skill 与开源工具。</p>
-        </div>
-        <button type="button" class="primary" id="skill-gh-refresh">🔄 刷新 GitHub 实时榜</button>
+    <section class="panel" id="skill-github" hidden style="border-radius:18px;">
+      <div class="panel-head" style="margin-bottom:12px;">
+        <h2>GitHub 热门 Skill</h2>
+        <button type="button" class="primary" id="skill-gh-refresh" style="border-radius:999px;">刷新</button>
       </div>
       <div class="catalog-filters" style="margin-bottom:10px;">
-        <label>搜索 GitHub Skill<input type="search" id="skill-gh-q" placeholder="关键词（如 remotion / tiktok / outreach / claude）"></label>
-        <label>业务方向
+        <label>搜索<input type="search" id="skill-gh-q" placeholder="关键词（如 remotion / tiktok / outreach）"></label>
+        <label>方向
           <select id="skill-gh-cat">
-            <option value="all">全部实用方向</option>
-            <option value="agent">Agent &amp; Claude/Codex Skill</option>
-            <option value="video">60FPS 视频与字幕动效</option>
-            <option value="outreach">海外达人 / KOL 建联</option>
-            <option value="workflow">MCP 与自动化工作流</option>
+            <option value="all">全部方向</option>
+            <option value="agent">Agent &amp; Skill</option>
+            <option value="video">60FPS 视频与动效</option>
+            <option value="outreach">海外达人建联</option>
+            <option value="workflow">MCP 与工作流</option>
           </select>
         </label>
       </div>
-      <div id="skill-gh-status" role="status" style="font-size:12.5px;color:#546c5e;margin-bottom:10px;">正在拉取 GitHub 实时仓库…</div>
+      <div id="skill-gh-status" role="status" style="font-size:12.5px;color:#546c5e;margin-bottom:10px;">正在拉取 GitHub 仓库…</div>
       <div id="skill-gh-list" class="list"></div>
     </section>
     <section class="panel" id="skill-library" hidden>
@@ -454,18 +433,13 @@
 
   function renderCoverLab() {
     const lab = globalThis.ViralCoverStyles;
-    const bannerEl = get('cover-lab-banner');
     const gridEl = get('cover-style-grid');
     const hookEl = get('cover-hook-grid');
-    if (!bannerEl || !gridEl || !hookEl) return;
+    if (!gridEl || !hookEl) return;
     if (!lab) {
       gridEl.innerHTML = '<div class="empty">封面样式库数据尚未加载</div>';
       return;
     }
-    const m = lab.meta || {};
-    bannerEl.innerHTML = `
-      <div><strong>样本基座：${esc(String(m.sampleCount || 85))} 张真实小红书爆款封面</strong>（${esc(String(m.aspect34Count || 76))} 张 3:4 + ${esc(String(m.aspect916Count || 9))} 张 9:16）</div>
-      <div><strong>双画幅铁律：</strong>${esc(m.dualRatioNote || '')}</div>`;
     for (const btn of coversPane.querySelectorAll('[data-cover-filter]')) {
       btn.setAttribute('aria-pressed', String(btn.dataset.coverFilter === coverState.filter));
     }
@@ -478,18 +452,17 @@
     if (isHooks) {
       const hooks = Array.isArray(lab.hookFormulas) ? lab.hookFormulas : [];
       hookEl.innerHTML = hooks.map(h => `
-        <article class="cover-hook-card">
+        <article class="cover-hook-card" style="border-radius:16px;">
           <div class="cover-hook-head"><strong>${esc(h.id)} · ${esc(h.name)}</strong><span class="badge">${esc(h.ratio)}</span></div>
-          <p class="cover-hook-pattern">公式：<code>${esc(h.pattern)}</code></p>
-          <p class="cover-hook-ref">原包案例：${esc(h.viralSample)}</p>
-          <p class="cover-hook-rewrite">视频封面改写：<strong>${esc(h.videoRewrite)}</strong></p>
-          <div class="actions"><button type="button" class="secondary" data-copy-hook="${esc(h.id)}">复制改写模板</button></div>
+          <p class="cover-hook-pattern"><code>${esc(h.pattern)}</code></p>
+          <p class="cover-hook-rewrite"><strong>${esc(h.videoRewrite)}</strong></p>
+          <div class="actions"><button type="button" class="secondary" style="border-radius:999px;" data-copy-hook="${esc(h.id)}">复制模板</button></div>
         </article>`).join('');
       return;
     }
     const styles = (lab.styles || []).filter(s => coverState.filter === 'all' || s.track === coverState.filter);
     gridEl.innerHTML = styles.map(st => `
-      <article class="cover-style-card">
+      <article class="cover-style-card" style="border-radius:18px;">
         <div class="cover-style-preview">${renderCoverMockup(st)}</div>
         <div class="cover-style-body">
           <div class="cover-style-badges">
@@ -497,17 +470,13 @@
             <span class="badge">${esc(st.samplePct)}</span>
           </div>
           <h3>${esc(st.code)} · ${esc(st.name)}</h3>
-          <p class="cover-style-meta"><strong>适用场景：</strong>${esc(st.bestFor)}</p>
-          <p class="cover-style-meta"><strong>构图要点：</strong>${esc(st.layoutSpec)}</p>
-          <p class="cover-style-meta"><strong>字体与字重：</strong>${esc(st.typography)}</p>
+          <p class="cover-style-meta">${esc(st.bestFor)}</p>
           <div class="cover-palette">
-            <span>色板：</span>
             ${(st.palette || []).map(hex => `<span class="cover-swatch" title="${esc(hex)}"><i style="background:${esc(hex)}"></i>${esc(hex)}</span>`).join('')}
           </div>
-          <p class="cover-style-refs"><strong>85张实证样本：</strong>${esc((st.sampleRefs || []).join(' · '))}</p>
           <div class="actions">
-            <button type="button" class="primary" data-copy-cover-prompt="${esc(st.id)}">复制生图 Prompt</button>
-            <button type="button" class="secondary" data-copy-cover-css="${esc(st.id)}">复制 CSS 规格</button>
+            <button type="button" class="primary" style="border-radius:999px;" data-copy-cover-prompt="${esc(st.id)}">复制 Prompt</button>
+            <button type="button" class="secondary" style="border-radius:999px;" data-copy-cover-css="${esc(st.id)}">复制 CSS</button>
           </div>
         </div>
       </article>`).join('');
@@ -604,6 +573,12 @@
     const maxCalls = Math.max(1, ...(lbState.items || []).map(x => Number(x.callCount || 0)));
     listEl.innerHTML = lbState.items.length ? lbState.items.map(it => {
       const pct = Math.max(6, Math.round((Number(it.callCount || 0) / maxCalls) * 100));
+      const recentList = Array.isArray(it.recentVideos)
+        ? it.recentVideos.slice(0, 2).map(t => {
+            const s = String(t || '').trim();
+            return s.length > 24 ? s.slice(0, 24) + '…' : s;
+          }).filter(Boolean)
+        : [];
       return `
         <article class="row">
           <div style="flex:1;min-width:0;">
@@ -616,7 +591,7 @@
             <div style="height:6px;border-radius:999px;background:#e8f1eb;overflow:hidden;margin:6px 0;">
               <div style="height:100%;width:${pct}%;background:#176334;border-radius:999px;"></div>
             </div>
-            ${Array.isArray(it.recentVideos) && it.recentVideos.length ? `<small style="color:#5c7465;">近期使用成片：${esc(it.recentVideos.join(' / '))}</small>` : ''}
+            ${recentList.length ? `<small style="display:block;color:#5c7465;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">近期：${esc(recentList.join(' / '))}</small>` : ''}
           </div>
           <div class="row-actions" style="flex-direction:column;align-items:flex-end;gap:2px;">
             <strong style="font-size:16px;color:#144d2a;">${Number(it.callCount || 0)} 次</strong>
@@ -759,7 +734,7 @@
       const matches = rows.filter(skill => (skill.contentType || '通用工具') === type);
       if (!matches.length) return '';
       const entries = matches.map(skill => `
-        <h3 class="skill-entry"><button type="button" data-entry="${esc(skill.code)}" data-${entryKind(skill)}="${esc(skill.code)}" aria-controls="skill-detail"><span>${esc(skill.name)}</span><small>${skill.mountStatus ? esc(skill.mountStatus) : (skill.links ? '工作流' : '技能')}</small></button></h3>`).join('');
+        <h3 class="skill-entry"><button type="button" data-entry="${esc(skill.code)}" data-${entryKind(skill)}="${esc(skill.code)}" aria-controls="skill-detail"><span>${esc(skill.name)}</span><small>${skill.links ? '工作流' : '技能'}</small></button></h3>`).join('');
       return `<section class="skill-type"><h2>${esc(type)} <small>${matches.length} 项</small></h2>${entries}</section>`;
     }).join('') || '<p class="empty">没有匹配的条目</p>';
     showSkill(rows.find(skill => skill.code === activeSkill?.code) || rows[0]);
@@ -883,7 +858,7 @@
   get('edition-next').onclick = () => displayNote(readingIndex+1);
   dialog.addEventListener('close', () => {
     if(readerOrigin) renderMaterials();
-    const target = (readerOrigin && (get('material-rows').querySelector('[data-read-material="'+openedNoteId+'"]')||get('material-search'))) || get('edition-cards').querySelector('[data-preview-note="'+openedNoteId+'"]') || get('preview-search');
+    const target = (readerOrigin && (get('material-rows')?.querySelector('[data-read-material="'+openedNoteId+'"]')||get('material-search'))) || get('edition-cards').querySelector('[data-preview-note="'+openedNoteId+'"]') || get('preview-search');
     target.focus({preventScroll:true});
     readerOrigin=null;readingQueue = []; readingIndex = -1;
   });
@@ -917,7 +892,7 @@
   materials.innerHTML='<div class="panel"><div class="catalog-filters"><label>搜索稿件<input id="material-search" type="search" placeholder="编号或标题"></label><label>交接状态<select id="material-stage"><option value="">全部状态</option><option value="ready">待交接</option><option value="sent">已交分发</option></select></label></div><div class="filter-summary"><span id="material-count" role="status">正在读取稿件…</span><button id="material-reset" class="secondary" hidden>清除筛选</button></div><table class="api-table material-table"><thead><tr><th>稿件</th><th>交接</th><th>排期记录</th><th>人工回传</th></tr></thead><tbody id="material-rows"></tbody></table></div>';
   let materialQueue=[];
   function renderMaterials(){
-    if(!editionReady||materials.hidden)return;
+    if(!editionReady||materials.hidden||!get('material-rows'))return;
     const notes=EditionStore.all();
     const receipts={pending:'待发布',published:'已发布',failed:'失败',cancelled:'已取消'};
     const query = get('material-search').value.trim().toLowerCase();
@@ -960,7 +935,7 @@
     try{
       await editionLoad;editionReady=true;get('edition-import').disabled=false;renderPreview();renderMaterials();
     }catch{
-      get('material-count').textContent='载入失败，请重新打开素材数据';editionLoad=null;get('preview-count').textContent='载入失败，请重新点开批量预览。';
+      if(get('material-count'))get('material-count').textContent='载入失败，请重新打开素材数据';editionLoad=null;get('preview-count').textContent='载入失败，请重新点开批量预览。';
     }
   }
   document.querySelector('.nav[data-view="preview"]')?.addEventListener('click',openPreview);
@@ -991,21 +966,17 @@
     const categories = ['全部', '版本发布', '飞书巡检', '产线任务', '系统架构'];
     const filtered = sysLogs.filter(it => !sysLogFilter || it.category === sysLogFilter);
     logRoot.innerHTML = `
-      <section class="panel">
-        <div class="panel-head">
-          <div>
-            <h2>系统日志与实时变更流水（云端 KV 持久化）</h2>
-            <p>自动与手动汇总个人助理工作台的版本上线、飞书巡检处理记录与产线调优变更。</p>
+      <section class="panel" style="border-radius:18px;">
+        <div class="panel-head" style="margin-bottom:12px;">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            ${categories.map(c => {
+              const val = c === '全部' ? '' : c;
+              return `<button type="button" class="${sysLogFilter === val ? 'primary' : 'secondary'}" style="border-radius:999px;" data-syslog-cat="${esc(val)}">${esc(c)}</button>`;
+            }).join('')}
           </div>
-          <button type="button" class="secondary" id="sys-log-refresh">${sysLogsLoading ? '载入中…' : '🔄 刷新日志'}</button>
+          <button type="button" class="secondary" id="sys-log-refresh" style="border-radius:999px;">${sysLogsLoading ? '载入中…' : '刷新'}</button>
         </div>
-        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;">
-          ${categories.map(c => {
-            const val = c === '全部' ? '' : c;
-            return `<button type="button" class="${sysLogFilter === val ? 'primary' : 'secondary'}" data-syslog-cat="${esc(val)}">${esc(c)}</button>`;
-          }).join('')}
-        </div>
-        <form id="sys-log-form" style="display:grid;grid-template-columns:140px 1fr auto;gap:8px;margin-bottom:16px;align-items:start;">
+        <form id="sys-log-form" style="display:grid;grid-template-columns:130px 1fr auto;gap:8px;margin-bottom:16px;align-items:start;">
           <select id="sys-log-cat" style="margin:0;">
             <option value="飞书巡检">飞书巡检</option>
             <option value="产线任务">产线任务</option>
@@ -1013,10 +984,10 @@
             <option value="系统架构">系统架构</option>
           </select>
           <div style="display:grid;gap:6px;">
-            <input type="text" id="sys-log-title" required maxlength="160" placeholder="记录一条系统事件 / 巡检结论 / 偏好变更标题" style="margin:0;">
-            <input type="text" id="sys-log-detail" maxlength="1000" placeholder="补充具体改动详情、验证结果或片号（可选）" style="margin:0;">
+            <input type="text" id="sys-log-title" required maxlength="160" placeholder="事件或结论标题" style="margin:0;">
+            <input type="text" id="sys-log-detail" maxlength="1000" placeholder="补充详情（可选）" style="margin:0;">
           </div>
-          <button type="submit" class="primary" style="height:40px;">+ 写入日志</button>
+          <button type="submit" class="primary" style="height:40px;border-radius:999px;">记录</button>
         </form>
         <div class="list">
           ${filtered.length ? filtered.map(item => `
@@ -1027,7 +998,7 @@
                 ${item.detail ? `<p style="margin:6px 0 0;line-height:1.6;">${esc(item.detail)}</p>` : ''}
               </div>
             </article>
-          `).join('') : `<div class="empty">${sysLogsLoading ? '正在读取云端系统日志…' : '暂无匹配日志记录'}</div>`}
+          `).join('') : `<div class="empty">${sysLogsLoading ? '正在读取云端日志…' : '暂无日志记录'}</div>`}
         </div>
       </section>
     `;

@@ -5908,6 +5908,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261210-01',
+    ts: '2026-12-10T00:38:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.10.01 · 全站 11 页 UI 圆润极简重构与冗余按钮文字清零',
+    detail: '1) 统一全站白绿浅色圆润卡片/胶囊/输入框系统（20px 卡片、999px 胶囊按钮、12px 输入框光晕），隐藏多余内嵌返回按钮并移除右上角「存储说明」；2) 待加工库/剧本加工厂/视频加工厂 3 机集群控台默认收起为单行状态条，删除与侧栏重复的跳转钮与装饰性标签，视频加工厂单卡默认折叠明细与 Skill 胶囊（按钮量瘦身超 70%）；3) 爆款素材榜合并平台筛选到顶部 KPI 卡并去重难度按钮；内容预览/手机操控/Skill 仓库/代码仓库/API 接口/系统日志/我的画像全量精简冗长说明并移除「原有 50 篇图文留存库」等失效块。'
+  },
+  {
     id: 'log-20261209-35',
     ts: '2026-12-09T23:59:00+08:00',
     category: '版本发布',
@@ -6132,7 +6139,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.09.35',
+    version: 'v2026.12.10.01',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -6147,7 +6154,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.09.35',
+      version: 'v2026.12.10.01',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',

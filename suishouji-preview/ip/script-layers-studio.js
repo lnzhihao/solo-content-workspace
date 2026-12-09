@@ -197,10 +197,10 @@
         <div class="sls-priority-bar">
           <div class="sls-priority-card">
             <div class="sls-priority-head">
-              <strong>⚡ 动效优先层（与背景彻底分离）</strong>
+              <strong>动效优先层</strong>
               <div>
                 <span class="sls-badge-sep">层分离已启用</span>
-                <span class="sls-badge-p0">${esc(lp.motionPriority || 'P0')} 最高优先</span>
+                <span class="sls-badge-p0">${esc(lp.motionPriority || 'P0')} 优先</span>
               </div>
             </div>
             <div class="sls-controls-row">
@@ -218,8 +218,8 @@
           </div>
           <div class="sls-priority-card">
             <div class="sls-priority-head">
-              <strong>🖼️ 背景图轮播优先层（文案关键词驱动）</strong>
-              <span class="sls-badge-p0">${esc(lp.bgCarouselPriority || 'P0')} 轮播 · ${filledCnt}/${rows.length} 镜已填</span>
+              <strong>背景图轮播优先层</strong>
+              <span class="sls-badge-p0">${esc(lp.bgCarouselPriority || 'P0')} · ${filledCnt}/${rows.length} 镜</span>
             </div>
             <div class="sls-controls-row">
               <label>轮播优先级
@@ -239,11 +239,8 @@
         <div class="sls-two-col">
           <div class="sls-module-card" aria-label="对标画面理解与动效拆解板块">
             <div class="sls-module-head">
-              <div>
-                <h4>📐 板块 ① · 对标画面理解与动效拆解</h4>
-                <p>根据对标画面与口播语义理解独立拆解动效层级、节奏卡点与弹簧参数（不与背景混写）</p>
-              </div>
-              <button type="button" class="sls-btn" data-sls-sync-motion="1">⚡ 同步逐镜动效拆解</button>
+              <h4>板块 ① · 对标画面理解与动效拆解</h4>
+              <button type="button" class="sls-btn" data-sls-sync-motion="1">同步动效拆解</button>
             </div>
             <textarea class="sls-ta" rows="3" data-sls-motion-logic placeholder="记录对标画面的视觉节奏理解、为何切镜以及动效拆解核心规律…">${esc(md.benchmarkVisualLogic || '')}</textarea>
             <div class="sls-layer-list">
@@ -263,18 +260,15 @@
 
           <div class="sls-module-card" aria-label="背景图核心工程与填充板块">
             <div class="sls-module-head">
-              <div>
-                <h4>🧩 板块 ② · 背景图核心工程与填充</h4>
-                <p>依据文案关键词搜索素材图库，一键高优先级轮播填充背景图（禁止单图长驻）</p>
-              </div>
-              <button type="button" class="sls-btn primary" data-sls-autofill="1">${st.loading ? '检索填充中…' : '✨ 按文案关键词一键填充背景图'}</button>
+              <h4>板块 ② · 背景图核心工程与填充</h4>
+              <button type="button" class="sls-btn primary" data-sls-autofill="1">${st.loading ? '填充中…' : '关键词一键填图'}</button>
             </div>
             <div class="sls-search-bar">
-              <input type="search" class="sls-search-input" data-sls-kw-input value="${esc(st.query)}" placeholder="输入或微调文案关键词（如：海外达人 邮件 工作流）">
+              <input type="search" class="sls-search-input" data-sls-kw-input value="${esc(st.query)}" placeholder="输入文案关键词（如：海外达人 邮件 工作流）">
               <label style="font-size:11.5px;display:inline-flex;align-items:center;gap:4px;">
-                <input type="checkbox" data-sls-web-toggle ${st.includeWeb ? 'checked' : ''}> 联合全网图搜
+                <input type="checkbox" data-sls-web-toggle ${st.includeWeb ? 'checked' : ''}> 全网图搜
               </label>
-              <button type="button" class="sls-btn" data-sls-search="1">${st.loading ? '搜图中…' : '🔍 搜素材图'}</button>
+              <button type="button" class="sls-btn" data-sls-search="1">${st.loading ? '搜图中…' : '搜素材图'}</button>
             </div>
             ${keywords.length ? `
               <div class="sls-kw-chips" title="点击关键词追加搜索">
@@ -324,11 +318,8 @@
 
         <div class="sls-module-card" aria-label="剪映工程级多轨拆解板块">
           <div class="sls-module-head">
-            <div>
-              <h4>🎬 板块 ③ · 剪映工程级多轨拆解（A/B/C/D/E/F-Roll + 3 音轨）</h4>
-              <p>从剪映工程视角把视频拆解为 6 视觉轨与 3 音轨，明确「贯穿全片」vs「节点触发」，并给出 1fps 拉片 Token 成本</p>
-            </div>
-            ${tokenBudget ? `<span class="sls-badge-p0">🪙 ${esc(tokenBudget.summary)}</span>` : ''}
+            <h4>板块 ③ · 剪映工程级多轨拆解</h4>
+            ${tokenBudget ? `<span class="sls-badge-p0">${esc(tokenBudget.summary)}</span>` : ''}
           </div>
           <div class="sls-tracks-grid">
             ${tracks.map(tr => `
@@ -352,14 +343,11 @@
 
         <div class="sls-module-card" aria-label="音乐鼓点卡点对齐与开源视频Skill矩阵">
           <div class="sls-module-head">
-            <div>
-              <h4>🥁 板块 ④ · 音乐与画面节奏鼓点卡点 &amp; 开源视频 Skill 工具链</h4>
-              <p>集成 GitHub 开源 librosa + PySceneDetect 实测音频 BPM、强拍与切镜点，让剪辑与花字精准卡在鼓点上</p>
-            </div>
+            <h4>板块 ④ · 音乐与画面节奏鼓点卡点</h4>
             <div class="sls-beat-actions">
-              <button type="button" class="sls-btn primary" data-sls-align-beats="1">🥁 按鼓点磁吸对齐全片</button>
-              <button type="button" class="sls-btn" data-sls-import-beats="1">📋 导入鼓点 JSON</button>
-              <button type="button" class="sls-btn" data-sls-copy-beat-cli="1">⌨️ 复制检测 CLI</button>
+              <button type="button" class="sls-btn primary" data-sls-align-beats="1">鼓点磁吸对齐</button>
+              <button type="button" class="sls-btn" data-sls-import-beats="1">导入鼓点 JSON</button>
+              <button type="button" class="sls-btn" data-sls-copy-beat-cli="1">复制检测 CLI</button>
             </div>
           </div>
           <div class="sls-controls-row">
@@ -400,13 +388,10 @@
 
         <div class="sls-module-card" aria-label="逐秒颗粒度时间轴脚本">
           <div class="sls-module-head">
-            <div>
-              <h4>⏱️ 板块 ⑤ · 逐秒颗粒度时间轴脚本（1s 精度 · 鼓点 / 元素 / A-F Roll / 3音轨 / 动作）</h4>
-              <p>共 ${secTimeline.length} 秒工程级明细，支持行内微调与一键导出逐秒多轨 CSV（可直接对齐剪映/Remotion 帧锁时间线）</p>
-            </div>
+            <h4>板块 ⑤ · 逐秒颗粒度时间轴脚本 (${secTimeline.length}s)</h4>
             <div class="sls-beat-actions">
-              <button type="button" class="sls-btn" data-sls-rebuild-timeline="1">⚡ 按剧本+鼓点重算逐秒表</button>
-              <button type="button" class="sls-btn primary" data-sls-export-timeline-csv="1">📥 导出逐秒多轨 CSV</button>
+              <button type="button" class="sls-btn" data-sls-rebuild-timeline="1">重算逐秒表</button>
+              <button type="button" class="sls-btn primary" data-sls-export-timeline-csv="1">导出逐秒多轨 CSV</button>
             </div>
           </div>
           <div class="sls-controls-row">

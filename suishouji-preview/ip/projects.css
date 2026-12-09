@@ -33,6 +33,9 @@
 #projects h4 { margin: 16px 0 4px; }
 #projects .row p, #projects .projects-tools p { margin: 4px 0; color: var(--muted); line-height: 1.6; }
 #projects .row-actions { flex-wrap: wrap; }
+#projects .row-actions button,
+#projects .row-actions a { border-radius: 999px; }
+#projects .projects-panel { border-radius: 18px; border-color: #e4ece7; }
 #projects .projects-value { white-space: pre-wrap; overflow-wrap: anywhere; }
 #projects .projects-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 #projects .empty { text-align: start; padding: 18px 20px; border-radius: 12px; background: var(--soft); color: var(--muted); }
@@ -56,13 +59,49 @@
 }
 
 .arch-flow-panel,
-.arch-zones-panel {
+.arch-zones-panel,
+.arch-blueprint-fold {
   margin: 12px 0 18px;
   padding: 16px;
   border-radius: 16px;
   background: #f8fbf9;
-  border: 1px solid #d4e5da;
+  border: 1px solid #e4ece7;
 }
+
+.arch-blueprint-fold > summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 700;
+  color: #144d2a;
+  list-style: none;
+}
+
+.arch-blueprint-fold[open] > summary {
+  margin-bottom: 12px;
+}
+
+.arch-blueprint-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.arch-blueprint-card {
+  background: #fff;
+  border: 1px solid #e4ece7;
+  border-radius: 16px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.arch-blueprint-card strong { font-size: 13.5px; color: #153b25; }
+.arch-blueprint-card p { margin: 0; font-size: 12.5px; line-height: 1.55; color: #415c4c; }
+.arch-blueprint-card ul { margin: 4px 0 0; padding-left: 16px; font-size: 12px; color: #274433; line-height: 1.55; }
 
 .arch-flow-head {
   display: flex;
@@ -116,9 +155,9 @@
   flex: 1 0 185px;
   min-width: 185px;
   background: #fff;
-  border: 1.5px solid #dce8e0;
-  border-radius: 13px;
-  padding: 12px;
+  border: 1px solid #e4ece7;
+  border-radius: 16px;
+  padding: 13px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -189,9 +228,9 @@
 
 .arch-zone-card {
   background: #fff;
-  border: 1px solid #dce8e0;
-  border-radius: 13px;
-  padding: 13px 14px;
+  border: 1px solid #e4ece7;
+  border-radius: 16px;
+  padding: 14px 15px;
   display: flex;
   flex-direction: column;
   gap: 8px;

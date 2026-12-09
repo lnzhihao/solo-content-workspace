@@ -61,28 +61,25 @@
       <section class="panel projects-panel" aria-labelledby="projects-heading">
         <div class="projects-heading">
           <div>
-            <h2 id="projects-heading">看板运行方案与核心代码仓库（实时数据）</h2>
+            <h2 id="projects-heading">代码与数据资产</h2>
             <p id="projects-count" role="status">
-              版本：${esc(catalog?.version || 'v2026.12.09.35')} · 存储架构：${esc(catalog?.storageBackend || '正在探测…')} · 更新于 ${esc(checkedTime)}
-              ${catalog ? ` · 可复刻爆款 ${Number(counts.benchmarksExecutable || 0).toLocaleString('zh-CN')} 条 · BGM ${Number(counts.bgm || 2000).toLocaleString('zh-CN')} 首 · 成片 ${counts.videos || 0} 条` : ''}
+              ${esc(catalog?.version || 'v2026.12.10.01')} · ${esc(catalog?.storageBackend || '正在探测…')} · ${esc(checkedTime)}
+              ${catalog ? ` · 爆款 ${Number(counts.benchmarksExecutable || 0).toLocaleString('zh-CN')} · BGM ${Number(counts.bgm || 2000).toLocaleString('zh-CN')} · 成片 ${counts.videos || 0}` : ''}
             </p>
           </div>
           <div class="row-actions">
-            <button class="primary" id="projects-refresh" type="button">${loading ? '同步中…' : '🔄 实时刷新'}</button>
+            <button class="primary" id="projects-refresh" type="button">${loading ? '同步中…' : '刷新'}</button>
           </div>
         </div>
 
         ${endToEndFlow.length ? `
-          <div class="arch-flow-panel" aria-label="从我要求制作片子开始的完整流程图">
+          <div class="arch-flow-panel" aria-label="全链路流转">
             <div class="arch-flow-head">
-              <div>
-                <strong>🎬 从「我要求制作片子」开始：全链路图形化流程图（每一步存哪里一目了然）</strong>
-                <p>从飞书发帖或爆款榜点「立即开跑」起，经过 10 步加工、Google Drive 20 TB 上传、内容预览定版到最终入飞书留存表</p>
-              </div>
+              <strong>全链路流转</strong>
               <div class="arch-tone-legend">
                 <span class="arch-pill is-feishu">飞书</span>
                 <span class="arch-pill is-kv">Cloudflare STATE_KV</span>
-                <span class="arch-pill is-local">本机 Mac 硬盘</span>
+                <span class="arch-pill is-local">本机 Mac</span>
                 <span class="arch-pill is-drive">Google Drive 20TB</span>
               </div>
             </div>
@@ -104,12 +101,9 @@
         ` : ''}
 
         ${storageZones.length ? `
-          <div class="arch-zones-panel" aria-label="什么东西存储在哪里">
+          <div class="arch-zones-panel" aria-label="存储分布">
             <div class="arch-flow-head">
-              <div>
-                <strong>🗄️ 什么东西存储在哪里？四大存储区分布全景图</strong>
-                <p>彻底区分「热索引（STATE_KV）」「大视频与全量 JSON（Google Drive 20TB）」「源码与渲染过程（本机 Mac）」「版本与成品档案（GitHub &amp; 飞书）」</p>
-              </div>
+              <strong>存储分布</strong>
             </div>
             <div class="arch-zones-grid">
               ${storageZones.map(z => `
@@ -120,9 +114,9 @@
                   </div>
                   <div class="arch-zone-loc"><code>${esc(z.location)}</code></div>
                   <ul class="arch-zone-list">
-                    ${(z.stores || []).map(item => `<li>✅ ${esc(item)}</li>`).join('')}
+                    ${(z.stores || []).map(item => `<li>${esc(item)}</li>`).join('')}
                   </ul>
-                  ${z.notStored ? `<div class="arch-zone-not">🚫 边界约束：${esc(z.notStored)}</div>` : ''}
+                  ${z.notStored ? `<div class="arch-zone-not">边界：${esc(z.notStored)}</div>` : ''}
                 </article>
               `).join('')}
             </div>
@@ -130,23 +124,20 @@
         ` : ''}
 
         ${blueprintLayers.length ? `
-          <div class="arch-blueprint" style="margin:12px 0 18px;padding:14px 16px;border-radius:14px;background:#f7fbf8;border:1px solid #d4e5da;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
-              <strong style="font-size:15px;color:#144d2a;">🗺️ ${esc(blueprint.title || '个人助理看板运行架构方案')}</strong>
-              <span class="badge">${esc(blueprint.version || 'v2026.12.09.35')}</span>
-            </div>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">
+          <details class="arch-blueprint-fold">
+            <summary>展开运行架构详情 <span class="badge">${esc(blueprint.version || 'v2026.12.10.01')}</span></summary>
+            <div class="arch-blueprint-grid">
               ${blueprintLayers.map(layer => `
-                <article style="background:#fff;border:1px solid #e1ece5;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;">
-                  <strong style="font-size:13.5px;color:#153b25;">${esc(layer.name)}</strong>
-                  <p style="margin:0;font-size:12.5px;line-height:1.55;color:#415c4c;">${esc(layer.summary)}</p>
-                  <ul style="margin:4px 0 0;padding-left:16px;font-size:12px;color:#274433;line-height:1.55;">
+                <article class="arch-blueprint-card">
+                  <strong>${esc(layer.name)}</strong>
+                  <p>${esc(layer.summary)}</p>
+                  <ul>
                     ${(layer.specs || []).map(sp => `<li>${esc(sp)}</li>`).join('')}
                   </ul>
                 </article>
               `).join('')}
             </div>
-          </div>
+          </details>
         ` : ''}
 
         <div class="projects-filters">
@@ -177,7 +168,7 @@
                   <div class="row-actions">
                     ${live ? `<a class="secondary" href="${esc(live)}" target="_blank" rel="noopener noreferrer">线上站点 ↗</a>` : ''}
                     ${gh ? `<a class="secondary" href="${esc(gh)}" target="_blank" rel="noopener noreferrer">GitHub ↗</a>` : ''}
-                    ${r.deployCmd ? `<button type="button" class="secondary" data-repo-copy="${esc(r.deployCmd)}">复制发布/查看命令</button>` : ''}
+                    ${r.deployCmd ? `<button type="button" class="secondary" data-repo-copy="${esc(r.deployCmd)}">复制命令</button>` : ''}
                   </div>
                 </article>
               `;

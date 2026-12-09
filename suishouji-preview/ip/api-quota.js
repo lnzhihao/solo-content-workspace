@@ -74,34 +74,34 @@
 
     const capabilities = [
       {
-        name: 'Google AI Ultra（主力 0 额外付费）',
-        channel: 'Gemini 2.5 + Google Flow Veo 3.1 + Drive 20 TB',
-        status: '✅ 套餐生效中',
-        detail: `已托管 ${counts.videos ?? '—'} 条成片（${sizeMb} MB）· D1 媒体占用 0 B`
+        name: 'Google AI Ultra',
+        channel: 'Gemini 2.5 · Veo 3.1 · Drive 20TB',
+        status: '生效中',
+        detail: `已托管 ${counts.videos ?? '—'} 条成片（${sizeMb} MB）`
       },
       {
-        name: '万有引擎（EveryInfra）',
+        name: '万有引擎 (EveryInfra)',
         channel: 'MCP + REST (/api/v1/social)',
-        status: statusData?.everyinfra ? '✅ Worker 密钥已配置' : '🔌 走本机 MCP / 脚本采集',
-        detail: '采集前按需调用 everyinfra_get_account 实查'
+        status: statusData?.everyinfra ? '已配置' : '本机 MCP',
+        detail: '按需查询账户额度后采集'
       },
       {
-        name: 'MiniMax 开放平台',
-        channel: 'POST api.minimaxi.com/v1/t2a_v2 (speech-2.8-turbo)',
-        status: '✅ 本机配置可用',
-        detail: 'AI 博主统一沉稳磁性男声（male-qn-jingying-jingpin）'
+        name: 'MiniMax 语音',
+        channel: 'speech-2.8-turbo',
+        status: '可用',
+        detail: '男声 male-qn-jingying-jingpin'
       },
       {
-        name: '飞书 OpenAPI（lark-cli --as user）',
-        channel: '应用 cli_aa30bdbd2fb81d05（43 项 User Scopes）',
-        status: '✅ 巡检与留存表已打通',
-        detail: '个人助理看板每 30 分钟巡检；未定版视频不入飞书留存表'
+        name: '飞书 OpenAPI',
+        channel: 'lark-cli --as user',
+        status: '已打通',
+        detail: '30 分钟巡检 · 定版后入表'
       },
       {
-        name: 'Cloudflare Workers + STATE_KV',
-        channel: 'solo-content-workspace（work.suishouji.wang）',
-        status: catalogData ? '✅ 线上运行正常' : '⏳ 探测中',
-        detail: `存储后端：${catalogData?.storageBackend || 'Cloudflare STATE_KV'} · 边缘流 Range 206`
+        name: 'Cloudflare Workers',
+        channel: 'work.suishouji.wang · STATE_KV',
+        status: catalogData ? '运行中' : '探测中',
+        detail: `${catalogData?.storageBackend || 'STATE_KV'} · Range 206`
       }
     ];
 
@@ -122,21 +122,18 @@
     root.innerHTML = `
       <section class="panel quota-panel api-modern-panel">
         <header class="quota-head">
-          <div>
-            <h2>API 接口与算力状态中心</h2>
-            <p class="api-sub-desc">精简展示真实在用服务、Google One 积分消耗与全接口健康自检 · 最近同步：${esc(lastLoadedAt || '加载中')}</p>
-          </div>
+          <h2>API 接口与算力状态</h2>
           <div class="quota-actions">
-            <button type="button" class="secondary" id="api-refresh-btn">${loading ? '同步中…' : '🔄 刷新状态'}</button>
-            <button type="button" class="primary" id="api-probe-btn">${probing ? '实测中…' : '⚡ 一键实测全接口'}</button>
+            <button type="button" class="secondary" id="api-refresh-btn">${loading ? '同步中…' : '刷新'}</button>
+            <button type="button" class="primary" id="api-probe-btn">${probing ? '实测中…' : '实测接口'}</button>
           </div>
         </header>
 
         <div class="api-kpi-grid">
           <article class="api-kpi-card is-accent">
-            <span>在线核心能力</span>
+            <span>在线能力</span>
             <strong>${capabilities.length} 项</strong>
-            <small>零本地端口 · 全云端</small>
+            <small>云端直连 · ${esc(lastLoadedAt || '加载中')}</small>
           </article>
           <article class="api-kpi-card">
             <span>Google One 积分消耗</span>
@@ -146,10 +143,10 @@
           <article class="api-kpi-card">
             <span>接口健康实测</span>
             <strong>${esc(probeSummary)}</strong>
-            <small>共 ${LIVE_ENDPOINTS.length} 条在线路由</small>
+            <small>共 ${LIVE_ENDPOINTS.length} 条路由</small>
           </article>
           <article class="api-kpi-card">
-            <span>云端存储引擎</span>
+            <span>云端存储</span>
             <strong>Drive 20TB + KV</strong>
             <small>${counts.videos ?? '—'} 成片 · ${counts.bgm ?? 2000} BGM</small>
           </article>
@@ -171,10 +168,7 @@
 
       <section class="panel api-modern-panel" style="margin-top:14px;">
         <div class="panel-head" style="margin-bottom:10px;">
-          <div>
-            <h2>在线 API 接口健康清单（${LIVE_ENDPOINTS.length}）</h2>
-            <p>点击上方「一键实测全接口」并发验证每条接口的真实 HTTP 状态与响应耗时。</p>
-          </div>
+          <h2>在线接口清单（${LIVE_ENDPOINTS.length}）</h2>
         </div>
         <div class="api-endpoint-list">
           ${LIVE_ENDPOINTS.map(ep => {

@@ -5,20 +5,11 @@
   const BRIDGE_BASE = 'http://127.0.0.1:18765';
   const DEVICE_TYPE = '手机设备';
   const TASK_TYPE = '手机发布任务';
-
-  // Preserve original 50-note table inside a collapsible section so existing handlers remain intact.
-  const legacyPanel = root.querySelector(':scope > .panel');
-  const legacyDetails = document.createElement('details');
-  legacyDetails.id = 'phone-legacy-notes';
-  legacyDetails.className = 'ph-legacy-notes';
-  legacyDetails.innerHTML = '<summary>原有 50 篇图文留存库（折叠保留，仍可筛选交接）</summary>';
-  if (legacyPanel) {
-    legacyDetails.append(legacyPanel);
-  }
+  const isLocalBridgeHost = ['localhost', '127.0.0.1'].includes(String(globalThis.location?.hostname || ''));
 
   const shell = document.createElement('div');
   shell.className = 'ph-shell';
-  root.prepend(shell, legacyDetails);
+  root.replaceChildren(shell);
 
   let activeTab = 'devices';
   let bridgeHealth = null;
@@ -101,14 +92,12 @@
   }
 
   async function refreshBridge() {
-    const h = String(globalThis.location?.hostname || '');
-    const allowLocal = h === 'localhost' || h === '127.0.0.1';
-    if (!allowLocal) {
+    if (!isLocalBridgeHost) {
       try { localStorage.removeItem('pa-enable-local-accel'); } catch { /* ignore */ }
       scanning = false;
       bridgeHealth = null;
       bridgeDevices = [];
-      bridgeError = '公网模式已禁用本机 127.0.0.1 探测，杜绝浏览器设备访问弹窗';
+      bridgeError = '';
       render();
       return;
     }
@@ -216,25 +205,21 @@
   function renderDevicesTab() {
     const devices = mergedDevices();
     const onlineCount = devices.filter(d => d.online).length;
-    const tools = bridgeHealth?.tools;
+    const statusText = isLocalBridgeHost
+      ? (bridgeHealth?.ok ? `本机桥接已连 · 在线 ${onlineCount} 台 / 已登记 ${devices.length} 台` : (bridgeError || '正在检测本机桥接…'))
+      : `云端管理 · 已登记 ${devices.length} 台`;
 
     return `
       <section class="ph-status-bar">
         <div class="ph-status-meta">
           <div class="ph-status-line">
             <span class="ph-dot ${bridgeHealth?.ok ? 'is-online' : ''}"></span>
-            <span>${bridgeHealth?.ok ? `本机手机桥接已连接 · 在线 ${onlineCount} 台 / 已登记 ${devices.length} 台` : (bridgeError || '正在检测本机手机桥接…')}</span>
-          </div>
-          <div class="ph-chip-row">
-            <span class="ph-chip ${tools?.adb?.available ? 'is-ok' : ''}">ADB：${esc(tools?.adb?.available ? tools.adb.version : '已预装 ~/.local/bin/adb（需启动桥接检测）')}</span>
-            <span class="ph-chip ${tools?.scrcpy?.available ? 'is-ok' : ''}">scrcpy：${esc(tools?.scrcpy?.available ? tools.scrcpy.version : '已预装 ~/.local/bin/scrcpy')}</span>
-            <span class="ph-chip ${tools?.mobileCli?.available ? 'is-ok' : ''}">操控 CLI：${esc(tools?.mobileCli?.available ? tools.mobileCli.name : 'scrcpy + ADB 直控')}</span>
+            <span>${esc(statusText)}</span>
           </div>
         </div>
         <div class="ph-actions">
-          <button type="button" class="secondary" id="ph-scan-btn">${scanning ? '扫描中…' : '刷新扫描'}</button>
-          <button type="button" class="secondary" id="ph-mirror-grid-btn">一键多机平铺投屏</button>
-          <button type="button" class="primary" id="ph-add-device-btn">＋ 登记手机</button>
+          ${isLocalBridgeHost ? `<button type="button" class="secondary" id="ph-scan-btn">${scanning ? '扫描中…' : '刷新扫描'}</button><button type="button" class="secondary" id="ph-mirror-grid-btn">平铺投屏</button>` : ''}
+          <button type="button" class="primary" id="ph-add-device-btn">+ 登记手机</button>
         </div>
       </section>
 
@@ -246,21 +231,21 @@
                 <h3 class="ph-card-title">${esc(d.alias)}</h3>
                 <small>${esc(d.platform)} · ${esc(d.accountName)}</small>
               </div>
-              <span class="ph-badge ${d.online ? 'is-online' : ''}">${d.online ? '在线 ADB' : '离线 / 待连 USB'}</span>
+              <span class="ph-badge ${d.online ? 'is-online' : ''}">${d.online ? '在线' : '离线'}</span>
             </div>
             <div class="ph-meta">
               <span>序列号：<code>${esc(d.serial)}</code></span>
-              <span>机型：${esc(d.model || '未填')}${d.resolution ? ` · ${esc(d.resolution)}` : ''}${Number.isFinite(d.battery) ? ` · 电量 ${d.battery}%` : ''}</span>
+              <span>${esc(d.model || '未填机型')}${d.resolution ? ` · ${esc(d.resolution)}` : ''}${Number.isFinite(d.battery) ? ` · ${d.battery}%` : ''}</span>
             </div>
             <div class="ph-actions">
-              <button type="button" class="primary" data-ph-mirror="${esc(d.serial)}" ${d.online ? '' : 'disabled'}>桌面投屏</button>
-              <button type="button" class="secondary" data-ph-open-app="${esc(d.serial)}:douyin" ${d.online ? '' : 'disabled'}>开抖音</button>
-              <button type="button" class="secondary" data-ph-open-app="${esc(d.serial)}:xhs" ${d.online ? '' : 'disabled'}>开小红书</button>
+              <button type="button" class="primary" data-ph-mirror="${esc(d.serial)}" ${d.online ? '' : 'disabled'}>投屏</button>
+              <button type="button" class="secondary" data-ph-open-app="${esc(d.serial)}:douyin" ${d.online ? '' : 'disabled'}>抖音</button>
+              <button type="button" class="secondary" data-ph-open-app="${esc(d.serial)}:xhs" ${d.online ? '' : 'disabled'}>小红书</button>
               <button type="button" class="secondary" data-ph-edit-dev="${esc(d.serial)}">${d.bound ? '编辑' : '绑定'}</button>
               ${d.id ? `<button type="button" class="secondary" data-ph-del-dev="${esc(d.id)}">移除</button>` : ''}
             </div>
           </article>
-        `).join('') : '<div class="empty">暂无已连接的手机或已登记设备。<small>用 USB 或无线 ADB 连接手机后点击「刷新扫描」，或点「登记手机」提前录入设备与账号映射。</small></div>'}
+        `).join('') : '<div class="empty">暂无已登记手机</div>'}
       </div>
     `;
   }
@@ -273,11 +258,8 @@
     return `
       <section class="panel">
         <div class="panel-head">
-          <div>
-            <h2>多机内容推送与发布队列</h2>
-            <p>直连「1.4 内容预览」成片库（${mediaVideos.length} 条），推片到指定手机相册并自动复制对应平台文案（小红书严格去品牌）。</p>
-          </div>
-          <button type="button" class="secondary" id="ph-reload-media">刷新成片库</button>
+          <h2>多机发布队列</h2>
+          <button type="button" class="secondary" id="ph-reload-media">刷新</button>
         </div>
         <form id="ph-task-form">
           <div class="ph-form-grid">
@@ -285,49 +267,49 @@
               <select id="ph-task-video" required>
                 ${mediaVideos.length
                   ? mediaVideos.map(v => `<option value="${esc(v.id)}">${esc(v.workDate || '')} · ${esc(v.title)}</option>`).join('')
-                  : '<option value="">正在加载内容预览成片…</option>'}
+                  : '<option value="">正在加载成片…</option>'}
               </select>
             </label>
             <label>目标手机
               <select id="ph-task-device" required>
                 ${devices.length
                   ? devices.map(d => `<option value="${esc(d.serial)}">${esc(d.alias)} (${esc(d.platform)} · ${d.online ? '在线' : '离线'})</option>`).join('')
-                  : '<option value="manual">本机手动传片（未连 ADB）</option>'}
+                  : '<option value="manual">手动传片</option>'}
               </select>
             </label>
             <label>发布平台
               <select id="ph-task-platform"><option>抖音</option><option>小红书</option><option>视频号</option></select>
             </label>
           </div>
-          <label>平台文案预览（推送时自动复制）
+          <label>平台文案预览
             <textarea id="ph-task-copy" class="ph-copy-preview" rows="4">${esc(buildPlatformCopy(firstVideo, '抖音'))}</textarea>
           </label>
           <div class="ph-actions">
-            <button type="submit" class="primary">＋ 加入多机发布队列</button>
+            <button type="submit" class="primary">+ 加入队列</button>
           </div>
         </form>
       </section>
 
       <section class="panel">
         <div class="panel-head">
-          <div><h2>待发与回执记录（${tasks.length}）</h2></div>
+          <h2>待发记录（${tasks.length}）</h2>
         </div>
         <div class="list">
           ${tasks.length ? tasks.map(t => `
             <article class="row">
               <div>
                 <div class="row-title">${esc(t.name)} <span class="ph-badge ${t.status === '已发布' ? 'is-published' : t.status === '失败' ? 'is-failed' : ''}">${esc(t.status || '待推送')}</span></div>
-                <small>${esc(t.platform || '抖音')} · 手机 ${esc(t.deviceName || t.serial || '未指定')} · 源文件 ${esc(t.sourcePath || '仅云端链接')}</small>
+                <small>${esc(t.platform || '抖音')} · ${esc(t.deviceName || t.serial || '未指定')}</small>
               </div>
               <div class="ph-actions">
-                <button type="button" class="primary" data-ph-push-task="${esc(t.id)}">推片并复制文案</button>
+                <button type="button" class="primary" data-ph-push-task="${esc(t.id)}">推片并复制</button>
                 <button type="button" class="secondary" data-ph-copy-task="${esc(t.id)}">复制文案</button>
                 <button type="button" class="secondary" data-ph-mark-task="${esc(t.id)}:已发布">已发布</button>
                 <button type="button" class="secondary" data-ph-mark-task="${esc(t.id)}:失败">失败</button>
                 <button type="button" class="secondary" data-ph-del-task="${esc(t.id)}">删除</button>
               </div>
             </article>
-          `).join('') : '<div class="empty">发布队列为空，可从上方选择成片加入指定手机的发布队列。</div>'}
+          `).join('') : '<div class="empty">暂无发布任务</div>'}
         </div>
       </section>
     `;
@@ -338,26 +320,19 @@
     return `
       <section class="panel">
         <div class="panel-head">
-          <div>
-            <h2>本机手机操控环境与桌面同屏指南</h2>
-            <p>已在本机预装 Google 官方 ADB（37.0.3）与 Genymobile scrcpy（5.0.1），支持多台手机 USB / Wi-Fi 同时投屏到 Mac 桌面。</p>
-          </div>
-          <button type="button" class="primary" id="ph-copy-bridge-cmd">复制启动桥接命令</button>
+          <h2>连接命令</h2>
+          <button type="button" class="primary" id="ph-copy-bridge-cmd">复制命令</button>
         </div>
-        <pre class="ph-guide-pre">1. 启动本机手机桥接服务（监听 127.0.0.1:18765）：
+        <pre class="ph-guide-pre"># 1. 启动本机桥接（127.0.0.1:18765）
 ${startCmd}
 
-2. 连接多台 Android 手机（USB 调试已开启，或同局域网无线配对）：
+# 2. 查看 / 无线配对 ADB 设备
 adb devices -l
-# 若切无线多机调试（插线一次后即可拔线）：
 adb -s &lt;设备序列号&gt; tcpip 5555
-adb connect &lt;手机局域网IP&gt;:5555
+adb connect &lt;手机IP&gt;:5555
 
-3. 桌面平铺同屏操控（或在「多机设备池」点一键平铺）：
-scrcpy -s &lt;设备序列号&gt; --max-size 960 --window-title "手机01"</pre>
-        <div class="notice">
-          <strong>安全与合规边界：</strong>本模块仅提供本地多机桌面同屏（scrcpy）与本人账号成片文件推送/文案复制，供您在 Mac 桌面上同时直操多台真机手动刷号、养号与确认发布；<strong>不包含</strong>任何模拟点击或绕过平台风控的自动养号脚本。
-        </div>
+# 3. 单机投屏
+scrcpy -s &lt;设备序列号&gt; --max-size 960</pre>
       </section>
     `;
   }

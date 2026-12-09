@@ -676,7 +676,7 @@ test('relevant business filtering, BGM 2000 library, GitHub skills, leaderboard 
 
   const catRes = await (await worker.fetch(new Request(`${ORIGIN}/api/system/catalog`), env)).json();
   assert.equal(catRes.ok, true);
-  assert.equal(catRes.version, 'v2026.12.09.35');
+  assert.equal(catRes.version, 'v2026.12.10.01');
   assert.ok(Array.isArray(catRes.architectureBlueprint?.layers) && catRes.architectureBlueprint.layers.length >= 4);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.endToEndFlow) && catRes.architectureBlueprint.endToEndFlow.length >= 6);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.storageZones) && catRes.architectureBlueprint.storageZones.length === 4);
@@ -1535,8 +1535,8 @@ test('Jianying A-F Roll multi-track, 1fps token budget, beat sync engine, open v
   const studioCode = await readFile(new URL('../suishouji-preview/ip/script-layers-studio.js', import.meta.url), 'utf8');
   const indexHtml = await readFile(new URL('../online/index.html', import.meta.url), 'utf8');
   const shellJs = await readFile(new URL('../online/workspace-shell.js', import.meta.url), 'utf8');
-  assert.ok(indexHtml.includes('v2026.12.09.35') && !indexHtml.includes('v2026.12.09.11'));
-  assert.ok(shellJs.includes('v2026.12.09.35') && !shellJs.includes('v2026.12.09.11'));
+  assert.ok(indexHtml.includes('v2026.12.10.01') && !indexHtml.includes('v2026.12.09.11'));
+  assert.ok(shellJs.includes('v2026.12.10.01') && !shellJs.includes('v2026.12.09.11'));
 
   const sandbox = { globalThis: {} };
   runInNewContext(utilsCode, sandbox);
@@ -1886,4 +1886,29 @@ test('v2026.12.09.35: topbar 1/2/3 runners, Google One consumption HUD, per-vide
   assert.equal(repGd.project.usageMetrics.geminiCalls, 2);
   assert.equal(repGd.project.usageMetrics.creditsConfirmed, true);
   assert.ok(repGd.credits.perVideoCredits.some(x => x.projectId === 'cp-v35-gd-1' && x.credits === 30));
+});
+
+test('v2026.12.10.01: all-pages UI polish removes redundant controls/copy while keeping core hooks', async () => {
+  const pcCode = await readFile(new URL('../suishouji-preview/ip/processing-center.js', import.meta.url), 'utf8');
+  const vpCode = await readFile(new URL('../suishouji-preview/ip/video-preview.js', import.meta.url), 'utf8');
+  const phCode = await readFile(new URL('../suishouji-preview/ip/phone-control.js', import.meta.url), 'utf8');
+  const buildScript = await readFile(new URL('../scripts/build-online.mjs', import.meta.url), 'utf8');
+  const builtWorker = (await import(`../build/online-worker.mjs?v10=${Date.now()}`)).default;
+
+  assert.equal(buildScript.includes('存储说明'), false, 'build-online must not inject storage-info');
+  assert.equal(pcCode.includes('pb-queue-note'), false, 'backlog redundant flow banner removed');
+  assert.equal(pcCode.includes('pb-goto-benchmarks'), false, 'backlog duplicate nav removed');
+  assert.equal(pcCode.includes('sf-goto-backlog'), false, 'script-factory duplicate nav removed');
+  assert.equal(pcCode.includes('pc-goto-backlog'), false, 'processing-center duplicate nav removed');
+  assert.equal(vpCode.includes('vp-goto-processing'), false, 'video-preview duplicate nav removed');
+  assert.equal(phCode.includes('ph-legacy-notes'), false, 'phone-control legacy 50-notes block removed');
+  assert.ok(pcCode.includes('data-pc-toggle-cluster'), 'cluster panel supports compact toggle');
+
+  const htmlRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/index.html`), {});
+  const html = await htmlRes.text();
+  assert.equal(html.includes('storage-info'), false, 'built /ip/index.html omits storage-info');
+  const catRes = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/system/catalog`), {
+    DB: createSqliteD1()
+  })).json();
+  assert.equal(catRes.version, 'v2026.12.10.01');
 });

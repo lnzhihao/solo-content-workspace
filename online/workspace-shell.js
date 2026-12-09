@@ -39,7 +39,7 @@
       ['updates', '系统日志'],
       ['profile', '我的画像']
     ])}
-    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.09.35</small></div>`;
+    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.10.01</small></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
@@ -87,7 +87,8 @@
 
   const style = document.createElement('style');
   style.textContent = `
-    #shell { --pa-accent: #176334; }
+    #shell { --pa-accent: #155c30; }
+    #shell > aside { background: #ffffff; border-right: 1px solid #e6eee9; }
     #shell > main { padding-top: 36px; }
     #shell #nav, #shell .sidefoot { display: none; }
     #personal-assistant-entry[hidden] { display: none; }
@@ -95,10 +96,12 @@
     #content-workspace-navigation .pa-nav-group { padding: 15px 12px 3px; font-size: 12px; color: #59695e; }
     #content-workspace-navigation button {
       min-height: 48px; font-size: 18px; font-weight: 650; text-align: left;
-      padding: 8px 12px; border: 0; border-radius: 10px;
+      padding: 8px 12px; border: 0; border-radius: 12px;
       background: transparent; color: #35453b; cursor: pointer;
+      transition: background .16s ease, color .16s ease;
     }
-    #content-workspace-navigation button:hover, #content-workspace-navigation button[aria-current] { background: #edf6ef; color: var(--pa-accent); }
+    #content-workspace-navigation button:hover { background: #f2f7f4; color: var(--pa-accent); }
+    #content-workspace-navigation button[aria-current] { background: #e8f5ec; color: var(--pa-accent); box-shadow: none; }
     #pa-personal-tools { margin: 0 0 20px; color: #35453b; }
     #pa-personal-tools summary { cursor: pointer; font-weight: 650; width: max-content; }
     #pa-personal-tools button {
@@ -169,17 +172,17 @@
     .pa-portal-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
     .pa-portal-card {
       display: flex; flex-direction: column; gap: 14px; text-align: left;
-      padding: clamp(22px, 2.8vw, 32px); border: 1.5px solid #d7e5db; border-radius: 24px;
-      background: #fff; box-shadow: 0 10px 30px rgba(18, 56, 33, 0.06);
+      padding: clamp(22px, 2.8vw, 32px); border: 1px solid #e4ece7; border-radius: 24px;
+      background: #fff; box-shadow: 0 4px 20px rgba(20, 62, 37, 0.05);
       cursor: pointer; transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease;
     }
     .pa-portal-card:hover {
-      transform: translateY(-3px); border-color: #236c42;
-      box-shadow: 0 16px 36px rgba(23, 99, 52, 0.12);
+      transform: translateY(-3px); border-color: #2b8a51;
+      box-shadow: 0 12px 32px rgba(20, 62, 37, 0.10);
     }
     .pa-portal-badge {
       width: fit-content; padding: 4px 11px; border-radius: 999px;
-      background: #eaf5ee; color: #176334; font-size: 12px; font-weight: 700;
+      background: #eaf5ee; color: #155c30; font-size: 12px; font-weight: 700;
     }
     .pa-portal-card[data-portal-enter="portfolio"] .pa-portal-badge {
       background: #e9f2f7; color: #1d5770;
@@ -188,12 +191,12 @@
     .pa-portal-card p { margin: 0; color: #4d6456; font-size: 14px; line-height: 1.7; }
     .pa-portal-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
     .pa-portal-chips span {
-      padding: 3px 9px; border-radius: 8px; background: #f2f7f4; color: #395444; font-size: 12px; font-weight: 600;
+      padding: 3px 10px; border-radius: 999px; background: #f2f7f4; color: #395444; font-size: 12px; font-weight: 600;
     }
     .pa-portal-cta {
       margin-top: auto; padding-top: 8px; display: inline-flex; align-items: center; justify-content: center;
-      min-height: 44px; border-radius: 12px; font-size: 15px; font-weight: 700;
-      background: #176334; color: #fff;
+      min-height: 44px; border-radius: 999px; font-size: 15px; font-weight: 700;
+      background: #1b6f3d; color: #fff; transition: background .16s ease;
     }
     .pa-portal-card[data-portal-enter="portfolio"] .pa-portal-cta { background: #1d5d73; }
     .pa-portal-foot { text-align: center; font-size: 12px; color: #6a7f72; }
@@ -405,7 +408,7 @@
         <span class="pa-portal-cta">进入林志豪作品集 →</span>
       </button>
     </div>
-    <div class="pa-portal-foot">v2026.12.09.35 · 直达作品集链接：suishouji.wang/portfolio</div>
+    <div class="pa-portal-foot">v2026.12.10.01 · 直达作品集链接：suishouji.wang/portfolio</div>
   </div>`;
   const initialHash = location.hash;
   portal.hidden = initialHash !== '#portal';

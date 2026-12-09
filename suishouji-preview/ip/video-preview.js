@@ -1539,10 +1539,10 @@
           </div>
           <div class="vp-card-foot vp-card-meta-foot">
             <div class="vp-card-meta-row">
-              <span class="vp-req-pill is-${esc(req)}">需求人：${esc(req)}</span>
-              <span class="vp-card-credits ${creditsInfo.mode === 'actual' ? 'is-actual' : ''}" title="${esc(creditsInfo.note)}">Google One：<strong>${esc(creditsInfo.label)}</strong></span>
+              <span class="vp-req-pill is-${esc(req)}">${esc(req)}</span>
+              <span class="vp-card-credits ${creditsInfo.mode === 'actual' ? 'is-actual' : ''}" title="${esc(creditsInfo.note)}"><strong>${esc(creditsInfo.label)}</strong></span>
             </div>
-            <div class="vp-card-time-row" title="制作时间：${esc(prodTime.full)}">制作时间：${esc(prodTime.full)}</div>
+            <div class="vp-card-time-row" title="${esc(prodTime.full)}">${esc(prodTime.full)}</div>
           </div>
         </button>
       </article>
@@ -1610,17 +1610,13 @@
     galleryPane.innerHTML = `
       <div class="panel vp-clean-panel">
         <div class="vp-toolbar">
-          <div>
-            <h2 style="margin:0 0 2px;font-size:17px;">成片内容预览库</h2>
-            <div class="vp-summary" title="${esc(storageLabel)}">
-              <span>共 ${videos.length} 条 · ${allDates.length} 天 · 云端直连</span>
-            </div>
+          <div class="vp-summary" title="云端直连 · ${esc(storageLabel)}">
+            <span class="vp-count-pill">共 ${videos.length} 条 · ${allDates.length} 天</span>
           </div>
           <div class="vp-toolbar-actions">
-            <button type="button" class="vp-ghost-btn" id="vp-goto-processing">视频加工厂</button>
             <button type="button" class="vp-ghost-btn" id="vp-open-knowledge">提示词库</button>
             <button type="button" class="vp-ghost-btn" id="vp-refresh-btn">${loading ? '载入中…' : '刷新'}</button>
-            <button type="button" class="primary vp-upload-cta" id="vp-upload-open">+ 上传视频</button>
+            <button type="button" class="primary vp-upload-cta" id="vp-upload-open">+ 上传</button>
           </div>
         </div>
 
@@ -1646,7 +1642,7 @@
         <div class="vp-filters">
           <div class="vp-chips" role="group" aria-label="快速筛选">
             <button type="button" class="vp-chip" aria-pressed="${groupFilter === '' && !featuredOnly && !ultraOnly && !noBgmOnly && !noVoiceOnly}" data-vp-group="">全部 (${videos.length})</button>
-            <button type="button" class="vp-chip is-featured" aria-pressed="${featuredOnly}" data-vp-featured="1">🔥 重点查看 (${featuredCount})</button>
+            <button type="button" class="vp-chip is-featured" aria-pressed="${featuredOnly}" data-vp-featured="1">重点查看 (${featuredCount})</button>
             <button type="button" class="vp-chip is-ultra" aria-pressed="${ultraOnly}" data-vp-ultra="1">Google 直出 (${ultraCount})</button>
             <button type="button" class="vp-chip is-nobgm" aria-pressed="${noBgmOnly}" data-vp-nobgm="1">无音乐 (${noBgmCount})</button>
             <button type="button" class="vp-chip is-novoice" aria-pressed="${noVoiceOnly}" data-vp-novoice="1">缺音色 (${noVoiceCount})</button>
@@ -1692,13 +1688,10 @@
               </div>
             </section>
           `;
-        }).join('') : `<div class="empty">${loaded ? '暂无符合条件的成片，点击右上角「+ 上传视频」或用上传脚本推送。' : '正在加载内容预览列表…'}</div>`}
+        }).join('') : `<div class="empty">${loaded ? '暂无符合条件的成片，点击右上角「+ 上传」添加。' : '正在加载内容预览列表…'}</div>`}
       </div>
     `;
 
-    galleryPane.querySelector('#vp-goto-processing').onclick = () => {
-      document.querySelector('aside .nav[data-view="processing-center"]')?.click();
-    };
     galleryPane.querySelector('#vp-open-knowledge').onclick = () => {
       const { knowledgeDialog } = ensureDialogs();
       knowledgeDialog.showModal();

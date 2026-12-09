@@ -52,6 +52,8 @@
   let benchmarkMountEl = null;
   const expandedCenterIds = new Set();
   const expandedScriptIds = new Set();
+  let clusterPanelExpanded = false;
+  const DAILY_REVIEW_TIME = '21:00'; // 每日卡点复盘基准时间
   const activeStepTabByProject = new Map();
   const PINNED_VOICES_KEY = 'pa-pinned-voices-v1';
   const EMBED_HC_KEY = 'pa-default-embed-hicreator';
@@ -1394,8 +1396,8 @@
         <div class="pc-shell">
           <div class="pc-mode-bar">
             <div class="pc-mode-tabs" role="tablist" aria-label="视频加工厂视图">
-              <button type="button" class="pc-mode-btn" id="pc-tab-queue" data-pc-tab="queue" role="tab" aria-selected="true">⚙ 视频生产流水线</button>
-              <button type="button" class="pc-mode-btn" id="pc-tab-canvas" data-pc-tab="canvas" role="tab" aria-selected="false">✦ 生产画布</button>
+              <button type="button" class="pc-mode-btn" id="pc-tab-queue" data-pc-tab="queue" role="tab" aria-selected="true">视频流水线</button>
+              <button type="button" class="pc-mode-btn" id="pc-tab-canvas" data-pc-tab="canvas" role="tab" aria-selected="false">生产画布</button>
             </div>
             <div class="pc-top-controls" id="pc-top-controls"></div>
           </div>
@@ -1429,8 +1431,8 @@
         <div class="pc-shell">
           <div class="pc-mode-bar">
             <div class="pc-mode-tabs" role="tablist" aria-label="剧本加工厂视图">
-              <button type="button" class="pc-mode-btn" id="sf-tab-queue" data-sf-tab="queue" role="tab" aria-selected="true">📑 剧本流水线</button>
-              <button type="button" class="pc-mode-btn" id="sf-tab-editor" data-sf-tab="editor" role="tab" aria-selected="false">📊 6板块 Excel 剧本工作台</button>
+              <button type="button" class="pc-mode-btn" id="sf-tab-queue" data-sf-tab="queue" role="tab" aria-selected="true">剧本流水线</button>
+              <button type="button" class="pc-mode-btn" id="sf-tab-editor" data-sf-tab="editor" role="tab" aria-selected="false">6板块 Excel 剧本工作台</button>
             </div>
             <div class="pc-top-controls" id="sf-top-controls"></div>
           </div>
@@ -2024,9 +2026,7 @@
     if (!rightBox) {
       rightBox = document.createElement('div');
       rightBox.className = 'pc-header-right';
-      const storageEl = header.querySelector('.storage-info');
       header.append(rightBox);
-      if (storageEl) rightBox.append(storageEl);
     }
     rightBox.querySelector('.pc-conv-widget')?.remove();
     rightBox.querySelector('.pc-cost-widget')?.remove();
@@ -2286,6 +2286,15 @@
     scope.querySelectorAll('[data-pc-pin-all-mbp]').forEach(btn => {
       btn.onclick = () => void pinAllWaitingToCompanyMbp(btn);
     });
+    scope.querySelectorAll('[data-pc-toggle-cluster]').forEach(btn => {
+      btn.onclick = () => {
+        clusterPanelExpanded = !clusterPanelExpanded;
+        document.querySelectorAll('.pc-cluster-strip-host').forEach(stripEl => {
+          stripEl.innerHTML = renderRunnerStripHtml();
+          bindSystemActionButtons(stripEl);
+        });
+      };
+    });
   }
 
   const COMPANY_MBP_RUNNER_ID = 'macdeMacBook-Pro.local';
@@ -2423,14 +2432,14 @@
       const pinnedCnt = projects.filter(p => p.queueStatus === 'processing' && (p.claimedBy === COMPANY_MBP_RUNNER_ID || p.targetRunnerId === COMPANY_MBP_RUNNER_ID)).length;
       return `
         <div class="pc-health-strip is-ok">
-          <span class="pc-health-badge">✅ 对话与派单健康</span>
-          <span class="pc-health-summary">无阻塞异常对话 · 公司 MBP（2 号机）正承接 <b>${pinnedCnt}</b> 项任务运转，家用 Air 与 Ruby 电脑处于暂停态</span>
+          <span class="pc-health-badge">健康</span>
+          <span class="pc-health-summary">健康 · 2号机运行 ${pinnedCnt} 项</span>
         </div>
       `;
     }
     return `
       <div class="pc-health-strip is-alert">
-        <span class="pc-health-badge">🩺 对话与派单健康体检</span>
+        <span class="pc-health-badge">需关注</span>
         <div class="pc-health-chips">${issues.join('')}</div>
       </div>
     `;
@@ -2441,28 +2450,49 @@
     const slotNodes = buildThreeSlotClusterCards(runners);
     const cap = U.summarizeClusterCapacity(runners, projects, maxConcurrency);
     const allPaused = runners.length > 0 && runners.every(r => Boolean(r.paused));
-    const pausedNodeCount = runners.filter(r => Boolean(r.paused)).length;
     const unpinnedCount = projects.filter(p => p.queueStatus === 'processing' && !hasValidMbpLease(p) && p.targetRunnerId !== COMPANY_MBP_RUNNER_ID).length;
+    const blockedCount = (convState.items || []).filter(c => c && c.tone === 'blocked').length;
+    const reviewCount = projects.filter(p => p.queueStatus === 'waiting_review' || p.runnerState === 'lease_expired_paid').length;
+    const issueCount = blockedCount + reviewCount;
     if (!runnerCloudState.loaded) {
-      return '<div class="pc-cluster-board"><div class="pc-runner-strip is-loading"><span>⚡ 正在检测 3 台 Mac 分身集群心跳与停止状态…</span></div></div>';
+      return `
+        <div class="pc-cluster-board is-compact">
+          <div class="pc-cluster-compact-bar is-loading">
+            <div class="pc-cluster-title-wrap">
+              <span class="pc-node-dot is-offline"></span>
+              <strong class="pc-cluster-title">3机集群</strong>
+              <span class="pc-cluster-pill">检测心跳中…</span>
+            </div>
+          </div>
+        </div>
+      `;
     }
-    const headerBar = `
-      <div class="pc-cluster-head">
+    const alertParts = [];
+    if (issueCount > 0) alertParts.push(`异常 ${issueCount}`);
+    if (unpinnedCount > 0) alertParts.push(`未锁 ${unpinnedCount}`);
+    const compactBar = `
+      <div class="pc-cluster-compact-bar">
         <div class="pc-cluster-title-wrap">
           <span class="pc-node-dot ${cap.onlineCount > 0 ? (allPaused ? 'is-paused' : 'is-online') : 'is-offline'}"></span>
-          <strong class="pc-cluster-title">3 机 Mac 分身集群控台</strong>
-          <span class="pc-cluster-pill">${cap.onlineCount}/3 在线 · ${pausedNodeCount} 台已暂停 · 执行中 ${cap.runningSlots}/${cap.maxConcurrency} · 待领排队 ${cap.waitingClaimCount}</span>
-          <span class="pc-runner-meta">飞书单口收发（1号） · 公司主力 + Ruby 扩容（2/3号）</span>
+          <strong class="pc-cluster-title">3机集群</strong>
+          <span class="pc-cluster-pill">${cap.onlineCount}/3 在线 · 执行 ${cap.runningSlots}/${cap.maxConcurrency} · 待领 ${cap.waitingClaimCount}</span>
+          ${alertParts.length ? `<span class="pc-cluster-alert-pill">${esc(alertParts.join(' · '))}</span>` : ''}
         </div>
         <div class="pc-cluster-ops">
-          ${unpinnedCount > 0 ? `<button type="button" class="pc-btn primary" data-pc-pin-all-mbp="1">🎯 全部待领派给 2 号机 (${unpinnedCount})</button>` : ''}
-          ${runners.length ? `<button type="button" class="pc-btn ${allPaused ? 'primary' : ''}" data-pc-runner-pause-all="${allPaused ? '0' : '1'}">${allPaused ? '▶ 全部恢复接单' : '⏸ 全部暂停接单'}</button>` : ''}
-          <button type="button" class="pc-btn" data-pc-open-consensus="1">📘 三机共识 Skill</button>
-          <button type="button" class="pc-btn" data-pc-open-connect="1">＋ 接入 3 号机 (Ruby) / 命令</button>
-          <button type="button" class="pc-btn" data-pc-recheck-sys="1">刷新心跳</button>
+          ${clusterPanelExpanded ? `
+            ${unpinnedCount > 0 ? `<button type="button" class="pc-btn primary" data-pc-pin-all-mbp="1">派 2 号机 (${unpinnedCount})</button>` : ''}
+            ${runners.length ? `<button type="button" class="pc-btn ${allPaused ? 'primary' : ''}" data-pc-runner-pause-all="${allPaused ? '0' : '1'}">${allPaused ? '全部恢复' : '全部暂停'}</button>` : ''}
+            <button type="button" class="pc-btn" data-pc-open-consensus="1">三机共识</button>
+            <button type="button" class="pc-btn" data-pc-open-connect="1">+ 接入新机</button>
+            <button type="button" class="pc-btn" data-pc-recheck-sys="1">刷新</button>
+          ` : ''}
+          <button type="button" class="pc-btn" data-pc-toggle-cluster="1">${clusterPanelExpanded ? '收起控台 ▴' : '展开控台 ▾'}</button>
         </div>
       </div>
     `;
+    if (!clusterPanelExpanded) {
+      return `<div class="pc-cluster-board is-compact">${compactBar}</div>`;
+    }
     const cardsHtml = slotNodes.map(r => {
       const types = Array.isArray(r.acceptedTypes) && r.acceptedTypes.length ? r.acceptedTypes : ['video', 'graphic'];
       const hasVideo = types.includes('video');
@@ -2471,8 +2501,8 @@
       const stateText = !r._registered
         ? '待接入'
         : (r.online
-          ? (r.paused ? '今夜暂停休息' : `接单中 · ${r.ageSec}s 前心跳`)
-          : (r.paused ? '离线 · 已暂停' : (r.lastSeenAt ? `离线 · ${Math.round((r.ageSec || 0) / 60)}m 前` : '待接入')));
+          ? (r.paused ? '已暂停' : `接单中 · ${r.ageSec}s`)
+          : (r.paused ? '离线 · 暂停' : (r.lastSeenAt ? `离线 · ${Math.round((r.ageSec || 0) / 60)}m` : '待接入')));
       const activeIds = Array.isArray(r.activeIds) ? r.activeIds : [];
       const activeCnt = Math.max(Number(r.activeCount || 0), activeIds.length);
       const maxConc = Math.max(1, Number(r.maxConcurrency || 2));
@@ -2491,15 +2521,15 @@
           </div>
           <div class="pc-node-sub">
             <code>${esc(r.runnerId)}</code>
-            ${r._registered ? `<span>槽位占用 <b>${activeCnt}/${maxConc}</b></span>` : `<span>${esc(r._roleHint || '等待接入')}</span>`}
+            ${r._registered ? `<span>槽位 <b>${activeCnt}/${maxConc}</b></span>` : `<span>${esc(r._roleHint || '等待接入')}</span>`}
             ${memMeta ? `<span>${esc(memMeta)}</span>` : ''}
           </div>
           ${r._registered ? `<div class="pc-node-loadbar"><div class="pc-node-loadbar-fill ${stateCls}" style="width:${loadPct}%"></div></div>` : ''}
           ${r._registered ? `
             <div class="pc-node-controls">
-              <button type="button" class="pc-node-toggle ${hasVideo ? 'is-on' : ''}" data-pc-runner-toggle-type="${esc(r.runnerId)}::video" title="切换是否接收视频任务">🎬 视频</button>
-              <button type="button" class="pc-node-toggle ${hasGraphic ? 'is-on' : ''}" data-pc-runner-toggle-type="${esc(r.runnerId)}::graphic" title="切换是否接收图文任务">🖼️ 图文</button>
-              <button type="button" class="pc-node-toggle ${r.paused ? 'is-warn' : ''}" data-pc-runner-pause="${esc(r.runnerId)}">${r.paused ? '▶ 恢复接单' : '⏸ 暂停接单'}</button>
+              <button type="button" class="pc-node-toggle ${hasVideo ? 'is-on' : ''}" data-pc-runner-toggle-type="${esc(r.runnerId)}::video" title="切换是否接收视频任务">视频</button>
+              <button type="button" class="pc-node-toggle ${hasGraphic ? 'is-on' : ''}" data-pc-runner-toggle-type="${esc(r.runnerId)}::graphic" title="切换是否接收图文任务">图文</button>
+              <button type="button" class="pc-node-toggle ${r.paused ? 'is-warn' : ''}" data-pc-runner-pause="${esc(r.runnerId)}">${r.paused ? '▶ 恢复' : '⏸ 暂停'}</button>
               <span class="pc-conc-ctrl" aria-label="调整节点并发">
                 <button type="button" data-pc-runner-conc="${esc(r.runnerId)}::-1" title="减少并发">－</button>
                 <button type="button" data-pc-runner-conc="${esc(r.runnerId)}::1" title="增加并发">＋</button>
@@ -2508,8 +2538,8 @@
           ` : `
             <div class="pc-node-controls">
               ${r._slot === 3
-                ? `<button type="button" class="pc-node-toggle is-on" data-pc-copy-slot3="1">📋 复制 Ruby 电脑接入命令</button>`
-                : `<button type="button" class="pc-node-toggle is-on" data-pc-open-connect="1">📋 复制接入命令</button>`}
+                ? `<button type="button" class="pc-node-toggle is-on" data-pc-copy-slot3="1">复制 Ruby 接入命令</button>`
+                : `<button type="button" class="pc-node-toggle is-on" data-pc-open-connect="1">复制接入命令</button>`}
             </div>
           `}
           ${r.lastLog ? `<div class="pc-node-log" title="${esc(r.lastLog)}">${esc(r.lastLog)}</div>` : ''}
@@ -2518,7 +2548,7 @@
     }).join('');
     return `
       <div class="pc-cluster-board">
-        ${headerBar}
+        ${compactBar}
         <div class="pc-cluster-grid">${cardsHtml}</div>
         ${renderClusterHealthHtml()}
       </div>
@@ -2661,40 +2691,27 @@
       <section class="pb-pool-panel pb-board-aligned" aria-label="抓取内容总览">
         <div class="pb-overview-card">
           <div class="pb-overview-top">
-            <div>
-              <h3 class="pb-overview-heading">全库素材总览</h3>
-              <p class="pb-overview-desc">聚焦海外达人 / KOL 建联、AI 工具教程与高可复刻赛道，自动隐藏短剧与无关真人实拍</p>
-            </div>
-            <div class="pb-kpi-pills">
-              <div class="pb-kpi-box is-accent">
+            <h3 class="pb-overview-heading">全库素材总览</h3>
+            <div class="pb-kpi-pills" role="group" aria-label="来源平台筛选">
+              <button type="button" class="pb-kpi-box is-accent ${!bmState.platform ? 'is-active' : ''}" data-bm-kpi-plat="" aria-pressed="${!bmState.platform}">
                 <span>强相关精选</span>
                 <strong>${executableTotal.toLocaleString('zh-CN')} <small>条</small></strong>
-              </div>
-              <div class="pb-kpi-box">
-                <span>● 抖音来源</span>
+              </button>
+              <button type="button" class="pb-kpi-box ${bmState.platform === '抖音' ? 'is-active' : ''}" data-bm-kpi-plat="抖音" aria-pressed="${bmState.platform === '抖音'}">
+                <span>抖音</span>
                 <strong>${dyCount.toLocaleString('zh-CN')} <small>${dyPct}%</small></strong>
-              </div>
-              <div class="pb-kpi-box">
-                <span>● 小红书来源</span>
+              </button>
+              <button type="button" class="pb-kpi-box ${bmState.platform === '小红书' ? 'is-active' : ''}" data-bm-kpi-plat="小红书" aria-pressed="${bmState.platform === '小红书'}">
+                <span>小红书</span>
                 <strong>${xhsCount.toLocaleString('zh-CN')} <small>${xhsPct}%</small></strong>
-              </div>
+              </button>
             </div>
           </div>
 
           <div class="pb-dist-grid">
             <div class="pb-dist-col">
-              <div class="pb-dist-title">来源平台占比</div>
-              <div class="pb-plat-item">
-                <div class="pb-plat-row"><span>● 小红书</span><strong>${xhsCount.toLocaleString('zh-CN')} · ${xhsPct}%</strong></div>
-                <div class="pb-bar-track"><div class="pb-bar-fill is-xhs" style="width:${xhsPct}%"></div></div>
-              </div>
-              <div class="pb-plat-item">
-                <div class="pb-plat-row"><span>● 抖音</span><strong>${dyCount.toLocaleString('zh-CN')} · ${dyPct}%</strong></div>
-                <div class="pb-bar-track"><div class="pb-bar-fill is-dy" style="width:${dyPct}%"></div></div>
-              </div>
-              <div class="pb-dist-head" style="margin-top:6px;">
-                <span class="pb-dist-title">复刻难度四类分布</span>
-                <small>点击直筛难度</small>
+              <div class="pb-dist-head">
+                <span class="pb-dist-title">复刻难度分布</span>
               </div>
               <div class="pb-diff-dist-grid">
                 ${diffKeys.map(dk => {
@@ -2713,8 +2730,7 @@
 
             <div class="pb-dist-col">
               <div class="pb-dist-head">
-                <span class="pb-dist-title">核心业务类目分布</span>
-                <small>点击类目快速筛选</small>
+                <span class="pb-dist-title">核心业务类目</span>
               </div>
               <div class="pb-cat-dist-grid">
                 ${tracks.map(t => {
@@ -2739,22 +2755,16 @@
           <button type="button" class="pc-btn pb-filter-toggle ${bmState.filtersExpanded ? 'is-open' : ''}" id="pb-toggle-filters" aria-expanded="${bmState.filtersExpanded ? 'true' : 'false'}">
             筛选${activeFilterCount ? ` (${activeFilterCount})` : ''} ${bmState.filtersExpanded ? '▴' : '▾'}
           </button>
-          <button type="button" class="pb-pill-switch ${bmState.relevantOnly ? 'is-active' : ''}" id="pb-relevant-toggle" title="过滤无关真人实拍、娱乐与新闻">
-            强相关过滤
+          <button type="button" class="pb-pill-switch ${bmState.relevantOnly ? 'is-active' : ''}" id="pb-relevant-toggle" title="强相关过滤：隐藏无关真人实拍、娱乐与新闻">
+            强相关
           </button>
           <button type="button" class="pb-pill-switch ${bmState.recommended ? 'is-active' : ''}" id="pb-pool-rec-btn">
-            ✨ 推荐我做${bmState.insights.recommendedCount ? ` (${bmState.insights.recommendedCount.toLocaleString('zh-CN')})` : ''}
+            推荐${bmState.insights.recommendedCount ? ` (${bmState.insights.recommendedCount.toLocaleString('zh-CN')})` : ''}
           </button>
-          <button type="button" class="pb-pill-switch ${bmState.platform === '抖音' ? 'is-active' : ''}" data-bm-quick-plat="抖音">抖音</button>
-          <button type="button" class="pb-pill-switch ${bmState.platform === '小红书' ? 'is-active' : ''}" data-bm-quick-plat="小红书">小红书</button>
-          ${diffKeys.map(dk => {
-            const meta = diffMeta[dk];
-            return `<button type="button" class="pb-pill-switch pb-diff-btn is-${dk} ${bmState.difficulty === dk ? 'is-active' : ''}" data-bm-diff="${dk}" title="${esc(meta.hint)}">${esc(meta.badge)}</button>`;
-          }).join('')}
-          <input type="search" id="pb-pool-q" class="pb-toolbar-search" value="${esc(bmState.q)}" placeholder="搜 AI 工具 / 海外达人 / 建联 / 关键词…">
+          <input type="search" id="pb-pool-q" class="pb-toolbar-search" value="${esc(bmState.q)}" placeholder="搜 AI 工具 / 海外达人 / 关键词…">
           <span class="pb-match-count">匹配 ${bmState.total.toLocaleString('zh-CN')} 条</span>
-          <button type="button" class="pb-hc-toggle ${getDefaultEmbedHiCreator() ? 'is-on' : 'is-off'}" id="pb-hc-default-toggle" aria-pressed="${getDefaultEmbedHiCreator() ? 'true' : 'false'}" title="切换待入库时视频内容是否嵌入 hiCreator">${getDefaultEmbedHiCreator() ? '🏷️ 待入库：嵌入 hiCreator' : '🚫 待入库：不嵌入 hiCreator'}</button>
-          <button type="button" class="pc-btn primary" id="pb-pool-batch-10" ${bmState.items.length ? '' : 'disabled'}>批量放入待加工库 (10)</button>
+          <button type="button" class="pb-hc-toggle ${getDefaultEmbedHiCreator() ? 'is-on' : 'is-off'}" id="pb-hc-default-toggle" aria-pressed="${getDefaultEmbedHiCreator() ? 'true' : 'false'}" title="切换待入库时视频内容是否嵌入 hiCreator">${getDefaultEmbedHiCreator() ? '嵌入 hiCreator' : '不嵌 hiCreator'}</button>
+          <button type="button" class="pc-btn primary" id="pb-pool-batch-10" ${bmState.items.length ? '' : 'disabled'}>批量入库 (10)</button>
         </div>
 
         <div class="pb-collapsible-filters" id="pb-collapsible-filters" ${bmState.filtersExpanded ? '' : 'hidden'}>
@@ -2830,17 +2840,17 @@
             const locInfo = findProjectByBenchmark(it);
             const loc = locInfo?.location || '';
             const leftBtnHtml = loc === 'backlog'
-              ? `<button type="button" class="pc-btn is-in-pool" disabled>✓ 已在待加工库</button>`
+              ? `<button type="button" class="pc-btn is-in-pool" disabled>✓ 待加工</button>`
               : loc === 'script'
-                ? `<button type="button" class="pc-btn is-in-pool" disabled>✓ 已在剧本加工厂</button>`
+                ? `<button type="button" class="pc-btn is-in-pool" disabled>✓ 剧本中</button>`
                 : (loc === 'video' || loc === 'completed')
-                  ? `<button type="button" class="pc-btn is-in-pool" disabled>✓ 已在视频加工厂</button>`
-                  : `<button type="button" class="pc-btn" data-bm-enqueue="${esc(it.id)}">+ 放入待加工库</button>`;
+                  ? `<button type="button" class="pc-btn is-in-pool" disabled>✓ 出片中</button>`
+                  : `<button type="button" class="pc-btn" data-bm-enqueue="${esc(it.id)}">+ 待加工</button>`;
             const rightBtnHtml = loc === 'script'
-              ? `<button type="button" class="pc-btn primary" data-bm-goto-script="${esc(locInfo.project.id)}">去剧本加工厂 →</button>`
+              ? `<button type="button" class="pc-btn primary" data-bm-goto-script="${esc(locInfo.project.id)}">去剧本 →</button>`
               : (loc === 'video' || loc === 'completed')
-                ? `<button type="button" class="pc-btn primary" data-bm-goto-video="${esc(locInfo.project.id)}">去视频加工厂 →</button>`
-                : `<button type="button" class="pc-btn primary" data-bm-start="${esc(it.id)}">放入剧本加工</button>`;
+                ? `<button type="button" class="pc-btn primary" data-bm-goto-video="${esc(locInfo.project.id)}">去出片 →</button>`
+                : `<button type="button" class="pc-btn primary" data-bm-start="${esc(it.id)}">做剧本</button>`;
             return `
             <article class="pb-pool-card">
               <div class="pb-pool-media">
@@ -2893,10 +2903,10 @@
       void loadBenchmarkInsights(true);
       void loadBenchmarkPool(true);
     });
-    host.querySelectorAll('[data-bm-quick-plat]').forEach(btn => {
+    host.querySelectorAll('[data-bm-kpi-plat]').forEach(btn => {
       btn.onclick = () => {
-        const next = btn.dataset.bmQuickPlat;
-        bmState.platform = bmState.platform === next ? '' : next;
+        const next = btn.dataset.bmKpiPlat || '';
+        bmState.platform = next === '' ? '' : (bmState.platform === next ? '' : next);
         bmState.page = 1;
         void loadBenchmarkPool(true);
       };
@@ -3545,7 +3555,7 @@
     const selStart = prevFocus ? document.activeElement.selectionStart : null;
     const selEnd = prevFocus ? document.activeElement.selectionEnd : null;
 
-    const { backlog, scriptFactory, videoFactory } = U.partitionFactories(projects);
+    const { backlog } = U.partitionFactories(projects);
     const summary = U.summarizePipeline(projects, maxConcurrency);
     const dateCounts = new Map();
     for (const p of backlog) {
@@ -3573,21 +3583,17 @@
       <div class="pc-shell">
         <div class="pc-mode-bar">
           <div class="pb-head-left">
-            <h2 class="pb-title">待加工库（${backlog.length}）</h2>
+            <span class="pc-count-pill">共 ${backlog.length} 条</span>
             <span class="pc-conc-pill ${summary.isOverCapacity ? 'is-over' : ''}">并发 ${summary.activeConcurrency}/${summary.maxConcurrency}</span>
-            <button type="button" class="pc-btn" id="pb-goto-benchmarks">← 爆款榜选片</button>
-            <button type="button" class="pc-btn" id="pb-goto-script">剧本加工厂 (${scriptFactory.length}) →</button>
-            <button type="button" class="pc-btn" id="pb-goto-center">视频加工厂 (${videoFactory.length}) →</button>
           </div>
           <div class="pc-top-controls">
             <button type="button" class="pc-btn" id="pb-refresh-btn">${loading ? '载入中…' : '刷新'}</button>
             <button type="button" class="pc-btn" id="pb-import-btn">导入</button>
-            <button type="button" class="pc-btn" id="pb-add-graphic-btn">🖼️ + 图文任务</button>
-            <button type="button" class="pc-btn" id="pb-add-btn">+ 入库视频</button>
-            <button type="button" class="pc-btn primary" id="pb-reconstruct-all-btn" ${backlog.length ? '' : 'disabled'}>✨ 重构全部待加工剧本 (${backlog.length})</button>
+            <button type="button" class="pc-btn" id="pb-add-graphic-btn">+ 图文</button>
+            <button type="button" class="pc-btn" id="pb-add-btn">+ 视频</button>
+            <button type="button" class="pc-btn primary" id="pb-reconstruct-all-btn" ${backlog.length ? '' : 'disabled'}>重构全部剧本 (${backlog.length})</button>
           </div>
         </div>
-        <div class="pb-queue-note">全链路流转：爆款素材榜 → 待加工库（原料暂存、日期筛选、支持拖拽排序）→ 剧本加工厂（每3s截帧+6板块Excel剧本定稿）→ 视频加工厂（锁图切片+整条连贯音轨直出）→ 内容预览。</div>
         <div class="pc-cluster-strip-host">${renderRunnerStripHtml()}</div>
 
         ${backlogDates.length ? `
@@ -3617,7 +3623,7 @@
           <input type="search" id="pb-search-input" value="${esc(backlogQuery)}" placeholder="搜索标题、来源平台或分身…">
         </div>
 
-        <div class="pb-card-grid">
+        <div class="pb-card-grid" aria-label="待加工卡片列表（支持拖拽排序）">
           ${filtered.length ? filtered.map((p, idx) => {
             const qs = U.deriveQueueStatus(p);
             const parsed = U.parseBacklogTitle(p.title);
@@ -3674,7 +3680,7 @@
                     <span class="pc-order-no">#${String(idx + 1).padStart(2, '0')} <span class="pc-type-badge is-${esc(tt)}">${tt === 'graphic' ? '🖼️ 图文' : '🎬 视频'}</span></span>
                     <span class="pc-status-pill" data-qstatus="${esc(qs)}">${qs === 'paused' ? '已暂停' : '待加工排队'}</span>
                   </div>
-                  <div class="pb-overlay-bottom">${metricBadge}<span class="pb-drag-hint">⠿ 拖动</span></div>
+                  <div class="pb-overlay-bottom">${metricBadge}<span class="pb-drag-hint" title="支持拖拽排序">⠿ 拖动</span></div>
                 </div>
                 <div class="pb-card-body">
                   ${titleNode}
@@ -3699,11 +3705,6 @@
       </div>
     `;
 
-    backlogRoot.querySelector('#pb-goto-benchmarks')?.addEventListener('click', () => {
-      document.querySelector('aside .nav[data-view="data"]')?.click();
-    });
-    backlogRoot.querySelector('#pb-goto-script')?.addEventListener('click', () => switchToScriptFactory('queue'));
-    backlogRoot.querySelector('#pb-goto-center').onclick = () => switchToProcessingView('queue');
     backlogRoot.querySelector('#pb-refresh-btn').onclick = () => void loadProjects(true);
     backlogRoot.querySelector('#pb-import-btn').onclick = () => void importReferencePosts();
     backlogRoot.querySelector('#pb-add-graphic-btn')?.addEventListener('click', () => openGraphicTaskDialog());
@@ -3918,7 +3919,7 @@
     queuePane.hidden = sfActiveTab !== 'queue';
     editorPane.hidden = sfActiveTab !== 'editor';
 
-    const { backlog, scriptFactory, videoFactory } = U.partitionFactories(projects);
+    const { scriptFactory } = U.partitionFactories(projects);
     const summary = U.summarizePipeline(projects, maxConcurrency);
     const clusterCap = U.summarizeClusterCapacity
       ? U.summarizeClusterCapacity(runnerCloudState.runners, projects, maxConcurrency)
@@ -3928,12 +3929,8 @@
       <span class="pc-conc-pill ${clusterCap.isOverCapacity ? 'is-over' : ''}" title="当前在线集群实际执行占用与待认领任务数">
         ${clusterCap.hasOnlineCluster ? `执行 ${clusterCap.runningSlots ?? clusterCap.activeConcurrency}/${clusterCap.maxConcurrency} · 待领 ${clusterCap.waitingClaimCount ?? 0}` : `并发 ${clusterCap.activeConcurrency} / ${clusterCap.maxConcurrency}`}
       </span>
-      <button type="button" class="pc-btn" id="sf-goto-backlog">← 待加工库 (${backlog.length})</button>
-      <button type="button" class="pc-btn" id="sf-goto-video">视频加工厂 (${videoFactory.length}) →</button>
       <button type="button" class="pc-btn" id="sf-refresh-btn">${loading ? '载入中…' : '刷新'}</button>
     `;
-    topControls.querySelector('#sf-goto-backlog').onclick = () => switchToBacklogView();
-    topControls.querySelector('#sf-goto-video').onclick = () => switchToProcessingView('queue');
     topControls.querySelector('#sf-refresh-btn').onclick = () => void loadProjects(true);
 
     const clusterHost = scriptFactoryRoot.querySelector('#sf-cluster-strip-host');
@@ -3980,12 +3977,12 @@
     queuePane.innerHTML = `
       <div class="pc-status-bar">
         <div class="pc-status-pills" role="group" aria-label="剧本加工阶段筛选">
-          <button type="button" class="pc-funnel-pill" aria-pressed="${sfStepFilter === '' && sfTypeFilter === ''}" data-sf-step="">全部剧本 (${scriptFactory.length})</button>
-          <button type="button" class="pc-funnel-pill" aria-pressed="${sfTypeFilter === 'video'}" data-sf-type="video">🎬 视频剧本 (${sfVideoCount})</button>
-          <button type="button" class="pc-funnel-pill" aria-pressed="${sfTypeFilter === 'graphic'}" data-sf-type="graphic">🖼️ 图文文案 (${sfGraphicCount})</button>
-          <button type="button" class="pc-funnel-pill" aria-pressed="${sfStepFilter === 'deconstruct'}" data-sf-step="deconstruct">02 每3s截帧拉片 (${sfDeconstructCount})</button>
-          <button type="button" class="pc-funnel-pill" aria-pressed="${sfStepFilter === 'script'}" data-sf-step="script">03 6板块剧本编写 (${sfScriptCount})</button>
-          <button type="button" class="pc-funnel-pill is-handoff" aria-pressed="${sfStepFilter === 'handoff_ready'}" data-sf-step="handoff_ready">✓ 已定稿·待放入视频加工 (${sfHandoffCount})</button>
+          <button type="button" class="pc-funnel-pill" aria-pressed="${sfStepFilter === '' && sfTypeFilter === ''}" data-sf-step="">全部 (${scriptFactory.length})</button>
+          <button type="button" class="pc-funnel-pill" aria-pressed="${sfTypeFilter === 'video'}" data-sf-type="video">视频 (${sfVideoCount})</button>
+          <button type="button" class="pc-funnel-pill" aria-pressed="${sfTypeFilter === 'graphic'}" data-sf-type="graphic">图文 (${sfGraphicCount})</button>
+          <button type="button" class="pc-funnel-pill" aria-pressed="${sfStepFilter === 'deconstruct'}" data-sf-step="deconstruct">02 截帧拉片 (${sfDeconstructCount})</button>
+          <button type="button" class="pc-funnel-pill" aria-pressed="${sfStepFilter === 'script'}" data-sf-step="script">03 剧本编写 (${sfScriptCount})</button>
+          <button type="button" class="pc-funnel-pill is-handoff" aria-pressed="${sfStepFilter === 'handoff_ready'}" data-sf-step="handoff_ready">已定稿 (${sfHandoffCount})</button>
         </div>
         <div class="pc-status-right">
           <select id="sf-runner-filter" class="pc-runner-filter-select" aria-label="按接单电脑分身筛选">
@@ -3993,7 +3990,6 @@
             <option value="__unassigned__" ${sfRunnerFilter === '__unassigned__' ? 'selected' : ''}>⏳ 待认领</option>
             ${runnerFilterOpts}
           </select>
-          <span class="pc-review-badge" title="每晚 21:00 自动盘点剧本定稿与出片漏斗">🕘 21:00 每日卡点复盘</span>
           <input type="search" id="sf-search-input" class="pc-search-compact" value="${esc(sfSearchQuery)}" placeholder="搜标题 / 博主 / 分身…">
         </div>
       </div>
@@ -5297,7 +5293,7 @@
     queuePane.hidden = activeTab !== 'queue';
     canvasPane.hidden = activeTab !== 'canvas';
 
-    const { backlog, scriptFactory, videoFactory } = U.partitionFactories(projects);
+    const { videoFactory } = U.partitionFactories(projects);
     const summary = U.summarizePipeline(projects, maxConcurrency);
     const clusterCap = U.summarizeClusterCapacity
       ? U.summarizeClusterCapacity(runnerCloudState.runners, projects, maxConcurrency)
@@ -5311,10 +5307,8 @@
           <button type="button" id="pc-conc-inc" title="增加并发">＋</button>
         </span>
       </span>
-      <button type="button" class="pc-btn" id="pc-bgm-library-btn">🎵 免费轻音乐库 (${bgmState.total})</button>
-      <button type="button" class="pc-btn" id="pc-voice-library-btn">🎙️ 音色库 (${(globalThis.VoiceCatalog || []).length}款)</button>
-      <button type="button" class="pc-btn" id="pc-goto-backlog">← 待加工库 (${backlog.length})</button>
-      <button type="button" class="pc-btn" id="pc-goto-script">← 剧本加工厂 (${scriptFactory.length})</button>
+      <button type="button" class="pc-btn" id="pc-bgm-library-btn">轻音乐库 (${bgmState.total})</button>
+      <button type="button" class="pc-btn" id="pc-voice-library-btn">音色库 (${(globalThis.VoiceCatalog || []).length})</button>
       <button type="button" class="pc-btn" id="pc-refresh-btn">${loading ? '载入中…' : '刷新'}</button>
     `;
 
@@ -5322,8 +5316,6 @@
     topControls.querySelector('#pc-conc-inc').onclick = () => { saveMaxConcurrency(maxConcurrency + 1); renderAll(); };
     topControls.querySelector('#pc-bgm-library-btn').onclick = () => openBgmLibraryDialog('');
     topControls.querySelector('#pc-voice-library-btn').onclick = () => openVoiceLibraryDialog('');
-    topControls.querySelector('#pc-goto-backlog').onclick = () => switchToBacklogView();
-    topControls.querySelector('#pc-goto-script')?.addEventListener('click', () => switchToScriptFactory('queue'));
     topControls.querySelector('#pc-refresh-btn').onclick = () => void loadProjects(true);
 
     const clusterHost = root.querySelector('#pc-cluster-strip-host');
@@ -5392,14 +5384,14 @@
       <div class="pc-status-bar">
         <div class="pc-status-pills" role="group" aria-label="视频生产阶段筛选">
           <button type="button" class="pc-funnel-pill" aria-pressed="${stepFilter === '' && statusFilter === '' && !ultraOnly && taskTypeFilter === ''}" data-pc-step="">全部 (${centerList.length})</button>
-          <button type="button" class="pc-funnel-pill" aria-pressed="${taskTypeFilter === 'video'}" data-pc-type="video">🎬 视频 (${videoCount})</button>
-          <button type="button" class="pc-funnel-pill" aria-pressed="${taskTypeFilter === 'graphic'}" data-pc-type="graphic">🖼️ 图文 (${graphicCount})</button>
+          <button type="button" class="pc-funnel-pill" aria-pressed="${taskTypeFilter === 'video'}" data-pc-type="video">视频 (${videoCount})</button>
+          <button type="button" class="pc-funnel-pill" aria-pressed="${taskTypeFilter === 'graphic'}" data-pc-type="graphic">图文 (${graphicCount})</button>
           <button type="button" class="pc-funnel-pill" aria-pressed="${stepFilter === 'image'}" data-pc-step="image">04 锁图 (${stepCounts.image})</button>
           <button type="button" class="pc-funnel-pill" aria-pressed="${stepFilter === 'video'}" data-pc-step="video">05 出片 (${stepCounts.video})</button>
-          <button type="button" class="pc-funnel-pill" aria-pressed="${stepFilter === 'audio_post'}" data-pc-step="audio_post">06-08 音轨混剪 (${stepCounts.audioPost})</button>
+          <button type="button" class="pc-funnel-pill" aria-pressed="${stepFilter === 'audio_post'}" data-pc-step="audio_post">06-08 音轨 (${stepCounts.audioPost})</button>
           <button type="button" class="pc-funnel-pill" aria-pressed="${stepFilter === 'qa'}" data-pc-step="qa">09 质检 (${stepCounts.qa})</button>
-          <button type="button" class="pc-funnel-pill" aria-pressed="${stepFilter === 'done'}" data-pc-step="done">✅ 已出片 (${stepCounts.done})</button>
-          <button type="button" class="pc-funnel-pill is-ultra" aria-pressed="${ultraOnly}" data-pc-ultra="1">✨ Google 套餐直出 (${ultraCount})</button>
+          <button type="button" class="pc-funnel-pill" aria-pressed="${stepFilter === 'done'}" data-pc-step="done">已出片 (${stepCounts.done})</button>
+          <button type="button" class="pc-funnel-pill is-ultra" aria-pressed="${ultraOnly}" data-pc-ultra="1" title="Google 套餐直出">Google 直出 (${ultraCount})</button>
         </div>
         <div class="pc-status-right">
           <select id="pc-runner-filter" class="pc-runner-filter-select" aria-label="按接单电脑分身筛选">
@@ -5407,7 +5399,6 @@
             <option value="__unassigned__" ${runnerFilter === '__unassigned__' ? 'selected' : ''}>⏳ 待认领</option>
             ${runnerFilterOpts}
           </select>
-          <span class="pc-review-badge" title="每晚 21:00 自动盘点两段式漏斗、停滞任务与优化项，生成复盘报告并私聊同步飞书">🕘 21:00 每日卡点复盘</span>
           <input type="search" id="pc-search-input" class="pc-search-compact" value="${esc(searchQuery)}" placeholder="搜片号 / 标题 / 分身 / 对话…">
         </div>
       </div>
@@ -5441,8 +5432,10 @@
           const coverContent = vis.coverUrl
             ? `<img src="${esc(vis.coverUrl)}" alt="${esc(parsedTitle.cleanTitle)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none';this.nextElementSibling.hidden=false;">${fallbackThumb.replace('<div class="pc-cover-poster">', '<div class="pc-cover-poster" hidden>')}`
             : fallbackThumb;
+          const isCardExpanded = expandedCenterIds.has(p.id);
+          const curStepLabel = U.stepMeta(step, tt)?.shortName || step;
           return `
-            <article class="pc-card pc-card-with-cover pc-card-expanded" data-project-id="${esc(p.id)}" data-qstatus="${esc(qs)}">
+            <article class="pc-card pc-card-with-cover ${isCardExpanded ? 'pc-card-expanded' : ''}" data-project-id="${esc(p.id)}" data-qstatus="${esc(qs)}">
               <button type="button" class="pc-card-cover" data-pc-open-canvas="${esc(p.id)}" title="打开生产画布 / 预览封面">
                 ${coverContent}
                 <span class="pc-cover-badge">#${String(idx + 1).padStart(2, '0')}</span>
@@ -5450,39 +5443,37 @@
               <div class="pc-card-main">
                 <div class="pc-card-top">
                   <div class="pc-card-title-row">
-                    <span class="pc-type-badge is-${esc(tt)}">${tt === 'graphic' ? '🖼️ 图文' : '🎬 视频'}</span>
+                    <span class="pc-type-badge is-${esc(tt)}">${tt === 'graphic' ? '图文' : '视频'}</span>
                     <span class="pc-status-pill" data-qstatus="${esc(qs)}">${esc(U.QUEUE_STATUS_LABELS[qs] || qs)}</span>
                     <h3 class="pc-card-title">${esc(p.title)}</h3>
-                    <span class="pc-pct-pill">${pct}%</span>
-                    <span class="pc-assign-pill ${p.claimedBy ? 'is-claimed' : 'is-unclaimed'}" title="接单电脑与执笔对话">${p.claimedBy ? '🤖' : '⏳'} ${esc(assigneeName)}${convInfo.convTitle ? ` · 💬 ${esc(convInfo.convTitle)}` : (convInfo.convId ? ` · 💬 ${esc(convInfo.convId.slice(0, 8))}` : '')}</span>
-                    <span class="pc-sha-pill ${integrity.hasSha ? 'is-ok' : ''}" title="${esc(integrity.label)}">${integrity.hasSha ? `SHA ✓ ${esc(integrity.shortSha)}` : '未签名'}</span>
+                    <span class="pc-assign-pill ${p.claimedBy ? 'is-claimed' : 'is-unclaimed'}" title="接单电脑与执笔对话">${esc(assigneeName)}${convInfo.convTitle ? ` · ${esc(convInfo.convTitle)}` : (convInfo.convId ? ` · ${esc(convInfo.convId.slice(0, 8))}` : '')}</span>
+                    <span class="pc-sha-pill ${integrity.hasSha ? 'is-ok' : ''}" title="${esc(integrity.label)}">${integrity.hasSha ? `SHA ${esc(integrity.shortSha)}` : '未签名'}</span>
                   </div>
                   <div class="pc-card-actions">
                     ${tt === 'graphic' ? (isCompleted ? `
                       <button type="button" class="pc-btn primary" data-pc-trace="${esc(p.id)}">查看交付</button>
                     ` : `
                       ${step !== 'done' ? `<button type="button" class="pc-btn primary" data-pc-advance="${esc(p.id)}">推进 ${esc(nextStep.shortName)} →</button>` : `<button type="button" class="pc-btn primary" data-pc-advance="${esc(p.id)}">完成交付 ✓</button>`}
-                      <button type="button" class="pc-btn" data-pc-copy-stage2="${esc(p.id)}">📋 图文指令</button>
                     `) : !isCompleted ? `
                       ${step !== 'done' ? `<button type="button" class="pc-btn primary" data-pc-advance="${esc(p.id)}">推进 ${esc(nextStep.shortName)} →</button>` : ''}
-                      <button type="button" class="pc-btn" data-pc-copy-stage2="${esc(p.id)}">📋 对话2指令</button>
                     ` : `
                       <button type="button" class="pc-btn primary" data-pc-goto-preview="${esc(p.linkedVideoId || '')}">预览 →</button>
                     `}
-                    <button type="button" class="pc-btn" data-pc-trace="${esc(p.id)}" title="查看无损派发 SHA-256 校验与流转轨迹">🔍 派发追踪</button>
-                    <button type="button" class="pc-btn" data-pc-open-canvas="${esc(p.id)}">生产画布</button>
+                    <button type="button" class="pc-btn" data-pc-open-canvas="${esc(p.id)}">画布</button>
                     <details class="pc-more-menu">
                       <summary class="pc-btn">更多</summary>
                       <div class="pc-more-pop">
-                        <button type="button" class="pc-btn" data-pc-toggle-wf="${esc(p.id)}">${expandedCenterIds.has(p.id) ? '收起出片明细' : '展开出片明细'}</button>
-                        <button type="button" class="pc-btn" data-pc-pick-voice="${esc(p.id)}">🎙️ 更换音色</button>
-                        <button type="button" class="pc-btn" data-pc-pick-bgm="${esc(p.id)}">🎵 更换 BGM</button>
-                        <button type="button" class="pc-btn" data-sf-view-script="${esc(p.id)}">📖 查看完整剧本</button>
-                        <button type="button" class="pc-btn" data-pc-goto-script="${esc(p.id)}">📝 去剧本加工厂改剧本</button>
+                        <button type="button" class="pc-btn" data-pc-toggle-wf="${esc(p.id)}">${isCardExpanded ? '收起明细' : '展开明细'}</button>
+                        <button type="button" class="pc-btn" data-pc-trace="${esc(p.id)}">派发追踪</button>
+                        <button type="button" class="pc-btn" data-pc-copy-stage2="${esc(p.id)}">${tt === 'graphic' ? '图文指令' : '对话2指令'}</button>
+                        <button type="button" class="pc-btn" data-pc-pick-voice="${esc(p.id)}">更换音色</button>
+                        <button type="button" class="pc-btn" data-pc-pick-bgm="${esc(p.id)}">更换 BGM</button>
+                        <button type="button" class="pc-btn" data-sf-view-script="${esc(p.id)}">查看完整剧本</button>
+                        <button type="button" class="pc-btn" data-pc-goto-script="${esc(p.id)}">去剧本加工厂改剧本</button>
                         ${!isCompleted ? `
-                          ${qs !== 'processing' ? `<button type="button" class="pc-btn" data-pc-start="${esc(p.id)}">▶ 恢复出片</button>` : ''}
-                          <button type="button" class="pc-btn" data-pc-back-script="${esc(p.id)}">↩ 退回剧本加工厂</button>
-                          <button type="button" class="pc-btn" data-pc-qstatus="${esc(p.id)}:queued">↩ 退回待加工库</button>
+                          ${qs !== 'processing' ? `<button type="button" class="pc-btn" data-pc-start="${esc(p.id)}">恢复出片</button>` : ''}
+                          <button type="button" class="pc-btn" data-pc-back-script="${esc(p.id)}">退回剧本加工厂</button>
+                          <button type="button" class="pc-btn" data-pc-qstatus="${esc(p.id)}:queued">退回待加工库</button>
                           ${p.linkedVideoId
                             ? `<button type="button" class="pc-btn" data-pc-goto-preview="${esc(p.linkedVideoId)}">预览 →</button>`
                             : `<button type="button" class="pc-btn" data-pc-complete="${esc(p.id)}">直出预览</button>`}
@@ -5498,17 +5489,14 @@
                 <div class="pc-resource-row">
                   <span class="pc-chip ${res.isConsuming ? 'is-live' : ''}">
                     ${res.isConsuming ? '<i class="pc-dot"></i>' : ''}
-                    ${esc(res.model)}
+                    ${esc(res.model)} · ${esc(curStepLabel)}
                   </span>
                   <button type="button" class="pc-chip pc-chip-est ${projEst.mode === 'actual' ? 'is-actual' : ''}" data-pc-log-video-credits="${esc(p.id)}" title="${esc(projEst.detail)}（点击登记/确认本视频 Google One 实耗积分）">${projEst.mode === 'actual' ? `✓ ${esc(projEst.shortBadge)}` : `${esc(projEst.shortBadge)} · 记实耗`}</button>
-                  <button type="button" class="pc-chip pc-chip-bgm ${bgm.isUnset ? 'is-unset' : ''}" data-pc-pick-bgm="${esc(p.id)}" title="点击选择或更换免费轻音乐 BGM">🎵 ${esc(bgm.isUnset ? '音乐选择（未选）' : bgm.title)}</button>
+                  <button type="button" class="pc-chip pc-chip-bgm ${bgm.isUnset ? 'is-unset' : ''}" data-pc-pick-bgm="${esc(p.id)}" title="点击选择或更换免费轻音乐 BGM">${esc(bgm.isUnset ? '未选 BGM' : bgm.title)}</button>
+                  <span class="pc-pct-pill">${pct}%</span>
                   ${p.linkedVideoId ? `<span class="pc-chip"><code>${esc(p.linkedVideoId)}</code></span>` : ''}
                   ${p.sourceUrl ? `<a class="pc-mini-link" href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">原作 ↗</a>` : ''}
-                </div>
-
-                <div class="pc-skills-used-row" aria-label="本片运用 Skill">
-                  <span class="pc-skills-used-lbl">运用 Skill：</span>
-                  ${skillsUsed.map(sk => `<button type="button" class="pc-skill-pill" data-pc-goto-skill="${esc(sk)}" title="查看 Skill 调用详情">${esc(SKILL_LABEL_MAP[sk] || sk)}</button>`).join('')}
+                  <button type="button" class="pc-chip pc-chip-expand" data-pc-toggle-wf="${esc(p.id)}">${isCardExpanded ? '收起明细 ▴' : '展开明细 ▾'}</button>
                 </div>
 
                 ${!isCompleted && (p.lastLog || p.runnerState === 'claimed' || p.claimedBy) ? (() => {
@@ -5544,7 +5532,13 @@
                   `;
                 })() : ''}
 
-                ${renderFlowDiagram(p)}
+                ${isCardExpanded ? `
+                  <div class="pc-skills-used-row" aria-label="本片运用 Skill">
+                    <span class="pc-skills-used-lbl">运用 Skill：</span>
+                    ${skillsUsed.map(sk => `<button type="button" class="pc-skill-pill" data-pc-goto-skill="${esc(sk)}" title="查看 Skill 调用详情">${esc(SKILL_LABEL_MAP[sk] || sk)}</button>`).join('')}
+                  </div>
+                  ${renderFlowDiagram(p)}
+                ` : ''}
               </div>
             </article>
           `;

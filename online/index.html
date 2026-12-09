@@ -7,14 +7,14 @@
     * { box-sizing: border-box; }
     html, body { height: 100%; }
     body { margin: 0; display: grid; grid-template-columns: clamp(180px,17vw,220px) minmax(0,1fr); height: 100dvh; color: #193226; font: 15px/1.5 system-ui,sans-serif; }
-    aside { min-width: 0; padding: 22px 14px; overflow: auto; border-right: 1px solid #dce6df; }
+    aside { min-width: 0; padding: 22px 14px; overflow: auto; background: #ffffff; border-right: 1px solid #e6eee9; }
     .brand { display: block; margin: 0 10px 22px; font-size: 21px; font-weight: 720; }
     .brand::before { content: ''; display: inline-block; width: 9px; height: 16px; background: #37945a; border-radius: 5px; margin-right: 9px; }
     nav { display: grid; gap: 3px; }
     nav small { color: #647269; padding: 12px 12px 3px; }
-    nav button,nav a { text-align: left; padding: 8px 12px; border: 0; background: transparent; color: inherit; border-radius: 9px; font: inherit; text-decoration: none; cursor: pointer; }
-    nav button:hover,nav a:hover { background: #f1f6f2; }
-    nav button[aria-current] { background: #edf5ef; color: #176334; font-weight: 650; box-shadow: inset 3px 0 #287344; }
+    nav button,nav a { text-align: left; padding: 8px 12px; border: 0; background: transparent; color: inherit; border-radius: 12px; font: inherit; text-decoration: none; cursor: pointer; transition: background .16s ease, color .16s ease; }
+    nav button:hover,nav a:hover { background: #f2f7f4; }
+    nav button[aria-current] { background: #e8f5ec; color: #155c30; font-weight: 650; }
     iframe { width: 100%; height: 100%; min-width: 0; border: 0; }
     body.pa-portfolio-standalone { grid-template-columns: 100%; }
     body.pa-portfolio-standalone aside { display: none !important; }
@@ -43,27 +43,28 @@
     .pa-portal-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
     .pa-portal-card {
       display: flex; flex-direction: column; gap: 14px; text-align: left;
-      padding: clamp(22px, 2.8vw, 32px); border: 1.5px solid #d7e5db; border-radius: 24px;
-      background: #fff; box-shadow: 0 10px 30px rgba(18, 56, 33, 0.06);
+      padding: clamp(22px, 2.8vw, 32px); border: 1px solid #e4ece7; border-radius: 24px;
+      background: #fff; box-shadow: 0 4px 20px rgba(20, 62, 37, 0.05);
       cursor: pointer; transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease;
     }
-    .pa-portal-card:hover { transform: translateY(-3px); border-color: #236c42; box-shadow: 0 16px 36px rgba(23, 99, 52, 0.12); }
-    .pa-portal-badge { width: fit-content; padding: 4px 11px; border-radius: 999px; background: #eaf5ee; color: #176334; font-size: 12px; font-weight: 700; }
+    .pa-portal-card:hover { transform: translateY(-3px); border-color: #2b8a51; box-shadow: 0 12px 32px rgba(20, 62, 37, 0.10); }
+    .pa-portal-badge { width: fit-content; padding: 4px 11px; border-radius: 999px; background: #eaf5ee; color: #155c30; font-size: 12px; font-weight: 700; }
     .pa-portal-card[data-portal-enter="portfolio"] .pa-portal-badge { background: #e9f2f7; color: #1d5770; }
     .pa-portal-card h2 { margin: 0; font-size: clamp(20px, 2.2vw, 25px); color: #133521; }
     .pa-portal-card p { margin: 0; color: #4d6456; font-size: 14px; line-height: 1.7; }
     .pa-portal-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
-    .pa-portal-chips span { padding: 3px 9px; border-radius: 8px; background: #f2f7f4; color: #395444; font-size: 12px; font-weight: 600; }
+    .pa-portal-chips span { padding: 3px 10px; border-radius: 999px; background: #f2f7f4; color: #395444; font-size: 12px; font-weight: 600; }
     .pa-portal-cta {
       margin-top: auto; padding-top: 8px; display: inline-flex; align-items: center; justify-content: center;
-      min-height: 44px; border-radius: 12px; font-size: 15px; font-weight: 700; background: #176334; color: #fff;
+      min-height: 44px; border-radius: 999px; font-size: 15px; font-weight: 700; background: #1b6f3d; color: #fff;
+      transition: background .16s ease;
     }
     .pa-portal-card[data-portal-enter="portfolio"] .pa-portal-cta { background: #1d5d73; }
     .pa-portal-foot { text-align: center; font-size: 12px; color: #6a7f72; }
     @media (max-width: 720px) { .pa-portal-grid { grid-template-columns: minmax(0, 1fr); } }
     @media(max-width:760px) {
       body { grid-template-columns: 100%; grid-template-rows: auto minmax(0,1fr); }
-      aside { padding: 8px; border: 0; border-bottom: 1px solid #dce6df; }
+      aside { padding: 8px; border: 0; border-bottom: 1px solid #e6eee9; }
       .brand { margin: 0 8px 4px; font-size: 16px; }
       nav { display: flex; overflow-x: auto; white-space: nowrap; }
       nav small { display: none; }
@@ -71,11 +72,11 @@
     #menu-toggle {display:none}
     @media(max-width:900px) {
       body {grid-template-columns:100%;grid-template-rows:54px minmax(0,1fr)}
-      aside {display:flex;align-items:center;justify-content:space-between;padding:0 14px;border-right:0;border-bottom:1px solid #dce6df}
+      aside {display:flex;align-items:center;justify-content:space-between;padding:0 14px;border-right:0;border-bottom:1px solid #e6eee9}
       .brand {margin:0;font-size:17px}
-      #menu-toggle {display:block;border:1px solid #cfddd3;border-radius:9px;padding:7px 12px;background:#f1f7f2;color:#215b35;font:inherit}
+      #menu-toggle {display:block;border:1px solid #dbe6df;border-radius:12px;padding:7px 12px;background:#f2f7f4;color:#155c30;font:inherit;transition:background .16s ease}
       #site-nav {display:none}
-      #menu-toggle[aria-expanded="true"] + #site-nav {display:grid;position:absolute;z-index:2;right:8px;top:54px;max-height:calc(100dvh - 66px);width:min(22rem,calc(100vw - 16px));overflow:auto;align-items:stretch;padding:10px;border:1px solid #d9e5dc;border-radius:12px;background:white;box-shadow:0 8px 24px #132e1c18}
+      #menu-toggle[aria-expanded="true"] + #site-nav {display:grid;position:absolute;z-index:2;right:8px;top:54px;max-height:calc(100dvh - 66px);width:min(22rem,calc(100vw - 16px));overflow:auto;align-items:stretch;padding:10px;border:1px solid #e4ece7;border-radius:16px;background:white;box-shadow:0 8px 24px #132e1c18}
       #site-nav .pa-nav-section {display:block}
       #site-nav .pa-nav-items {display:grid;justify-items:stretch}
       #site-nav .pa-nav-items button {width:100%}
@@ -112,7 +113,7 @@
           <button type="button" data-view="profile">我的画像</button>
         </div>
       </div>
-      <small>v2026.12.09.35</small>
+      <small>v2026.12.10.01</small>
     </nav>
   </aside>
   <section id="pa-portal-gate" aria-label="选择入口" hidden>
@@ -138,7 +139,7 @@
           <span class="pa-portal-cta">进入林志豪作品集 →</span>
         </button>
       </div>
-      <div class="pa-portal-foot">v2026.12.09.35 · 直达作品集链接：suishouji.wang/portfolio</div>
+      <div class="pa-portal-foot">v2026.12.10.01 · 直达作品集链接：suishouji.wang/portfolio</div>
     </div>
   </section>
   <iframe id="workspace" title="内容工作台" allow="autoplay; fullscreen; clipboard-write; web-share" src="/ip/index.html?view=data&amp;embed=1&amp;shell=1"></iframe>
