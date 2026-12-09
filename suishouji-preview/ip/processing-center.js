@@ -277,8 +277,8 @@
     if (found?.displayName) return found.displayName;
     const low = rid.toLowerCase();
     if (low.includes('linzhihaodemacbook-air') || low.includes('mac-home-air') || low.includes('clone-1')) return '视频分身 1 号 · 家里 Air';
-    if (low.includes('macdemacbook-pro') || low.includes('mac-office-mbp') || low.includes('clone-2')) return '视频分身 2 号 · 本机 MBP';
-    if (low.includes('mac-home-2') || low.includes('clone-3')) return '视频分身 3 号 · 家里 Mac #2';
+    if (low.includes('macdemacbook-pro') || low.includes('mac-office-mbp') || low.includes('clone-2')) return '视频分身 2 号 · 公司 MBP';
+    if (low.includes('mac-home-2') || low.includes('clone-3')) return '视频分身 3 号 · Ruby 电脑';
     return found?.hostname || rid;
   }
 
@@ -1141,7 +1141,7 @@
         const promptText = [
           '【多开对话岗前培训 · 接单前强制 5 步自检】',
           '1. 先拉取并读取三机唯一共识 Skill：https://work.suishouji.wang/skills/three-mac-cluster/SKILL.md（本地路径 ~/.gemini/config/skills/suishouji-three-mac-cluster/SKILL.md）。',
-          '2. 明确你所在机器身份：家里 Air = 视频分身 1 号（含 home-publish），本机 MBP = 视频分身 2 号，家里 Mac #2 = 视频分身 3 号；把你的当前对话 ID（claimedConvId）与标题（claimedConvTitle）上报回看板。',
+          '2. 明确你所在机器身份：家里 Air = 视频分身 1 号（含 home-publish），公司 MBP = 视频分身 2 号，Ruby 电脑 = 视频分身 3 号；把你的当前对话 ID（claimedConvId）与标题（claimedConvTitle）上报回看板。',
           '3. 接单先核验 GET /api/canvas/projects/<id>/dispatch 中的 envelopeSha256、leaseEpoch 与 artifactManifest 已完成步，严禁丢字段或重跑已验收步骤。',
           '4. 严格遵守现行规章：AI博主=深色曜石#06080F+固定男声male-qn-jingying-jingpin+无数字人+2000首BGM(-14.8 LUFS)+产出内容必嵌hiCreator广告点与功能点(读Hi Creator)+Google Ultra优先(LibTV必先报价)+盲审≥88；小红书图文=原图顺序不丢+3版裂变+正图正文0硬广+3:4像素+评论区自然植入hiCreator+六列Excel；飞书消息开头加 xisha ai分身。',
           '5. 心跳/上报遇到 409 LEASE_LOST 或 ENVELOPE_CHANGED 立刻停手止损。'
@@ -1183,7 +1183,7 @@
             <div><button type="button" class="pc-btn primary" id="pc-cm-copy1">📋 复制通用/2号接入命令</button></div>
           </div>
           <div style="display:grid;gap:6px;">
-            <strong>步骤 1B · 视频分身 3 号（家里第 2 台 Mac）一键接入（固定 <code>RUNNER_SLOT=3</code>）：</strong>
+            <strong>步骤 1B · 视频分身 3 号（Ruby 电脑）一键接入（固定 <code>RUNNER_SLOT=3</code>）：</strong>
             <pre id="pc-cm-cmd3" style="margin:0;padding:10px 12px;border-radius:10px;background:#f4f9f6;border:1px solid #d4e4da;overflow:auto;font-size:12px;">${esc(MAC_RUNNER_SLOT3_CMD)}</pre>
             <div><button type="button" class="pc-btn primary" id="pc-cm-copy3">📋 复制 3 号机一键接入命令</button></div>
           </div>
@@ -1192,7 +1192,7 @@
             <pre id="pc-cm-cmd2" style="margin:0;padding:10px 12px;border-radius:10px;background:#f4f9f6;border:1px solid #d4e4da;overflow:auto;font-size:12px;">${esc(CONSENSUS_SYNC_CMD)}</pre>
             <div><button type="button" class="pc-btn" id="pc-cm-copy2">📋 复制 Skill 同步命令</button></div>
           </div>
-          <p style="margin:0;font-size:12px;color:#536b5c;">分工铁律：<b>视频分身 1 号（家里 Air）</b>负责飞书单口收发 + <code>home-publish</code> 发布；<b>视频分身 2 号（公司 MBP）</b>与<b>视频分身 3 号（家里 Mac #2）</b>不开飞书巡检、不直接发飞书，只在线上统一抢单并通过本机 <code>agentapi</code> 自动拉起对话干活。</p>
+          <p style="margin:0;font-size:12px;color:#536b5c;">分工铁律：<b>视频分身 1 号（家里 Air）</b>负责飞书单口收发 + <code>home-publish</code> 发布；<b>视频分身 2 号（公司 MBP）</b>与<b>视频分身 3 号（Ruby 电脑）</b>不开飞书巡检、不直接发飞书，只在线上统一抢单并通过本机 <code>agentapi</code> 自动拉起对话干活。</p>
         </div>
       `;
       document.body.append(dlg);
@@ -1705,6 +1705,8 @@
   };
   let costPanelOpen = false;
   let creditsPanelOpen = false;
+  let creditsEditMode = 'deduct';
+  let creditsSaving = false;
   let convTimer = null;
   let estimateForm = { route: 'flow_fast', shotCount: 4, includeTts: true };
 
@@ -1753,35 +1755,73 @@
       : '';
 
     const kSuffix = snap.monthlyQuota >= 1000 ? `${Math.round(snap.monthlyQuota / 1000)}k` : String(snap.monthlyQuota);
-    const tipText = `账号 ${snap.account}｜Flow 剩余 ${snap.quotaText}${snap.refreshDate ? `｜重置: ${snap.refreshDate}` : ''}`;
+    const tipText = `账号 ${snap.account}｜Flow 剩余 ${snap.quotaText}（${snap.freshnessLabel}）${snap.refreshDate ? `｜重置: ${snap.refreshDate}` : ''}`;
+    const burnPill = snap.flowBurnToday > 0
+      ? `今日 -${snap.flowBurnToday}`
+      : (snap.geminiCallsToday > 0 ? `Gemini ${snap.geminiCallsToday}次` : snap.freshnessLabel);
 
     return `
       <button type="button" class="pc-credits-orb ${creditsPanelOpen ? 'is-open' : ''}" id="pc-credits-orb" data-pc-credits-toggle="1" title="${esc(tipText)}">
+        <span class="pc-credits-dot ${snap.isStale ? 'is-stale' : 'is-live'}" aria-hidden="true"></span>
         <span class="pc-credits-orb-lbl">Flow / Gemini</span>
         <strong class="pc-credits-orb-val">${esc(snap.compactText)}<small>/${esc(kSuffix)}</small></strong>
+        <span class="pc-credits-orb-delta">${esc(burnPill)}</span>
       </button>
       <div class="pc-cost-panel pc-credits-panel" ${creditsPanelOpen ? '' : 'hidden'}>
         <div class="pc-conv-panel-head">
           <div class="pc-conv-panel-title">
-            <strong>Gemini &amp; Google Flow 实时积分</strong>
-            <span class="pc-conv-pill">${esc(snap.account)} · 同步 ${esc(formatShortTime(snap.syncedAt))}</span>
+            <strong>Gemini &amp; Google Flow 实时积分监控</strong>
+            <span class="pc-conv-pill">${esc(snap.account)} · ${esc(snap.freshnessLabel)}</span>
           </div>
           <div class="pc-conv-panel-actions">
             <a class="pc-btn" href="${esc(snap.activityUrl)}" target="_blank" rel="noopener noreferrer">官方流水 ↗</a>
-            <button type="button" class="pc-btn" data-pc-conv-refresh="1">刷新</button>
+            <button type="button" class="pc-btn" data-pc-conv-refresh="1">同步刷新</button>
             <button type="button" class="pc-btn" data-pc-credits-close="1">关闭</button>
           </div>
         </div>
-        <div class="pc-cost-kpi-row">
+        <div class="pc-credits-meter-wrap">
+          <div class="pc-credits-meter-head">
+            <span>月度套餐余量占比 <strong>${snap.remainingPercent}%</strong></span>
+            <span>${esc(snap.quotaText)} 分</span>
+          </div>
+          <div class="pc-credits-meter-track">
+            <div class="pc-credits-meter-fill" style="width:${Math.max(2, Math.min(100, snap.remainingPercent))}%"></div>
+          </div>
+        </div>
+        <div class="pc-cost-kpi-row is-three">
           <div class="pc-cost-kpi">
-            <span>Google Flow 剩余积分</span>
-            <strong>${esc(snap.quotaText)}</strong>
-            <small class="pc-cost-sub">本月已用 ${snap.used} · 每日赠额 ${snap.dailyRemaining}/${snap.dailyQuota}${snap.refreshDate ? ` · 重置 ${esc(snap.refreshDate)}` : ''}</small>
+            <span>Google Flow 剩余</span>
+            <strong>${esc(snap.compactText)}</strong>
+            <small class="pc-cost-sub">本月已用 ${snap.used.toLocaleString('en-US')} · 赠额 ${snap.dailyRemaining}/${snap.dailyQuota}</small>
           </div>
           <div class="pc-cost-kpi">
-            <span>Gemini（Google AI Ultra）</span>
-            <strong>套餐含额（0 额外）</strong>
-            <small class="pc-cost-sub">生图/脚本优先走 Ultra · Drive 20 TB</small>
+            <span>今日实耗 Flow</span>
+            <strong class="${snap.flowBurnToday > 0 ? 'is-burn' : ''}">${snap.flowBurnToday > 0 ? `-${snap.flowBurnToday} 分` : '0 分'}</strong>
+            <small class="pc-cost-sub">${snap.refreshDate ? `重置 ${esc(snap.refreshDate)}` : 'Ultra 月度重置'}</small>
+          </div>
+          <div class="pc-cost-kpi">
+            <span>Gemini Ultra 调用</span>
+            <strong>${snap.geminiCallsToday > 0 ? `${snap.geminiCallsToday} 次` : '套餐内 0 扣'}</strong>
+            <small class="pc-cost-sub">生图/脚本 0 额外积分 · Drive 20TB</small>
+          </div>
+        </div>
+        <div class="pc-credits-quickform">
+          <div class="pc-credits-qf-tabs">
+            <button type="button" class="pc-btn ${creditsEditMode === 'deduct' ? 'primary' : ''}" data-pc-credits-mode="deduct">记一笔实耗</button>
+            <button type="button" class="pc-btn ${creditsEditMode === 'calibrate' ? 'primary' : ''}" data-pc-credits-mode="calibrate">⚡ 校准官方余量</button>
+          </div>
+          <div class="pc-credits-qf-row">
+            ${creditsEditMode === 'deduct' ? `
+              <select id="pc-cr-source" aria-label="消耗来源">
+                <option value="Google Flow credits">Google Flow (-分)</option>
+                <option value="Gemini Ultra">Gemini Ultra (记次)</option>
+              </select>
+              <input type="number" id="pc-cr-amount" value="10" min="1" max="25000" step="1" placeholder="分/次">
+            ` : `
+              <input type="number" id="pc-cr-remaining" value="${snap.remaining}" min="0" max="100000" step="1" placeholder="最新剩余 Flow 积分">
+            `}
+            <input type="text" id="pc-cr-detail" placeholder="${creditsEditMode === 'deduct' ? '说明（如：Flow 2镜/大雄v3）' : '校准备注（如：官方后台实测）'}">
+            <button type="button" class="pc-btn primary" data-pc-credits-submit="1" ${creditsSaving ? 'disabled' : ''}>${creditsSaving ? '保存中…' : '实时写入'}</button>
           </div>
         </div>
         <div class="pc-conv-table-wrap">
@@ -1942,6 +1982,43 @@
       document.querySelector('aside .nav[data-view="apis"]')?.click();
     });
     creditsWrap.querySelector('[data-pc-conv-refresh]')?.addEventListener('click', () => void pollConvProgress(true));
+    creditsWrap.querySelectorAll('[data-pc-credits-mode]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        creditsEditMode = btn.dataset.pcCreditsMode === 'calibrate' ? 'calibrate' : 'deduct';
+        syncConvProgressMount();
+      });
+    });
+    creditsWrap.querySelector('[data-pc-credits-submit]')?.addEventListener('click', async () => {
+      if (creditsSaving) return;
+      const detail = creditsWrap.querySelector('#pc-cr-detail')?.value?.trim() || '';
+      const payload = creditsEditMode === 'calibrate'
+        ? { mode: 'calibrate', remaining: Number(creditsWrap.querySelector('#pc-cr-remaining')?.value), detail }
+        : (() => {
+            const source = creditsWrap.querySelector('#pc-cr-source')?.value || 'Google Flow credits';
+            const amt = Math.max(1, Math.round(Number(creditsWrap.querySelector('#pc-cr-amount')?.value || 10)));
+            return /gemini/i.test(source)
+              ? { mode: 'deduct', source, delta: 0, geminiCalls: amt, detail }
+              : { mode: 'deduct', source, delta: -amt, detail };
+          })();
+      creditsSaving = true;
+      syncConvProgressMount();
+      try {
+        const res = await fetch('/api/credits/live', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) throw new Error(data.message || `HTTP ${res.status}`);
+        convState.credits = data.credits;
+        toast(creditsEditMode === 'calibrate' ? '已校准最新 Google Flow 积分余额' : '已实时记账并刷新积分余额');
+      } catch (err) {
+        toast(`积分更新失败：${err?.message || '请检查输入'}`, true);
+      } finally {
+        creditsSaving = false;
+        syncConvProgressMount();
+      }
+    });
 
     let costWrap = rightBox.querySelector('.pc-cost-widget');
     if (!costWrap) {
@@ -1998,17 +2075,33 @@
     convState.loading = true;
     syncConvProgressMount();
     try {
-      const res = await fetch('/api/conversations/progress', { cache: 'no-store' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      const [progSettled, liveSettled] = await Promise.allSettled([
+        fetch('/api/conversations/progress', { cache: 'no-store' }),
+        fetch('/api/credits/live', { cache: 'no-store' })
+      ]);
+      let data = {};
+      if (progSettled.status === 'fulfilled' && progSettled.value.ok) {
+        data = await progSettled.value.json();
+      } else if (liveSettled.status !== 'fulfilled' || !liveSettled.value.ok) {
+        throw new Error('HTTP error');
+      }
+      let liveData = null;
+      if (liveSettled.status === 'fulfilled' && liveSettled.value.ok) {
+        liveData = await liveSettled.value.json().catch(() => null);
+      }
+      const nextCredits = liveData?.credits && typeof liveData.credits === 'object'
+        ? liveData.credits
+        : (data.credits && typeof data.credits === 'object' ? data.credits : convState.credits);
       convState = {
         loaded: true,
         loading: false,
-        updatedAt: data.updatedAt || '',
-        summary: data.summary || { total: (data.items || []).length, running: 0, blocked: 0, review: 0, done: 0 },
-        items: Array.isArray(data.items) ? data.items : [],
-        apiCosts: data.apiCosts && typeof data.apiCosts === 'object' ? data.apiCosts : convState.apiCosts,
-        credits: data.credits && typeof data.credits === 'object' ? data.credits : convState.credits,
+        updatedAt: data.updatedAt || convState.updatedAt || '',
+        summary: data.summary || convState.summary || { total: (data.items || []).length, running: 0, blocked: 0, review: 0, done: 0 },
+        items: Array.isArray(data.items) ? data.items : convState.items,
+        apiCosts: (liveData?.apiCosts || data.apiCosts) && typeof (liveData?.apiCosts || data.apiCosts) === 'object'
+          ? (liveData?.apiCosts || data.apiCosts)
+          : convState.apiCosts,
+        credits: nextCredits,
         error: ''
       };
     } catch (err) {
@@ -2017,6 +2110,10 @@
       convState.error = '读取云端对话进度失败，请点击刷新重试';
     }
     syncConvProgressMount();
+    document.querySelectorAll('.pc-cluster-strip-host').forEach(stripEl => {
+      stripEl.innerHTML = renderRunnerStripHtml();
+      bindSystemActionButtons(stripEl);
+    });
   }
 
   function ensureConvPolling() {
@@ -2025,7 +2122,7 @@
     convTimer = setInterval(() => {
       if (document.visibilityState === 'hidden') return;
       void pollConvProgress();
-    }, 30000);
+    }, 25000);
   }
 
   function bindSystemActionButtons(scope) {
@@ -2113,6 +2210,75 @@
         void updateRunnerConfig(rid, { maxConcurrency: next });
       };
     });
+    scope.querySelectorAll('[data-pc-pin-to-mbp]').forEach(btn => {
+      btn.onclick = () => void pinProjectToCompanyMbp(btn.dataset.pcPinToMbp);
+    });
+    scope.querySelectorAll('[data-pc-pin-all-mbp]').forEach(btn => {
+      btn.onclick = () => void pinAllWaitingToCompanyMbp(btn);
+    });
+  }
+
+  const COMPANY_MBP_RUNNER_ID = 'macdeMacBook-Pro.local';
+
+  function hasValidMbpLease(p) {
+    const expMs = Date.parse(p?.leaseExpiresAt || '');
+    return p?.claimedBy === COMPANY_MBP_RUNNER_ID && p?.runnerState === 'claimed' && Number.isFinite(expMs) && expMs > Date.now();
+  }
+
+  async function pinProjectToCompanyMbp(projectId) {
+    const p = projects.find(x => x.id === projectId);
+    if (!p) {
+      toast('未找到对应任务', true);
+      return;
+    }
+    try {
+      if (p.queueStatus !== 'processing') {
+        await persistProject({
+          ...p,
+          queueStatus: 'processing',
+          currentStep: p.currentStep && p.currentStep !== 'queued' ? p.currentStep : 'script',
+          needsApproval: false,
+          dispatchMode: 'pinned',
+          targetRunnerId: COMPANY_MBP_RUNNER_ID,
+          lastLog: '[健康体检调度] 已激活并定向派发至 2 号电脑（公司 MBP）'
+        });
+      }
+      const res = await fetch('/api/runner/takeover', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: projectId, targetRunnerId: COMPANY_MBP_RUNNER_ID, dispatchMode: 'pinned' })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.message || `HTTP ${res.status}`);
+      toast('已定向派发给 2 号电脑（公司 MBP）');
+      await Promise.all([loadProjects(true), pollRunnerCloudStatus(true)]);
+    } catch (err) {
+      toast(`派发失败：${err?.message || '请稍后重试'}`, true);
+    }
+  }
+
+  async function pinAllWaitingToCompanyMbp(triggerBtn) {
+    const candidates = projects.filter(p => p.queueStatus === 'processing' && !hasValidMbpLease(p) && p.targetRunnerId !== COMPANY_MBP_RUNNER_ID);
+    if (!candidates.length) {
+      toast('当前全部待推进任务已定向派发给 2 号机');
+      return;
+    }
+    if (triggerBtn) triggerBtn.disabled = true;
+    try {
+      for (const p of candidates) {
+        await fetch('/api/runner/takeover', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: p.id, targetRunnerId: COMPANY_MBP_RUNNER_ID, dispatchMode: 'pinned' })
+        });
+      }
+      toast(`已将 ${candidates.length} 条待领任务全部派给 2 号电脑（公司 MBP）`);
+      await Promise.all([loadProjects(true), pollRunnerCloudStatus(true)]);
+    } catch {
+      toast('批量派发部分失败，请刷新确认', true);
+    } finally {
+      if (triggerBtn) triggerBtn.disabled = false;
+    }
   }
 
   async function pollSystemMetrics() {
@@ -2125,7 +2291,7 @@
     const officialSlots = [
       { slot: 1, runnerId: 'linzhihaodeMacBook-Air.local', displayName: '视频分身 1 号 · 家里 Air', roleHint: '飞书单口收发 · home-publish 发布', match: rid => /linzhihaodemacbook-air|mac-home-air|clone-1/i.test(rid) },
       { slot: 2, runnerId: 'macdeMacBook-Pro.local', displayName: '视频分身 2 号 · 公司 MBP', roleHint: '线上统一抢单 · agentapi 自动执行', match: rid => /macdemacbook-pro|mac-office-mbp|clone-2/i.test(rid) },
-      { slot: 3, runnerId: 'mac-home-2.local', displayName: '视频分身 3 号 · 家里 Mac #2', roleHint: '线上统一抢单 · agentapi 算力扩容', match: rid => /mac-home-2|clone-3/i.test(rid) }
+      { slot: 3, runnerId: 'mac-home-2.local', displayName: '视频分身 3 号 · Ruby 电脑', roleHint: '线上统一抢单 · agentapi 算力扩容', match: rid => /mac-home-2|clone-3/i.test(rid) }
     ];
     const usedIds = new Set();
     const merged = officialSlots.map(slotDef => {
@@ -2158,12 +2324,55 @@
     return merged;
   }
 
+  function renderClusterHealthHtml() {
+    const blockedConvs = (convState.items || []).filter(c => c && c.tone === 'blocked');
+    const reviewTasks = projects.filter(p => p.queueStatus === 'waiting_review' || p.runnerState === 'lease_expired_paid');
+    const unpinnedProcessing = projects.filter(p => p.queueStatus === 'processing' && !hasValidMbpLease(p) && p.targetRunnerId !== COMPANY_MBP_RUNNER_ID);
+    const issues = [];
+    for (const c of blockedConvs.slice(0, 3)) {
+      issues.push(`<span class="pc-health-chip is-warn">⚠️ 对话卡点：${esc((c.title || c.id || '').slice(0, 24))}</span>`);
+    }
+    for (const p of reviewTasks.slice(0, 4)) {
+      const label = p.runnerState === 'lease_expired_paid' ? '付费步超时' : '中途暂停待转交';
+      issues.push(`
+        <span class="pc-health-chip is-warn">
+          🩺 ${label}：${esc((p.title || p.id || '').slice(0, 24))}
+          <button type="button" class="pc-pin-btn" data-pc-pin-to-mbp="${esc(p.id)}">🎯 派给 2 号机</button>
+        </span>
+      `);
+    }
+    if (unpinnedProcessing.length) {
+      issues.push(`
+        <span class="pc-health-chip is-info">
+          📦 ${unpinnedProcessing.length} 条进行中任务尚未锁定 2 号机
+          <button type="button" class="pc-pin-btn" data-pc-pin-all-mbp="1">🎯 一键全部派给 2 号机</button>
+        </span>
+      `);
+    }
+    if (!issues.length) {
+      const pinnedCnt = projects.filter(p => p.queueStatus === 'processing' && (p.claimedBy === COMPANY_MBP_RUNNER_ID || p.targetRunnerId === COMPANY_MBP_RUNNER_ID)).length;
+      return `
+        <div class="pc-health-strip is-ok">
+          <span class="pc-health-badge">✅ 对话与派单健康</span>
+          <span class="pc-health-summary">无阻塞异常对话 · 公司 MBP（2 号机）正承接 <b>${pinnedCnt}</b> 项任务运转，家用 Air 与 Ruby 电脑处于暂停态</span>
+        </div>
+      `;
+    }
+    return `
+      <div class="pc-health-strip is-alert">
+        <span class="pc-health-badge">🩺 对话与派单健康体检</span>
+        <div class="pc-health-chips">${issues.join('')}</div>
+      </div>
+    `;
+  }
+
   function renderRunnerStripHtml() {
     const runners = runnerCloudState.runners || [];
     const slotNodes = buildThreeSlotClusterCards(runners);
     const cap = U.summarizeClusterCapacity(runners, projects, maxConcurrency);
     const allPaused = runners.length > 0 && runners.every(r => Boolean(r.paused));
     const pausedNodeCount = runners.filter(r => Boolean(r.paused)).length;
+    const unpinnedCount = projects.filter(p => p.queueStatus === 'processing' && !hasValidMbpLease(p) && p.targetRunnerId !== COMPANY_MBP_RUNNER_ID).length;
     if (!runnerCloudState.loaded) {
       return '<div class="pc-cluster-board"><div class="pc-runner-strip is-loading"><span>⚡ 正在检测 3 台 Mac 分身集群心跳与停止状态…</span></div></div>';
     }
@@ -2171,14 +2380,15 @@
       <div class="pc-cluster-head">
         <div class="pc-cluster-title-wrap">
           <span class="pc-node-dot ${cap.onlineCount > 0 ? (allPaused ? 'is-paused' : 'is-online') : 'is-offline'}"></span>
-          <strong class="pc-cluster-title">3 机 Mac 分身集群</strong>
-          <span class="pc-cluster-pill">${cap.onlineCount}/3 在线 · ${pausedNodeCount} 台已暂停 · 总并发 ${cap.activeConcurrency}/${cap.maxConcurrency}</span>
-          <span class="pc-runner-meta">飞书单口收发（1号） · 线上统一抢单（1/2/3号）</span>
+          <strong class="pc-cluster-title">3 机 Mac 分身集群控台</strong>
+          <span class="pc-cluster-pill">${cap.onlineCount}/3 在线 · ${pausedNodeCount} 台已暂停 · 执行中 ${cap.runningSlots}/${cap.maxConcurrency} · 待领排队 ${cap.waitingClaimCount}</span>
+          <span class="pc-runner-meta">飞书单口收发（1号） · 公司主力 + Ruby 扩容（2/3号）</span>
         </div>
         <div class="pc-cluster-ops">
+          ${unpinnedCount > 0 ? `<button type="button" class="pc-btn primary" data-pc-pin-all-mbp="1">🎯 全部待领派给 2 号机 (${unpinnedCount})</button>` : ''}
           ${runners.length ? `<button type="button" class="pc-btn ${allPaused ? 'primary' : ''}" data-pc-runner-pause-all="${allPaused ? '0' : '1'}">${allPaused ? '▶ 全部恢复接单' : '⏸ 全部暂停接单'}</button>` : ''}
           <button type="button" class="pc-btn" data-pc-open-consensus="1">📘 三机共识 Skill</button>
-          <button type="button" class="pc-btn" data-pc-open-connect="1">＋ 接入 3 号机 / 查看命令</button>
+          <button type="button" class="pc-btn" data-pc-open-connect="1">＋ 接入 3 号机 (Ruby) / 命令</button>
           <button type="button" class="pc-btn" data-pc-recheck-sys="1">刷新心跳</button>
         </div>
       </div>
@@ -2191,10 +2401,12 @@
       const stateText = !r._registered
         ? '待接入'
         : (r.online
-          ? (r.paused ? '已暂停接单' : `在线 · ${r.ageSec}s 前`)
+          ? (r.paused ? '今夜暂停休息' : `接单中 · ${r.ageSec}s 前心跳`)
           : (r.paused ? '离线 · 已暂停' : (r.lastSeenAt ? `离线 · ${Math.round((r.ageSec || 0) / 60)}m 前` : '待接入')));
       const activeIds = Array.isArray(r.activeIds) ? r.activeIds : [];
       const activeCnt = Math.max(Number(r.activeCount || 0), activeIds.length);
+      const maxConc = Math.max(1, Number(r.maxConcurrency || 2));
+      const loadPct = Math.min(100, Math.round((activeCnt / maxConc) * 100));
       const memMeta = r.sysMetrics && Number.isFinite(Number(r.sysMetrics.freeGb))
         ? `可用内存 ${Number(r.sysMetrics.freeGb).toFixed(1)}G`
         : '';
@@ -2209,9 +2421,10 @@
           </div>
           <div class="pc-node-sub">
             <code>${esc(r.runnerId)}</code>
-            ${r._registered ? `<span>负载 <b>${activeCnt}/${Number(r.maxConcurrency || 2)}</b></span>` : `<span>${esc(r._roleHint || '等待接入')}</span>`}
+            ${r._registered ? `<span>槽位占用 <b>${activeCnt}/${maxConc}</b></span>` : `<span>${esc(r._roleHint || '等待接入')}</span>`}
             ${memMeta ? `<span>${esc(memMeta)}</span>` : ''}
           </div>
+          ${r._registered ? `<div class="pc-node-loadbar"><div class="pc-node-loadbar-fill ${stateCls}" style="width:${loadPct}%"></div></div>` : ''}
           ${r._registered ? `
             <div class="pc-node-controls">
               <button type="button" class="pc-node-toggle ${hasVideo ? 'is-on' : ''}" data-pc-runner-toggle-type="${esc(r.runnerId)}::video" title="切换是否接收视频任务">🎬 视频</button>
@@ -2225,7 +2438,7 @@
           ` : `
             <div class="pc-node-controls">
               ${r._slot === 3
-                ? `<button type="button" class="pc-node-toggle is-on" data-pc-copy-slot3="1">📋 复制 3 号机接入命令</button>`
+                ? `<button type="button" class="pc-node-toggle is-on" data-pc-copy-slot3="1">📋 复制 Ruby 电脑接入命令</button>`
                 : `<button type="button" class="pc-node-toggle is-on" data-pc-open-connect="1">📋 复制接入命令</button>`}
             </div>
           `}
@@ -2237,6 +2450,7 @@
       <div class="pc-cluster-board">
         ${headerBar}
         <div class="pc-cluster-grid">${cardsHtml}</div>
+        ${renderClusterHealthHtml()}
       </div>
     `;
   }
@@ -3641,8 +3855,8 @@
       : { hasOnlineCluster: false, onlineCount: 0, activeConcurrency: summary.activeConcurrency, maxConcurrency: summary.maxConcurrency, isOverCapacity: summary.isOverCapacity };
 
     topControls.innerHTML = `
-      <span class="pc-conc-pill ${clusterCap.isOverCapacity ? 'is-over' : ''}" title="当前在线集群并发占用">
-        ${clusterCap.hasOnlineCluster ? '集群并发' : '并发'} ${clusterCap.activeConcurrency} / ${clusterCap.maxConcurrency}
+      <span class="pc-conc-pill ${clusterCap.isOverCapacity ? 'is-over' : ''}" title="当前在线集群实际执行占用与待认领任务数">
+        ${clusterCap.hasOnlineCluster ? `执行 ${clusterCap.runningSlots ?? clusterCap.activeConcurrency}/${clusterCap.maxConcurrency} · 待领 ${clusterCap.waitingClaimCount ?? 0}` : `并发 ${clusterCap.activeConcurrency} / ${clusterCap.maxConcurrency}`}
       </span>
       <button type="button" class="pc-btn" id="sf-goto-backlog">← 待加工库 (${backlog.length})</button>
       <button type="button" class="pc-btn" id="sf-goto-video">视频加工厂 (${videoFactory.length}) →</button>
@@ -5019,7 +5233,7 @@
 
     topControls.innerHTML = `
       <span class="pc-conc-pill ${clusterCap.isOverCapacity ? 'is-over' : ''}" title="${clusterCap.hasOnlineCluster ? `在线集群合计上限（在线 ${clusterCap.onlineCount} 台）` : '本机前端并发上限'}">
-        ${clusterCap.hasOnlineCluster ? '集群并发' : '并发'} ${clusterCap.activeConcurrency} / ${clusterCap.maxConcurrency}
+        ${clusterCap.hasOnlineCluster ? `执行 ${clusterCap.runningSlots ?? clusterCap.activeConcurrency}/${clusterCap.maxConcurrency} · 待领 ${clusterCap.waitingClaimCount ?? 0}` : `并发 ${clusterCap.activeConcurrency} / ${clusterCap.maxConcurrency}`}
         <span class="pc-conc-ctrl" aria-label="调整单机并发参考上限">
           <button type="button" id="pc-conc-dec" title="减少并发">－</button>
           <button type="button" id="pc-conc-inc" title="增加并发">＋</button>

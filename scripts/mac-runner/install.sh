@@ -45,6 +45,6 @@ launchctl bootstrap "gui/$(id -u)" "${PLIST_DEST}"
 launchctl kickstart -k "gui/$(id -u)/com.suishouji.mac-runner" >/dev/null 2>&1 || true
 
 if [ "${RUNNER_SLOT:-}" = "3" ]; then
-  echo "✅ 已接入为「视频分身 3 号 · 家里 Mac #2」（纯线上抢单 + agentapi 自动执行，不开飞书巡检）"
+  echo "✅ 已接入为「视频分身 3 号 · Ruby 电脑」（纯线上抢单 + agentapi 自动执行，不开飞书巡检）"
 fi
 echo "✅ 安装完成！工作目录：${WORKDIR}，配置文件：${CONFIG_DIR}/config.json"

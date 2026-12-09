@@ -227,7 +227,7 @@ for (const mode of ['gdrive', 'd1']) {
     const claimedGraphic = dClaim2.claimed[0];
     assert.equal(claimedGraphic.id, 'proj-graphic-001');
     assert.equal(claimedGraphic.claimedBy, 'macdeMacBook-Pro.local');
-    assert.equal(claimedGraphic.claimedAlias, '视频分身 2 号 · 本机 MBP');
+    assert.equal(claimedGraphic.claimedAlias, '视频分身 2 号 · 公司 MBP');
     assert.equal(claimedGraphic.claimedConvId, 'conv-mbp-2222');
     assert.equal(claimedGraphic.claimedConvTitle, '视频生产 2 号对话');
     assert.equal(claimedGraphic.leaseEpoch, 1);
@@ -264,7 +264,7 @@ for (const mode of ['gdrive', 'd1']) {
     // 5. Runner config toggle: pause 视频分身 3 号 -> heartbeat syncs serverConfig & claim returns paused=true
     const cfgRes = await worker.fetch(apiReq('/api/runner/config', 'POST', {
       runnerId: 'mac-home-2.local',
-      displayName: '视频分身 3 号 · 家里 Mac #2',
+      displayName: '视频分身 3 号 · Ruby 电脑',
       paused: true,
       maxConcurrency: 3,
       acceptedTypes: ['graphic']
@@ -489,11 +489,11 @@ test('mac-runner supports RUNNER_SLOT=3 identity and agentapi execution prompt w
   const { detectRunnerIdentity, buildAgentExecPrompt } = await import('../scripts/mac-runner/mac-runner.mjs');
   const slot3 = detectRunnerIdentity('random-mac.local', { RUNNER_SLOT: '3' });
   assert.equal(slot3.runnerId, 'mac-home-2.local');
-  assert.equal(slot3.runnerAlias, '视频分身 3 号 · 家里 Mac #2');
+  assert.equal(slot3.runnerAlias, '视频分身 3 号 · Ruby 电脑');
   assert.equal(slot3.homePublish, false);
 
   const prompt = buildAgentExecPrompt(
-    { runnerId: 'mac-home-2.local', runnerAlias: '视频分身 3 号 · 家里 Mac #2', apiBase: 'https://work.suishouji.wang', skillDest: '/tmp/SKILL.md' },
+    { runnerId: 'mac-home-2.local', runnerAlias: '视频分身 3 号 · Ruby 电脑', apiBase: 'https://work.suishouji.wang', skillDest: '/tmp/SKILL.md' },
     { id: 'proj-feishu-001', title: '测试单口视频', currentStep: 'deconstruct', feishuOrigin: { threadId: 'omt_123' } },
     '/tmp/work/inbox/proj-feishu-001',
     { leaseEpoch: 2, expectedSha256: 'abc123' }

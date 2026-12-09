@@ -881,6 +881,19 @@
     const used = Math.max(0, monthlyQuota - remaining);
     const dailyRemaining = Number.isFinite(Number(meta?.dailyRemaining)) ? Math.max(0, Number(meta.dailyRemaining)) : 0;
     const dailyQuota = Number.isFinite(Number(meta?.dailyQuota)) ? Math.max(0, Number(meta.dailyQuota)) : 50;
+    const syncedAt = String(meta?.syncedAt || credits?.updatedAt || '');
+    const syncMs = Date.parse(syncedAt || '');
+    const staleMinutes = Number.isFinite(Number(credits?.staleMinutes))
+      ? Math.max(0, Number(credits.staleMinutes))
+      : (Number.isFinite(syncMs) ? Math.max(0, Math.round((Date.now() - syncMs) / 60000)) : null);
+    const isStale = staleMinutes === null ? true : staleMinutes > 30;
+    const flowBurnToday = Math.max(0, Number(credits?.flowBurnToday || 0));
+    const geminiCallsToday = Math.max(0, Number(credits?.geminiCallsToday || 0));
+    const remainingPercent = monthlyQuota > 0 ? Math.min(100, Math.max(0, Math.round((remaining / monthlyQuota) * 1000) / 10)) : 100;
+    const usedPercent = Math.max(0, Math.round((100 - remainingPercent) * 10) / 10);
+    const freshnessLabel = staleMinutes === null
+      ? '待同步'
+      : (staleMinutes <= 2 ? '刚刚实时同步' : (staleMinutes < 60 ? `${staleMinutes}分钟前同步` : `${Math.round(staleMinutes / 60)}小时前`));
 
     return {
       account: String(meta?.account || 'lnzhihao01@gmail.com'),
@@ -891,7 +904,14 @@
       dailyQuota,
       aiCredits: Number(meta?.aiCredits || 0),
       refreshDate: String(meta?.refreshDate || ''),
-      syncedAt: String(meta?.syncedAt || credits?.updatedAt || ''),
+      syncedAt,
+      staleMinutes,
+      isStale,
+      freshnessLabel,
+      flowBurnToday,
+      geminiCallsToday,
+      remainingPercent,
+      usedPercent,
       activityUrl: String(meta?.activityUrl || 'https://one.google.com/ai/activity'),
       activity: Array.isArray(credits?.googleActivity) ? credits.googleActivity : [],
       compactText: remaining.toLocaleString('en-US'),
@@ -945,15 +965,23 @@
     const onlineRunners = list.filter(r => r && r.online);
     const activeRunners = onlineRunners.filter(r => !r.paused);
     const clusterMax = activeRunners.reduce((sum, r) => sum + Math.max(1, Number(r.maxConcurrency || 3)), 0);
-    const activeConcurrency = (Array.isArray(projects) ? projects : []).filter(p => deriveQueueStatus(p) === 'processing').length;
+    const activeProjects = (Array.isArray(projects) ? projects : []).filter(p => deriveQueueStatus(p) === 'processing');
+    const activeConcurrency = activeProjects.length;
+    const nowMs = Date.now();
+    const claimedActiveCount = activeProjects.filter(p => Boolean(p.claimedBy) && (!p.leaseExpiresAt || Date.parse(p.leaseExpiresAt) > nowMs)).length;
+    const runnersActive = activeRunners.reduce((sum, r) => sum + Math.max(0, Number(r.activeCount || 0)), 0);
+    const runningSlots = Math.max(runnersActive, claimedActiveCount);
+    const waitingClaimCount = Math.max(0, activeConcurrency - runningSlots);
     const maxCapacity = clusterMax > 0 ? clusterMax : clampConcurrency(fallbackMax, 3);
     return {
       onlineCount: onlineRunners.length,
       totalCount: list.length,
       pausedCount: onlineRunners.filter(r => r.paused).length,
       activeConcurrency,
+      runningSlots,
+      waitingClaimCount,
       maxConcurrency: maxCapacity,
-      isOverCapacity: activeConcurrency > maxCapacity,
+      isOverCapacity: runningSlots > maxCapacity,
       hasOnlineCluster: onlineRunners.length > 0
     };
   }

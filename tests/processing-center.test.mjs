@@ -674,7 +674,7 @@ test('relevant business filtering, BGM 2000 library, GitHub skills, leaderboard 
 
   const catRes = await (await worker.fetch(new Request(`${ORIGIN}/api/system/catalog`), env)).json();
   assert.equal(catRes.ok, true);
-  assert.equal(catRes.version, 'v2026.12.09.32');
+  assert.equal(catRes.version, 'v2026.12.09.33');
   assert.ok(Array.isArray(catRes.architectureBlueprint?.layers) && catRes.architectureBlueprint.layers.length >= 4);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.endToEndFlow) && catRes.architectureBlueprint.endToEndFlow.length >= 6);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.storageZones) && catRes.architectureBlueprint.storageZones.length === 4);
@@ -1533,8 +1533,8 @@ test('Jianying A-F Roll multi-track, 1fps token budget, beat sync engine, open v
   const studioCode = await readFile(new URL('../suishouji-preview/ip/script-layers-studio.js', import.meta.url), 'utf8');
   const indexHtml = await readFile(new URL('../online/index.html', import.meta.url), 'utf8');
   const shellJs = await readFile(new URL('../online/workspace-shell.js', import.meta.url), 'utf8');
-  assert.ok(indexHtml.includes('v2026.12.09.32') && !indexHtml.includes('v2026.12.09.11'));
-  assert.ok(shellJs.includes('v2026.12.09.32') && !shellJs.includes('v2026.12.09.11'));
+  assert.ok(indexHtml.includes('v2026.12.09.33') && !indexHtml.includes('v2026.12.09.11'));
+  assert.ok(shellJs.includes('v2026.12.09.33') && !shellJs.includes('v2026.12.09.11'));
 
   const sandbox = { globalThis: {} };
   runInNewContext(utilsCode, sandbox);
@@ -1634,4 +1634,107 @@ test('Jianying A-F Roll multi-track, 1fps token budget, beat sync engine, open v
   assert.equal(postRes.project.secondTimeline.length, 20);
   assert.equal(postRes.project.rollArchitecture.tracks.length, 9);
   assert.equal(postRes.project.beatSyncSpec.bpm, 120);
+});
+
+test('Ruby电脑 alias, /api/credits/live calibrate/deduct + report hook, runningSlots stats, and UI health strip work end-to-end', async () => {
+  const utilsCode = await readFile(new URL('../suishouji-preview/ip/processing-utils.js', import.meta.url), 'utf8');
+  const pcCode = await readFile(new URL('../suishouji-preview/ip/processing-center.js', import.meta.url), 'utf8');
+  assert.ok(pcCode.includes('视频分身 3 号 · Ruby 电脑'));
+  assert.ok(pcCode.includes('data-pc-pin-all-mbp'));
+  assert.ok(pcCode.includes('pc-health-strip'));
+  assert.ok(pcCode.includes('/api/credits/live'));
+
+  const sandbox = { globalThis: {} };
+  runInNewContext(utilsCode, sandbox);
+  const U = sandbox.globalThis.ProcessingUtils;
+
+  const cap = U.summarizeClusterCapacity(
+    [
+      { runnerId: 'linzhihaodeMacBook-Air.local', online: true, paused: true, maxConcurrency: 3, activeCount: 0 },
+      { runnerId: 'macdeMacBook-Pro.local', online: true, paused: false, maxConcurrency: 3, activeCount: 2 }
+    ],
+    [
+      { id: 'p1', queueStatus: 'processing', claimedBy: 'macdeMacBook-Pro.local', leaseExpiresAt: '2099-01-01T00:00:00Z' },
+      { id: 'p2', queueStatus: 'processing', claimedBy: 'macdeMacBook-Pro.local', leaseExpiresAt: '2099-01-01T00:00:00Z' },
+      { id: 'p3', queueStatus: 'processing', claimedBy: '' },
+      { id: 'p4', queueStatus: 'processing', claimedBy: '' }
+    ],
+    3
+  );
+  assert.equal(cap.runningSlots, 2);
+  assert.equal(cap.waitingClaimCount, 2);
+  assert.equal(cap.isOverCapacity, false);
+
+  const crSnap = U.resolveGoogleCreditsSnapshot({
+    flowBurnToday: 30,
+    geminiCallsToday: 4,
+    googleMeta: { remaining: 24600, monthlyQuota: 25000, syncedAt: new Date().toISOString() }
+  });
+  assert.equal(crSnap.flowBurnToday, 30);
+  assert.equal(crSnap.geminiCallsToday, 4);
+  assert.equal(crSnap.isStale, false);
+
+  const builtWorker = (await import(`../build/online-worker.mjs?v33=${Date.now()}`)).default;
+  const kvStore = new Map();
+  const env = {
+    STATE_KV: {
+      async get(k, type) {
+        const val = kvStore.get(k);
+        if (!val) return null;
+        return type === 'json' ? JSON.parse(val) : val;
+      },
+      async put(k, v) { kvStore.set(k, String(v)); }
+    },
+    GDRIVE_FETCH_OVERRIDE: {
+      videos: { videos: [] },
+      conversations: { items: [], credits: { googleMeta: { remaining: 25000, monthlyQuota: 25000 } } },
+      canvas: {
+        projects: [
+          { id: 'cp-ruby-test-1', title: '测试任务1', queueStatus: 'processing', currentStep: 'script', claimedBy: 'macdeMacBook-Pro.local', leaseEpoch: 1, leaseExpiresAt: '2099-01-01T00:00:00Z', nodes: [], edges: [] }
+        ]
+      },
+      benchmarks: { items: [] },
+      bgm: { items: [] }
+    }
+  };
+  const headers = { 'content-type': 'application/json', origin: ORIGIN, 'x-workspace-id': WORKSPACE_ID };
+
+  // Legacy alias auto-migrated to Ruby 电脑 in /api/runner/status
+  await builtWorker.fetch(new Request(`${ORIGIN}/api/runner/heartbeat`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ runnerId: 'mac-home-2.local', hostname: 'mac-home-2.local', displayName: '视频分身 3 号 · 家里 Mac #2', paused: true })
+  }), env);
+  const statusRes = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/runner/status`), env)).json();
+  const rubyNode = statusRes.runners.find(r => r.runnerId === 'mac-home-2.local');
+  assert.equal(rubyNode.displayName, '视频分身 3 号 · Ruby 电脑');
+  assert.equal(statusRes.cluster.runningSlots, 1);
+
+  // Calibrate & deduct via /api/credits/live + automatic deduct via /api/runner/report
+  const calRes = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/credits/live`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ mode: 'calibrate', remaining: 24626, monthlyQuota: 25000, detail: '初始校准' })
+  }), env)).json();
+  assert.equal(calRes.ok, true);
+  assert.equal(calRes.credits.googleMeta.remaining, 24626);
+
+  const dedRes = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/credits/live`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ mode: 'deduct', source: 'Google Flow credits', delta: -20, geminiCalls: 2, detail: 'Flow 2镜' })
+  }), env)).json();
+  assert.equal(dedRes.credits.googleMeta.remaining, 24606);
+  assert.equal(dedRes.credits.flowBurnToday, 20);
+  assert.equal(dedRes.credits.geminiCallsToday, 2);
+
+  const repRes = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/runner/report`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ id: 'cp-ruby-test-1', runnerId: 'macdeMacBook-Pro.local', leaseEpoch: 1, currentStep: 'video', flowCreditsUsed: 10, geminiCalls: 1 })
+  }), env)).json();
+  assert.equal(repRes.ok, true);
+  assert.equal(repRes.credits.googleMeta.remaining, 24596);
+  assert.equal(repRes.credits.flowBurnToday, 30);
+  assert.equal(repRes.credits.geminiCallsToday, 3);
 });
