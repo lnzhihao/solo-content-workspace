@@ -166,7 +166,7 @@ test('ProcessingUtils summarizes concurrency, model/API consumption, partitionin
   assert.equal(usageTotals.ultraIncludedCount, 1);
 
   const cmd = U.buildQueueInstruction(items[2], 2, summary);
-  assert.ok(cmd.includes('[加工中心 · 1:1 流水线任务]'));
+  assert.ok(cmd.includes('[视频加工厂 · 1:1 双工厂流水线任务]'));
   assert.ok(cmd.includes('模型：Gemini 2.5 Flash Image'));
   assert.ok(cmd.includes('此阶段不同步飞书'));
 });
@@ -256,8 +256,9 @@ test('built online worker bundles animated flowchart, backlog view, and updated 
   assert.ok(js.includes('免费轻音乐库'));
   assert.ok(js.includes('全库素材总览'));
   assert.ok(js.includes('强相关过滤'));
-  assert.ok(js.includes('开始加工'));
-  assert.ok(js.includes('鼠标拖拽卡片调整优先顺序'));
+  assert.ok(js.includes('启动对话1剧本'));
+  assert.ok(js.includes('剧本加工厂'));
+  assert.ok(js.includes('支持拖拽排序'));
   assert.ok(js.includes('Google 套餐直出'));
   assert.ok(js.includes('renderWorkflowDetailDrawer'));
   assert.ok(js.includes('pc-ring-stadium'));
@@ -273,9 +274,10 @@ test('built online worker bundles animated flowchart, backlog view, and updated 
   const pcPos = html.indexOf('data-view="processing-center"');
   const vpPos = html.indexOf('data-view="video-preview"');
   assert.ok(dataPos !== -1 && pbPos !== -1 && pcPos !== -1 && vpPos !== -1);
-  assert.ok(dataPos < pbPos && pbPos < pcPos && pcPos < vpPos, '爆款素材榜 -> 待加工库 -> 加工中心 -> 内容预览');
+  assert.ok(dataPos < pbPos && pbPos < pcPos && pcPos < vpPos, '爆款素材榜 -> 剧本加工厂 -> 视频加工厂 -> 内容预览');
   assert.ok(html.includes('爆款素材榜'));
-  assert.ok(html.includes('待加工库'));
+  assert.ok(html.includes('剧本加工厂'));
+  assert.ok(html.includes('视频加工厂'));
   assert.ok(html.includes('id="processing-backlog"'));
   assert.ok(html.includes('id="processing-center"'));
 });
@@ -728,13 +730,13 @@ test('two-stage workflow phase derivation, handoff instructions, canvas persiste
   assert.deepEqual(JSON.parse(JSON.stringify(summary.byPhase)), { stage1: 1, handoffReady: 1, stage2: 1, completed: 1 });
 
   const s1Cmd = U.buildStage1Instruction(pStage1);
-  assert.ok(s1Cmd.includes('[对话1 · 编导定稿'));
+  assert.ok(s1Cmd.includes('[对话1 · 剧本加工厂定稿'));
   assert.ok(s1Cmd.includes('director_brief.md'));
   assert.ok(s1Cmd.includes('handoff.json'));
   assert.ok(s1Cmd.includes('--phase handoff'));
 
   const s2Cmd = U.buildStage2Instruction(pHandoff);
-  assert.ok(s2Cmd.includes('[对话2 · 生成出片'));
+  assert.ok(s2Cmd.includes('[对话2 · 视频加工厂出片'));
   assert.ok(s2Cmd.includes('/tmp/handoff.json'));
   assert.ok(s2Cmd.includes('来源对话1 ID：conv-s1'));
 
@@ -888,4 +890,61 @@ test('kvWriteJson falls back to single-row D1 kv_overlay_store on KV quota error
   const updatedProj = listRes.projects.find(p => p.id === 'cp-kv-test-1');
   assert.equal(updatedProj.currentStep, 'video');
   assert.equal(updatedProj.lastLog, 'D1降级写入成功');
+});
+
+test('ProcessingUtils adaptive slice rules, 6-part Excel CSV export, and canvas script framework persistence', async () => {
+  const utilsCode = await readFile(new URL('../suishouji-preview/ip/processing-utils.js', import.meta.url), 'utf8');
+  const sandbox = { globalThis: {} };
+  runInNewContext(utilsCode, sandbox);
+  const U = sandbox.globalThis.ProcessingUtils;
+
+  assert.equal(U.SCRIPT_FRAMEWORK_COLUMNS.length, 6);
+  assert.equal(U.computeSliceRule(15).sliceSec, 3);
+  assert.equal(U.computeSliceRule(30).sliceSec, 5);
+  assert.equal(U.computeSliceRule(60).sliceSec, 5);
+  assert.equal(U.computeSliceRule(90).sliceSec, 10);
+  assert.equal(U.computeSliceRule(90).maxSliceSec, 15);
+
+  const rows30 = U.buildAutoSlicedScriptTable(30, { castMode: 'dual', bgmTitle: 'bright_piano_light_bgm.mp3' });
+  assert.equal(rows30.length, 6);
+  assert.equal(rows30[0].duration, '0-5s');
+  assert.equal(rows30[5].duration, '25-30s');
+  assert.ok(rows30[0].speakerRole.includes('角色A'));
+
+  const csv = U.exportScriptTableCsv({
+    id: 'cp-csv-test',
+    title: '30秒切片测试',
+    sliceSpec: { totalDurationSec: 30 },
+    scriptTable: rows30
+  });
+  assert.ok(csv.startsWith('\uFEFF'));
+  assert.ok(csv.includes('1.画面比例与时间裁剪'));
+  assert.ok(csv.includes('2.画面截图(每3秒)'));
+  assert.ok(csv.includes('3.画面文字描述'));
+  assert.ok(csv.includes('4.口播内容与人物嘴型'));
+  assert.ok(csv.includes('5.音乐与音效'));
+  assert.ok(csv.includes('6.UI与由上及下动效'));
+
+  const builtWorker = (await import(`../build/online-worker.mjs?fw=${Date.now()}`)).default;
+  const env = { DB: createSqliteD1() };
+  const saveRes = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/canvas/projects`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({
+      id: 'cp-20261209-fw1',
+      title: '6板块剧本框架持久化测试',
+      workDate: '2026-12-09',
+      characterSpec: { mode: 'single', castCount: 1, lipSyncRule: '单人旁白限定嘴型' },
+      sliceSpec: { totalDurationSec: 30, sliceSec: 5, sampleSec: 3, maxSliceSec: 15 },
+      audioTrackMode: 'continuous_full_track',
+      scriptTable: rows30,
+      nodes: [{ id: 'n1', kind: 'script', title: '剧本', x: 10, y: 10 }],
+      edges: []
+    })
+  }), env)).json();
+  assert.equal(saveRes.ok, true);
+  assert.equal(saveRes.project.characterSpec.mode, 'single');
+  assert.equal(saveRes.project.sliceSpec.sliceSec, 5);
+  assert.equal(saveRes.project.audioTrackMode, 'continuous_full_track');
+  assert.equal(saveRes.project.scriptTable.length, 6);
 });

@@ -1,7 +1,7 @@
 /* Data-only composition; retains referencePosts and existing resource persistence. */
 (() => {
   const utils = DataWorkbenchUtils;
-  titles.data = ['爆款素材榜','抓取并分类可复刻 AI 爆款视频（默认隐藏暂不可做的短剧/漫剧），选好后直接送入待加工库排队制作。'];
+  titles.data = ['爆款素材榜','抓取并分类可复刻 AI 爆款视频（默认隐藏暂不可做的短剧/漫剧），选好后直接送入剧本加工厂完成 6 板块拆解。'];
   if (!$('#data').hidden) {$('#page-title').textContent=titles.data[0];$('#page-subtitle').textContent=titles.data[1];}
   const root = $('#data');
   // Remove static screenshot-derived placeholders; no observed account is prefilled.
@@ -207,7 +207,7 @@
         <div class="panel-head">
           <div>
             <h2>我发给你的爆款（${items.length}）</h2>
-            <p>集中收纳飞书发来的全部对标爆款（9:16 实图封面 + 全量预览 + 一键入库复刻）。</p>
+            <p>集中收纳飞书发来的全部对标爆款（9:16 实图封面 + 全量预览 + 一键送入剧本加工厂复刻）。</p>
           </div>
           <button type="button" class="primary" id="us-add-toggle">+ 粘贴新爆款链接</button>
         </div>
@@ -248,7 +248,7 @@
                 <small class="matrix-note">${esc(item.note || '')}</small>
                 <div class="row-actions">
                   <a class="secondary" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">看原作</a>
-                  <button type="button" class="primary" data-us-send="${esc(item.id)}">送待加工</button>
+                  <button type="button" class="primary" data-us-send="${esc(item.id)}">送入剧本加工厂</button>
                 </div>
               </div>
             </article>
@@ -506,7 +506,7 @@
       try {
         const res = await fetch('/api/benchmarks/enqueue', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001' }, body: JSON.stringify({ ids: [button.dataset.cloudEnqueue] }) });
         if (!res.ok) throw new Error('HTTP ' + res.status);
-        toast('已送入待加工队列与加工中心');
+        toast('已送入剧本加工厂与视频加工厂队列');
         button.textContent = '✓ 已送待加工';
       } catch {
         button.disabled = false;
@@ -603,7 +603,7 @@
         sendBtn.type = 'button';
         sendBtn.className = 'primary';
         sendBtn.dataset.refSendProcessing = work.id;
-        sendBtn.textContent = '送入待加工库';
+        sendBtn.textContent = '送入剧本加工厂';
         sendBtn.onclick = () => {
           if (globalThis.ProcessingCenter?.enqueueFromCapture) {
             const frameId = work.sourceWorkId && globalThis.MaterialFrameIds?.has(work.sourceWorkId) ? work.sourceWorkId : '';

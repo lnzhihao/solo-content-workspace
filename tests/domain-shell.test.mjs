@@ -129,7 +129,7 @@ test('bare root shows 2-option entry portal and #portfolio enters standalone ful
 
 test('sidebar navigation retains dashboard items (including processing-backlog and processing-center) plus skills and system-records groups', async () => {
   const expectedLabels = [
-    '爆款素材榜', '待加工库', '加工中心', '内容预览', '手机操控',
+    '爆款素材榜', '剧本加工厂', '视频加工厂', '内容预览', '手机操控',
     '技能中心', 'Skill 仓库', '代码仓库', 'API 接口',
     '系统记录', '系统日志', '我的画像'
   ];
@@ -142,9 +142,9 @@ test('sidebar navigation retains dashboard items (including processing-backlog a
   for (const label of expectedLabels) {
     assert.ok(navHtml.includes(label), `workspace-shell includes ${label}`);
   }
-  assert.ok(navHtml.indexOf('爆款素材榜') < navHtml.indexOf('待加工库'));
-  assert.ok(navHtml.indexOf('待加工库') < navHtml.indexOf('加工中心'));
-  assert.ok(navHtml.indexOf('加工中心') < navHtml.indexOf('内容预览'));
+  assert.ok(navHtml.indexOf('爆款素材榜') < navHtml.indexOf('剧本加工厂'));
+  assert.ok(navHtml.indexOf('剧本加工厂') < navHtml.indexOf('视频加工厂'));
+  assert.ok(navHtml.indexOf('视频加工厂') < navHtml.indexOf('内容预览'));
   for (const removed of excludedLabels) {
     assert.equal(navHtml.includes(removed), false, `workspace-shell excludes ${removed}`);
   }
@@ -156,9 +156,9 @@ test('sidebar navigation retains dashboard items (including processing-backlog a
   for (const label of expectedLabels) {
     assert.ok(siteNav.includes(label), `online/index.html includes ${label}`);
   }
-  assert.ok(siteNav.indexOf('爆款素材榜') < siteNav.indexOf('待加工库'));
-  assert.ok(siteNav.indexOf('待加工库') < siteNav.indexOf('加工中心'));
-  assert.ok(siteNav.indexOf('加工中心') < siteNav.indexOf('内容预览'));
+  assert.ok(siteNav.indexOf('爆款素材榜') < siteNav.indexOf('剧本加工厂'));
+  assert.ok(siteNav.indexOf('剧本加工厂') < siteNav.indexOf('视频加工厂'));
+  assert.ok(siteNav.indexOf('视频加工厂') < siteNav.indexOf('内容预览'));
   for (const removed of excludedLabels) {
     assert.equal(siteNav.includes(removed), false, `online/index.html excludes ${removed}`);
   }

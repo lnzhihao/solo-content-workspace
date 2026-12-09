@@ -300,12 +300,12 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(html.includes('id="video-preview"'));
   const shell = await (await builtWorker.fetch(new Request(`${ORIGIN}/workspace-shell.js`), {})).text();
   assert.ok(shell.includes("'data', '爆款素材榜'"));
-  assert.ok(shell.includes("'processing-backlog', '待加工库'"));
-  assert.ok(shell.includes("'processing-center', '加工中心'"));
+  assert.ok(shell.includes("'processing-backlog', '剧本加工厂'"));
+  assert.ok(shell.includes("'processing-center', '视频加工厂'"));
   assert.ok(shell.includes("'video-preview', '内容预览'"));
   assert.ok(shell.includes("'materials', '手机操控'"));
   assert.ok(shell.includes('pa-nav-section'));
-  assert.ok(shell.includes('v2026.12.09.22'));
+  assert.ok(shell.includes('v2026.12.09.23'));
 
   const libRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/prompt-skill-library.js`), {});
   assert.equal(libRes.status, 200);
@@ -471,5 +471,66 @@ test('preview cover gate rejects missing or landscape covers and preview UI prev
   const vpCss = await readFile(new URL('../suishouji-preview/ip/video-preview.css', import.meta.url), 'utf8');
   assert.ok(vpJs.includes('is-landscape'));
   assert.ok(vpJs.includes('vp-nocover-badge'));
+  assert.ok(vpJs.includes('featuredOnly'));
+  assert.ok(vpJs.includes('vp-toggle-featured'));
   assert.ok(vpCss.includes('.vp-thumb img.is-landscape'));
+  assert.ok(vpCss.includes('.vp-featured-badge'));
+});
+
+test('media videos API persists featured and priorityLabel in D1 and GDrive modes', async () => {
+  const { default: builtWorker } = await import(`../build/online-worker.mjs?feat=${Date.now()}`);
+  const db = createSqliteD1();
+  const headers = { 'content-type': 'application/json', 'x-workspace-id': WORKSPACE_ID, origin: ORIGIN };
+
+  const postD1 = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      id: 'vid-20261209-feat-d1',
+      title: '重点切片对比测试 D1',
+      storageProvider: 'gdrive',
+      externalVideoUrl: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/preview',
+      featured: true,
+      priorityLabel: '重点对比测试'
+    })
+  }), { DB: db });
+  assert.equal(postD1.status, 200);
+  const d1Saved = await postD1.json();
+  assert.equal(d1Saved.video.featured, true);
+  assert.equal(d1Saved.video.priorityLabel, '重点对比测试');
+
+  const patchD1 = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos/vid-20261209-feat-d1`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ featured: false, priorityLabel: '' })
+  }), { DB: db });
+  assert.equal(patchD1.status, 200);
+  const d1Patched = await patchD1.json();
+  assert.equal(d1Patched.video.featured, false);
+  assert.equal(d1Patched.video.priorityLabel, '');
+
+  const kvStore = new Map();
+  const gdEnv = {
+    GDRIVE_DB_FOLDER_ID: '1fakeFolderId1234567890',
+    STATE_KV: {
+      async get(k, type) { return kvStore.has(k) ? (type === 'json' ? JSON.parse(kvStore.get(k)) : kvStore.get(k)) : null; },
+      async put(k, v) { kvStore.set(k, typeof v === 'string' ? v : JSON.stringify(v)); }
+    }
+  };
+  kvStore.set('v2db:media_overlay', JSON.stringify({ upserts: {}, deletes: [] }));
+  const postGd = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      id: 'vid-20261209-feat-gd',
+      title: '重点切片对比测试 GDrive',
+      externalVideoUrl: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/preview',
+      featured: true,
+      priorityLabel: '重点查看'
+    })
+  }), gdEnv);
+  assert.equal(postGd.status, 200);
+  const gdSaved = await postGd.json();
+  assert.equal(gdSaved.video.featured, true);
+  assert.equal(gdSaved.video.priorityLabel, '重点查看');
 });

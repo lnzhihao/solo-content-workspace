@@ -1,11 +1,11 @@
 (() => {
   const STEPS = [
-    { key: 'queued', phase: 'stage1', shortName: '入队', shortLabel: '01 入队排期', label: '01 · 选题入队与积分评估', desc: '竞品对标入队，完成 Google AI Ultra 零积分预估', defaultModel: '排队调度', defaultApi: '无消耗', apiShort: '待启动', billingTag: '0 消耗', pct: 0 },
-    { key: 'deconstruct', phase: 'stage1', shortName: '拉片', shortLabel: '02 0积分拉片', label: '02 · 0积分 ffprobe 拆镜', desc: '0 积分 ffprobe 抽帧拆镜与逐镜节奏拆解', defaultModel: 'ffprobe 0积分', defaultApi: 'local://ffprobe-0credit', apiShort: '0积分拉片', billingTag: '0 消耗', pct: 10 },
-    { key: 'script', phase: 'stage1', shortName: '脚本', shortLabel: '03 脚本分镜', label: '03 · 1:1 复刻逐镜脚本', desc: '提炼前3秒钩子与逐镜台词、画面物理规范（对话1完结断点）', defaultModel: 'Gemini 2.5 Pro', defaultApi: 'POST generativelanguage.googleapis.com', apiShort: 'Gemini 脚本', billingTag: 'Token', pct: 20 },
-    { key: 'image', phase: 'stage2', shortName: '生图', shortLabel: '04 首尾关键帧', label: '04 · Gemini 1:1 首尾生图', desc: '对话2接单起点：生成深色曜石科技风首尾关键帧并预检一致性', defaultModel: 'Gemini 2.5 Flash Image', defaultApi: 'POST generativelanguage.googleapis.com/v1beta', apiShort: 'Gemini 生图', billingTag: 'Ultra 额度', pct: 35 },
-    { key: 'video', phase: 'stage2', shortName: '出片', shortLabel: '05 Flow/60FPS', label: '05 · Flow 出片 / 60FPS 动效', desc: 'Veo 3.1 / Remotion 60FPS 高密物理动效生成', defaultModel: 'Veo 3.1 Fast', defaultApi: 'POST labs.google/fx/tools/flow', apiShort: 'Google Flow', billingTag: 'Ultra 额度', pct: 50 },
-    { key: 'voice', phase: 'stage2', shortName: '配音', shortLabel: '06 男声配音', label: '06 · 沉稳男声配音', desc: 'MiniMax 沉稳男声（male-qn-jingying-jingpin）+ 剪气口', defaultModel: 'MiniMax speech-2.8-turbo', defaultApi: 'POST api.minimaxi.com/v1/t2a_v2', apiShort: 'MiniMax TTS', billingTag: 'TTS 消耗', pct: 65 },
+    { key: 'queued', phase: 'stage1', shortName: '入队', shortLabel: '01 入队排期', label: '01 · 剧本入队与时长切片定档', desc: '竞品对标入队，锁定 ≤15s 短切片与整条音轨模式', defaultModel: '排队调度', defaultApi: '无消耗', apiShort: '待启动', billingTag: '0 消耗', pct: 0 },
+    { key: 'deconstruct', phase: 'stage1', shortName: '拉片', shortLabel: '02 每3s截帧拉片', label: '02 · 0积分每3秒抽帧拆镜', desc: '每 3 秒截取对标画面参考帧，拆出构图比例、远近景与 UI 动效', defaultModel: 'ffprobe 0积分', defaultApi: 'local://ffprobe-0credit', apiShort: '每3s截帧', billingTag: '0 消耗', pct: 10 },
+    { key: 'script', phase: 'stage1', shortName: '剧本', shortLabel: '03 6板块剧本表', label: '03 · 6板块Excel剧本与自适应切片', desc: '焊死6板块(画面比例裁剪/截图/文字/口播嘴型/音乐/由上及下动效)+3s/5s/10s切片', defaultModel: 'Gemini 2.5 Pro', defaultApi: 'POST generativelanguage.googleapis.com', apiShort: '6板块剧本', billingTag: 'Token', pct: 20 },
+    { key: 'image', phase: 'stage2', shortName: '生图', shortLabel: '04 首尾关键帧', label: '04 · Gemini 1:1 锁图防发散', desc: '视频加工厂起点：按每镜文字描述与比例生图锁死场景，防 Google Flow 发散', defaultModel: 'Gemini 2.5 Flash Image', defaultApi: 'POST generativelanguage.googleapis.com/v1beta', apiShort: 'Gemini 生图', billingTag: 'Ultra 额度', pct: 35 },
+    { key: 'video', phase: 'stage2', shortName: '出片', shortLabel: '05 Flow/60FPS', label: '05 · Flow ≤15s切片生视频 / 60FPS', desc: '严格按 3s/5s/10s(≤15s)切片图生视频拼接 + 由上及下 UI 动效', defaultModel: 'Veo 3.1 Fast', defaultApi: 'POST labs.google/fx/tools/flow', apiShort: 'Google Flow', billingTag: 'Ultra 额度', pct: 50 },
+    { key: 'voice', phase: 'stage2', shortName: '配音', shortLabel: '06 整条连贯音轨', label: '06 · 整条连贯音轨直出', desc: 'MiniMax 沉稳男声（male-qn-jingying-jingpin）整条连贯音轨直出，视频对齐音轨', defaultModel: 'MiniMax speech-2.8-turbo', defaultApi: 'POST api.minimaxi.com/v1/t2a_v2', apiShort: '整条音轨', billingTag: 'TTS 消耗', pct: 65 },
     { key: 'bgm', phase: 'stage2', shortName: 'BGM', shortLabel: '07 BGM 选曲', label: '07 · 2000首轻音乐库选曲', desc: '从 2,000 首免费 CC 轻音乐/抖音风库匹配专属 BGM', defaultModel: '2000首免费轻音乐', defaultApi: 'GET /api/bgm/library', apiShort: 'CC 轻音乐库', billingTag: '0 消耗', pct: 75 },
     { key: 'post', phase: 'stage2', shortName: '混剪', shortLabel: '08 终混合成', label: '08 · 终混合成 (-14.8 LUFS)', desc: '安全区单行字幕 + 人声 BGM 对齐 + -14.8 LUFS 终混', defaultModel: 'FFmpeg -14.8 LUFS', defaultApi: 'local://ffmpeg-remotion', apiShort: '本地终混', billingTag: '0 消耗', pct: 85 },
     { key: 'qa', phase: 'stage2', shortName: '质检', shortLabel: '09 封面与盲审', label: '09 · 9:16 封面与盲审(≥88)', desc: 'guizang 9:16 封面 + ROI 检测 + 盲审<88打回重修', defaultModel: 'ROI + 盲审≥88', defaultApi: 'local://video-qa-gate', apiShort: '盲审<88打回', billingTag: '质量闸门', pct: 95 },
@@ -380,15 +380,17 @@
     const authorLine = [project.sourcePlatform, project.sourceAuthor, project.sourceUrl].filter(Boolean).join(' · ');
     const slug = String(project.id || 'video').replace(/[^A-Za-z0-9._-]+/g, '-');
     const outDir = `~/Desktop/视频/${slug}`;
+    const sliceRule = computeSliceRule(project?.sliceSpec?.totalDurationSec || 30);
     return [
-      '[对话1 · 编导定稿（01 入队 → 02 0积分拉片 → 03 完整编导稿）]',
+      '[对话1 · 剧本加工厂定稿（01 入队 → 02 每3秒截帧拉片 → 03 6板块Excel剧本）]',
       `项目ID：${project.id}`,
       `标题：${project.title}`,
       `生产日期：${project.workDate || ''} | 分组：${project.groupName || '竞品复刻'} | 画幅：${project.aspect || '9:16'}`,
+      `自适应切片规格：${sliceRule.label}（每 ${sliceRule.sampleSec}s 截参考图，单镜硬上限 ≤15s）`,
       authorLine ? `对标账号与原作：${authorLine}` : '',
       '执行范围（本对话到此完结，严禁生图/调用视频模型出片）：',
-      '1. 对对标账号/作品做 0 积分 ffprobe 抽帧拆镜与原声节拍拆解，产接触表。',
-      `2. 形成完整可直接下单的编导稿并落盘：${outDir}/director_brief.md 与 ${outDir}/handoff.json（写死完整口播词及 Hi Creator 读音标注、逐镜编号/起止秒数/景别/画面物理规范、每镜生图与生视频 Prompt、选定音色 ID、2000 首免费库 BGM 曲目、9:16 封面主副标题≤2处文字）。`,
+      '1. 对对标账号/作品做 0 积分 ffprobe 每 3 秒抽帧截图，先定人物限定（单人旁白 vs 双人对话嘴型）与画面比例（远/中/近景 + 70%主场景占比）。',
+      `2. 按 6 大板块 Excel 框架落盘 ${outDir}/director_brief.md 与 ${outDir}/handoff.json（①画面比例与时间裁剪 → ②每3s截图 → ③画面文字描述 → ④口播/人物嘴型 → ⑤音乐 → ⑥UI由上及下动效），并写死整条完整连贯音轨台词及 Hi Creator 读音标注。`,
       `3. 完成后执行 node /Users/linzhihao/Desktop/codex/solo-content-workspace/scripts/upsert-processing-item.mjs --id "${project.id}" --title "${project.title}" --phase handoff --brief-path "${outDir}/director_brief.md" --handoff-path "${outDir}/handoff.json" --stage1-conv "<当前对话ID>" 回写看板断点后结束本对话。`
     ].filter(Boolean).join('\n');
   }
@@ -398,15 +400,17 @@
     const voice = String(project?.voiceSpec || '').trim() || 'male-qn-jingying-jingpin（沉稳磁性男声）';
     const handoffPath = String(project?.handoffJsonPath || '').trim() || `~/Desktop/视频/${project.id}/handoff.json`;
     const briefPath = String(project?.directorBriefPath || '').trim() || `~/Desktop/视频/${project.id}/director_brief.md`;
+    const sliceRule = computeSliceRule(project?.sliceSpec?.totalDurationSec || 30);
     return [
-      '[对话2 · 生成出片（04 生图 → 05 出片 → 06 配音 → 07 BGM → 08 混剪 → 09 质检 → 10 预览）]',
+      '[对话2 · 视频加工厂出片（04 锁图防发散 → 05 短切片出片 → 06 整条连贯音轨 → 07 BGM → 08 混剪 → 09 质检 → 10 预览）]',
       `项目ID：${project.id}`,
       `标题：${project.title}`,
+      `切片与音轨约束：${sliceRule.label} · 整条完整音轨一次性直出（视频按音轨精细对齐，严禁碎段配音割裂）`,
       `交接文件（直接读取，禁止重拉片改选题）：${handoffPath}`,
       `编导稿参考：${briefPath}`,
       project.stage1ConvId ? `来源对话1 ID：${project.stage1ConvId}` : '',
       `选定音色：${voice} | 选定 BGM：${bgmName}`,
-      '执行要求：按交接包逐镜调用 Gemini 1:1 首尾生图 → Google Flow Veo 3.1 / Remotion 60FPS 出片 → MiniMax 沉稳男声配音 + 2000 首免费库 BGM + -14.8 LUFS 终混 → guizang 9:16 封面与盲审(≥88分，不足打回) → 通过 scripts/upload-preview-gdrive.mjs 直出「内容预览」看板（此阶段不同步飞书）。'
+      '执行要求：先以 6 板块文字描述+Gemini 1:1 图片锁死每镜场景（≤15s短切片）→ Google Flow Veo 3.1 / Remotion 60FPS 出片并拼接 → 整条连贯音轨 + 2000 首免费库 BGM + -14.8 LUFS 终混 + UI 由上及下动效 → guizang 9:16 封面与盲审(≥88分，不足打回) → 通过 scripts/upload-preview-gdrive.mjs 直出「内容预览」看板（此阶段不同步飞书）。'
     ].filter(Boolean).join('\n');
   }
 
@@ -417,7 +421,7 @@
     const res = resolveStepResource(project, step);
     const g = project.gates || {};
     return [
-      '[加工中心 · 1:1 流水线任务]',
+      '[视频加工厂 · 1:1 双工厂流水线任务]',
       `项目ID：${project.id}`,
       `队列顺位：#${String(queuePos || 1).padStart(2, '0')} · 状态：${QUEUE_STATUS_LABELS[qs] || qs}`,
       `当前并发槽位：${summary ? `${summary.activeConcurrency}/${summary.maxConcurrency}` : '1/3'}`,
@@ -426,8 +430,8 @@
       `标题：${project.title}`,
       `生产日期：${project.workDate || ''} | 分组：${project.groupName || '竞品复刻'} | 画幅：${project.aspect || '9:16'}`,
       project.sourceUrl ? `对标原作：${[project.sourcePlatform, project.sourceAuthor, project.sourceUrl].filter(Boolean).join(' · ')}` : '',
-      `阶段闸门：① 文案定稿=${g.scriptApproved ? '已通过' : '未定稿'} | ② 图片定稿=${g.imagesApproved ? '已通过' : '未定稿'} | ③ 视频出片=${g.videoReady ? '已完成' : '待出片'}`,
-      '执行要求（两段式）：对话1 完成 0积分拉片 + 1:1 编导定稿并落盘交接包（文案定稿）即完结；新开对话2 读取交接包执行 Gemini 1:1 生图（图片定稿）→ Google Flow / Remotion 60FPS 出片 → MiniMax 配音（Hi Creator）/ BGM / 字幕 / 封面 → 通过 scripts/upload-preview-gdrive.mjs 直出「内容预览」看板（此阶段不同步飞书）。'
+      `阶段闸门：① 剧本加工厂定稿=${g.scriptApproved ? '已通过' : '未定稿'} | ② 图片锁图定稿=${g.imagesApproved ? '已通过' : '未定稿'} | ③ 视频加工厂出片=${g.videoReady ? '已完成' : '待出片'}`,
+      '执行要求（双工厂两段式）：对话1（剧本加工厂）完成每3s截图 + 6板块Excel剧本（3s/5s/10s≤15s切片）即完结；新开对话2（视频加工厂）锁图出短切片拼接 + 整条连贯音轨对齐 + UI由上及下动效 + 封面盲审 → 直出「内容预览」看板（此阶段不同步飞书）。'
     ].filter(Boolean).join('\n');
   }
 
@@ -825,6 +829,109 @@
     ].filter(Boolean).join('\n');
   }
 
+  const SCRIPT_FRAMEWORK_COLUMNS = [
+    { key: 'frameRatio', title: '1. 画面比例与时间裁剪', hint: '远/中/近景 · 70%主场景占比 · 切片起止秒数（≤15s）' },
+    { key: 'screenshot', title: '2. 画面截图（每3秒）', hint: '每 3 秒截取参考关键帧防 Google Flow 发散' },
+    { key: 'sceneDesc', title: '3. 画面文字描述', hint: '基于构图比例与参考帧锁死场景细节' },
+    { key: 'voiceover', title: '4. 口播内容与嘴型', hint: '人物限定（单人旁白/双人对话）+ 口播词（视觉优先）' },
+    { key: 'music', title: '5. 音乐与音效', hint: '轻快纯器乐 BGM 节奏点 + SFX 拟音' },
+    { key: 'uiMotion', title: '6. UI 与由上及下动效', hint: '1:1 复刻 UI 与由上及下动效/字幕节拍' }
+  ];
+
+  function computeSliceRule(totalDurationSec = 30) {
+    const raw = Number(totalDurationSec);
+    const dur = Number.isFinite(raw) && raw > 0 ? Math.min(600, Math.round(raw)) : 30;
+    let sliceSec = 5;
+    let label = '5秒/镜（30-60s按5秒切片，每3秒截参考帧，严控≤15s）';
+    if (dur <= 15) {
+      sliceSec = 3;
+      label = '3秒/镜（≤15s短片按3秒切片，每3秒截参考帧）';
+    } else if (dur > 60) {
+      sliceSec = 10;
+      label = '10秒/镜（>60s长片按10秒切片，硬上限≤15s）';
+    }
+    return {
+      totalDurationSec: dur,
+      sliceSec,
+      sampleSec: 3,
+      maxSliceSec: 15,
+      sliceCount: Math.max(1, Math.min(60, Math.ceil(dur / sliceSec))),
+      label
+    };
+  }
+
+  function buildAutoSlicedScriptTable(totalDurationSec = 30, opts = {}) {
+    const rule = computeSliceRule(totalDurationSec);
+    const castMode = opts.castMode === 'dual' ? 'dual' : 'single';
+    const baseCover = String(opts.refFrameUrl || '').trim();
+    const bgmLabel = String(opts.bgmTitle || '轻快纯器乐 BGM（整条连贯混音）').trim();
+    const rows = [];
+    for (let i = 0; i < rule.sliceCount; i++) {
+      const start = i * rule.sliceSec;
+      const end = Math.min(rule.totalDurationSec, (i + 1) * rule.sliceSec);
+      const sampleAt = Math.min(rule.totalDurationSec, start + (i % 2 === 0 ? 0 : 3));
+      const shotScale = i === 0 ? '近景钩子 · 主体30% + 场景70%' : (i % 2 === 1 ? '中景实操 · 主舞台70% + UI 30%' : '远/中景切换 · 70%空间留白');
+      const speakerRole = castMode === 'dual' ? (i % 2 === 0 ? '角色A（旁白/提问）' : '角色B（回答/拆解）') : '单人旁白（沉稳男声）';
+      const lipSyncNote = castMode === 'dual' ? '双人对话各自独立音色与嘴型' : '纯视觉/单旁白无多余数字人嘴型';
+      const shotNo = `S${String(i + 1).padStart(2, '0')}`;
+      const duration = `${start}-${end}s`;
+      rows.push({
+        shotNo,
+        duration,
+        shotScale,
+        frameRatioDesc: shotScale,
+        sampleTimeSec: `${sampleAt}s`,
+        refFrameUrl: baseCover,
+        sceneDesc: `【${duration}】基于画面比例锁死场景结构与主体位置，防 Flow 画面发散`,
+        speakerRole,
+        line: i === 0 ? '【前3秒钩子】在此填写对应时间段口播词（整条连贯音轨对齐）…' : `【${duration}】对应口播片段（整条音轨直出，不拆碎段）…`,
+        lipSyncNote,
+        musicCue: i === 0 ? `${bgmLabel} · 开场重拍切入` : `${bgmLabel} · 保持律动跟拍`,
+        uiMotionDesc: '顶部标题/数据卡片由上及下弹簧入场，关键词弹出对齐音轨',
+        motionDesc: '顶部标题/数据卡片由上及下弹簧入场，关键词弹出对齐音轨',
+        tuneNote: `${rule.sliceSec}s切片锁图`,
+        combinedPrompt: ''
+      });
+    }
+    return rows;
+  }
+
+  function csvEscapeCell(val) {
+    const text = String(val ?? '').replace(/\r?\n/g, ' ');
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+
+  function exportScriptTableCsv(project = {}) {
+    const header = [
+      '1.画面比例与时间裁剪',
+      '2.画面截图(每3秒)',
+      '3.画面文字描述',
+      '4.口播内容与人物嘴型',
+      '5.音乐与音效',
+      '6.UI与由上及下动效'
+    ].map(csvEscapeCell).join(',');
+    const rows = Array.isArray(project.scriptTable) && project.scriptTable.length
+      ? project.scriptTable
+      : buildAutoSlicedScriptTable(project?.sliceSpec?.totalDurationSec || 30, {
+          castMode: project?.characterSpec?.mode || 'single',
+          refFrameUrl: project?.sourceCoverUrl || '',
+          bgmTitle: project?.bgmTrack?.title || ''
+        });
+    const lines = rows.map((r, idx) => {
+      const shot = r.shotNo || `S${String(idx + 1).padStart(2, '0')}`;
+      const dur = r.duration || '';
+      const ratio = r.frameRatioDesc || r.shotScale || '70%主场景 + 30%主体';
+      const col1 = `${shot} | ${dur} | ${ratio}`;
+      const col2 = [r.sampleTimeSec ? `采样点:${r.sampleTimeSec}` : '', r.refFrameUrl || '待补每3s参考图'].filter(Boolean).join(' | ');
+      const col3 = r.sceneDesc || '';
+      const col4 = [r.speakerRole || '单人旁白', r.line || r.adaptedLine || '', r.lipSyncNote || ''].filter(Boolean).join(' | ');
+      const col5 = r.musicCue || project?.bgmTrack?.title || '轻快纯器乐BGM';
+      const col6 = r.uiMotionDesc || r.motionDesc || '由上及下UI动效';
+      return [col1, col2, col3, col4, col5, col6].map(csvEscapeCell).join(',');
+    });
+    return '\uFEFF' + [header, ...lines].join('\r\n');
+  }
+
   globalThis.ProcessingUtils = {
     STEPS,
     GRAPHIC_STEPS,
@@ -835,6 +942,10 @@
     PHASE_LABELS,
     QUEUE_STATUS_LABELS,
     CREDIT_ROUTES,
+    SCRIPT_FRAMEWORK_COLUMNS,
+    computeSliceRule,
+    buildAutoSlicedScriptTable,
+    exportScriptTableCsv,
     clampConcurrency,
     deriveTaskType,
     getStepsForProject,

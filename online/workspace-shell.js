@@ -24,8 +24,8 @@
   navigation.innerHTML = `<div class="pa-nav-links">
     ${group('dashboard', '数据看板', [
       ['data', '爆款素材榜'],
-      ['processing-backlog', '待加工库'],
-      ['processing-center', '加工中心'],
+      ['processing-backlog', '剧本加工厂'],
+      ['processing-center', '视频加工厂'],
       ['video-preview', '内容预览'],
       ['materials', '手机操控']
     ])}
@@ -38,7 +38,7 @@
       ['updates', '系统日志'],
       ['profile', '我的画像']
     ])}
-    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.09.22</small></div>`;
+    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.09.23</small></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
@@ -392,8 +392,8 @@
       <button type="button" class="pa-portal-card" data-portal-enter="workspace">
         <span class="pa-portal-badge">日常办公 · AI 工具中枢</span>
         <h2>进入工作站</h2>
-        <p>聚合爆款素材榜、待加工排队队列、文生图/图生视频加工中心、Google Drive 内容预览、技能中心与代码/API 中台。</p>
-        <div class="pa-portal-chips"><span>爆款素材榜</span><span>待加工库</span><span>加工中心</span><span>内容预览</span></div>
+        <p>聚合爆款素材榜、剧本加工厂（6板块Excel剧本）、视频加工厂（短切片锁图+整条连贯音轨）、Google Drive 内容预览、技能中心与代码/API 中台。</p>
+        <div class="pa-portal-chips"><span>爆款素材榜</span><span>剧本加工厂</span><span>视频加工厂</span><span>内容预览</span></div>
         <span class="pa-portal-cta">进入内容中台工作站 →</span>
       </button>
       <button type="button" class="pa-portal-card" data-portal-enter="portfolio">

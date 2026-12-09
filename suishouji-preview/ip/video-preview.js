@@ -17,6 +17,7 @@
   let dateFilter = '';
   let groupFilter = '';
   let statusFilter = '';
+  let featuredOnly = false;
   let ultraOnly = false;
   let noBgmOnly = false;
   let noVoiceOnly = false;
@@ -476,6 +477,10 @@
               <button type="button" class="secondary vp-mini-btn" id="vp-upload-bgm-clear" hidden>清除</button>
             </div>
           </div>
+          <label style="display:flex;align-items:center;gap:8px;flex-direction:row;">
+            <input type="checkbox" id="vp-in-featured" style="width:auto;">
+            🔥 标为重点查看（在内容预览看板中置顶高亮展示）
+          </label>
           <div id="vp-upload-progress" class="vp-progress-wrap" hidden>
             <span id="vp-upload-status">准备上传…</span>
             <div class="vp-progress-bar"><div id="vp-upload-bar" class="vp-progress-fill"></div></div>
@@ -519,7 +524,7 @@
       };
       uploadDialog.querySelector('#vp-upload-bgm-pick').onclick = () => {
         if (!globalThis.ProcessingCenter?.openBgmPicker) {
-          toast('请先打开加工中心或刷新页面后选曲');
+          toast('请先打开视频加工厂或刷新页面后选曲');
           return;
         }
         globalThis.ProcessingCenter.openBgmPicker({
@@ -586,6 +591,8 @@
                 externalCoverUrl: driveCovId ? `https://drive.google.com/thumbnail?id=${driveCovId}&sz=w800` : '',
                 douyinBody,
                 xhsBody,
+                featured: Boolean(uploadDialog.querySelector('#vp-in-featured')?.checked),
+                priorityLabel: uploadDialog.querySelector('#vp-in-featured')?.checked ? '重点查看' : '',
                 bgmTrack: uploadBgmTrack,
                 voiceTrack: uploadVoiceTrack
               })
@@ -630,6 +637,8 @@
               coverFileId,
               douyinBody,
               xhsBody,
+              featured: Boolean(uploadDialog.querySelector('#vp-in-featured')?.checked),
+              priorityLabel: uploadDialog.querySelector('#vp-in-featured')?.checked ? '重点查看' : '',
               bgmTrack: uploadBgmTrack,
               voiceTrack: uploadVoiceTrack
             })
@@ -736,6 +745,7 @@
         return false;
       }
       if (statusFilter && v.status !== statusFilter) return false;
+      if (featuredOnly && !v.featured) return false;
       if (ultraOnly && !isGoogleUltraVideo(v)) return false;
       if (noBgmOnly && hasVideoBgm(v)) return false;
       if (noVoiceOnly && hasVideoVoice(v)) return false;
@@ -977,6 +987,7 @@
           <button type="button" class="primary" id="vp-quick-pass">✓ 通过</button>
           <button type="button" class="secondary vp-warn-btn" id="vp-quick-fix">🔧 需修改</button>
           <button type="button" class="secondary vp-retire-btn" id="vp-quick-retire">✕ 淘汰</button>
+          <button type="button" class="secondary ${video.featured ? 'vp-featured-active' : ''}" id="vp-toggle-featured">${video.featured ? '🔥 已标重点' : '🔥 标为重点'}</button>
           <button type="button" class="secondary" id="vp-review-save">保存</button>
           <button type="button" class="secondary" id="vp-copy-revision">复制改片词</button>
           <button type="button" class="secondary" id="vp-open-canvas">打开画布</button>
@@ -1264,6 +1275,31 @@
       await saveVideoReview(video, '需修改', nextNotes, nextDate, `已标为需修改：${video.title}`);
     };
 
+    reviewEl.querySelector('#vp-toggle-featured').onclick = async () => {
+      const nextFeatured = !video.featured;
+      const res = await fetch('/api/media/videos/' + encodeURIComponent(video.id), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          featured: nextFeatured,
+          priorityLabel: nextFeatured ? (video.priorityLabel || '重点查看') : ''
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) { toast(data.message || '设置重点失败'); return; }
+      const idx = videos.findIndex(v => v.id === video.id);
+      if (idx >= 0) videos[idx] = data.video;
+      Object.assign(video, data.video);
+      persistSwrCache();
+      render();
+      const btn = reviewEl.querySelector('#vp-toggle-featured');
+      if (btn) {
+        btn.textContent = video.featured ? '🔥 已标重点' : '🔥 标为重点';
+        btn.classList.toggle('vp-featured-active', Boolean(video.featured));
+      }
+      toast(video.featured ? `已标为重点查看：${video.title}` : `已取消重点：${video.title}`);
+    };
+
     reviewEl.querySelector('#vp-quick-retire').onclick = async () => {
       reviewEl.querySelector('#vp-review-status').value = '已淘汰';
       const nextNotes = reviewEl.querySelector('#vp-review-notes').value;
@@ -1309,13 +1345,15 @@
       ? `<img src="${esc(primaryCover)}" alt="${esc(v.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" ${fallbackCover ? `data-fallback="${esc(fallbackCover)}"` : ''} onload="${onLoadGuard}" onerror="if(this.dataset.fallback){const f=this.dataset.fallback;delete this.dataset.fallback;this.src=f;}else{this.style.display='none';this.nextElementSibling.hidden=false;}"><div class="vp-thumb-placeholder" hidden>暂无封面</div>`
       : `<div class="vp-thumb-placeholder">暂无封面</div>`;
     const isRetired = v.status === '已淘汰';
+    const isFeatured = Boolean(v.featured);
     const iter = parseIterationMeta(v);
     return `
-      <article class="vp-card ${isRetired ? 'is-retired' : ''}">
+      <article class="vp-card ${isRetired ? 'is-retired' : ''} ${isFeatured ? 'is-featured' : ''}">
         <button type="button" class="vp-card-trigger" data-vp-open="${esc(v.id)}" aria-label="播放预览：${esc(code)} ${esc(v.title)}">
           <div class="vp-thumb">
             ${thumbImg}
             <span class="vp-index-badge">${esc(code)}</span>
+            ${isFeatured ? `<span class="vp-featured-badge">🔥 ${esc(v.priorityLabel || '重点查看')}</span>` : ''}
             <span class="vp-status-badge" data-status="${esc(v.status)}">${esc(v.status)}</span>
             ${!hasExplicitCover ? '<span class="vp-nocover-badge">待补封面</span>' : ''}
             ${isRetired ? '<span class="vp-retired-stamp">已淘汰</span>' : ''}
@@ -1393,6 +1431,7 @@
         ? `R2 存储 · 已存 ${formatMB(storageInfo.totalBytes)}`
         : `D1 媒体库 · 已用 ${formatMB(storageInfo.totalBytes)} / ${formatMB(storageInfo.storageLimitBytes)}`;
 
+    const featuredCount = videos.filter(v => v.featured).length;
     const ultraCount = videos.filter(isGoogleUltraVideo).length;
     const noBgmCount = videos.filter(v => !hasVideoBgm(v)).length;
     const noVoiceCount = videos.filter(v => !hasVideoVoice(v)).length;
@@ -1408,7 +1447,7 @@
             </div>
           </div>
           <div class="vp-toolbar-actions">
-            <button type="button" class="vp-ghost-btn" id="vp-goto-processing">加工中心</button>
+            <button type="button" class="vp-ghost-btn" id="vp-goto-processing">视频加工厂</button>
             <button type="button" class="vp-ghost-btn" id="vp-open-knowledge">提示词库</button>
             <button type="button" class="vp-ghost-btn" id="vp-refresh-btn">${loading ? '载入中…' : '刷新'}</button>
             <button type="button" class="primary vp-upload-cta" id="vp-upload-open">+ 上传视频</button>
@@ -1436,7 +1475,8 @@
 
         <div class="vp-filters">
           <div class="vp-chips" role="group" aria-label="快速筛选">
-            <button type="button" class="vp-chip" aria-pressed="${groupFilter === '' && !ultraOnly && !noBgmOnly && !noVoiceOnly}" data-vp-group="">全部 (${videos.length})</button>
+            <button type="button" class="vp-chip" aria-pressed="${groupFilter === '' && !featuredOnly && !ultraOnly && !noBgmOnly && !noVoiceOnly}" data-vp-group="">全部 (${videos.length})</button>
+            <button type="button" class="vp-chip is-featured" aria-pressed="${featuredOnly}" data-vp-featured="1">🔥 重点查看 (${featuredCount})</button>
             <button type="button" class="vp-chip is-ultra" aria-pressed="${ultraOnly}" data-vp-ultra="1">Google 直出 (${ultraCount})</button>
             <button type="button" class="vp-chip is-nobgm" aria-pressed="${noBgmOnly}" data-vp-nobgm="1">无音乐 (${noBgmCount})</button>
             <button type="button" class="vp-chip is-novoice" aria-pressed="${noVoiceOnly}" data-vp-novoice="1">缺音色 (${noVoiceCount})</button>
@@ -1459,7 +1499,7 @@
         </div>
 
         ${rows.length ? visibleDates.map(d => {
-          const list = byDateRows.get(d);
+          const list = [...byDateRows.get(d)].sort((a, b) => (b.featured ? 1 : 0) - (a.featured ? 1 : 0));
           const stat = summarizeDay(list);
           const dur = formatTotalDuration(stat.totalSec);
           const isCollapsed = collapsedDates.has(d);
@@ -1521,7 +1561,13 @@
     galleryPane.querySelectorAll('[data-vp-group]').forEach(btn => {
       btn.onclick = () => {
         groupFilter = btn.dataset.vpGroup;
-        if (groupFilter === '') { ultraOnly = false; noBgmOnly = false; noVoiceOnly = false; }
+        if (groupFilter === '') { featuredOnly = false; ultraOnly = false; noBgmOnly = false; noVoiceOnly = false; }
+        render();
+      };
+    });
+    galleryPane.querySelectorAll('[data-vp-featured]').forEach(btn => {
+      btn.onclick = () => {
+        featuredOnly = !featuredOnly;
         render();
       };
     });

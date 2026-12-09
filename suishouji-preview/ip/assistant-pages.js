@@ -293,7 +293,7 @@
       <div class="panel-head">
         <div>
           <h2>Skill 生产调用榜单（实时统计）</h2>
-          <p>基于加工中心任务与内容预览成片，统计每个 Skill 在视频生成过程中的真实调用次数。</p>
+          <p>基于剧本加工厂/视频加工厂任务与内容预览成片，统计每个 Skill 在视频生成过程中的真实调用次数。</p>
         </div>
         <button type="button" class="secondary" id="skill-lb-refresh">🔄 刷新榜单</button>
       </div>

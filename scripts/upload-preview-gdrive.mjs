@@ -258,7 +258,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
           notes: rec.notes || '',
           sourcePath: rec.videoPath || '',
           bgmTrack: rec.bgmTrack || null,
-          voiceTrack: rec.voiceTrack || null
+          voiceTrack: rec.voiceTrack || null,
+          featured: Boolean(rec.featured),
+          priorityLabel: rec.priorityLabel || ''
         });
         console.log(`Synced to API: ${saved.id} -> ${saved.videoUrl}`);
       }
@@ -302,7 +304,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       xhsTags: args['xhs-tags'] || '',
       sourcePath: args.video,
       bgmTrack: args['bgm-json'] ? JSON.parse(args['bgm-json']) : (args['bgm-title'] ? { id: args['bgm-id'] || '', title: args['bgm-title'], style: args['bgm-style'] || '科技极简干货', audioUrl: args['bgm-url'] || '' } : undefined),
-      voiceTrack: args['voice-id'] ? { id: args['voice-id'], name: args['voice-name'] || args['voice-id'], pinned: args['voice-id'] === 'male-qn-jingying-jingpin' } : undefined
+      voiceTrack: args['voice-id'] ? { id: args['voice-id'], name: args['voice-name'] || args['voice-id'], pinned: args['voice-id'] === 'male-qn-jingying-jingpin' } : undefined,
+      featured: args.featured === 'true',
+      priorityLabel: args['priority-label'] || (args.featured === 'true' ? '重点查看' : '')
     });
     console.log(JSON.stringify(saved, null, 2));
   }

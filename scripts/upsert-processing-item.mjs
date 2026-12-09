@@ -209,6 +209,10 @@ export async function upsertProcessingItems(items, { base = BASE, workspaceId = 
       voiceTrack: raw.voiceTrack || matched?.voiceTrack || DEFAULT_PINNED_VOICE,
       voiceSpec: String(raw.voiceSpec || matched?.voiceSpec || `MiniMax 固定男声 ${DEFAULT_PINNED_VOICE.id}（${DEFAULT_PINNED_VOICE.name}）· 1.14x · -14.8 LUFS`).slice(0, 200),
       bgmTrack: raw.bgmTrack || matched?.bgmTrack || DEFAULT_BGM_FALLBACK[0],
+      characterSpec: raw.characterSpec || matched?.characterSpec || { mode: 'single', castCount: 1, lipSyncRule: '单人旁白限定嘴型' },
+      sliceSpec: raw.sliceSpec || matched?.sliceSpec || { totalDurationSec: 30, sliceSec: 5, sampleSec: 3, maxSliceSec: 15 },
+      audioTrackMode: raw.audioTrackMode || matched?.audioTrackMode || 'continuous_full_track',
+      scriptTable: Array.isArray(raw.scriptTable) && raw.scriptTable.length ? raw.scriptTable : (Array.isArray(matched?.scriptTable) ? matched.scriptTable : []),
       nodes: Array.isArray(raw.nodes) && raw.nodes.length ? raw.nodes : (Array.isArray(matched?.nodes) && matched.nodes.length ? matched.nodes : defaults.nodes),
       edges: Array.isArray(raw.edges) && raw.edges.length ? raw.edges : (Array.isArray(matched?.edges) && matched.edges.length ? matched.edges : defaults.edges)
     };
@@ -268,7 +272,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       driveId: args['drive-id'] || '',
       workDate: args['work-date'] || undefined,
       voiceTrack: args['voice-id'] ? { id: args['voice-id'], name: args['voice-name'] || args['voice-id'], pinned: args['voice-id'] === 'male-qn-jingying-jingpin' } : undefined,
-      bgmTrack: args['bgm-title'] ? { id: args['bgm-id'] || '', title: args['bgm-title'], style: args['bgm-style'] || '科技极简干货', audioUrl: args['bgm-url'] || '' } : undefined
+      bgmTrack: args['bgm-title'] ? { id: args['bgm-id'] || '', title: args['bgm-title'], style: args['bgm-style'] || '科技极简干货', audioUrl: args['bgm-url'] || '' } : undefined,
+      characterSpec: args['character-spec'] ? JSON.parse(args['character-spec']) : undefined,
+      sliceSpec: args['slice-spec'] ? JSON.parse(args['slice-spec']) : undefined,
+      audioTrackMode: args['audio-track-mode'] || undefined,
+      scriptTable: args['script-table-file'] ? JSON.parse(await readFile(args['script-table-file'], 'utf8')) : undefined
     }];
   } else {
     console.error('Usage: node scripts/upsert-processing-item.mjs --title "..." [--url ...] [--status queued|processing|completed] OR --batch file.json');

@@ -423,7 +423,9 @@ async function mediaSchema(db) {
     ['external_download_url', "ALTER TABLE media_videos ADD COLUMN external_download_url TEXT NOT NULL DEFAULT ''"],
     ['file_size_bytes', 'ALTER TABLE media_videos ADD COLUMN file_size_bytes INTEGER NOT NULL DEFAULT 0'],
     ['bgm_track_json', "ALTER TABLE media_videos ADD COLUMN bgm_track_json TEXT NOT NULL DEFAULT ''"],
-    ['voice_track_json', "ALTER TABLE media_videos ADD COLUMN voice_track_json TEXT NOT NULL DEFAULT ''"]
+    ['voice_track_json', "ALTER TABLE media_videos ADD COLUMN voice_track_json TEXT NOT NULL DEFAULT ''"],
+    ['featured', 'ALTER TABLE media_videos ADD COLUMN featured INTEGER NOT NULL DEFAULT 0'],
+    ['priority_label', "ALTER TABLE media_videos ADD COLUMN priority_label TEXT NOT NULL DEFAULT ''"]
   ];
   for (const [name, sql] of migrations) {
     if (!colNames.has(name)) {
@@ -484,6 +486,8 @@ function mediaFormatVideo(row) {
     sourcePath: row.source_path || '',
     bgmTrack: (() => { try { return row.bgm_track_json ? canvasSanitizeBgmTrack(JSON.parse(row.bgm_track_json)) : null; } catch { return null; } })(),
     voiceTrack: (() => { try { return row.voice_track_json ? canvasSanitizeVoiceTrack(JSON.parse(row.voice_track_json)) : null; } catch { return null; } })(),
+    featured: Boolean(Number(row.featured || 0)),
+    priorityLabel: row.priority_label || '',
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
@@ -934,7 +938,7 @@ async function handleMedia(request, env, url) {
     }
 
     const id = typeof body.id === 'string' && MEDIA_ID_RE.test(body.id) ? body.id : 'vid-' + crypto.randomUUID();
-    const prevRow = await env.DB.prepare('SELECT video_file_id, cover_file_id, bgm_track_json, voice_track_json FROM media_videos WHERE id=?').bind(id).first();
+    const prevRow = await env.DB.prepare('SELECT video_file_id, cover_file_id, bgm_track_json, voice_track_json, featured, priority_label FROM media_videos WHERE id=?').bind(id).first();
     const workDate = mediaDeriveWorkDate(body.workDate, id, null);
     const str = (v, max = 8000) => typeof v === 'string' ? v.slice(0, max) : '';
     let nextBgmJson = prevRow?.bgm_track_json || '';
@@ -947,16 +951,18 @@ async function handleMedia(request, env, url) {
       const sanitizedVoice = canvasSanitizeVoiceTrack(body.voiceTrack);
       nextVoiceJson = sanitizedVoice ? JSON.stringify(sanitizedVoice) : '';
     }
+    const nextFeatured = body.featured !== undefined ? (body.featured ? 1 : 0) : Number(prevRow?.featured || 0);
+    const nextPriorityLabel = body.priorityLabel !== undefined ? str(body.priorityLabel, 40) : (prevRow?.priority_label || '');
     await env.DB.prepare(
-      'INSERT INTO media_videos(id,title,group_name,status,video_file_id,cover_file_id,duration_text,spec_text,douyin_title,douyin_body,douyin_tags,xhs_title,xhs_body,xhs_tags,notes,source_path,work_date,storage_provider,external_video_url,external_cover_url,external_download_url,file_size_bytes,bgm_track_json,voice_track_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
-      'ON CONFLICT(id) DO UPDATE SET title=excluded.title,group_name=excluded.group_name,status=excluded.status,video_file_id=excluded.video_file_id,cover_file_id=excluded.cover_file_id,duration_text=excluded.duration_text,spec_text=excluded.spec_text,douyin_title=excluded.douyin_title,douyin_body=excluded.douyin_body,douyin_tags=excluded.douyin_tags,xhs_title=excluded.xhs_title,xhs_body=excluded.xhs_body,xhs_tags=excluded.xhs_tags,notes=excluded.notes,source_path=excluded.source_path,work_date=excluded.work_date,storage_provider=excluded.storage_provider,external_video_url=excluded.external_video_url,external_cover_url=excluded.external_cover_url,external_download_url=excluded.external_download_url,file_size_bytes=excluded.file_size_bytes,bgm_track_json=excluded.bgm_track_json,voice_track_json=excluded.voice_track_json,updated_at=CURRENT_TIMESTAMP'
+      'INSERT INTO media_videos(id,title,group_name,status,video_file_id,cover_file_id,duration_text,spec_text,douyin_title,douyin_body,douyin_tags,xhs_title,xhs_body,xhs_tags,notes,source_path,work_date,storage_provider,external_video_url,external_cover_url,external_download_url,file_size_bytes,bgm_track_json,voice_track_json,featured,priority_label) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
+      'ON CONFLICT(id) DO UPDATE SET title=excluded.title,group_name=excluded.group_name,status=excluded.status,video_file_id=excluded.video_file_id,cover_file_id=excluded.cover_file_id,duration_text=excluded.duration_text,spec_text=excluded.spec_text,douyin_title=excluded.douyin_title,douyin_body=excluded.douyin_body,douyin_tags=excluded.douyin_tags,xhs_title=excluded.xhs_title,xhs_body=excluded.xhs_body,xhs_tags=excluded.xhs_tags,notes=excluded.notes,source_path=excluded.source_path,work_date=excluded.work_date,storage_provider=excluded.storage_provider,external_video_url=excluded.external_video_url,external_cover_url=excluded.external_cover_url,external_download_url=excluded.external_download_url,file_size_bytes=excluded.file_size_bytes,bgm_track_json=excluded.bgm_track_json,voice_track_json=excluded.voice_track_json,featured=excluded.featured,priority_label=excluded.priority_label,updated_at=CURRENT_TIMESTAMP'
     ).bind(
       id, title, groupName, status, videoFileId, coverFileId,
       str(body.durationText, 40), str(body.specText, 120),
       str(body.douyinTitle, 300), str(body.douyinBody, 4000), str(body.douyinTags, 500),
       str(body.xhsTitle, 300), str(body.xhsBody, 4000), str(body.xhsTags, 500),
       str(body.notes, 4000), str(body.sourcePath, 400), workDate,
-      storageProvider, str(externalVideoUrl, 500), str(externalCoverUrl, 500), str(externalDownloadUrl, 500), fileSizeBytes, nextBgmJson, nextVoiceJson
+      storageProvider, str(externalVideoUrl, 500), str(externalCoverUrl, 500), str(externalDownloadUrl, 500), fileSizeBytes, nextBgmJson, nextVoiceJson, nextFeatured, nextPriorityLabel
     ).run();
 
     if (prevRow) {
@@ -999,13 +1005,15 @@ async function handleMedia(request, env, url) {
         const sanitizedVoice = canvasSanitizeVoiceTrack(body.voiceTrack);
         nextVoiceJson = sanitizedVoice ? JSON.stringify(sanitizedVoice) : '';
       }
+      const nextFeatured = body.featured !== undefined ? (body.featured ? 1 : 0) : Number(existing.featured || 0);
+      const nextPriorityLabel = body.priorityLabel !== undefined ? strOr(body.priorityLabel, existing.priority_label || '', 40) : (existing.priority_label || '');
       await env.DB.prepare(
-        'UPDATE media_videos SET title=?,group_name=?,status=?,work_date=?,notes=?,douyin_title=?,douyin_body=?,douyin_tags=?,xhs_title=?,xhs_body=?,xhs_tags=?,bgm_track_json=?,voice_track_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?'
+        'UPDATE media_videos SET title=?,group_name=?,status=?,work_date=?,notes=?,douyin_title=?,douyin_body=?,douyin_tags=?,xhs_title=?,xhs_body=?,xhs_tags=?,bgm_track_json=?,voice_track_json=?,featured=?,priority_label=?,updated_at=CURRENT_TIMESTAMP WHERE id=?'
       ).bind(
         nextTitle, nextGroup, nextStatus, nextWorkDate, strOr(body.notes, existing.notes),
         strOr(body.douyinTitle, existing.douyin_title, 300), strOr(body.douyinBody, existing.douyin_body), strOr(body.douyinTags, existing.douyin_tags, 500),
         strOr(body.xhsTitle, existing.xhs_title, 300), strOr(body.xhsBody, existing.xhs_body), strOr(body.xhsTags, existing.xhs_tags, 500),
-        nextBgmJson, nextVoiceJson, id
+        nextBgmJson, nextVoiceJson, nextFeatured, nextPriorityLabel, id
       ).run();
       const updated = await env.DB.prepare('SELECT mv.*, COALESCE(mf.size_bytes, 0) AS video_size_bytes FROM media_videos mv LEFT JOIN media_files mf ON mf.id = mv.video_file_id WHERE mv.id=?').bind(id).first();
       return response({ ok: true, video: mediaFormatVideo(updated) });
@@ -1452,6 +1460,9 @@ function canvasFormatProject(row) {
       : [...expectedSteps],
     bgmTrack: canvasSanitizeBgmTrack(parsed.bgmTrack),
     voiceTrack: canvasSanitizeVoiceTrack(parsed.voiceTrack),
+    characterSpec: parsed.characterSpec && typeof parsed.characterSpec === 'object' ? parsed.characterSpec : { mode: 'single', castCount: 1, lipSyncRule: '单人旁白限定嘴型' },
+    sliceSpec: parsed.sliceSpec && typeof parsed.sliceSpec === 'object' ? parsed.sliceSpec : { totalDurationSec: 30, sliceSec: 5, sampleSec: 3, maxSliceSec: 15 },
+    audioTrackMode: typeof parsed.audioTrackMode === 'string' && parsed.audioTrackMode ? parsed.audioTrackMode.slice(0, 40) : 'continuous_full_track',
     gates: {
       scriptApproved: Boolean(gates.scriptApproved),
       imagesApproved: Boolean(gates.imagesApproved),
@@ -1621,7 +1632,10 @@ async function handleCanvas(request, env, url) {
       gates,
       voiceCast: Array.isArray(body.voiceCast) ? body.voiceCast.slice(0, 8) : [],
       directorChecks: body.directorChecks && typeof body.directorChecks === 'object' ? body.directorChecks : {},
-      scriptTable: Array.isArray(body.scriptTable) ? body.scriptTable.slice(0, 40) : [],
+      characterSpec: body.characterSpec && typeof body.characterSpec === 'object' ? body.characterSpec : { mode: 'single', castCount: 1, lipSyncRule: '单人旁白限定嘴型' },
+      sliceSpec: body.sliceSpec && typeof body.sliceSpec === 'object' ? body.sliceSpec : { totalDurationSec: 30, sliceSec: 5, sampleSec: 3, maxSliceSec: 15 },
+      audioTrackMode: typeof body.audioTrackMode === 'string' && body.audioTrackMode ? body.audioTrackMode.slice(0, 40) : 'continuous_full_track',
+      scriptTable: Array.isArray(body.scriptTable) ? body.scriptTable.slice(0, 60) : [],
       nodes: body.nodes,
       edges: body.edges
     };
@@ -3179,6 +3193,8 @@ function formatGdriveVideoItem(v) {
     sourcePath: v.sourcePath || '',
     bgmTrack: canvasSanitizeBgmTrack(v.bgmTrack),
     voiceTrack: canvasSanitizeVoiceTrack(v.voiceTrack),
+    featured: Boolean(v.featured),
+    priorityLabel: typeof v.priorityLabel === 'string' ? v.priorityLabel.slice(0, 40) : '',
     createdAt: v.createdAt || new Date().toISOString(),
     updatedAt: v.updatedAt || new Date().toISOString()
   };
@@ -3268,6 +3284,8 @@ async function handleMediaGdrive(request, env, url, route) {
       sourcePath: str(body.sourcePath, 400),
       bgmTrack: canvasSanitizeBgmTrack(body.bgmTrack !== undefined ? body.bgmTrack : prev?.bgmTrack),
       voiceTrack: canvasSanitizeVoiceTrack(body.voiceTrack !== undefined ? body.voiceTrack : prev?.voiceTrack),
+      featured: body.featured !== undefined ? Boolean(body.featured) : Boolean(prev?.featured),
+      priorityLabel: body.priorityLabel !== undefined ? str(body.priorityLabel, 40) : (prev?.priorityLabel || ''),
       createdAt: prev?.createdAt || nowIso,
       updatedAt: nowIso
     });
@@ -3311,6 +3329,8 @@ async function handleMediaGdrive(request, env, url, route) {
         xhsTags: strOr(body.xhsTags, existing.xhsTags, 500),
         bgmTrack: body.bgmTrack !== undefined ? canvasSanitizeBgmTrack(body.bgmTrack) : canvasSanitizeBgmTrack(existing.bgmTrack),
         voiceTrack: body.voiceTrack !== undefined ? canvasSanitizeVoiceTrack(body.voiceTrack) : canvasSanitizeVoiceTrack(existing.voiceTrack),
+        featured: body.featured !== undefined ? Boolean(body.featured) : Boolean(existing.featured),
+        priorityLabel: body.priorityLabel !== undefined ? strOr(body.priorityLabel, existing.priorityLabel || '', 40) : (existing.priorityLabel || ''),
         updatedAt: new Date().toISOString().replace('T', ' ').slice(0, 19)
       });
       overlay.upserts[id] = updated;
@@ -3451,6 +3471,9 @@ function formatGdriveCanvasItem(p) {
       : [...expectedSteps],
     bgmTrack: canvasSanitizeBgmTrack(p.bgmTrack),
     voiceTrack: canvasSanitizeVoiceTrack(p.voiceTrack),
+    characterSpec: p.characterSpec && typeof p.characterSpec === 'object' ? p.characterSpec : { mode: 'single', castCount: 1, lipSyncRule: '单人旁白限定嘴型' },
+    sliceSpec: p.sliceSpec && typeof p.sliceSpec === 'object' ? p.sliceSpec : { totalDurationSec: 30, sliceSec: 5, sampleSec: 3, maxSliceSec: 15 },
+    audioTrackMode: typeof p.audioTrackMode === 'string' && p.audioTrackMode ? p.audioTrackMode.slice(0, 40) : 'continuous_full_track',
     gates: {
       scriptApproved: Boolean(gates.scriptApproved),
       imagesApproved: Boolean(gates.imagesApproved),
@@ -3580,7 +3603,10 @@ async function handleCanvasGdrive(request, env, url) {
       },
       voiceCast: Array.isArray(body.voiceCast) ? body.voiceCast.slice(0, 8) : [],
       directorChecks: body.directorChecks && typeof body.directorChecks === 'object' ? body.directorChecks : {},
-      scriptTable: Array.isArray(body.scriptTable) ? body.scriptTable.slice(0, 40) : [],
+      characterSpec: body.characterSpec && typeof body.characterSpec === 'object' ? body.characterSpec : { mode: 'single', castCount: 1, lipSyncRule: '单人旁白限定嘴型' },
+      sliceSpec: body.sliceSpec && typeof body.sliceSpec === 'object' ? body.sliceSpec : { totalDurationSec: 30, sliceSec: 5, sampleSec: 3, maxSliceSec: 15 },
+      audioTrackMode: typeof body.audioTrackMode === 'string' && body.audioTrackMode ? body.audioTrackMode.slice(0, 40) : 'continuous_full_track',
+      scriptTable: Array.isArray(body.scriptTable) ? body.scriptTable.slice(0, 60) : [],
       nodes: body.nodes,
       edges: body.edges,
       createdAt: prev?.createdAt || nowIso,
@@ -4461,6 +4487,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261209-23',
+    ts: '2026-12-09T21:30:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.23 · 双工厂架构（剧本加工厂→视频加工厂）+ 6板块Excel剧本框架 + 内容预览标重点',
+    detail: '1) 正式拆分为「1.2 剧本加工厂」（原待加工库）与「1.3 视频加工厂」（原加工中心）；2) 焊死 6 大板块 Excel 结构化剧本框架（画面比例与时间裁剪→每3s截图→画面文字描述→口播与嘴型→音乐→UI由上及下动效）、自适应切片规则（≤15s→3s、16-60s→5s、>60s→10s，硬上限≤15s）与整条连贯音轨直出模式，支持一键导出 Excel (.csv)；3) 内容预览上线「🔥 重点查看」标重点置顶与独立筛选。'
+  },
+  {
     id: 'log-20261209-22',
     ts: '2026-12-09T21:22:00+08:00',
     category: '版本发布',
@@ -4750,7 +4783,7 @@ async function handleSystemCatalog(request, env) {
       },
       {
         id: 'store-canvas',
-        name: '待加工库 & 加工中心流水线',
+        name: '剧本加工厂 & 视频加工厂流水线',
         kind: '1.2 / 1.3 队列与画布状态',
         stats: `排队待加工 ${queuedCount} 条 · 加工中 ${processingCount} 条 · 已出片 ${completedCount} 条`,
         location: 'https://work.suishouji.wang/#processing-center',
@@ -4767,7 +4800,7 @@ async function handleSystemCatalog(request, env) {
       {
         id: 'store-bgm',
         name: '免费轻音乐 / 抖音风 BGM 库（2,000 首）',
-        kind: '1.3 加工中心音频底座',
+        kind: '1.3 视频加工厂音频底座',
         stats: `已收录 ${bgmCount.toLocaleString('en-US')} 首免费可商用轻音乐与卡点节奏 MP3 直链`,
         location: 'https://work.suishouji.wang/#processing-center',
         endpoint: '/api/bgm/library'
@@ -4843,7 +4876,7 @@ async function handleUserProfile(request, env, url) {
     updatedAt: '2026-12-09T11:05:00+08:00',
     goal: '打造高完播 AI 博主矩阵与自动化 1:1 复刻产线，优先跑通 AI 工具/Agent/出海等可量产赛道（暂不做短剧/漫剧）。',
     style: '工作台保持清爽白绿浅色；AI 博主成片强制沉稳磁性男声 + 深色曜石画面 + 纯高密动态（无数字人）；回复直给结果少废话。',
-    correction: '1.1 爆款素材榜与 1.2 待加工库已归位；加工中心直接呈现文生图/图生视频明细；移除我的产品与对话记录；代码仓库与 API 去假数据重构。',
+    correction: '1.1 爆款素材榜、1.2 剧本加工厂与 1.3 视频加工厂双工厂已归位；焊死 6 板块 Excel 剧本框架、≤15s 短切片锁图与整条连贯音轨直出；移除我的产品与对话记录；代码仓库与 API 去假数据重构。',
     preferences: [
       '工作台 UI：白色/浅色白绿风格，禁黑底重工程块',
       '固定男声：male-qn-jingying-jingpin（精英青年音色-beta，#64标杆实测认可）为主力固定男声之一，配沉稳高管/播报男声',
@@ -4865,7 +4898,7 @@ async function handleUserProfile(request, env, url) {
         title: '个人工作台协同约定',
         filename: 'workspace-workflow.md',
         updatedAt: '2026-12-09T11:05:00+08:00',
-        content: '# 个人工作台协同约定\n\n1. **1.1 爆款素材榜**：抓取并分类可做的 AI 话题爆款，一键选入待加工库。\n2. **1.2 待加工库**：只放选好排队等待制作的素材，放进来即进入制作队列。\n3. **1.3 加工中心**：清晰展示脚本、文生图、图生视频、配音混音每步进展与模型消耗。\n4. **1.4 内容预览**：成片走 Google Drive + Cloudflare 边缘流跨设备秒播，审片打点定版后再入飞书。'
+        content: '# 个人工作台协同约定\n\n1. **1.1 爆款素材榜**：抓取并分类可做的 AI 话题爆款，一键选入剧本加工厂。\n2. **1.2 剧本加工厂**：完成每 3 秒截图、人物限定、画面比例拆解与 6 板块 Excel 结构化分镜表（≤15s 短切片）。\n3. **1.3 视频加工厂**：基于锁图参考帧生成短切片并拼接，配合整条连贯音轨对齐与 UI 由上及下动效。\n4. **1.4 内容预览**：成片走 Google Drive + Cloudflare 边缘流跨设备秒播，支持标重点置顶，审片打点定版后再入飞书。'
       }
     ]
   };
