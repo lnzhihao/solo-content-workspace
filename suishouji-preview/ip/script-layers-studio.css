@@ -354,3 +354,233 @@
   gap: 6px;
   align-items: center;
 }
+
+.sls-tracks-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.sls-track-pill {
+  border: 1px solid #d5e6db;
+  border-radius: 9px;
+  padding: 8px 10px;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sls-track-pill.is-cont {
+  background: #f5fbf7;
+  border-color: #bfe0ca;
+}
+
+.sls-track-pill.is-trig {
+  background: #f8fbff;
+  border-color: #c7dff5;
+}
+
+.sls-track-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.sls-track-top strong {
+  color: #124829;
+}
+
+.sls-mode-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #e5f3ea;
+  color: #166534;
+}
+
+.sls-track-pill.is-trig .sls-mode-tag {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.sls-prio-tag {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 700;
+  color: #15803d;
+}
+
+.sls-track-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #183a27;
+}
+
+.sls-track-hint {
+  font-size: 11px;
+  color: #557260;
+  line-height: 1.4;
+}
+
+.sls-node-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 11.5px;
+  color: #365745;
+  padding-top: 2px;
+}
+
+.sls-beat-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sls-beat-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sls-beat-chip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+}
+
+.sls-skills-box {
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sls-skills-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #164e2e;
+}
+
+.sls-skills-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 8px;
+}
+
+.sls-skill-card {
+  border: 1px solid #d7e7dc;
+  border-radius: 8px;
+  padding: 7px 9px;
+  background: #ffffff;
+  text-decoration: none;
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 0.14s ease, transform 0.14s ease;
+}
+
+.sls-skill-card:hover {
+  border-color: #16a34a;
+  transform: translateY(-1px);
+}
+
+.sls-skill-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.sls-skill-top strong {
+  color: #14532d;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sls-skill-top span {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #166534;
+}
+
+.sls-skill-stage {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #0369a1;
+}
+
+.sls-skill-desc {
+  font-size: 11px;
+  color: #4f6d5c;
+  line-height: 1.38;
+}
+
+.sls-kw-chip.is-active {
+  background: #176334;
+  border-color: #176334;
+  color: #ffffff;
+}
+
+.sls-timeline-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid #d5e6db;
+  border-radius: 9px;
+  background: #ffffff;
+}
+
+.sls-timeline-table {
+  width: 100%;
+  min-width: 1120px;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+
+.sls-timeline-table th,
+.sls-timeline-table td {
+  padding: 6px 7px;
+  border-bottom: 1px solid #e6f0e9;
+  text-align: left;
+  vertical-align: top;
+}
+
+.sls-timeline-table th {
+  background: #f3faf5;
+  color: #14532d;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sls-tl-input {
+  width: 100%;
+  min-width: 128px;
+  box-sizing: border-box;
+  border: 1px solid #cfe2d5;
+  border-radius: 6px;
+  padding: 4px 6px;
+  font-size: 11px;
+  background: #fcfefd;
+  color: #153523;
+}
+
+.sls-tl-ro {
+  font-size: 11px;
+  color: #3f5e4d;
+  line-height: 1.35;
+  min-width: 135px;
+}
