@@ -1379,7 +1379,7 @@
       const lipSyncNote = castMode === 'dual' ? '双人对话各自独立音色与嘴型' : '纯视觉/单旁白无多余数字人嘴型';
       const shotNo = `S${String(i + 1).padStart(2, '0')}`;
       const duration = `${start}-${end}s`;
-      const isEmbedSlot = rule.sliceCount === 1 || i === rule.sliceCount - 1 || (rule.sliceCount >= 3 && i === rule.sliceCount - 2);
+      const isEmbedSlot = opts.embedHiCreator !== false && (rule.sliceCount === 1 || i === rule.sliceCount - 1 || (rule.sliceCount >= 3 && i === rule.sliceCount - 2));
       const lineText = i === 0
         ? (rule.sliceCount === 1
           ? '【前3秒钩子 + Hi Creator 功能植入】痛点直出并自然引出 Hi Creator 海外达人精准筛选与自动建联闭环…'
@@ -1512,6 +1512,8 @@
     const author = String(project.sourceAuthor || '').trim();
     const baseRows = buildAutoSlicedScriptTable(rule.totalDurationSec, {
       castMode,
+      embedHiCreator: embed,
+      title: cleanTopic,
       refFrameUrl: project?.sourceCoverUrl || '',
       bgmTitle
     });
@@ -1548,12 +1550,24 @@
           : `第 ${idx + 1} 拍重点把画面节奏和完整口播咬合紧，不堆砌废话，每个镜头严格控制在 ${rule.sliceSec} 秒内完成信息推进。`;
         uiMotionDesc = '数据对比标签由上及下逐条滑入，与口播重音节点精确对齐。';
       }
+      const cleanKws = extractCopyKeywords(`${cleanTopic} ${line}`, []).slice(0, 6);
       return {
         ...row,
         sceneDesc,
+        bgDesc: sceneDesc,
+        bgKeywords: cleanKws,
+        backgroundLayer: {
+          ...(row.backgroundLayer || {}),
+          desc: sceneDesc,
+          keywords: cleanKws
+        },
         line,
         uiMotionDesc,
         motionDesc: uiMotionDesc,
+        motionLayer: {
+          ...(row.motionLayer || {}),
+          desc: uiMotionDesc
+        },
         tuneNote: `${rule.sliceSec}s切片锁图${embed ? ' · 含hiCreator' : ' · 纯净无植入'}`
       };
     });

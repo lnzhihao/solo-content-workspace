@@ -1329,7 +1329,11 @@ test('hiCreator embed toggle, reconstruct confirm dialog, complete script packag
     pkgClean.scriptPlan.publishCopy.pinnedComment,
     pkgClean.scriptPlan.publishCopy.tags.join(' '),
     ...pkgClean.scriptTable.map(r => r.line),
-    ...pkgClean.scriptTable.map(r => r.sceneDesc)
+    ...pkgClean.scriptTable.map(r => r.sceneDesc),
+    ...pkgClean.scriptTable.map(r => r.bgDesc),
+    ...pkgClean.scriptTable.map(r => r.backgroundLayer?.desc || ''),
+    ...pkgClean.scriptTable.map(r => (r.bgKeywords || []).join(' ')),
+    ...pkgClean.scriptTable.map(r => r.motionLayer?.desc || '')
   ].join('\n');
   assert.equal(/hicreator|hi creator/i.test(cleanSurface), false, 'clean script must have zero hiCreator mentions');
 
@@ -1362,6 +1366,10 @@ test('hiCreator embed toggle, reconstruct confirm dialog, complete script packag
   assert.equal(postRes.project.embedHiCreator, false);
   assert.equal(postRes.project.scriptPlan?.theme, 'Codex 零基础保姆级教程');
   assert.ok(postRes.project.scriptPlan?.fullVoiceover);
+  const persistedTableSurface = (postRes.project.scriptTable || [])
+    .map(r => [r.line, r.sceneDesc, r.bgDesc, r.backgroundLayer?.desc, (r.bgKeywords || []).join(' '), r.motionLayer?.desc].join(' '))
+    .join('\n');
+  assert.equal(/hicreator|hi creator/i.test(persistedTableSurface), false, 'persisted server scriptTable must stay 0-brand when embedHiCreator=false');
 
   await builtWorker.fetch(new Request(`${ORIGIN}/api/benchmarks/batch`, {
     method: 'POST',
