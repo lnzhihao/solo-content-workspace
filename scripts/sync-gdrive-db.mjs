@@ -127,6 +127,10 @@ function normalizeVideo(raw) {
     xhsTags: raw.xhsTags || '',
     notes: raw.notes || '',
     sourcePath: raw.sourcePath || raw.videoPath || '',
+    ...(raw.requester ? { requester: raw.requester } : {}),
+    ...(raw.estimatedCredits !== undefined ? { estimatedCredits: raw.estimatedCredits } : {}),
+    ...(raw.estimatedCreditsNote ? { estimatedCreditsNote: raw.estimatedCreditsNote } : {}),
+    ...(raw.productionTime ? { productionTime: raw.productionTime } : {}),
     createdAt: raw.createdAt || nowIso,
     updatedAt: raw.updatedAt || nowIso
   };

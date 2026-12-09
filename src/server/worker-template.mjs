@@ -405,6 +405,94 @@ function mediaDeriveWorkDate(workDate, id, createdAt) {
   return mediaFormatBeijingDate(createdAt);
 }
 
+function mediaNormalizeRequester(rawRequester, context = {}) {
+  const explicit = typeof rawRequester === 'string' ? rawRequester.trim() : '';
+  const sender = typeof context?.sender === 'string' ? context.sender.trim() : '';
+  const feishuSender = typeof context?.feishuOrigin?.sender === 'string' ? context.feishuOrigin.sender.trim() : '';
+  const direct = explicit || sender || feishuSender;
+  if (direct) {
+    if (/\bruby\b/i.test(direct)) return 'ruby';
+    if (/(?:^|[^a-z0-9])pp(?:$|[^a-z0-9])/i.test(direct)) return 'pp';
+    return 'xisha';
+  }
+  const haystack = [context?.groupName, context?.title, context?.notes, context?.id].filter(Boolean).join(' ');
+  if (/团队派单\s*[·:：]\s*ruby|\bruby\b/i.test(haystack)) return 'ruby';
+  if (/团队派单\s*[·:：]\s*pp|(?:^|[^a-z0-9])pp(?:$|[^a-z0-9])/i.test(haystack)) return 'pp';
+  return 'xisha';
+}
+
+function mediaParseDurationSeconds(durationText, specText) {
+  const d = String(durationText || '').trim();
+  if (d) {
+    const parts = d.split(':').map(Number);
+    if (parts.length === 2 && parts.every(Number.isFinite)) return parts[0] * 60 + parts[1];
+    if (parts.length === 3 && parts.every(Number.isFinite)) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    const m = /([\d.]+)\s*s/i.exec(d);
+    if (m) return Number(m[1]) || 0;
+  }
+  const s = /([\d.]+)\s*s\b/i.exec(String(specText || ''));
+  return s ? (Number(s[1]) || 0) : 0;
+}
+
+function mediaEstimateCredits(video = {}) {
+  const raw = video.estimatedCredits ?? video.estimated_credits;
+  const rawNote = typeof (video.estimatedCreditsNote ?? video.estimated_credits_note) === 'string'
+    ? String(video.estimatedCreditsNote ?? video.estimated_credits_note).trim()
+    : '';
+  if (raw !== undefined && raw !== null && raw !== '' && Number.isFinite(Number(raw)) && Number(raw) >= 0) {
+    const val = Math.round(Number(raw));
+    return {
+      estimatedCredits: val,
+      estimatedCreditsNote: rawNote || (val === 0 ? '0 Flow 积分（Ultra 套餐 · TTS约¥0.30）' : `约 ${val} Flow 积分`)
+    };
+  }
+  const text = [video.groupName ?? video.group_name, video.title, video.specText ?? video.spec_text, video.notes].filter(Boolean).join(' ');
+  if (/google\s*flow\s*3d资产|\+\s*google\s*flow\s*3d/i.test(text) || video.id === 'vid-20261208-62') {
+    return { estimatedCredits: 10, estimatedCreditsNote: '约 10 Flow 积分（1个 Flow 3D 镜头 + Remotion）' };
+  }
+  if (/\bveo\s*3\.?1\b|google\s*flow|flow\s*1:1|猫狗bd|ai太极|ai漫剧与拟人动画|ai视频与短剧特效|ai绘画与视觉设计/i.test(text)) {
+    const durSec = mediaParseDurationSeconds(video.durationText ?? video.duration_text, video.specText ?? video.spec_text);
+    const shots = Math.max(2, Math.min(20, Math.round((durSec || 16) / 8)));
+    const credits = shots * 10;
+    return { estimatedCredits: credits, estimatedCreditsNote: `约 ${credits} Flow 积分（${shots}镜 × 10分）` };
+  }
+  return { estimatedCredits: 0, estimatedCreditsNote: '0 Flow 积分（Ultra 套餐 · TTS约¥0.30）' };
+}
+
+function mediaFormatProductionTime(video = {}) {
+  const explicit = typeof (video.productionTime ?? video.production_time) === 'string'
+    ? String(video.productionTime ?? video.production_time).trim()
+    : '';
+  if (explicit) {
+    const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(explicit);
+    if (m && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(explicit)) return `${m[1]} ${m[2]}`;
+    const parsedExplicit = Date.parse(explicit);
+    if (Number.isFinite(parsedExplicit)) {
+      return new Date(parsedExplicit + 8 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ');
+    }
+    return explicit.slice(0, 32);
+  }
+  const raw = String(video.createdAt ?? video.created_at ?? video.updatedAt ?? video.updated_at ?? '').trim();
+  if (raw) {
+    if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(raw)) {
+      const normalized = raw.length === 16 ? raw + ':00' : raw;
+      const utcMs = Date.parse(normalized.replace(' ', 'T') + 'Z');
+      if (Number.isFinite(utcMs)) {
+        // Some legacy writers stored Beijing local time without timezone; guard against shifting into the future.
+        if (utcMs + 8 * 3600 * 1000 > Date.now() + 300_000) {
+          return raw.slice(0, 16);
+        }
+        return new Date(utcMs + 8 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ');
+      }
+    }
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed)) {
+      return new Date(parsed + 8 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ');
+    }
+  }
+  return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ');
+}
+
 async function mediaSchema(db) {
   if (mediaReadyDatabases.has(db)) return;
   await db.batch([
@@ -425,7 +513,11 @@ async function mediaSchema(db) {
     ['bgm_track_json', "ALTER TABLE media_videos ADD COLUMN bgm_track_json TEXT NOT NULL DEFAULT ''"],
     ['voice_track_json', "ALTER TABLE media_videos ADD COLUMN voice_track_json TEXT NOT NULL DEFAULT ''"],
     ['featured', 'ALTER TABLE media_videos ADD COLUMN featured INTEGER NOT NULL DEFAULT 0'],
-    ['priority_label', "ALTER TABLE media_videos ADD COLUMN priority_label TEXT NOT NULL DEFAULT ''"]
+    ['priority_label', "ALTER TABLE media_videos ADD COLUMN priority_label TEXT NOT NULL DEFAULT ''"],
+    ['requester', "ALTER TABLE media_videos ADD COLUMN requester TEXT NOT NULL DEFAULT ''"],
+    ['estimated_credits', 'ALTER TABLE media_videos ADD COLUMN estimated_credits INTEGER'],
+    ['estimated_credits_note', "ALTER TABLE media_videos ADD COLUMN estimated_credits_note TEXT NOT NULL DEFAULT ''"],
+    ['production_time', "ALTER TABLE media_videos ADD COLUMN production_time TEXT NOT NULL DEFAULT ''"]
   ];
   for (const [name, sql] of migrations) {
     if (!colNames.has(name)) {
@@ -461,6 +553,7 @@ function mediaFormatVideo(row) {
     || (coverFileId ? MEDIA_PREFIX + '/file/' + encodeURIComponent(coverFileId) : '')
     || (videoDriveId ? MEDIA_PREFIX + '/gdrive-thumb/' + encodeURIComponent(videoDriveId) : '');
   const downloadUrl = row.external_download_url || (videoFileId ? MEDIA_PREFIX + '/file/' + encodeURIComponent(videoFileId) : videoUrl);
+  const creditInfo = mediaEstimateCredits(row);
   return {
     id: row.id,
     title: row.title,
@@ -488,6 +581,10 @@ function mediaFormatVideo(row) {
     voiceTrack: (() => { try { return row.voice_track_json ? canvasSanitizeVoiceTrack(JSON.parse(row.voice_track_json)) : null; } catch { return null; } })(),
     featured: Boolean(Number(row.featured || 0)),
     priorityLabel: row.priority_label || '',
+    requester: mediaNormalizeRequester(row.requester, row),
+    estimatedCredits: creditInfo.estimatedCredits,
+    estimatedCreditsNote: creditInfo.estimatedCreditsNote,
+    productionTime: mediaFormatProductionTime(row),
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
@@ -938,7 +1035,7 @@ async function handleMedia(request, env, url) {
     }
 
     const id = typeof body.id === 'string' && MEDIA_ID_RE.test(body.id) ? body.id : 'vid-' + crypto.randomUUID();
-    const prevRow = await env.DB.prepare('SELECT video_file_id, cover_file_id, bgm_track_json, voice_track_json, featured, priority_label FROM media_videos WHERE id=?').bind(id).first();
+    const prevRow = await env.DB.prepare('SELECT video_file_id, cover_file_id, bgm_track_json, voice_track_json, featured, priority_label, requester, estimated_credits, estimated_credits_note, production_time, created_at FROM media_videos WHERE id=?').bind(id).first();
     const workDate = mediaDeriveWorkDate(body.workDate, id, null);
     const str = (v, max = 8000) => typeof v === 'string' ? v.slice(0, max) : '';
     let nextBgmJson = prevRow?.bgm_track_json || '';
@@ -953,16 +1050,37 @@ async function handleMedia(request, env, url) {
     }
     const nextFeatured = body.featured !== undefined ? (body.featured ? 1 : 0) : Number(prevRow?.featured || 0);
     const nextPriorityLabel = body.priorityLabel !== undefined ? str(body.priorityLabel, 40) : (prevRow?.priority_label || '');
+    const nextRequester = mediaNormalizeRequester(
+      body.requester !== undefined ? body.requester : prevRow?.requester,
+      { groupName, title, notes: str(body.notes, 4000), id, sender: body.sender }
+    );
+    const rawEstCredits = body.estimatedCredits !== undefined ? body.estimatedCredits : prevRow?.estimated_credits;
+    const hasExplicitCredits = rawEstCredits !== undefined && rawEstCredits !== null && rawEstCredits !== '' && Number.isFinite(Number(rawEstCredits)) && Number(rawEstCredits) >= 0;
+    const creditInfo = mediaEstimateCredits({
+      id,
+      title,
+      groupName,
+      durationText: str(body.durationText, 40),
+      specText: str(body.specText, 120),
+      notes: str(body.notes, 4000),
+      estimatedCredits: hasExplicitCredits ? Math.round(Number(rawEstCredits)) : null,
+      estimatedCreditsNote: body.estimatedCreditsNote !== undefined ? str(body.estimatedCreditsNote, 120) : (prevRow?.estimated_credits_note || '')
+    });
+    const nextProductionTime = mediaFormatProductionTime({
+      productionTime: body.productionTime !== undefined ? str(body.productionTime, 32) : (prevRow?.production_time || ''),
+      createdAt: prevRow?.created_at || new Date().toISOString()
+    });
     await env.DB.prepare(
-      'INSERT INTO media_videos(id,title,group_name,status,video_file_id,cover_file_id,duration_text,spec_text,douyin_title,douyin_body,douyin_tags,xhs_title,xhs_body,xhs_tags,notes,source_path,work_date,storage_provider,external_video_url,external_cover_url,external_download_url,file_size_bytes,bgm_track_json,voice_track_json,featured,priority_label) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
-      'ON CONFLICT(id) DO UPDATE SET title=excluded.title,group_name=excluded.group_name,status=excluded.status,video_file_id=excluded.video_file_id,cover_file_id=excluded.cover_file_id,duration_text=excluded.duration_text,spec_text=excluded.spec_text,douyin_title=excluded.douyin_title,douyin_body=excluded.douyin_body,douyin_tags=excluded.douyin_tags,xhs_title=excluded.xhs_title,xhs_body=excluded.xhs_body,xhs_tags=excluded.xhs_tags,notes=excluded.notes,source_path=excluded.source_path,work_date=excluded.work_date,storage_provider=excluded.storage_provider,external_video_url=excluded.external_video_url,external_cover_url=excluded.external_cover_url,external_download_url=excluded.external_download_url,file_size_bytes=excluded.file_size_bytes,bgm_track_json=excluded.bgm_track_json,voice_track_json=excluded.voice_track_json,featured=excluded.featured,priority_label=excluded.priority_label,updated_at=CURRENT_TIMESTAMP'
+      'INSERT INTO media_videos(id,title,group_name,status,video_file_id,cover_file_id,duration_text,spec_text,douyin_title,douyin_body,douyin_tags,xhs_title,xhs_body,xhs_tags,notes,source_path,work_date,storage_provider,external_video_url,external_cover_url,external_download_url,file_size_bytes,bgm_track_json,voice_track_json,featured,priority_label,requester,estimated_credits,estimated_credits_note,production_time) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
+      'ON CONFLICT(id) DO UPDATE SET title=excluded.title,group_name=excluded.group_name,status=excluded.status,video_file_id=excluded.video_file_id,cover_file_id=excluded.cover_file_id,duration_text=excluded.duration_text,spec_text=excluded.spec_text,douyin_title=excluded.douyin_title,douyin_body=excluded.douyin_body,douyin_tags=excluded.douyin_tags,xhs_title=excluded.xhs_title,xhs_body=excluded.xhs_body,xhs_tags=excluded.xhs_tags,notes=excluded.notes,source_path=excluded.source_path,work_date=excluded.work_date,storage_provider=excluded.storage_provider,external_video_url=excluded.external_video_url,external_cover_url=excluded.external_cover_url,external_download_url=excluded.external_download_url,file_size_bytes=excluded.file_size_bytes,bgm_track_json=excluded.bgm_track_json,voice_track_json=excluded.voice_track_json,featured=excluded.featured,priority_label=excluded.priority_label,requester=excluded.requester,estimated_credits=excluded.estimated_credits,estimated_credits_note=excluded.estimated_credits_note,production_time=excluded.production_time,updated_at=CURRENT_TIMESTAMP'
     ).bind(
       id, title, groupName, status, videoFileId, coverFileId,
       str(body.durationText, 40), str(body.specText, 120),
       str(body.douyinTitle, 300), str(body.douyinBody, 4000), str(body.douyinTags, 500),
       str(body.xhsTitle, 300), str(body.xhsBody, 4000), str(body.xhsTags, 500),
       str(body.notes, 4000), str(body.sourcePath, 400), workDate,
-      storageProvider, str(externalVideoUrl, 500), str(externalCoverUrl, 500), str(externalDownloadUrl, 500), fileSizeBytes, nextBgmJson, nextVoiceJson, nextFeatured, nextPriorityLabel
+      storageProvider, str(externalVideoUrl, 500), str(externalCoverUrl, 500), str(externalDownloadUrl, 500), fileSizeBytes, nextBgmJson, nextVoiceJson, nextFeatured, nextPriorityLabel,
+      nextRequester, creditInfo.estimatedCredits, creditInfo.estimatedCreditsNote, nextProductionTime
     ).run();
 
     if (prevRow) {
@@ -1007,13 +1125,35 @@ async function handleMedia(request, env, url) {
       }
       const nextFeatured = body.featured !== undefined ? (body.featured ? 1 : 0) : Number(existing.featured || 0);
       const nextPriorityLabel = body.priorityLabel !== undefined ? strOr(body.priorityLabel, existing.priority_label || '', 40) : (existing.priority_label || '');
+      const nextNotes = strOr(body.notes, existing.notes);
+      const nextRequester = mediaNormalizeRequester(
+        body.requester !== undefined ? body.requester : existing.requester,
+        { groupName: nextGroup, title: nextTitle, notes: nextNotes, id, sender: body.sender }
+      );
+      const rawEstCredits = body.estimatedCredits !== undefined ? body.estimatedCredits : existing.estimated_credits;
+      const hasExplicitCredits = rawEstCredits !== undefined && rawEstCredits !== null && rawEstCredits !== '' && Number.isFinite(Number(rawEstCredits)) && Number(rawEstCredits) >= 0;
+      const creditInfo = mediaEstimateCredits({
+        id,
+        title: nextTitle,
+        groupName: nextGroup,
+        durationText: existing.duration_text,
+        specText: existing.spec_text,
+        notes: nextNotes,
+        estimatedCredits: hasExplicitCredits ? Math.round(Number(rawEstCredits)) : null,
+        estimatedCreditsNote: body.estimatedCreditsNote !== undefined ? strOr(body.estimatedCreditsNote, existing.estimated_credits_note || '', 120) : (existing.estimated_credits_note || '')
+      });
+      const nextProductionTime = mediaFormatProductionTime({
+        productionTime: body.productionTime !== undefined ? strOr(body.productionTime, existing.production_time || '', 32) : (existing.production_time || ''),
+        createdAt: existing.created_at
+      });
       await env.DB.prepare(
-        'UPDATE media_videos SET title=?,group_name=?,status=?,work_date=?,notes=?,douyin_title=?,douyin_body=?,douyin_tags=?,xhs_title=?,xhs_body=?,xhs_tags=?,bgm_track_json=?,voice_track_json=?,featured=?,priority_label=?,updated_at=CURRENT_TIMESTAMP WHERE id=?'
+        'UPDATE media_videos SET title=?,group_name=?,status=?,work_date=?,notes=?,douyin_title=?,douyin_body=?,douyin_tags=?,xhs_title=?,xhs_body=?,xhs_tags=?,bgm_track_json=?,voice_track_json=?,featured=?,priority_label=?,requester=?,estimated_credits=?,estimated_credits_note=?,production_time=?,updated_at=CURRENT_TIMESTAMP WHERE id=?'
       ).bind(
-        nextTitle, nextGroup, nextStatus, nextWorkDate, strOr(body.notes, existing.notes),
+        nextTitle, nextGroup, nextStatus, nextWorkDate, nextNotes,
         strOr(body.douyinTitle, existing.douyin_title, 300), strOr(body.douyinBody, existing.douyin_body), strOr(body.douyinTags, existing.douyin_tags, 500),
         strOr(body.xhsTitle, existing.xhs_title, 300), strOr(body.xhsBody, existing.xhs_body), strOr(body.xhsTags, existing.xhs_tags, 500),
-        nextBgmJson, nextVoiceJson, nextFeatured, nextPriorityLabel, id
+        nextBgmJson, nextVoiceJson, nextFeatured, nextPriorityLabel,
+        nextRequester, creditInfo.estimatedCredits, creditInfo.estimatedCreditsNote, nextProductionTime, id
       ).run();
       const updated = await env.DB.prepare('SELECT mv.*, COALESCE(mf.size_bytes, 0) AS video_size_bytes FROM media_videos mv LEFT JOIN media_files mf ON mf.id = mv.video_file_id WHERE mv.id=?').bind(id).first();
       return response({ ok: true, video: mediaFormatVideo(updated) });
@@ -3197,6 +3337,7 @@ function formatGdriveVideoItem(v) {
   const videoDriveId = mediaExtractDriveId(videoUrl);
   const coverUrl = v.coverUrl || v.externalCoverUrl || (videoDriveId ? MEDIA_PREFIX + '/gdrive-thumb/' + encodeURIComponent(videoDriveId) : '');
   const downloadUrl = v.downloadUrl || v.externalDownloadUrl || videoUrl;
+  const creditInfo = mediaEstimateCredits(v);
   return {
     id: v.id,
     title: v.title || v.id,
@@ -3224,6 +3365,10 @@ function formatGdriveVideoItem(v) {
     voiceTrack: canvasSanitizeVoiceTrack(v.voiceTrack),
     featured: Boolean(v.featured),
     priorityLabel: typeof v.priorityLabel === 'string' ? v.priorityLabel.slice(0, 40) : '',
+    requester: mediaNormalizeRequester(v.requester, v),
+    estimatedCredits: creditInfo.estimatedCredits,
+    estimatedCreditsNote: creditInfo.estimatedCreditsNote,
+    productionTime: mediaFormatProductionTime(v),
     createdAt: v.createdAt || new Date().toISOString(),
     updatedAt: v.updatedAt || new Date().toISOString()
   };
@@ -3315,6 +3460,10 @@ async function handleMediaGdrive(request, env, url, route) {
       voiceTrack: canvasSanitizeVoiceTrack(body.voiceTrack !== undefined ? body.voiceTrack : prev?.voiceTrack),
       featured: body.featured !== undefined ? Boolean(body.featured) : Boolean(prev?.featured),
       priorityLabel: body.priorityLabel !== undefined ? str(body.priorityLabel, 40) : (prev?.priorityLabel || ''),
+      requester: mediaNormalizeRequester(body.requester !== undefined ? body.requester : prev?.requester, { groupName, title, notes: str(body.notes, 4000), id, sender: body.sender }),
+      estimatedCredits: body.estimatedCredits !== undefined ? body.estimatedCredits : prev?.estimatedCredits,
+      estimatedCreditsNote: body.estimatedCreditsNote !== undefined ? str(body.estimatedCreditsNote, 120) : (prev?.estimatedCreditsNote || ''),
+      productionTime: body.productionTime !== undefined ? str(body.productionTime, 32) : (prev?.productionTime || ''),
       createdAt: prev?.createdAt || nowIso,
       updatedAt: nowIso
     });
@@ -3360,6 +3509,10 @@ async function handleMediaGdrive(request, env, url, route) {
         voiceTrack: body.voiceTrack !== undefined ? canvasSanitizeVoiceTrack(body.voiceTrack) : canvasSanitizeVoiceTrack(existing.voiceTrack),
         featured: body.featured !== undefined ? Boolean(body.featured) : Boolean(existing.featured),
         priorityLabel: body.priorityLabel !== undefined ? strOr(body.priorityLabel, existing.priorityLabel || '', 40) : (existing.priorityLabel || ''),
+        requester: mediaNormalizeRequester(body.requester !== undefined ? body.requester : existing.requester, { groupName: nextGroup, title: nextTitle, notes: strOr(body.notes, existing.notes), id, sender: body.sender }),
+        estimatedCredits: body.estimatedCredits !== undefined ? body.estimatedCredits : existing.estimatedCredits,
+        estimatedCreditsNote: body.estimatedCreditsNote !== undefined ? strOr(body.estimatedCreditsNote, existing.estimatedCreditsNote || '', 120) : (existing.estimatedCreditsNote || ''),
+        productionTime: body.productionTime !== undefined ? strOr(body.productionTime, existing.productionTime || '', 32) : (existing.productionTime || ''),
         updatedAt: new Date().toISOString().replace('T', ' ').slice(0, 19)
       });
       overlay.upserts[id] = updated;

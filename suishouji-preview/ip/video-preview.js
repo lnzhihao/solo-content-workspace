@@ -17,6 +17,7 @@
   let dateFilter = '';
   let groupFilter = '';
   let statusFilter = '';
+  let requesterFilter = '';
   let featuredOnly = false;
   let ultraOnly = false;
   let noBgmOnly = false;
@@ -219,6 +220,68 @@
 
   function todayBeijingYMD() {
     return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  }
+
+  function normalizeRequester(v = {}) {
+    const direct = String(v?.requester || v?.sender || v?.feishuOrigin?.sender || '').trim();
+    if (direct) {
+      if (/\bruby\b/i.test(direct)) return 'ruby';
+      if (/(?:^|[^a-z0-9])pp(?:$|[^a-z0-9])/i.test(direct)) return 'pp';
+      return 'xisha';
+    }
+    const haystack = [v?.groupName, v?.title, v?.notes, v?.id].filter(Boolean).join(' ');
+    if (/团队派单\s*[·:：]\s*ruby|\bruby\b/i.test(haystack)) return 'ruby';
+    if (/团队派单\s*[·:：]\s*pp|(?:^|[^a-z0-9])pp(?:$|[^a-z0-9])/i.test(haystack)) return 'pp';
+    return 'xisha';
+  }
+
+  function resolveCreditsInfo(v = {}) {
+    const raw = v?.estimatedCredits;
+    if (raw !== undefined && raw !== null && raw !== '' && Number.isFinite(Number(raw)) && Number(raw) >= 0) {
+      const val = Math.round(Number(raw));
+      const note = typeof v?.estimatedCreditsNote === 'string' && v.estimatedCreditsNote.trim()
+        ? v.estimatedCreditsNote.trim()
+        : (val === 0 ? '0 Flow 积分（Ultra 套餐 · TTS约¥0.30）' : `约 ${val} Flow 积分`);
+      return { credits: val, label: `${val} 积分`, note };
+    }
+    const text = [v?.groupName, v?.title, v?.specText, v?.notes].filter(Boolean).join(' ');
+    if (/google\s*flow\s*3d资产|\+\s*google\s*flow\s*3d/i.test(text) || v?.id === 'vid-20261208-62') {
+      return { credits: 10, label: '10 积分', note: '约 10 Flow 积分（1个 Flow 3D 镜头 + Remotion）' };
+    }
+    if (/\bveo\s*3\.?1\b|google\s*flow|flow\s*1:1|猫狗bd|ai太极|ai漫剧与拟人动画|ai视频与短剧特效|ai绘画与视觉设计/i.test(text)) {
+      const durSec = parseDurationSeconds(v?.durationText || (/([\d.]+)\s*s\b/i.exec(v?.specText || '')?.[1] ? `${/([\d.]+)\s*s\b/i.exec(v?.specText || '')[1]}s` : ''));
+      const shots = Math.max(2, Math.min(20, Math.round((durSec || 16) / 8)));
+      const credits = shots * 10;
+      return { credits, label: `${credits} 积分`, note: `约 ${credits} Flow 积分（${shots}镜 × 10分）` };
+    }
+    return { credits: 0, label: '0 积分', note: '0 Flow 积分（Ultra 套餐 · TTS约¥0.30）' };
+  }
+
+  function resolveProductionTime(v = {}) {
+    const explicit = typeof v?.productionTime === 'string' ? v.productionTime.trim() : '';
+    if (explicit) {
+      return { full: explicit, short: explicit.length >= 16 ? explicit.slice(5, 16) : explicit };
+    }
+    const raw = String(v?.createdAt || v?.updatedAt || '').trim();
+    if (raw) {
+      if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(raw)) {
+        const normalized = raw.length === 16 ? raw + ':00' : raw;
+        const utcMs = Date.parse(normalized.replace(' ', 'T') + 'Z');
+        if (Number.isFinite(utcMs)) {
+          const full = (utcMs + 8 * 3600 * 1000 > Date.now() + 300000)
+            ? raw.slice(0, 16)
+            : new Date(utcMs + 8 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ');
+          return { full, short: full.slice(5, 16) };
+        }
+      }
+      const parsed = Date.parse(raw);
+      if (Number.isFinite(parsed)) {
+        const full = new Date(parsed + 8 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ');
+        return { full, short: full.slice(5, 16) };
+      }
+    }
+    const dateOnly = getVideoDate(v);
+    return { full: dateOnly, short: /^\d{4}-/.test(dateOnly) ? dateOnly.slice(5) : dateOnly };
   }
 
   function getVideoDate(v) {
@@ -457,6 +520,14 @@
           <label>选择封面图 PNG/WebP/JPG（可选）<input type="file" id="vp-file-cover" accept="image/png,image/jpeg,image/webp"></label>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;">
             <label>视频标题<input type="text" id="vp-in-title" required maxlength="160" placeholder="例如：X热议出海变现-暗黑金阶梯画中画复刻"></label>
+            <label>需求人
+              <select id="vp-in-requester">
+                <option value="xisha" selected>xisha</option>
+                <option value="ruby">ruby</option>
+                <option value="pp">pp</option>
+              </select>
+            </label>
+            <label>预估积分（可选）<input type="number" id="vp-in-credits" min="0" step="1" placeholder="留空自动估算"></label>
             <label>生产日期<input type="date" id="vp-in-date" value="${todayBeijingYMD()}"></label>
             <label>所属分组<input type="text" id="vp-in-group" maxlength="60" value="独立复刻" placeholder="例如：独立复刻 / 猫狗BD系列"></label>
             <label>规格说明（可选）<input type="text" id="vp-in-spec" maxlength="120" placeholder="例如：1080×1920 · 30fps · 36.6s"></label>
@@ -555,6 +626,9 @@
         const videoFile = uploadDialog.querySelector('#vp-file-video').files?.[0];
         const coverFile = uploadDialog.querySelector('#vp-file-cover').files?.[0];
         const title = uploadDialog.querySelector('#vp-in-title').value.trim();
+        const requester = uploadDialog.querySelector('#vp-in-requester')?.value || 'xisha';
+        const creditsInput = uploadDialog.querySelector('#vp-in-credits')?.value?.trim() || '';
+        const estimatedCredits = creditsInput !== '' && Number.isFinite(Number(creditsInput)) ? Math.max(0, Math.round(Number(creditsInput))) : undefined;
         const workDate = uploadDialog.querySelector('#vp-in-date').value.trim() || todayBeijingYMD();
         const groupName = uploadDialog.querySelector('#vp-in-group').value.trim() || '成片';
         const specText = uploadDialog.querySelector('#vp-in-spec').value.trim();
@@ -580,6 +654,8 @@
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 title,
+                requester,
+                ...(estimatedCredits !== undefined ? { estimatedCredits } : {}),
                 workDate,
                 groupName,
                 specText,
@@ -630,6 +706,8 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               title,
+              requester,
+              ...(estimatedCredits !== undefined ? { estimatedCredits } : {}),
               workDate,
               groupName,
               specText: specText || formatMB(videoFile.size),
@@ -745,6 +823,8 @@
         return false;
       }
       if (statusFilter && v.status !== statusFilter) return false;
+      const req = normalizeRequester(v);
+      if (requesterFilter && req !== requesterFilter) return false;
       if (featuredOnly && !v.featured) return false;
       if (ultraOnly && !isGoogleUltraVideo(v)) return false;
       if (noBgmOnly && hasVideoBgm(v)) return false;
@@ -752,7 +832,9 @@
       if (!q) return true;
       const code = getVideoCode(v.id, codeMap);
       const numOnly = code.replace(/^#/, '');
-      return [code, numOnly, v.id, getVideoDate(v), v.title, v.groupName, v.specText, v.sourcePath, v.douyinTitle, v.douyinBody, v.xhsTitle, v.xhsBody, v.notes]
+      const creditsInfo = resolveCreditsInfo(v);
+      const prodTime = resolveProductionTime(v);
+      return [code, numOnly, v.id, getVideoDate(v), req, creditsInfo.label, prodTime.full, v.title, v.groupName, v.specText, v.sourcePath, v.douyinTitle, v.douyinBody, v.xhsTitle, v.xhsBody, v.notes]
         .join(' ').toLowerCase().includes(q);
     });
   }
@@ -766,11 +848,13 @@
     openPlayer(pool[nextIdx].id);
   }
 
-  async function saveVideoReview(video, nextStatus, nextNotes, nextDate, okMsg = '审片状态与日期已保存') {
+  async function saveVideoReview(video, nextStatus, nextNotes, nextDate, okMsg = '审片状态与日期已保存', nextRequester) {
+    const payload = { status: nextStatus, notes: nextNotes, workDate: nextDate };
+    if (nextRequester) payload.requester = nextRequester;
     const res = await fetch('/api/media/videos/' + encodeURIComponent(video.id), {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: nextStatus, notes: nextNotes, workDate: nextDate })
+      body: JSON.stringify(payload)
     });
     const data = await res.json();
     if (!res.ok) { toast(data.message || '保存失败'); return null; }
@@ -915,8 +999,11 @@
       dlEl.removeAttribute('target');
     }
     const videoDate = getVideoDate(video);
+    const requester = normalizeRequester(video);
+    const creditsInfo = resolveCreditsInfo(video);
+    const prodTime = resolveProductionTime(video);
     const shortIter = iter.badges?.[0]?.label ? ` · ${iter.badges[0].label}` : '';
-    specEl.textContent = [videoDate, video.durationText, video.status || '待审片'].filter(Boolean).join(' · ') + shortIter;
+    specEl.textContent = [videoDate, `需求人:${requester}`, `预估:${creditsInfo.label}`, video.durationText, video.status || '待审片'].filter(Boolean).join(' · ') + shortIter;
 
     const dyPackage = [video.douyinTitle, video.douyinBody, video.douyinTags].filter(Boolean).join('\n\n');
     const xhsPackage = [video.xhsTitle, video.xhsBody, video.xhsTags].filter(Boolean).join('\n\n');
@@ -944,11 +1031,16 @@
             ${iter.highlights.length ? `<ul class="vp-iter-highlights">${iter.highlights.map(h => `<li>${esc(h)}</li>`).join('')}</ul>` : ''}
           </div>
         ` : ''}
-        <div class="vp-compact-row">
+        <div class="vp-compact-row vp-compact-row-3">
           <label>日期<input type="date" id="vp-review-date" value="${esc(videoDate)}"></label>
           <label>状态
             <select id="vp-review-status">
               ${STATUS_OPTIONS.map(s => `<option value="${esc(s)}" ${video.status === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
+            </select>
+          </label>
+          <label>需求人
+            <select id="vp-review-requester">
+              ${['xisha', 'ruby', 'pp'].map(r => `<option value="${esc(r)}" ${requester === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}
             </select>
           </label>
         </div>
@@ -1017,10 +1109,14 @@
         <div class="vp-id-banner">
           <div class="vp-id-row">
             <span class="vp-mono-pill">片号：${esc(video.id)}</span>
+            <span class="vp-mono-pill">需求人：${esc(requester)}</span>
+            <span class="vp-mono-pill">预估积分：${esc(creditsInfo.label)}</span>
+            <span class="vp-mono-pill">制作时间：${esc(prodTime.full)}</span>
             <span class="vp-mono-pill">日期：${esc(videoDate)}</span>
             ${video.groupName ? `<span class="vp-mono-pill">分组：${esc(video.groupName)}</span>` : ''}
             ${isGoogleUltraVideo(video) ? '<span class="vp-ultra-badge">✨ Google 套餐直出</span>' : ''}
           </div>
+          <div class="vp-source-line">预估消耗：${esc(creditsInfo.note)}</div>
           ${video.specText ? `<div class="vp-source-line" title="${esc(video.specText)}">规格：${esc(video.specText)}</div>` : ''}
           <div class="vp-source-line" id="vp-meta-voice-line">配音音色：${hasVideoVoice(video) ? `${esc(video.voiceTrack.name)} (${esc(video.voiceTrack.id)})${video.voiceTrack.pinned ? ' · ★ 固定男声' : ''}` : '未标注（默认推荐 fixed: male-qn-jingying-jingpin）'}</div>
           <div class="vp-source-line" id="vp-meta-bgm-line">音乐选择：${hasVideoBgm(video) ? `${esc(video.bgmTrack.title)}${video.bgmTrack.style ? `（${esc(video.bgmTrack.style)}）` : ''}` : '未选配（无音乐）'}</div>
@@ -1265,14 +1361,16 @@
       reviewEl.querySelector('#vp-review-status').value = '已通过';
       const nextNotes = reviewEl.querySelector('#vp-review-notes').value;
       const nextDate = reviewEl.querySelector('#vp-review-date').value;
-      await saveVideoReview(video, '已通过', nextNotes, nextDate, `已标为通过：${video.title}`);
+      const nextReq = reviewEl.querySelector('#vp-review-requester')?.value || requester;
+      await saveVideoReview(video, '已通过', nextNotes, nextDate, `已标为通过：${video.title}`, nextReq);
     };
 
     reviewEl.querySelector('#vp-quick-fix').onclick = async () => {
       reviewEl.querySelector('#vp-review-status').value = '需修改';
       const nextNotes = reviewEl.querySelector('#vp-review-notes').value;
       const nextDate = reviewEl.querySelector('#vp-review-date').value;
-      await saveVideoReview(video, '需修改', nextNotes, nextDate, `已标为需修改：${video.title}`);
+      const nextReq = reviewEl.querySelector('#vp-review-requester')?.value || requester;
+      await saveVideoReview(video, '需修改', nextNotes, nextDate, `已标为需修改：${video.title}`, nextReq);
     };
 
     reviewEl.querySelector('#vp-toggle-featured').onclick = async () => {
@@ -1304,14 +1402,16 @@
       reviewEl.querySelector('#vp-review-status').value = '已淘汰';
       const nextNotes = reviewEl.querySelector('#vp-review-notes').value;
       const nextDate = reviewEl.querySelector('#vp-review-date').value;
-      await saveVideoReview(video, '已淘汰', nextNotes, nextDate, `已标为淘汰：${video.title}`);
+      const nextReq = reviewEl.querySelector('#vp-review-requester')?.value || requester;
+      await saveVideoReview(video, '已淘汰', nextNotes, nextDate, `已标为淘汰：${video.title}`, nextReq);
     };
 
     reviewEl.querySelector('#vp-review-save').onclick = async () => {
       const nextStatus = reviewEl.querySelector('#vp-review-status').value;
       const nextNotes = reviewEl.querySelector('#vp-review-notes').value;
       const nextDate = reviewEl.querySelector('#vp-review-date').value;
-      await saveVideoReview(video, nextStatus, nextNotes, nextDate);
+      const nextReq = reviewEl.querySelector('#vp-review-requester')?.value || requester;
+      await saveVideoReview(video, nextStatus, nextNotes, nextDate, '审片状态与日期已保存', nextReq);
     };
 
     reviewEl.querySelector('#vp-review-delete').onclick = async () => {
@@ -1346,7 +1446,9 @@
       : `<div class="vp-thumb-placeholder">暂无封面</div>`;
     const isRetired = v.status === '已淘汰';
     const isFeatured = Boolean(v.featured);
-    const iter = parseIterationMeta(v);
+    const req = normalizeRequester(v);
+    const creditsInfo = resolveCreditsInfo(v);
+    const prodTime = resolveProductionTime(v);
     return `
       <article class="vp-card ${isRetired ? 'is-retired' : ''} ${isFeatured ? 'is-featured' : ''}">
         <button type="button" class="vp-card-trigger" data-vp-open="${esc(v.id)}" aria-label="播放预览：${esc(code)} ${esc(v.title)}">
@@ -1361,20 +1463,16 @@
             <span class="vp-play-badge" aria-hidden="true">▶</span>
           </div>
           <div class="vp-card-body">
-            <div class="vp-card-meta">
-              <span><strong class="vp-card-no">${esc(code)}</strong>${v.groupName ? ` · ${esc(v.groupName)}` : ''}</span>
+            <h3 class="vp-card-title"><strong class="vp-card-no">${esc(code)}</strong> ${esc(v.title)}</h3>
+          </div>
+          <div class="vp-card-foot vp-card-meta-foot">
+            <div class="vp-card-meta-row">
+              <span class="vp-req-pill is-${esc(req)}">需求人：${esc(req)}</span>
+              <span class="vp-card-credits" title="${esc(creditsInfo.note)}">预估积分：<strong>${esc(creditsInfo.label)}</strong></span>
             </div>
-            <h3 class="vp-card-title">${esc(v.title)}</h3>
-            ${renderIterPills((iter.badges || []).slice(0, 1))}
+            <div class="vp-card-time-row" title="制作时间：${esc(prodTime.full)}">制作时间：${esc(prodTime.full)}</div>
           </div>
         </button>
-        <div class="vp-card-foot">
-          <span class="vp-card-size">${v.videoSizeBytes ? formatMB(v.videoSizeBytes) : esc(getVideoDate(v))}</span>
-          <div class="vp-card-btns">
-            <button type="button" class="vp-card-rev-btn" data-vp-open-canvas="${esc(v.id)}">画布</button>
-            <button type="button" class="vp-card-rev-btn" data-vp-copy-rev="${esc(v.id)}">改片词</button>
-          </div>
-        </div>
       </article>
     `;
   }
@@ -1490,11 +1588,15 @@
             </select>
           </div>
           <div class="vp-search-group">
+            <select id="vp-requester-filter" aria-label="按需求人筛选">
+              <option value="">全部需求人</option>
+              ${['xisha', 'ruby', 'pp'].map(r => `<option value="${esc(r)}" ${requesterFilter === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}
+            </select>
             <select id="vp-status-filter" aria-label="按审片状态筛选">
               <option value="">全部状态</option>
               ${STATUS_OPTIONS.map(s => `<option value="${esc(s)}" ${statusFilter === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
             </select>
-            <input type="search" id="vp-search-input" value="${esc(searchQuery)}" placeholder="搜标号或标题…">
+            <input type="search" id="vp-search-input" value="${esc(searchQuery)}" placeholder="搜标号、标题或需求人…">
           </div>
         </div>
 
@@ -1597,6 +1699,7 @@
         render();
       };
     }
+    galleryPane.querySelector('#vp-requester-filter').onchange = event => { requesterFilter = event.target.value; render(); };
     galleryPane.querySelector('#vp-status-filter').onchange = event => { statusFilter = event.target.value; render(); };
     galleryPane.querySelector('#vp-search-input').oninput = event => {
       searchQuery = event.target.value;
@@ -1609,20 +1712,6 @@
         const video = videos.find(v => v.id === btn.dataset.vpOpen);
         if (video) prewarmVideo(video);
       }, { passive: true });
-    });
-    galleryPane.querySelectorAll('[data-vp-open-canvas]').forEach(btn => {
-      btn.onclick = event => {
-        event.stopPropagation();
-        const video = videos.find(v => v.id === btn.dataset.vpOpenCanvas);
-        if (video) void openInCanvas(video);
-      };
-    });
-    galleryPane.querySelectorAll('[data-vp-copy-rev]').forEach(btn => {
-      btn.onclick = event => {
-        event.stopPropagation();
-        const video = videos.find(v => v.id === btn.dataset.vpCopyRev);
-        if (video) copyText(buildRevisionCommand(video), `已复制 ${video.id} 点对点改片指令`);
-      };
     });
     if (prevFocus) {
       const input = galleryPane.querySelector('#vp-search-input');

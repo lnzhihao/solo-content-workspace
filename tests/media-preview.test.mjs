@@ -275,6 +275,11 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(jsText.includes('vp-gdrive-el'));
   assert.ok(jsText.includes('vp-index-badge'));
   assert.ok(jsText.includes('vp-card-no'));
+  assert.ok(jsText.includes('vp-req-pill'));
+  assert.ok(jsText.includes('vp-card-credits'));
+  assert.ok(jsText.includes('vp-card-time-row'));
+  assert.equal(jsText.includes('data-vp-copy-rev'), false);
+  assert.equal(jsText.includes('data-vp-open-canvas'), false);
   assert.ok(jsText.includes('pa-video-preview-swr-v1'));
   assert.ok(jsText.includes('/api/media/gdrive-stream/'));
   assert.ok(jsText.includes('/api/media/gdrive-thumb/'));
@@ -533,4 +538,76 @@ test('media videos API persists featured and priorityLabel in D1 and GDrive mode
   const gdSaved = await postGd.json();
   assert.equal(gdSaved.video.featured, true);
   assert.equal(gdSaved.video.priorityLabel, '重点查看');
+});
+
+test('media videos API normalizes requester (xisha default, preserve ruby/pp), estimatedCredits, and productionTime', async () => {
+  const { default: builtWorker } = await import(`../build/online-worker.mjs?req=${Date.now()}`);
+  const db = createSqliteD1();
+  const headers = { 'content-type': 'application/json', 'x-workspace-id': WORKSPACE_ID, origin: ORIGIN };
+
+  const rubyRes = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      id: 'vid-20261209-ruby-case',
+      title: '海外达人运营测试',
+      groupName: '团队派单 · Ruby',
+      storageProvider: 'gdrive',
+      externalVideoUrl: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/preview',
+      durationText: '03:02'
+    })
+  }), { DB: db });
+  assert.equal(rubyRes.status, 200);
+  const rubyVideo = (await rubyRes.json()).video;
+  assert.equal(rubyVideo.requester, 'ruby');
+  assert.equal(rubyVideo.estimatedCredits, 0);
+  assert.match(rubyVideo.productionTime, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+
+  const ppRes = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      id: 'vid-20261209-pp-case',
+      title: 'Flow 漫剧测试',
+      groupName: '猫狗BD系列',
+      requester: 'PP',
+      storageProvider: 'gdrive',
+      externalVideoUrl: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/preview',
+      durationText: '0:16',
+      specText: '1080×1920 · Google Flow Veo 3.1 Fast'
+    })
+  }), { DB: db });
+  assert.equal(ppRes.status, 200);
+  const ppVideo = (await ppRes.json()).video;
+  assert.equal(ppVideo.requester, 'pp');
+  assert.equal(ppVideo.estimatedCredits, 20);
+
+  const otherRes = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      id: 'vid-20261209-other-case',
+      title: '普通任务测试',
+      requester: 'someone-else',
+      storageProvider: 'gdrive',
+      externalVideoUrl: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/preview',
+      estimatedCredits: 35,
+      productionTime: '2026-12-09 19:39'
+    })
+  }), { DB: db });
+  assert.equal(otherRes.status, 200);
+  const otherVideo = (await otherRes.json()).video;
+  assert.equal(otherVideo.requester, 'xisha');
+  assert.equal(otherVideo.estimatedCredits, 35);
+  assert.equal(otherVideo.productionTime, '2026-12-09 19:39');
+
+  const patchRes = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos/vid-20261209-other-case`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ requester: 'ruby', estimatedCredits: 12 })
+  }), { DB: db });
+  assert.equal(patchRes.status, 200);
+  const patched = (await patchRes.json()).video;
+  assert.equal(patched.requester, 'ruby');
+  assert.equal(patched.estimatedCredits, 12);
 });

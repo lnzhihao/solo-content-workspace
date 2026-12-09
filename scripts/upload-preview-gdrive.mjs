@@ -260,7 +260,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
           bgmTrack: rec.bgmTrack || null,
           voiceTrack: rec.voiceTrack || null,
           featured: Boolean(rec.featured),
-          priorityLabel: rec.priorityLabel || ''
+          priorityLabel: rec.priorityLabel || '',
+          ...(rec.requester ? { requester: rec.requester } : {}),
+          ...(rec.estimatedCredits !== undefined ? { estimatedCredits: rec.estimatedCredits } : {}),
+          ...(rec.estimatedCreditsNote ? { estimatedCreditsNote: rec.estimatedCreditsNote } : {}),
+          ...(rec.productionTime ? { productionTime: rec.productionTime } : {})
         });
         console.log(`Synced to API: ${saved.id} -> ${saved.videoUrl}`);
       }
@@ -306,7 +310,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       bgmTrack: args['bgm-json'] ? JSON.parse(args['bgm-json']) : (args['bgm-title'] ? { id: args['bgm-id'] || '', title: args['bgm-title'], style: args['bgm-style'] || '科技极简干货', audioUrl: args['bgm-url'] || '' } : undefined),
       voiceTrack: args['voice-id'] ? { id: args['voice-id'], name: args['voice-name'] || args['voice-id'], pinned: args['voice-id'] === 'male-qn-jingying-jingpin' } : undefined,
       featured: args.featured === 'true',
-      priorityLabel: args['priority-label'] || (args.featured === 'true' ? '重点查看' : '')
+      priorityLabel: args['priority-label'] || (args.featured === 'true' ? '重点查看' : ''),
+      ...(args.requester ? { requester: args.requester } : {}),
+      ...(args['estimated-credits'] !== undefined ? { estimatedCredits: Number(args['estimated-credits']) } : {}),
+      ...(args['credits-note'] ? { estimatedCreditsNote: args['credits-note'] } : {}),
+      ...(args['production-time'] ? { productionTime: args['production-time'] } : {})
     });
     console.log(JSON.stringify(saved, null, 2));
   }

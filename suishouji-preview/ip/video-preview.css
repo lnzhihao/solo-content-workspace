@@ -754,6 +754,64 @@ dialog.vp-dialog::backdrop {
   gap: 8px;
   margin-bottom: 8px;
 }
+.vp-compact-row-3 {
+  grid-template-columns: 1.2fr 1fr 0.9fr;
+}
+.vp-card-meta-foot {
+  display: grid;
+  gap: 4px;
+  padding: 8px 12px 10px;
+  border-top: 1px solid #edf3ef;
+  background: #fafcfb;
+}
+.vp-card-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+}
+.vp-req-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.45;
+  white-space: nowrap;
+  background: #eef6f0;
+  color: #176334;
+  border: 1px solid #cce3d3;
+}
+.vp-req-pill.is-ruby {
+  background: #fdf2f8;
+  color: #be185d;
+  border-color: #fbcfe8;
+}
+.vp-req-pill.is-pp {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border-color: #bfdbfe;
+}
+.vp-card-credits {
+  font-size: 11px;
+  color: #4b5e52;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.vp-card-credits strong {
+  color: #173524;
+  font-weight: 700;
+}
+.vp-card-time-row {
+  font-size: 11px;
+  color: #6d7f73;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .vp-compact-row label {
   margin: 0;
