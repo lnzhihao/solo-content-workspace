@@ -236,25 +236,34 @@
   }
 
   function resolveCreditsInfo(v = {}) {
+    const rawActual = v?.actualCredits;
+    if (rawActual !== undefined && rawActual !== null && rawActual !== '' && Number.isFinite(Number(rawActual)) && Number(rawActual) >= 0) {
+      const val = Math.round(Number(rawActual));
+      const note = typeof v?.estimatedCreditsNote === 'string' && v.estimatedCreditsNote.trim()
+        ? v.estimatedCreditsNote.trim()
+        : (val === 0 ? 'Google One 实耗 0 积分（代码动效/套餐内）' : `Google One 实耗 ${val} 积分`);
+      return { credits: val, mode: 'actual', label: `实耗 ${val} 分`, note };
+    }
     const raw = v?.estimatedCredits;
     if (raw !== undefined && raw !== null && raw !== '' && Number.isFinite(Number(raw)) && Number(raw) >= 0) {
       const val = Math.round(Number(raw));
+      const mode = v?.creditsSource === 'actual' ? 'actual' : 'estimated';
       const note = typeof v?.estimatedCreditsNote === 'string' && v.estimatedCreditsNote.trim()
         ? v.estimatedCreditsNote.trim()
         : (val === 0 ? '0 Flow 积分（Ultra 套餐 · TTS约¥0.30）' : `约 ${val} Flow 积分`);
-      return { credits: val, label: `${val} 积分`, note };
+      return { credits: val, mode, label: mode === 'actual' ? `实耗 ${val} 分` : `预估 ${val} 分`, note };
     }
     const text = [v?.groupName, v?.title, v?.specText].filter(Boolean).join(' ');
     if (/google\s*flow\s*3d资产|\+\s*google\s*flow\s*3d/i.test(text) || v?.id === 'vid-20261208-62') {
-      return { credits: 10, label: '10 积分', note: '约 10 Flow 积分（1个 Flow 3D 镜头 + Remotion）' };
+      return { credits: 10, mode: 'estimated', label: '预估 10 分', note: '约 10 Flow 积分（1个 Flow 3D 镜头 + Remotion）' };
     }
     if (/\bveo\s*3\.?1\b|google\s*flow|flow\s*1:1|猫狗bd|ai太极|ai漫剧与拟人动画|ai视频与短剧特效|ai绘画与视觉设计/i.test(text)) {
       const durSec = parseDurationSeconds(v?.durationText || (/([\d.]+)\s*s\b/i.exec(v?.specText || '')?.[1] ? `${/([\d.]+)\s*s\b/i.exec(v?.specText || '')[1]}s` : ''));
       const shots = Math.max(2, Math.min(20, Math.round((durSec || 16) / 8)));
       const credits = shots * 10;
-      return { credits, label: `${credits} 积分`, note: `约 ${credits} Flow 积分（${shots}镜 × 10分）` };
+      return { credits, mode: 'estimated', label: `预估 ${credits} 分`, note: `约 ${credits} Flow 积分（${shots}镜 × 10分）` };
     }
-    return { credits: 0, label: '0 积分', note: '0 Flow 积分（Ultra 套餐 · TTS约¥0.30）' };
+    return { credits: 0, mode: 'estimated', label: '预估 0 分', note: '0 Flow 积分（Ultra 套餐 · TTS约¥0.30）' };
   }
 
   function resolveProductionTime(v = {}) {
@@ -532,7 +541,7 @@
                 <option value="pp">pp</option>
               </select>
             </label>
-            <label>预估积分（可选）<input type="number" id="vp-in-credits" min="0" step="1" placeholder="留空自动估算"></label>
+            <label>单视频消耗积分（Google One 实耗/预估，留空自动估算）<input type="number" id="vp-in-credits" min="0" step="1" placeholder="留空自动估算"></label>
             <label>生产日期<input type="date" id="vp-in-date" value="${todayBeijingYMD()}"></label>
             <label>所属分组<input type="text" id="vp-in-group" maxlength="60" value="独立复刻" placeholder="例如：独立复刻 / 猫狗BD系列"></label>
             <label>规格说明（可选）<input type="text" id="vp-in-spec" maxlength="120" placeholder="例如：1080×1920 · 30fps · 36.6s"></label>
@@ -660,7 +669,7 @@
               body: JSON.stringify({
                 title,
                 requester,
-                ...(estimatedCredits !== undefined ? { estimatedCredits } : {}),
+                ...(estimatedCredits !== undefined ? { actualCredits: estimatedCredits, creditsSource: 'actual', estimatedCredits } : {}),
                 workDate,
                 groupName,
                 specText,
@@ -712,7 +721,7 @@
             body: JSON.stringify({
               title,
               requester,
-              ...(estimatedCredits !== undefined ? { estimatedCredits } : {}),
+              ...(estimatedCredits !== undefined ? { actualCredits: estimatedCredits, creditsSource: 'actual', estimatedCredits } : {}),
               workDate,
               groupName,
               specText: specText || formatMB(videoFile.size),
@@ -1008,7 +1017,7 @@
     const creditsInfo = resolveCreditsInfo(video);
     const prodTime = resolveProductionTime(video);
     const shortIter = iter.badges?.[0]?.label ? ` · ${iter.badges[0].label}` : '';
-    specEl.textContent = [videoDate, `需求人:${requester}`, `预估:${creditsInfo.label}`, video.durationText, video.status || '待审片'].filter(Boolean).join(' · ') + shortIter;
+    specEl.textContent = [videoDate, `需求人:${requester}`, `Google One:${creditsInfo.label}`, video.durationText, video.status || '待审片'].filter(Boolean).join(' · ') + shortIter;
 
     const dyPackage = [video.douyinTitle, video.douyinBody, video.douyinTags].filter(Boolean).join('\n\n');
     const xhsPackage = [video.xhsTitle, video.xhsBody, video.xhsTags].filter(Boolean).join('\n\n');
@@ -1115,13 +1124,23 @@
           <div class="vp-id-row">
             <span class="vp-mono-pill">片号：${esc(video.id)}</span>
             <span class="vp-mono-pill">需求人：${esc(requester)}</span>
-            <span class="vp-mono-pill">预估积分：${esc(creditsInfo.label)}</span>
+            <span class="vp-mono-pill ${creditsInfo.mode === 'actual' ? 'is-actual' : ''}" id="vp-meta-credits-pill">Google One：${esc(creditsInfo.label)}</span>
             <span class="vp-mono-pill">制作时间：${esc(prodTime.full)}</span>
             <span class="vp-mono-pill">日期：${esc(videoDate)}</span>
             ${video.groupName ? `<span class="vp-mono-pill">分组：${esc(video.groupName)}</span>` : ''}
             ${isGoogleUltraVideo(video) ? '<span class="vp-ultra-badge">✨ Google 套餐直出</span>' : ''}
           </div>
-          <div class="vp-source-line">预估消耗：${esc(creditsInfo.note)}</div>
+          <div class="vp-source-line" id="vp-meta-credits-note">积分明细：${esc(creditsInfo.note)}</div>
+          <div class="vp-credits-confirm-bar">
+            <label>确认单视频 Google One 实耗积分
+              <input type="number" id="vp-meta-actual-credits" min="0" max="25000" step="1" value="${esc(String(video.actualCredits !== null && video.actualCredits !== undefined ? video.actualCredits : creditsInfo.credits))}">
+            </label>
+            <label class="vp-credits-sync-chk">
+              <input type="checkbox" id="vp-meta-sync-ledger">
+              同步扣减 Google One 总积分流水
+            </label>
+            <button type="button" class="secondary" id="vp-save-actual-credits">保存实耗</button>
+          </div>
           ${video.specText ? `<div class="vp-source-line" title="${esc(video.specText)}">规格：${esc(video.specText)}</div>` : ''}
           <div class="vp-source-line" id="vp-meta-voice-line">配音音色：${hasVideoVoice(video) ? `${esc(video.voiceTrack.name)} (${esc(video.voiceTrack.id)})${video.voiceTrack.pinned ? ' · ★ 固定男声' : ''}` : '未标注（默认推荐 fixed: male-qn-jingying-jingpin）'}</div>
           <div class="vp-source-line" id="vp-meta-bgm-line">音乐选择：${hasVideoBgm(video) ? `${esc(video.bgmTrack.title)}${video.bgmTrack.style ? `（${esc(video.bgmTrack.style)}）` : ''}` : '未选配（无音乐）'}</div>
@@ -1419,6 +1438,54 @@
       await saveVideoReview(video, nextStatus, nextNotes, nextDate, '审片状态与日期已保存', nextReq);
     };
 
+    reviewEl.querySelector('#vp-save-actual-credits')?.addEventListener('click', async () => {
+      const inputEl = reviewEl.querySelector('#vp-meta-actual-credits');
+      const syncEl = reviewEl.querySelector('#vp-meta-sync-ledger');
+      const rawVal = Number(inputEl?.value);
+      if (!Number.isFinite(rawVal) || rawVal < 0) {
+        toast('请输入有效的非负整数积分');
+        return;
+      }
+      const nextActual = Math.round(rawVal);
+      const syncLedger = Boolean(syncEl?.checked);
+      const btn = reviewEl.querySelector('#vp-save-actual-credits');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch('/api/media/videos/' + encodeURIComponent(video.id), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            actualCredits: nextActual,
+            creditsSource: 'actual',
+            syncGoogleOneLedger: syncLedger,
+            creditsNote: `内容预览确认单视频实耗（${video.title}）`
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.video) throw new Error(data.message || '保存实耗失败');
+        const idx = videos.findIndex(v => v.id === video.id);
+        if (idx >= 0) videos[idx] = data.video;
+        Object.assign(video, data.video);
+        persistSwrCache();
+        const nextCredits = resolveCreditsInfo(video);
+        const pillEl = reviewEl.querySelector('#vp-meta-credits-pill');
+        if (pillEl) {
+          pillEl.textContent = `Google One：${nextCredits.label}`;
+          pillEl.classList.toggle('is-actual', nextCredits.mode === 'actual');
+        }
+        const noteEl = reviewEl.querySelector('#vp-meta-credits-note');
+        if (noteEl) noteEl.textContent = `积分明细：${nextCredits.note}`;
+        specEl.textContent = [videoDate, `需求人:${requester}`, `Google One:${nextCredits.label}`, video.durationText, video.status || '待审片'].filter(Boolean).join(' · ') + shortIter;
+        render();
+        if (syncLedger) void globalThis.ProcessingCenter?.refreshConversations?.();
+        toast(`已确认单视频 Google One 实耗：${nextActual} 分`);
+      } catch (err) {
+        toast(`保存实耗失败：${err?.message || '请稍后重试'}`);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
     reviewEl.querySelector('#vp-review-delete').onclick = async () => {
       if (!confirm(`确定删除成片「${video.title}」？`)) return;
       const res = await fetch('/api/media/videos/' + encodeURIComponent(video.id), { method: 'DELETE' });
@@ -1473,7 +1540,7 @@
           <div class="vp-card-foot vp-card-meta-foot">
             <div class="vp-card-meta-row">
               <span class="vp-req-pill is-${esc(req)}">需求人：${esc(req)}</span>
-              <span class="vp-card-credits" title="${esc(creditsInfo.note)}">预估积分：<strong>${esc(creditsInfo.label)}</strong></span>
+              <span class="vp-card-credits ${creditsInfo.mode === 'actual' ? 'is-actual' : ''}" title="${esc(creditsInfo.note)}">Google One：<strong>${esc(creditsInfo.label)}</strong></span>
             </div>
             <div class="vp-card-time-row" title="制作时间：${esc(prodTime.full)}">制作时间：${esc(prodTime.full)}</div>
           </div>

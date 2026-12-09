@@ -437,28 +437,41 @@ function mediaParseDurationSeconds(durationText, specText) {
 }
 
 function mediaEstimateCredits(video = {}) {
-  const raw = video.estimatedCredits ?? video.estimated_credits;
+  const rawActual = video.actualCredits ?? video.actual_credits;
   const rawNote = typeof (video.estimatedCreditsNote ?? video.estimated_credits_note) === 'string'
     ? String(video.estimatedCreditsNote ?? video.estimated_credits_note).trim()
     : '';
+  if (rawActual !== undefined && rawActual !== null && rawActual !== '' && Number.isFinite(Number(rawActual)) && Number(rawActual) >= 0) {
+    const val = Math.round(Number(rawActual));
+    return {
+      actualCredits: val,
+      estimatedCredits: val,
+      creditsSource: 'actual',
+      estimatedCreditsNote: rawNote || (val === 0 ? 'Google One 实耗 0 积分（代码动效/套餐内）' : `Google One 实耗 ${val} 积分`)
+    };
+  }
+  const raw = video.estimatedCredits ?? video.estimated_credits;
   if (raw !== undefined && raw !== null && raw !== '' && Number.isFinite(Number(raw)) && Number(raw) >= 0) {
     const val = Math.round(Number(raw));
+    const creditsSource = video.creditsSource === 'actual' || video.credits_source === 'actual' ? 'actual' : 'estimated';
     return {
+      actualCredits: creditsSource === 'actual' ? val : null,
       estimatedCredits: val,
+      creditsSource,
       estimatedCreditsNote: rawNote || (val === 0 ? '0 Flow 积分（Ultra 套餐 · TTS约¥0.30）' : `约 ${val} Flow 积分`)
     };
   }
   const text = [video.groupName ?? video.group_name, video.title, video.specText ?? video.spec_text].filter(Boolean).join(' ');
   if (/google\s*flow\s*3d资产|\+\s*google\s*flow\s*3d/i.test(text) || video.id === 'vid-20261208-62') {
-    return { estimatedCredits: 10, estimatedCreditsNote: '约 10 Flow 积分（1个 Flow 3D 镜头 + Remotion）' };
+    return { actualCredits: null, estimatedCredits: 10, creditsSource: 'estimated', estimatedCreditsNote: '约 10 Flow 积分（1个 Flow 3D 镜头 + Remotion）' };
   }
   if (/\bveo\s*3\.?1\b|google\s*flow|flow\s*1:1|猫狗bd|ai太极|ai漫剧与拟人动画|ai视频与短剧特效|ai绘画与视觉设计/i.test(text)) {
     const durSec = mediaParseDurationSeconds(video.durationText ?? video.duration_text, video.specText ?? video.spec_text);
     const shots = Math.max(2, Math.min(20, Math.round((durSec || 16) / 8)));
     const credits = shots * 10;
-    return { estimatedCredits: credits, estimatedCreditsNote: `约 ${credits} Flow 积分（${shots}镜 × 10分）` };
+    return { actualCredits: null, estimatedCredits: credits, creditsSource: 'estimated', estimatedCreditsNote: `约 ${credits} Flow 积分（${shots}镜 × 10分）` };
   }
-  return { estimatedCredits: 0, estimatedCreditsNote: '0 Flow 积分（Ultra 套餐 · TTS约¥0.30）' };
+  return { actualCredits: null, estimatedCredits: 0, creditsSource: 'estimated', estimatedCreditsNote: '0 Flow 积分（Ultra 套餐 · TTS约¥0.30）' };
 }
 
 function mediaFormatProductionTime(video = {}) {
@@ -524,6 +537,8 @@ async function mediaSchema(db) {
     ['requester', "ALTER TABLE media_videos ADD COLUMN requester TEXT NOT NULL DEFAULT ''"],
     ['estimated_credits', 'ALTER TABLE media_videos ADD COLUMN estimated_credits INTEGER'],
     ['estimated_credits_note', "ALTER TABLE media_videos ADD COLUMN estimated_credits_note TEXT NOT NULL DEFAULT ''"],
+    ['actual_credits', 'ALTER TABLE media_videos ADD COLUMN actual_credits INTEGER'],
+    ['credits_source', "ALTER TABLE media_videos ADD COLUMN credits_source TEXT NOT NULL DEFAULT ''"],
     ['production_time', "ALTER TABLE media_videos ADD COLUMN production_time TEXT NOT NULL DEFAULT ''"]
   ];
   for (const [name, sql] of migrations) {
@@ -589,6 +604,8 @@ function mediaFormatVideo(row) {
     featured: Boolean(Number(row.featured || 0)),
     priorityLabel: row.priority_label || '',
     requester: mediaNormalizeRequester(row.requester, row),
+    actualCredits: creditInfo.actualCredits,
+    creditsSource: creditInfo.creditsSource,
     estimatedCredits: creditInfo.estimatedCredits,
     estimatedCreditsNote: creditInfo.estimatedCreditsNote,
     productionTime: mediaFormatProductionTime(row),
@@ -1045,7 +1062,7 @@ async function handleMedia(request, env, url) {
     }
 
     const id = typeof body.id === 'string' && MEDIA_ID_RE.test(body.id) ? body.id : 'vid-' + crypto.randomUUID();
-    const prevRow = await env.DB.prepare('SELECT video_file_id, cover_file_id, bgm_track_json, voice_track_json, featured, priority_label, requester, estimated_credits, estimated_credits_note, production_time, created_at FROM media_videos WHERE id=?').bind(id).first();
+    const prevRow = await env.DB.prepare('SELECT video_file_id, cover_file_id, bgm_track_json, voice_track_json, featured, priority_label, requester, estimated_credits, estimated_credits_note, actual_credits, credits_source, production_time, created_at FROM media_videos WHERE id=?').bind(id).first();
     const workDate = mediaDeriveWorkDate(body.workDate, id, null);
     const str = (v, max = 8000) => typeof v === 'string' ? v.slice(0, max) : '';
     let nextBgmJson = prevRow?.bgm_track_json || '';
@@ -1064,6 +1081,8 @@ async function handleMedia(request, env, url) {
       body.requester !== undefined ? body.requester : prevRow?.requester,
       { groupName, title, notes: str(body.notes, 4000), id, sender: body.sender }
     );
+    const rawActualCredits = body.actualCredits !== undefined ? body.actualCredits : prevRow?.actual_credits;
+    const hasExplicitActual = rawActualCredits !== undefined && rawActualCredits !== null && rawActualCredits !== '' && Number.isFinite(Number(rawActualCredits)) && Number(rawActualCredits) >= 0;
     const rawEstCredits = body.estimatedCredits !== undefined ? body.estimatedCredits : prevRow?.estimated_credits;
     const hasExplicitCredits = rawEstCredits !== undefined && rawEstCredits !== null && rawEstCredits !== '' && Number.isFinite(Number(rawEstCredits)) && Number(rawEstCredits) >= 0;
     const creditInfo = mediaEstimateCredits({
@@ -1073,6 +1092,8 @@ async function handleMedia(request, env, url) {
       durationText: str(body.durationText, 40),
       specText: str(body.specText, 120),
       notes: str(body.notes, 4000),
+      actualCredits: hasExplicitActual ? Math.round(Number(rawActualCredits)) : null,
+      creditsSource: body.creditsSource !== undefined ? str(body.creditsSource, 24) : (hasExplicitActual ? 'actual' : (prevRow?.credits_source || '')),
       estimatedCredits: hasExplicitCredits ? Math.round(Number(rawEstCredits)) : null,
       estimatedCreditsNote: body.estimatedCreditsNote !== undefined ? str(body.estimatedCreditsNote, 120) : (prevRow?.estimated_credits_note || '')
     });
@@ -1081,8 +1102,8 @@ async function handleMedia(request, env, url) {
       createdAt: prevRow?.created_at || new Date().toISOString()
     });
     await env.DB.prepare(
-      'INSERT INTO media_videos(id,title,group_name,status,video_file_id,cover_file_id,duration_text,spec_text,douyin_title,douyin_body,douyin_tags,xhs_title,xhs_body,xhs_tags,notes,source_path,work_date,storage_provider,external_video_url,external_cover_url,external_download_url,file_size_bytes,bgm_track_json,voice_track_json,featured,priority_label,requester,estimated_credits,estimated_credits_note,production_time) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
-      'ON CONFLICT(id) DO UPDATE SET title=excluded.title,group_name=excluded.group_name,status=excluded.status,video_file_id=excluded.video_file_id,cover_file_id=excluded.cover_file_id,duration_text=excluded.duration_text,spec_text=excluded.spec_text,douyin_title=excluded.douyin_title,douyin_body=excluded.douyin_body,douyin_tags=excluded.douyin_tags,xhs_title=excluded.xhs_title,xhs_body=excluded.xhs_body,xhs_tags=excluded.xhs_tags,notes=excluded.notes,source_path=excluded.source_path,work_date=excluded.work_date,storage_provider=excluded.storage_provider,external_video_url=excluded.external_video_url,external_cover_url=excluded.external_cover_url,external_download_url=excluded.external_download_url,file_size_bytes=excluded.file_size_bytes,bgm_track_json=excluded.bgm_track_json,voice_track_json=excluded.voice_track_json,featured=excluded.featured,priority_label=excluded.priority_label,requester=excluded.requester,estimated_credits=excluded.estimated_credits,estimated_credits_note=excluded.estimated_credits_note,production_time=excluded.production_time,updated_at=CURRENT_TIMESTAMP'
+      'INSERT INTO media_videos(id,title,group_name,status,video_file_id,cover_file_id,duration_text,spec_text,douyin_title,douyin_body,douyin_tags,xhs_title,xhs_body,xhs_tags,notes,source_path,work_date,storage_provider,external_video_url,external_cover_url,external_download_url,file_size_bytes,bgm_track_json,voice_track_json,featured,priority_label,requester,estimated_credits,estimated_credits_note,actual_credits,credits_source,production_time) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
+      'ON CONFLICT(id) DO UPDATE SET title=excluded.title,group_name=excluded.group_name,status=excluded.status,video_file_id=excluded.video_file_id,cover_file_id=excluded.cover_file_id,duration_text=excluded.duration_text,spec_text=excluded.spec_text,douyin_title=excluded.douyin_title,douyin_body=excluded.douyin_body,douyin_tags=excluded.douyin_tags,xhs_title=excluded.xhs_title,xhs_body=excluded.xhs_body,xhs_tags=excluded.xhs_tags,notes=excluded.notes,source_path=excluded.source_path,work_date=excluded.work_date,storage_provider=excluded.storage_provider,external_video_url=excluded.external_video_url,external_cover_url=excluded.external_cover_url,external_download_url=excluded.external_download_url,file_size_bytes=excluded.file_size_bytes,bgm_track_json=excluded.bgm_track_json,voice_track_json=excluded.voice_track_json,featured=excluded.featured,priority_label=excluded.priority_label,requester=excluded.requester,estimated_credits=excluded.estimated_credits,estimated_credits_note=excluded.estimated_credits_note,actual_credits=excluded.actual_credits,credits_source=excluded.credits_source,production_time=excluded.production_time,updated_at=CURRENT_TIMESTAMP'
     ).bind(
       id, title, groupName, status, videoFileId, coverFileId,
       str(body.durationText, 40), str(body.specText, 120),
@@ -1090,7 +1111,7 @@ async function handleMedia(request, env, url) {
       str(body.xhsTitle, 300), str(body.xhsBody, 4000), str(body.xhsTags, 500),
       str(body.notes, 4000), str(body.sourcePath, 400), workDate,
       storageProvider, str(externalVideoUrl, 500), str(externalCoverUrl, 500), str(externalDownloadUrl, 500), fileSizeBytes, nextBgmJson, nextVoiceJson, nextFeatured, nextPriorityLabel,
-      nextRequester, creditInfo.estimatedCredits, creditInfo.estimatedCreditsNote, nextProductionTime
+      nextRequester, creditInfo.estimatedCredits, creditInfo.estimatedCreditsNote, creditInfo.actualCredits, creditInfo.creditsSource, nextProductionTime
     ).run();
 
     if (prevRow) {
@@ -1140,6 +1161,8 @@ async function handleMedia(request, env, url) {
         body.requester !== undefined ? body.requester : existing.requester,
         { groupName: nextGroup, title: nextTitle, notes: nextNotes, id, sender: body.sender }
       );
+      const rawActualCredits = body.actualCredits !== undefined ? body.actualCredits : existing.actual_credits;
+      const hasExplicitActual = rawActualCredits !== undefined && rawActualCredits !== null && rawActualCredits !== '' && Number.isFinite(Number(rawActualCredits)) && Number(rawActualCredits) >= 0;
       const rawEstCredits = body.estimatedCredits !== undefined ? body.estimatedCredits : existing.estimated_credits;
       const hasExplicitCredits = rawEstCredits !== undefined && rawEstCredits !== null && rawEstCredits !== '' && Number.isFinite(Number(rawEstCredits)) && Number(rawEstCredits) >= 0;
       const creditInfo = mediaEstimateCredits({
@@ -1149,24 +1172,39 @@ async function handleMedia(request, env, url) {
         durationText: existing.duration_text,
         specText: existing.spec_text,
         notes: nextNotes,
+        actualCredits: hasExplicitActual ? Math.round(Number(rawActualCredits)) : null,
+        creditsSource: body.creditsSource !== undefined ? strOr(body.creditsSource, '', 24) : (hasExplicitActual ? 'actual' : (body.actualCredits === null || body.actualCredits === '' ? 'estimated' : (existing.credits_source || ''))),
         estimatedCredits: hasExplicitCredits ? Math.round(Number(rawEstCredits)) : null,
-        estimatedCreditsNote: body.estimatedCreditsNote !== undefined ? strOr(body.estimatedCreditsNote, existing.estimated_credits_note || '', 120) : (existing.estimated_credits_note || '')
+        estimatedCreditsNote: body.estimatedCreditsNote !== undefined ? strOr(body.estimatedCreditsNote, existing.estimated_credits_note || '', 120) : (body.actualCredits !== undefined && hasExplicitActual ? '' : (existing.estimated_credits_note || ''))
       });
       const nextProductionTime = mediaFormatProductionTime({
         productionTime: body.productionTime !== undefined ? strOr(body.productionTime, existing.production_time || '', 32) : (existing.production_time || ''),
         createdAt: existing.created_at
       });
       await env.DB.prepare(
-        'UPDATE media_videos SET title=?,group_name=?,status=?,work_date=?,notes=?,douyin_title=?,douyin_body=?,douyin_tags=?,xhs_title=?,xhs_body=?,xhs_tags=?,bgm_track_json=?,voice_track_json=?,featured=?,priority_label=?,requester=?,estimated_credits=?,estimated_credits_note=?,production_time=?,updated_at=CURRENT_TIMESTAMP WHERE id=?'
+        'UPDATE media_videos SET title=?,group_name=?,status=?,work_date=?,notes=?,douyin_title=?,douyin_body=?,douyin_tags=?,xhs_title=?,xhs_body=?,xhs_tags=?,bgm_track_json=?,voice_track_json=?,featured=?,priority_label=?,requester=?,estimated_credits=?,estimated_credits_note=?,actual_credits=?,credits_source=?,production_time=?,updated_at=CURRENT_TIMESTAMP WHERE id=?'
       ).bind(
         nextTitle, nextGroup, nextStatus, nextWorkDate, nextNotes,
         strOr(body.douyinTitle, existing.douyin_title, 300), strOr(body.douyinBody, existing.douyin_body), strOr(body.douyinTags, existing.douyin_tags, 500),
         strOr(body.xhsTitle, existing.xhs_title, 300), strOr(body.xhsBody, existing.xhs_body), strOr(body.xhsTags, existing.xhs_tags, 500),
         nextBgmJson, nextVoiceJson, nextFeatured, nextPriorityLabel,
-        nextRequester, creditInfo.estimatedCredits, creditInfo.estimatedCreditsNote, nextProductionTime, id
+        nextRequester, creditInfo.estimatedCredits, creditInfo.estimatedCreditsNote, creditInfo.actualCredits, creditInfo.creditsSource, nextProductionTime, id
       ).run();
+      let credits = null;
+      if (body.syncGoogleOneLedger === true && creditInfo.actualCredits !== null && creditInfo.actualCredits > 0) {
+        try {
+          credits = await applyCreditsMutation(env, 'deduct', {
+            source: 'Google Flow credits',
+            delta: -creditInfo.actualCredits,
+            videoId: id,
+            videoTitle: nextTitle,
+            detail: strOr(body.creditsNote, `单视频实耗确认（${nextTitle}）`, 160),
+            skipVideoSync: true
+          });
+        } catch { /* non-blocking */ }
+      }
       const updated = await env.DB.prepare('SELECT mv.*, COALESCE(mf.size_bytes, 0) AS video_size_bytes FROM media_videos mv LEFT JOIN media_files mf ON mf.id = mv.video_file_id WHERE mv.id=?').bind(id).first();
-      return response({ ok: true, video: mediaFormatVideo(updated) });
+      return response({ ok: true, video: mediaFormatVideo(updated), ...(credits ? { credits } : {}) });
     }
 
     if (request.method === 'DELETE') {
@@ -1699,11 +1737,14 @@ function canvasSanitizeUsage(raw) {
   if (raw.totalTokens !== undefined && raw.totalTokens !== null) out.totalTokens = Math.round(canvasNonNegNum(raw.totalTokens, 0));
   if (raw.apiCalls !== undefined && raw.apiCalls !== null) out.apiCalls = Math.round(canvasNonNegNum(raw.apiCalls, 0));
   if (raw.flowCredits !== undefined && raw.flowCredits !== null) out.flowCredits = canvasNonNegNum(raw.flowCredits, 0);
+  if (raw.geminiCalls !== undefined && raw.geminiCalls !== null) out.geminiCalls = Math.round(canvasNonNegNum(raw.geminiCalls, 0));
   if (raw.minimaxChars !== undefined && raw.minimaxChars !== null) out.minimaxChars = Math.round(canvasNonNegNum(raw.minimaxChars, 0));
   if (raw.chanjingBeans !== undefined && raw.chanjingBeans !== null) out.chanjingBeans = canvasNonNegNum(raw.chanjingBeans, 0);
   if (raw.costUsd !== undefined && raw.costUsd !== null) out.costUsd = canvasNonNegNum(raw.costUsd, 0);
   if (raw.costCny !== undefined && raw.costCny !== null) out.costCny = canvasNonNegNum(raw.costCny, 0);
   if (raw.googleUltraIncluded !== undefined) out.googleUltraIncluded = Boolean(raw.googleUltraIncluded);
+  if (raw.creditsConfirmed !== undefined) out.creditsConfirmed = Boolean(raw.creditsConfirmed);
+  if (typeof raw.creditsNote === 'string' && raw.creditsNote.trim()) out.creditsNote = raw.creditsNote.trim().slice(0, 160);
   return Object.keys(out).length ? out : null;
 }
 
@@ -2089,7 +2130,7 @@ async function handleCanvas(request, env, url) {
       sourceLikes: Number.isSafeInteger(body.sourceLikes) && body.sourceLikes >= 0 ? body.sourceLikes : null,
       sourcePlatform: typeof body.sourcePlatform === 'string' ? body.sourcePlatform.slice(0, 40) : '',
       sourceAuthor: typeof body.sourceAuthor === 'string' ? body.sourceAuthor.slice(0, 100) : '',
-      usageMetrics: canvasSanitizeUsage(body.usageMetrics),
+      usageMetrics: canvasSanitizeUsage(body.usageMetrics !== undefined ? body.usageMetrics : prev?.usageMetrics),
       startedAt: typeof body.startedAt === 'string' ? body.startedAt.slice(0, 40) : '',
       completedAt: typeof body.completedAt === 'string' ? body.completedAt.slice(0, 40) : '',
       conversationId: typeof body.conversationId === 'string' ? body.conversationId.slice(0, 80) : '',
@@ -2280,6 +2321,13 @@ async function loadBaseProgressPayload(env) {
   }
 }
 
+function parseCreditDeltaNumber(deltaStr) {
+  const s = String(deltaStr || '').trim();
+  if (!/^[+-]?\d+(?:\.\d+)?$/.test(s)) return 0;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : 0;
+}
+
 function mergeCreditsWithLive(baseCredits = {}, liveState = null) {
   const base = baseCredits && typeof baseCredits === 'object' ? baseCredits : {};
   const live = liveState && typeof liveState === 'object' ? liveState : {};
@@ -2293,6 +2341,7 @@ function mergeCreditsWithLive(baseCredits = {}, liveState = null) {
   const quotaRaw = Number(picked.monthlyQuota || baseMeta.monthlyQuota || 25000);
   const remaining = Number.isFinite(remRaw) ? Math.max(0, Math.round(remRaw)) : 25000;
   const monthlyQuota = Math.max(remaining, Number.isFinite(quotaRaw) && quotaRaw > 0 ? Math.round(quotaRaw) : 25000);
+  const monthlyUsed = Math.max(0, monthlyQuota - remaining);
   const mergedMeta = {
     account: String(liveMeta.account || baseMeta.account || 'lnzhihao01@gmail.com'),
     remaining,
@@ -2305,33 +2354,164 @@ function mergeCreditsWithLive(baseCredits = {}, liveState = null) {
     activityUrl: String(liveMeta.activityUrl || baseMeta.activityUrl || 'https://one.google.com/ai/activity')
   };
   const shToday = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
-  const flowBurnToday = live.burnDate === shToday ? Math.max(0, Number(live.flowBurnToday || 0)) : 0;
+  const liveFlowBurnToday = live.burnDate === shToday ? Math.max(0, Number(live.flowBurnToday || 0)) : 0;
   const geminiCallsToday = live.burnDate === shToday ? Math.max(0, Number(live.geminiCallsToday || 0)) : 0;
   const ledger = Array.isArray(live.ledger) ? live.ledger.slice(0, 40) : [];
   const baseAct = Array.isArray(base.googleActivity) ? base.googleActivity : [];
   const seen = new Set();
-  const mergedActivity = [];
+  const dedupedActivity = [];
   for (const item of [...ledger, ...baseAct]) {
     if (!item || typeof item !== 'object') continue;
-    const sig = `${item.time || ''}|${item.source || ''}|${item.delta || ''}|${item.detail || ''}`;
+    const sig = `${item.time || ''}|${item.source || ''}|${item.delta || ''}|${item.projectId || ''}|${item.videoId || ''}|${item.detail || ''}`;
     if (seen.has(sig)) continue;
     seen.add(sig);
-    mergedActivity.push(item);
-    if (mergedActivity.length >= 20) break;
+    dedupedActivity.push(item);
   }
+  const mergedActivity = dedupedActivity.slice(0, 20);
+  let activityBurnToday = 0;
+  const perVideoMap = new Map();
+  for (const item of dedupedActivity) {
+    const src = String(item.source || '');
+    const isCalibrate = src === '余额校准' || /校准/.test(src);
+    const isOtherProvider = /minimax|tts|everyinfra/i.test(src);
+    if (isCalibrate || isOtherProvider) continue;
+    const deltaVal = parseCreditDeltaNumber(item.delta);
+    const timeStr = String(item.time || '');
+    if (timeStr.startsWith(shToday) && deltaVal < 0) {
+      activityBurnToday += Math.abs(deltaVal);
+    }
+    const projectId = typeof item.projectId === 'string' ? item.projectId.trim() : '';
+    const videoId = typeof item.videoId === 'string' ? item.videoId.trim() : '';
+    const videoTitle = typeof item.videoTitle === 'string' ? item.videoTitle.trim() : '';
+    if (!projectId && !videoId && !videoTitle) continue;
+    const key = videoId ? `vid:${videoId}` : (projectId ? `proj:${projectId}` : `title:${videoTitle}`);
+    const existing = perVideoMap.get(key) || {
+      key,
+      projectId,
+      videoId,
+      videoTitle: videoTitle || projectId || videoId,
+      credits: 0,
+      geminiCalls: 0,
+      count: 0,
+      lastTime: '',
+      detail: ''
+    };
+    if (!existing.projectId && projectId) existing.projectId = projectId;
+    if (!existing.videoId && videoId) existing.videoId = videoId;
+    if (videoTitle && (!existing.videoTitle || existing.videoTitle === existing.projectId || existing.videoTitle === existing.videoId)) {
+      existing.videoTitle = videoTitle;
+    }
+    if (deltaVal < 0) existing.credits += Math.abs(Math.round(deltaVal));
+    const itemGemini = Number(item.geminiCalls || 0);
+    if (Number.isFinite(itemGemini) && itemGemini > 0) {
+      existing.geminiCalls += Math.round(itemGemini);
+    } else if (/gemini/i.test(src)) {
+      const mCalls = /^(\d+)\s*次$/.exec(String(item.delta || '').trim());
+      existing.geminiCalls += mCalls ? (Number(mCalls[1]) || 1) : 1;
+    }
+    existing.count += 1;
+    if (timeStr && (!existing.lastTime || timeStr > existing.lastTime)) {
+      existing.lastTime = timeStr;
+      if (item.detail) existing.detail = String(item.detail);
+    } else if (!existing.detail && item.detail) {
+      existing.detail = String(item.detail);
+    }
+    perVideoMap.set(key, existing);
+  }
+  const flowBurnToday = Math.max(liveFlowBurnToday, Math.round(activityBurnToday));
+  const perVideoCredits = [...perVideoMap.values()]
+    .sort((a, b) => String(b.lastTime || '').localeCompare(String(a.lastTime || '')))
+    .slice(0, 20);
   const syncMs = Date.parse(mergedMeta.syncedAt || '');
   const staleMinutes = Number.isFinite(syncMs) ? Math.max(0, Math.round((Date.now() - syncMs) / 60000)) : null;
   return {
     ...base,
     updatedAt: live.updatedAt || base.updatedAt || new Date().toISOString(),
     ultraCredits: `剩余 ${mergedMeta.remaining.toLocaleString('en-US')} / ${mergedMeta.monthlyQuota.toLocaleString('en-US')}`,
+    monthlyUsed,
     flowBurnToday,
     geminiCallsToday,
     staleMinutes,
     googleMeta: mergedMeta,
     googleActivity: mergedActivity,
+    perVideoCredits,
     ledger
   };
+}
+
+async function syncCreditsToProjectAndVideo(env, { projectId = '', videoId = '', burnCredits = 0, geminiCalls = 0, detail = '', skipProjectSync = false, skipVideoSync = false } = {}) {
+  const burn = Math.max(0, Math.round(Number(burnCredits || 0)));
+  const gem = Math.max(0, Math.round(Number(geminiCalls || 0)));
+  if (burn <= 0 && gem <= 0) return;
+
+  if (projectId && !skipProjectSync) {
+    try {
+      if (useGdriveStore(env)) {
+        const { projects, overlay } = await loadMergedCanvasGdrive(env);
+        const target = projects.find(p => p.id === projectId);
+        if (target) {
+          const prevU = target.usageMetrics || {};
+          const nextUsage = canvasSanitizeUsage({
+            ...prevU,
+            flowCredits: Math.round(Number(prevU.flowCredits || 0)) + burn,
+            geminiCalls: Math.round(Number(prevU.geminiCalls || 0)) + gem,
+            creditsConfirmed: true,
+            creditsNote: detail || prevU.creditsNote || 'Google One 实耗已确认'
+          });
+          overlay.upserts[projectId] = formatGdriveCanvasItem({ ...target, usageMetrics: nextUsage, updatedAt: new Date().toISOString() });
+          await kvWriteJson(env, 'canvas_overlay', overlay);
+        }
+      } else if (env?.DB) {
+        await canvasSchema(env.DB);
+        const row = await env.DB.prepare('SELECT * FROM canvas_projects WHERE id=?').bind(projectId).first();
+        if (row) {
+          const current = canvasFormatProject(row);
+          const prevU = current.usageMetrics || {};
+          const nextUsage = canvasSanitizeUsage({
+            ...prevU,
+            flowCredits: Math.round(Number(prevU.flowCredits || 0)) + burn,
+            geminiCalls: Math.round(Number(prevU.geminiCalls || 0)) + gem,
+            creditsConfirmed: true,
+            creditsNote: detail || prevU.creditsNote || 'Google One 实耗已确认'
+          });
+          const updated = { ...current, usageMetrics: nextUsage };
+          await env.DB.prepare('UPDATE canvas_projects SET payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?')
+            .bind(JSON.stringify(updated), projectId).run();
+        }
+      }
+    } catch { /* non-blocking project usage sync */ }
+  }
+
+  if (videoId && !skipVideoSync) {
+    try {
+      if (useGdriveStore(env)) {
+        const { videos, overlay } = await loadMergedVideosGdrive(env);
+        const target = videos.find(v => v.id === videoId);
+        if (target) {
+          const baseActual = target.actualCredits !== null && target.actualCredits !== undefined ? Number(target.actualCredits) : 0;
+          const nextActual = Math.max(0, Math.round(baseActual)) + burn;
+          overlay.upserts[videoId] = formatGdriveVideoItem({
+            ...target,
+            actualCredits: nextActual,
+            creditsSource: 'actual',
+            estimatedCreditsNote: detail || `Google One 实耗 ${nextActual} 积分`,
+            updatedAt: new Date().toISOString().replace('T', ' ').slice(0, 19)
+          });
+          await kvWriteJson(env, 'media_overlay', overlay);
+        }
+      } else if (env?.DB) {
+        await mediaSchema(env.DB);
+        const row = await env.DB.prepare('SELECT * FROM media_videos WHERE id=?').bind(videoId).first();
+        if (row) {
+          const baseActual = row.actual_credits !== null && row.actual_credits !== undefined ? Number(row.actual_credits) : 0;
+          const nextActual = Math.max(0, Math.round(baseActual)) + burn;
+          const nextNote = detail || `Google One 实耗 ${nextActual} 积分`;
+          await env.DB.prepare('UPDATE media_videos SET actual_credits=?, credits_source=?, estimated_credits=?, estimated_credits_note=?, updated_at=CURRENT_TIMESTAMP WHERE id=?')
+            .bind(nextActual, 'actual', nextActual, nextNote, videoId).run();
+        }
+      }
+    } catch { /* non-blocking video usage sync */ }
+  }
 }
 
 async function applyCreditsMutation(env, mode, body = {}) {
@@ -2351,11 +2531,16 @@ async function applyCreditsMutation(env, mode, body = {}) {
   let geminiCallsToday = prevGeminiToday;
   const runnerId = typeof body.runnerId === 'string' ? body.runnerId.trim().slice(0, 80) : '';
   const projectId = typeof body.projectId === 'string' ? body.projectId.trim().slice(0, 80) : '';
+  const videoId = typeof body.videoId === 'string' ? body.videoId.trim().slice(0, 80) : '';
+  const videoTitle = typeof body.videoTitle === 'string' ? body.videoTitle.trim().slice(0, 160) : '';
   const detailText = typeof body.detail === 'string' && body.detail.trim()
     ? body.detail.trim().slice(0, 160)
     : (typeof body.note === 'string' && body.note.trim() ? body.note.trim().slice(0, 160) : '');
 
   let entry = null;
+  let burnApplied = 0;
+  let geminiApplied = 0;
+  let isGoogleOneDeduct = false;
   if (mode === 'calibrate') {
     const nextRem = Number(body.remaining);
     if (!Number.isFinite(nextRem) || nextRem < 0) throw new Error('INVALID_REMAINING');
@@ -2381,6 +2566,8 @@ async function applyCreditsMutation(env, mode, body = {}) {
       source: '余额校准',
       delta: diff === 0 ? '0' : (diff > 0 ? `+${diff}` : String(diff)),
       projectId,
+      videoId,
+      videoTitle,
       runnerId,
       detail: detailText || `校准为 ${meta.remaining.toLocaleString('en-US')} / ${meta.monthlyQuota.toLocaleString('en-US')}`
     };
@@ -2396,10 +2583,16 @@ async function applyCreditsMutation(env, mode, body = {}) {
       const burn = Math.abs(deltaInt);
       meta.remaining = Math.max(0, meta.remaining - burn);
       flowBurnToday += burn;
+      burnApplied = burn;
+      isGoogleOneDeduct = true;
     } else if (deltaInt > 0 && !/minimax|tts|everyinfra/i.test(source)) {
       meta.remaining = Math.min(meta.monthlyQuota, meta.remaining + deltaInt);
     }
-    if (geminiCalls > 0) geminiCallsToday += geminiCalls;
+    if (geminiCalls > 0) {
+      geminiCallsToday += geminiCalls;
+      geminiApplied = geminiCalls;
+      if (!/minimax|tts|everyinfra/i.test(source)) isGoogleOneDeduct = true;
+    }
     meta.syncedAt = nowIso;
     entry = {
       id: 'cr-' + crypto.randomUUID().slice(0, 8),
@@ -2407,8 +2600,11 @@ async function applyCreditsMutation(env, mode, body = {}) {
       source,
       delta: deltaInt !== 0 ? (deltaInt > 0 ? `+${deltaInt}` : String(deltaInt)) : `${geminiCalls}次`,
       projectId,
+      videoId,
+      videoTitle,
+      geminiCalls: geminiApplied,
       runnerId,
-      detail: detailText || (projectId ? `任务 ${projectId} 实耗记账` : '工作台实时记账')
+      detail: detailText || (videoTitle ? `《${videoTitle}》实耗记账` : (projectId ? `任务 ${projectId} 实耗记账` : '工作台实时记账'))
     };
   }
 
@@ -2421,6 +2617,17 @@ async function applyCreditsMutation(env, mode, body = {}) {
     ledger: [entry, ...prevLedger].slice(0, 40)
   };
   await kvWriteJson(env, 'credits_live', nextLive);
+  if (isGoogleOneDeduct && (projectId || videoId)) {
+    await syncCreditsToProjectAndVideo(env, {
+      projectId,
+      videoId,
+      burnCredits: burnApplied,
+      geminiCalls: geminiApplied,
+      detail: detailText,
+      skipProjectSync: Boolean(body.skipProjectSync),
+      skipVideoSync: Boolean(body.skipVideoSync)
+    });
+  }
   return mergeCreditsWithLive(basePayload?.credits || {}, nextLive);
 }
 
@@ -2436,6 +2643,9 @@ async function recordRunnerCreditUsage(env, runnerId, projectId, body = {}) {
       geminiCalls: Number(body.geminiCalls || 0),
       runnerId,
       projectId,
+      videoId: typeof body.videoId === 'string' ? body.videoId : '',
+      videoTitle: typeof body.videoTitle === 'string' ? body.videoTitle : '',
+      skipProjectSync: Boolean(body.skipProjectSync),
       detail: typeof body.creditsDetail === 'string' ? body.creditsDetail : `[${runnerId}] 执行 ${body.currentStep || ''} 实耗记账`
     });
   } catch {
@@ -3887,6 +4097,22 @@ async function handleRunner(request, env, url) {
     const mergedFeishuOrigin = body.feishuOrigin !== undefined
       ? canvasSanitizeFeishuOrigin({ ...(current.feishuOrigin || {}), ...(body.feishuOrigin || {}) })
       : (current.feishuOrigin || null);
+    const burnFlow = body.creditsDelta !== undefined && Number.isFinite(Number(body.creditsDelta)) && Number(body.creditsDelta) < 0
+      ? Math.abs(Math.round(Number(body.creditsDelta)))
+      : (Number(body.flowCreditsUsed || 0) > 0 ? Math.round(Number(body.flowCreditsUsed)) : 0);
+    const addGemini = Number.isFinite(Number(body.geminiCalls)) && Number(body.geminiCalls) > 0 ? Math.round(Number(body.geminiCalls)) : 0;
+    const prevUsage = current.usageMetrics || {};
+    const nextUsageMetrics = (burnFlow > 0 || addGemini > 0)
+      ? canvasSanitizeUsage({
+          ...prevUsage,
+          flowCredits: Math.round(Number(prevUsage.flowCredits || 0)) + burnFlow,
+          geminiCalls: Math.round(Number(prevUsage.geminiCalls || 0)) + addGemini,
+          creditsConfirmed: true,
+          creditsNote: typeof body.creditsDetail === 'string' && body.creditsDetail.trim()
+            ? body.creditsDetail.trim().slice(0, 160)
+            : (prevUsage.creditsNote || 'Google One 实耗已确认')
+        })
+      : prevUsage;
     const updatedRaw = {
       ...current,
       stage: nextStage,
@@ -3905,6 +4131,7 @@ async function handleRunner(request, env, url) {
       needsApproval: body.needsApproval !== undefined ? Boolean(body.needsApproval) : current.needsApproval,
       embedHiCreator: body.embedHiCreator !== undefined ? canvasNormalizeEmbedHiCreator(body.embedHiCreator) : current.embedHiCreator,
       scriptPlan: body.scriptPlan !== undefined ? canvasSanitizeScriptPlan(body.scriptPlan) : current.scriptPlan,
+      usageMetrics: nextUsageMetrics,
       artifactManifest: mergedManifest,
       graphicMeta: mergedGraphicMeta,
       feishuOrigin: mergedFeishuOrigin
@@ -3925,7 +4152,12 @@ async function handleRunner(request, env, url) {
       envelopeSha256: updated.envelopeSha256,
       payload: { runnerState: updated.runnerState, lastLog: updated.lastLog }
     });
-    const credits = await recordRunnerCreditUsage(env, reqRunnerId || updated.claimedBy, id, body);
+    const credits = await recordRunnerCreditUsage(env, reqRunnerId || updated.claimedBy, id, {
+      ...body,
+      videoId: updated.linkedVideoId || body.videoId || '',
+      videoTitle: updated.title,
+      skipProjectSync: true
+    });
     return response({ ok: true, project: updated, ...(credits ? { credits } : {}) });
   }
 
@@ -4171,6 +4403,8 @@ function formatGdriveVideoItem(v) {
     featured: Boolean(v.featured),
     priorityLabel: typeof v.priorityLabel === 'string' ? v.priorityLabel.slice(0, 40) : '',
     requester: mediaNormalizeRequester(v.requester, v),
+    actualCredits: creditInfo.actualCredits,
+    creditsSource: creditInfo.creditsSource,
     estimatedCredits: creditInfo.estimatedCredits,
     estimatedCreditsNote: creditInfo.estimatedCreditsNote,
     productionTime: mediaFormatProductionTime(v),
@@ -4266,6 +4500,8 @@ async function handleMediaGdrive(request, env, url, route) {
       featured: body.featured !== undefined ? Boolean(body.featured) : Boolean(prev?.featured),
       priorityLabel: body.priorityLabel !== undefined ? str(body.priorityLabel, 40) : (prev?.priorityLabel || ''),
       requester: mediaNormalizeRequester(body.requester !== undefined ? body.requester : prev?.requester, { groupName, title, notes: str(body.notes, 4000), id, sender: body.sender }),
+      actualCredits: body.actualCredits !== undefined ? body.actualCredits : prev?.actualCredits,
+      creditsSource: body.creditsSource !== undefined ? str(body.creditsSource, 24) : prev?.creditsSource,
       estimatedCredits: body.estimatedCredits !== undefined ? body.estimatedCredits : prev?.estimatedCredits,
       estimatedCreditsNote: body.estimatedCreditsNote !== undefined ? str(body.estimatedCreditsNote, 120) : (prev?.estimatedCreditsNote || ''),
       productionTime: body.productionTime !== undefined ? str(body.productionTime, 32) : (prev?.productionTime || ''),
@@ -4297,6 +4533,13 @@ async function handleMediaGdrive(request, env, url, route) {
       const nextTitle = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 160) : existing.title;
       const nextGroup = typeof body.groupName === 'string' && body.groupName.trim() ? body.groupName.trim().slice(0, 60) : existing.groupName;
       const strOr = (v, fb, max = 4000) => typeof v === 'string' ? v.slice(0, max) : fb;
+      const hasActualBody = body.actualCredits !== undefined;
+      const nextActualCredits = hasActualBody
+        ? (body.actualCredits === null || body.actualCredits === '' ? null : (Number.isFinite(Number(body.actualCredits)) && Number(body.actualCredits) >= 0 ? Math.round(Number(body.actualCredits)) : existing.actualCredits))
+        : existing.actualCredits;
+      const nextCreditsSource = body.creditsSource !== undefined
+        ? strOr(body.creditsSource, '', 24)
+        : (hasActualBody ? (nextActualCredits !== null ? 'actual' : 'estimated') : existing.creditsSource);
       const updated = formatGdriveVideoItem({
         ...existing,
         title: nextTitle,
@@ -4315,14 +4558,29 @@ async function handleMediaGdrive(request, env, url, route) {
         featured: body.featured !== undefined ? Boolean(body.featured) : Boolean(existing.featured),
         priorityLabel: body.priorityLabel !== undefined ? strOr(body.priorityLabel, existing.priorityLabel || '', 40) : (existing.priorityLabel || ''),
         requester: mediaNormalizeRequester(body.requester !== undefined ? body.requester : existing.requester, { groupName: nextGroup, title: nextTitle, notes: strOr(body.notes, existing.notes), id, sender: body.sender }),
+        actualCredits: nextActualCredits,
+        creditsSource: nextCreditsSource,
         estimatedCredits: body.estimatedCredits !== undefined ? body.estimatedCredits : existing.estimatedCredits,
-        estimatedCreditsNote: body.estimatedCreditsNote !== undefined ? strOr(body.estimatedCreditsNote, existing.estimatedCreditsNote || '', 120) : (existing.estimatedCreditsNote || ''),
+        estimatedCreditsNote: body.estimatedCreditsNote !== undefined ? strOr(body.estimatedCreditsNote, existing.estimatedCreditsNote || '', 120) : (hasActualBody && nextActualCredits !== null ? '' : (existing.estimatedCreditsNote || '')),
         productionTime: body.productionTime !== undefined ? strOr(body.productionTime, existing.productionTime || '', 32) : (existing.productionTime || ''),
         updatedAt: new Date().toISOString().replace('T', ' ').slice(0, 19)
       });
       overlay.upserts[id] = updated;
       overlay.deletes = overlay.deletes.filter(x => x !== id);
       await kvWriteJson(env, 'media_overlay', overlay);
+      let credits = null;
+      if (body.syncGoogleOneLedger === true && updated.actualCredits !== null && updated.actualCredits > 0) {
+        try {
+          credits = await applyCreditsMutation(env, 'deduct', {
+            source: 'Google Flow credits',
+            delta: -updated.actualCredits,
+            videoId: id,
+            videoTitle: nextTitle,
+            detail: strOr(body.creditsNote, `单视频实耗确认（${nextTitle}）`, 160),
+            skipVideoSync: true
+          });
+        } catch { /* non-blocking */ }
+      }
       if (body.bgmTrack !== undefined || body.voiceTrack !== undefined) {
         try {
           const { projects: cProjs, overlay: cOverlay } = await loadMergedCanvasGdrive(env);
@@ -4341,7 +4599,7 @@ async function handleMediaGdrive(request, env, url, route) {
           if (cDirty) await kvWriteJson(env, 'canvas_overlay', cOverlay);
         } catch { /* non-blocking cross-sync */ }
       }
-      return response({ ok: true, video: updated });
+      return response({ ok: true, video: updated, ...(credits ? { credits } : {}) });
     }
 
     if (request.method === 'DELETE') {
@@ -4686,6 +4944,7 @@ async function handleCanvasGdrive(request, env, url) {
       stage,
       status,
       linkedVideoId: resolvedLinkedVideoId,
+      usageMetrics: body.usageMetrics !== undefined ? body.usageMetrics : prev?.usageMetrics,
       sourceCoverUrl: resolvedSourceCoverUrl,
       directorBriefPath: typeof body.directorBriefPath === 'string' ? body.directorBriefPath.slice(0, 400) : '',
       handoffJsonPath: typeof body.handoffJsonPath === 'string' ? body.handoffJsonPath.slice(0, 400) : '',
@@ -5480,6 +5739,22 @@ async function handleRunnerGdrive(request, env, url) {
       : (current.feishuOrigin || null);
     const nextStep = typeof body.currentStep === 'string' && CANVAS_STEPS.has(body.currentStep) ? body.currentStep : current.currentStep;
     const nextQueueStatus = typeof body.queueStatus === 'string' && CANVAS_QUEUE_STATUSES.has(body.queueStatus) ? body.queueStatus : current.queueStatus;
+    const burnFlow = body.creditsDelta !== undefined && Number.isFinite(Number(body.creditsDelta)) && Number(body.creditsDelta) < 0
+      ? Math.abs(Math.round(Number(body.creditsDelta)))
+      : (Number(body.flowCreditsUsed || 0) > 0 ? Math.round(Number(body.flowCreditsUsed)) : 0);
+    const addGemini = Number.isFinite(Number(body.geminiCalls)) && Number(body.geminiCalls) > 0 ? Math.round(Number(body.geminiCalls)) : 0;
+    const prevUsage = current.usageMetrics || {};
+    const nextUsageMetrics = (burnFlow > 0 || addGemini > 0)
+      ? canvasSanitizeUsage({
+          ...prevUsage,
+          flowCredits: Math.round(Number(prevUsage.flowCredits || 0)) + burnFlow,
+          geminiCalls: Math.round(Number(prevUsage.geminiCalls || 0)) + addGemini,
+          creditsConfirmed: true,
+          creditsNote: typeof body.creditsDetail === 'string' && body.creditsDetail.trim()
+            ? body.creditsDetail.trim().slice(0, 160)
+            : (prevUsage.creditsNote || 'Google One 实耗已确认')
+        })
+      : prevUsage;
     const formatted = formatGdriveCanvasItem({
       ...current,
       stage: typeof body.stage === 'string' && CANVAS_STAGES.has(body.stage) ? body.stage : current.stage,
@@ -5498,6 +5773,7 @@ async function handleRunnerGdrive(request, env, url) {
       needsApproval: body.needsApproval !== undefined ? Boolean(body.needsApproval) : current.needsApproval,
       embedHiCreator: body.embedHiCreator !== undefined ? canvasNormalizeEmbedHiCreator(body.embedHiCreator) : current.embedHiCreator,
       scriptPlan: body.scriptPlan !== undefined ? canvasSanitizeScriptPlan(body.scriptPlan) : current.scriptPlan,
+      usageMetrics: nextUsageMetrics,
       artifactManifest: mergedManifest,
       graphicMeta: mergedGraphicMeta,
       feishuOrigin: mergedFeishuOrigin,
@@ -5515,7 +5791,12 @@ async function handleRunnerGdrive(request, env, url) {
       envelopeSha256: updated.envelopeSha256,
       payload: { runnerState: updated.runnerState, lastLog: updated.lastLog }
     });
-    const credits = await recordRunnerCreditUsage(env, reqRunnerId || updated.claimedBy, id, body);
+    const credits = await recordRunnerCreditUsage(env, reqRunnerId || updated.claimedBy, id, {
+      ...body,
+      videoId: updated.linkedVideoId || body.videoId || '',
+      videoTitle: updated.title,
+      skipProjectSync: true
+    });
     return response({ ok: true, project: updated, ...(credits ? { credits } : {}) });
   }
 
@@ -5626,6 +5907,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 }
 
 const DEFAULT_SYSTEM_LOGS = [
+  {
+    id: 'log-20261209-35',
+    ts: '2026-12-09T23:59:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.35 · 右上角 Google One 积分消耗监控 + 1/2/3 号机状态常态化 + 单视频实耗确认',
+    detail: '1) 右上角常态化展示「1号 / 2号 / 3号机」在线/暂停/运行槽位状态条与快速控台浮层（全站每 15s 自动刷新）；2) 右上角 Google One 胶囊直显本月已耗、今日实耗（自动累加今日活动扣分）与剩余额度，展开面板支持单条视频积分明细与单视频实时记账；3) 待加工库、剧本加工厂、视频加工厂与内容预览全链路支持单视频 Google One 实耗/预估积分确认与持久化；4) 删除无意义的通用单条预估胶囊（pc-cost-orb）、其他平台余额核账明细与跳转入口。'
+  },
   {
     id: 'log-20261209-34',
     ts: '2026-12-09T23:56:00+08:00',
@@ -5844,7 +6132,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.09.34',
+    version: 'v2026.12.09.35',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -5859,7 +6147,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.09.34',
+      version: 'v2026.12.09.35',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',

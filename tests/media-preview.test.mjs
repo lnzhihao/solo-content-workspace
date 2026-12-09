@@ -277,6 +277,8 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(jsText.includes('vp-card-no'));
   assert.ok(jsText.includes('vp-req-pill'));
   assert.ok(jsText.includes('vp-card-credits'));
+  assert.ok(jsText.includes('vp-save-actual-credits'));
+  assert.ok(jsText.includes('Google One：'));
   assert.ok(jsText.includes('vp-card-time-row'));
   assert.equal(jsText.includes('data-vp-copy-rev'), false);
   assert.equal(jsText.includes('data-vp-open-canvas'), false);
@@ -311,7 +313,7 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(shell.includes("'video-preview', '内容预览'"));
   assert.ok(shell.includes("'materials', '手机操控'"));
   assert.ok(shell.includes('pa-nav-section'));
-  assert.ok(shell.includes('v2026.12.09.34'));
+  assert.ok(shell.includes('v2026.12.09.35'));
 
   const coverSkillRes = await builtWorker.fetch(new Request(`${ORIGIN}/skills/xhs-viral-cover-lab/SKILL.md`), {});
   assert.equal(coverSkillRes.status, 200);
@@ -622,6 +624,18 @@ test('media videos API normalizes requester (xisha default, preserve ruby/pp), e
   assert.equal(patched.requester, 'ruby');
   assert.equal(patched.estimatedCredits, 12);
 
+  // Confirm actualCredits + syncGoogleOneLedger on D1
+  const actualD1Res = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos/vid-20261209-other-case`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ actualCredits: 24, creditsSource: 'actual' })
+  }), { DB: db });
+  assert.equal(actualD1Res.status, 200);
+  const actualD1 = (await actualD1Res.json()).video;
+  assert.equal(actualD1.actualCredits, 24);
+  assert.equal(actualD1.creditsSource, 'actual');
+  assert.equal(actualD1.estimatedCredits, 24);
+
   // Verify GDrive UTC->Beijing (+8h) conversion, already-Beijing legacy guard, and notes false-positive isolation
   const kvStore = new Map();
   const gdEnv = {
@@ -659,4 +673,17 @@ test('media videos API normalizes requester (xisha default, preserve ruby/pp), e
   assert.equal(utcVid.productionTime, '2026-12-09 20:39');
   assert.equal(utcVid.estimatedCredits, 0);
   assert.equal(localVid.productionTime, '2026-12-09 19:39');
+
+  // Verify GDrive PATCH actualCredits + syncGoogleOneLedger updates /api/credits/live
+  const gdPatchRes = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos/vid-20261209-utc-check`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ actualCredits: 18, creditsSource: 'actual', syncGoogleOneLedger: true })
+  }), gdEnv);
+  assert.equal(gdPatchRes.status, 200);
+  const gdPatched = await gdPatchRes.json();
+  assert.equal(gdPatched.video.actualCredits, 18);
+  assert.equal(gdPatched.video.creditsSource, 'actual');
+  assert.equal(gdPatched.credits?.googleMeta?.remaining, 24982);
+  assert.ok(gdPatched.credits?.perVideoCredits?.some(x => x.videoId === 'vid-20261209-utc-check' && x.credits === 18));
 });

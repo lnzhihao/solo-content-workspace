@@ -6,13 +6,15 @@
   let loading = false;
   let probing = false;
   let statusData = null;
-  let convData = null;
+  let creditsData = null;
   let catalogData = null;
   let probeResults = [];
   let lastLoadedAt = '';
 
   const LIVE_ENDPOINTS = [
     { method: 'GET', path: '/api/status', purpose: '核心服务密钥配置状态（everyinfra / gemini / storage）' },
+    { method: 'GET', path: '/api/credits/live', purpose: 'Google One 积分实时消耗与单视频扣分明细' },
+    { method: 'GET', path: '/api/runner/status', purpose: '1/2/3 号机 Mac 分身集群心跳与槽位状态' },
     { method: 'GET', path: '/api/benchmarks/insights', purpose: '1.1 爆款素材榜强相关类目统计与过滤状态' },
     { method: 'GET', path: '/api/benchmarks?page=1&limit=1', purpose: '1.1 爆款素材库云端检索分页接口' },
     { method: 'GET', path: '/api/bgm/library?limit=5', purpose: '1.3 免费轻音乐 / 抖音风 BGM 库（2,000 首）' },
@@ -30,13 +32,13 @@
     loading = true;
     render();
     try {
-      const [stRes, cvRes, catRes] = await Promise.allSettled([
+      const [stRes, crRes, catRes] = await Promise.allSettled([
         fetch('/api/status', { cache: 'no-store' }),
-        fetch('/api/conversations/progress', { cache: 'no-store' }),
+        fetch('/api/credits/live', { cache: 'no-store' }),
         fetch('/api/system/catalog', { cache: 'no-store' })
       ]);
       if (stRes.status === 'fulfilled' && stRes.value.ok) statusData = await stRes.value.json();
-      if (cvRes.status === 'fulfilled' && cvRes.value.ok) convData = await cvRes.value.json();
+      if (crRes.status === 'fulfilled' && crRes.value.ok) creditsData = await crRes.value.json();
       if (catRes.status === 'fulfilled' && catRes.value.ok) catalogData = await catRes.value.json();
       lastLoadedAt = new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
     } catch { /* ignore */ } finally {
@@ -66,8 +68,6 @@
   }
 
   function render() {
-    const accounts = Array.isArray(convData?.credits?.accounts) ? convData.credits.accounts : [];
-    const costs = Array.isArray(convData?.apiCosts?.providers) ? convData.apiCosts.providers : [];
     const counts = catalogData?.counts || {};
     const sizeMb = ((counts.videosBytes || 0) / 1048576).toFixed(1);
     const probeMap = new Map(probeResults.map(r => [r.path, r]));
@@ -83,7 +83,7 @@
         name: '万有引擎（EveryInfra）',
         channel: 'MCP + REST (/api/v1/social)',
         status: statusData?.everyinfra ? '✅ Worker 密钥已配置' : '🔌 走本机 MCP / 脚本采集',
-        detail: convData?.credits?.everyinfraUsd ? `实测余额：${convData.credits.everyinfraUsd}` : '采集前通过 everyinfra_get_account 实查余额'
+        detail: '采集前按需调用 everyinfra_get_account 实查'
       },
       {
         name: 'MiniMax 开放平台',
@@ -109,14 +109,22 @@
     const probeSummary = probeResults.length
       ? `${passCount} / ${probeResults.length} 正常`
       : '待实测';
-    const flowCredits = convData?.credits?.flowCredits ?? convData?.credits?.remaining ?? '24,626';
+    const crObj = creditsData?.credits || {};
+    const snap = globalThis.ProcessingUtils?.resolveGoogleCreditsSnapshot
+      ? globalThis.ProcessingUtils.resolveGoogleCreditsSnapshot(crObj)
+      : {
+          used: Math.max(0, Number(crObj?.monthlyUsed || 0)),
+          remaining: Number(crObj?.googleMeta?.remaining ?? 25000),
+          monthlyQuota: Number(crObj?.googleMeta?.monthlyQuota ?? 25000),
+          flowBurnToday: Number(crObj?.flowBurnToday || 0)
+        };
 
     root.innerHTML = `
       <section class="panel quota-panel api-modern-panel">
         <header class="quota-head">
           <div>
             <h2>API 接口与算力状态中心</h2>
-            <p class="api-sub-desc">精简展示真实在用服务、Google Ultra 免费算力与全接口健康自检 · 最近同步：${esc(lastLoadedAt || '加载中')}</p>
+            <p class="api-sub-desc">精简展示真实在用服务、Google One 积分消耗与全接口健康自检 · 最近同步：${esc(lastLoadedAt || '加载中')}</p>
           </div>
           <div class="quota-actions">
             <button type="button" class="secondary" id="api-refresh-btn">${loading ? '同步中…' : '🔄 刷新状态'}</button>
@@ -131,9 +139,9 @@
             <small>零本地端口 · 全云端</small>
           </article>
           <article class="api-kpi-card">
-            <span>Flow / Gemini 积分</span>
-            <strong>${esc(String(flowCredits))}</strong>
-            <small>Google AI Ultra 主力</small>
+            <span>Google One 积分消耗</span>
+            <strong>已耗 ${snap.used.toLocaleString('en-US')} 分</strong>
+            <small>今日 -${snap.flowBurnToday} · 余 ${snap.remaining.toLocaleString('en-US')} / ${snap.monthlyQuota.toLocaleString('en-US')}</small>
           </article>
           <article class="api-kpi-card">
             <span>接口健康实测</span>
@@ -159,26 +167,6 @@
             </article>
           `).join('')}
         </div>
-
-        ${(accounts.length || costs.length) ? `
-          <details class="api-ledger-details">
-            <summary>平台余额与当日消耗核账明细（${accounts.length + costs.length} 项）</summary>
-            <div class="api-ledger-list">
-              ${accounts.map(a => `
-                <div class="api-ledger-row">
-                  <div><strong>${esc(a.name || '')}</strong> <small>${esc(a.plan || '')}</small></div>
-                  <div><strong>${esc(a.balance || '—')}</strong> <small>${esc(a.usage || '')}</small></div>
-                </div>
-              `).join('')}
-              ${costs.map(p => `
-                <div class="api-ledger-row">
-                  <div><strong>${esc(p.name || '')}</strong> <small>${esc(p.plan || '')}</small></div>
-                  <div><strong>${esc(p.todayCost || '¥0.00')}</strong> <small>今日调用 ${esc(String(p.todayUsage || 0))}</small></div>
-                </div>
-              `).join('')}
-            </div>
-          </details>
-        ` : ''}
       </section>
 
       <section class="panel api-modern-panel" style="margin-top:14px;">

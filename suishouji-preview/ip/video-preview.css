@@ -918,4 +918,10 @@ dialog.vp-knowledge-dialog{width:min(1020px,calc(100vw - 24px));background:#fff;
 .vp-chip.is-featured[aria-pressed="false"]{border-color:#fcd34d;background:#fffbeb;color:#92400e}
 .vp-chip.is-featured[aria-pressed="true"]{background:#d97706!important;border-color:#b45309!important;color:#fff!important}
 .vp-featured-active{background:#fffbeb!important;border-color:#d97706!important;color:#92400e!important;font-weight:700!important}
+.vp-card-credits.is-actual strong,.vp-mono-pill.is-actual{color:#15803d;background:#dcfce7;border-color:#86efac}
+.vp-card-credits.is-actual strong{padding:1px 6px;border-radius:6px}
+.vp-credits-confirm-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;padding:8px 10px;border-radius:10px;background:#f5faf6;border:1px solid #d5e6da;font-size:12px}
+.vp-credits-confirm-bar label{display:inline-flex;align-items:center;gap:6px;margin:0;font-size:12px;color:#173524}
+.vp-credits-confirm-bar input[type="number"]{width:84px;height:30px;padding:0 8px;border:1px solid #c6dccd;border-radius:8px;background:#fff}
+.vp-credits-sync-chk input{width:auto;margin:0}
 @media(max-width:680px){.vp-knowledge-tabs{grid-template-columns:1fr}}

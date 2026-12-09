@@ -887,7 +887,18 @@
       ? Math.max(0, Number(credits.staleMinutes))
       : (Number.isFinite(syncMs) ? Math.max(0, Math.round((Date.now() - syncMs) / 60000)) : null);
     const isStale = staleMinutes === null ? true : staleMinutes > 30;
-    const flowBurnToday = Math.max(0, Number(credits?.flowBurnToday || 0));
+    const activity = Array.isArray(credits?.googleActivity) ? credits.googleActivity : [];
+    const shToday = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+    let activityBurnToday = 0;
+    for (const item of activity) {
+      if (!item || typeof item !== 'object') continue;
+      const src = String(item.source || '');
+      if (src === '余额校准' || /校准|minimax|tts|everyinfra/i.test(src)) continue;
+      if (!String(item.time || '').startsWith(shToday)) continue;
+      const d = Number(String(item.delta || '').trim());
+      if (Number.isFinite(d) && d < 0) activityBurnToday += Math.abs(d);
+    }
+    const flowBurnToday = Math.max(Math.max(0, Number(credits?.flowBurnToday || 0)), Math.round(activityBurnToday));
     const geminiCallsToday = Math.max(0, Number(credits?.geminiCallsToday || 0));
     const remainingPercent = monthlyQuota > 0 ? Math.min(100, Math.max(0, Math.round((remaining / monthlyQuota) * 1000) / 10)) : 100;
     const usedPercent = Math.max(0, Math.round((100 - remainingPercent) * 10) / 10);
@@ -913,9 +924,64 @@
       remainingPercent,
       usedPercent,
       activityUrl: String(meta?.activityUrl || 'https://one.google.com/ai/activity'),
-      activity: Array.isArray(credits?.googleActivity) ? credits.googleActivity : [],
+      activity,
+      perVideoCredits: Array.isArray(credits?.perVideoCredits) ? credits.perVideoCredits : [],
       compactText: remaining.toLocaleString('en-US'),
       quotaText: `${remaining.toLocaleString('en-US')} / ${monthlyQuota.toLocaleString('en-US')}`
+    };
+  }
+
+  function resolveProjectCreditInfo(project = {}, creditsSnapshot = null) {
+    const usage = project && typeof project.usageMetrics === 'object' && project.usageMetrics ? project.usageMetrics : {};
+    const hasActualOnVideo = project && project.actualCredits !== undefined && project.actualCredits !== null && project.actualCredits !== '' && Number.isFinite(Number(project.actualCredits)) && Number(project.actualCredits) >= 0;
+    const hasConfirmedUsage = usage.creditsConfirmed === true || Number(usage.flowCredits || 0) > 0;
+    if (hasActualOnVideo || hasConfirmedUsage) {
+      const credits = hasActualOnVideo
+        ? Math.max(0, Math.round(Number(project.actualCredits)))
+        : Math.max(0, Math.round(Number(usage.flowCredits || 0)));
+      const geminiCalls = Math.max(0, Math.round(Number(usage.geminiCalls || 0)));
+      const detail = typeof usage.creditsNote === 'string' && usage.creditsNote.trim()
+        ? usage.creditsNote.trim()
+        : `已确认 Google One 实耗 ${credits} 积分${geminiCalls > 0 ? ` · Gemini ${geminiCalls}次` : ''}`;
+      return {
+        mode: 'actual',
+        credits,
+        geminiCalls,
+        label: `实耗 ${credits} 分`,
+        shortBadge: `Google One 实耗 ${credits} 分`,
+        detail
+      };
+    }
+
+    const clipNodes = Array.isArray(project?.nodes)
+      ? project.nodes.filter(n => n?.kind === 'clip' || n?.type === 'video').length
+      : 0;
+    const scriptLen = Array.isArray(project?.scriptTable) ? project.scriptTable.length : 0;
+    const durSec = Number(project?.sliceSpec?.totalDurationSec || 0);
+    const shotCount = clipNodes > 0
+      ? clipNodes
+      : (scriptLen > 0 ? Math.min(20, scriptLen) : (durSec > 0 ? Math.max(2, Math.min(20, Math.round(durSec / 8))) : 4));
+    const hay = [project?.activeModel, project?.groupName, project?.title, project?.stepNote].filter(Boolean).join(' ');
+    let route = 'flow_fast';
+    if (/remotion|代码动效|60fps/i.test(hay) && !/veo|flow/i.test(hay)) route = 'remotion_code';
+    else if (/cinema|电影级|100分/i.test(hay)) route = 'flow_cinema';
+    else if (/quality|高清精修|24分/i.test(hay)) route = 'flow_quality';
+
+    const est = estimateVideoCredits({
+      route,
+      shotCount,
+      remainingFlowCredits: creditsSnapshot?.remaining ?? 25000
+    });
+    return {
+      mode: 'estimated',
+      credits: est.flowCredits,
+      shotCount,
+      route,
+      label: `预估 ${est.flowCredits} 分`,
+      shortBadge: est.flowCredits === 0 ? '预估 0 分（代码动效）' : `预估 ${est.flowCredits} 分（${shotCount}镜）`,
+      detail: est.summaryText,
+      remainingAfter: est.remainingAfter,
+      affordableVideos: est.affordableVideos
     };
   }
 
@@ -2184,6 +2250,7 @@
     toProxyCoverUrl,
     resolveBacklogVisual,
     resolveGoogleCreditsSnapshot,
+    resolveProjectCreditInfo,
     estimateVideoCredits,
     summarizeApiLedgerTokens,
     summarizeWorkbenchOverview,

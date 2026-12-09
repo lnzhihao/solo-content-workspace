@@ -319,6 +319,7 @@
       runnerCloudState.loaded = true;
       runnerCloudState.loading = false;
     }
+    syncConvProgressMount();
     const activeId = document.activeElement?.id || '';
     if (activeId !== 'pc-search-input' && activeId !== 'pb-search-input' && activeId !== 'sf-search-input') {
       renderAll();
@@ -335,7 +336,6 @@
     void pollRunnerCloudStatus();
     runnerTimer = setInterval(() => {
       if (document.visibilityState === 'hidden') return;
-      if (root?.hidden && backlogRoot?.hidden && scriptFactoryRoot?.hidden) return;
       void pollRunnerCloudStatus();
     }, 15000);
   }
@@ -502,6 +502,7 @@
     } finally {
       loading = false;
       renderAll();
+      syncConvProgressMount();
       void pollSystemMetrics();
     }
   }
@@ -921,6 +922,7 @@
     const [dyTitle = '', dyBody = '', dyTags = ''] = String(finalNode?.douyinPackage || '').split('\n\n');
     const [xhsTitle = '', xhsBody = '', xhsTags = ''] = String(finalNode?.xhsPackage || '').split('\n\n');
 
+    const projCredit = estimateProjectCredits(project);
     const res = await fetch('/api/media/videos', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -944,7 +946,11 @@
         xhsBody,
         xhsTags,
         bgmTrack: project.bgmTrack || pickDefaultBgmTrack(project.title),
-        voiceTrack: project.voiceTrack || DEFAULT_PINNED_VOICE_TRACK
+        voiceTrack: project.voiceTrack || DEFAULT_PINNED_VOICE_TRACK,
+        ...(projCredit.mode === 'actual'
+          ? { actualCredits: projCredit.credits, creditsSource: 'actual' }
+          : { estimatedCredits: projCredit.credits }),
+        estimatedCreditsNote: projCredit.detail
       })
     });
     const data = await res.json();
@@ -1703,23 +1709,33 @@
     credits: null,
     error: ''
   };
-  let costPanelOpen = false;
+  let runnerPopOpen = false;
   let creditsPanelOpen = false;
   let creditsEditMode = 'deduct';
   let creditsSaving = false;
+  let creditsSelectedProjectId = '';
   let convTimer = null;
-  let estimateForm = { route: 'flow_fast', shotCount: 4, includeTts: true };
 
   function estimateProjectCredits(project = {}) {
     const snap = U.resolveGoogleCreditsSnapshot(convState.credits || {});
+    if (typeof U.resolveProjectCreditInfo === 'function') {
+      return U.resolveProjectCreditInfo(project, snap);
+    }
     const modelStr = String(project.activeModel || project.groupName || project.title || '');
     const isRemotion = /remotion|代码动效|60fps/i.test(modelStr) && !/veo|flow/i.test(modelStr);
     const clipCount = Array.isArray(project.nodes) ? project.nodes.filter(n => n?.kind === 'clip' || n?.type === 'video').length : 0;
-    return U.estimateVideoCredits({
+    const est = U.estimateVideoCredits({
       route: isRemotion ? 'remotion_code' : 'flow_fast',
       shotCount: clipCount > 0 ? clipCount : 4,
       remainingFlowCredits: snap.remaining
     });
+    return {
+      mode: 'estimated',
+      credits: est.flowCredits,
+      label: `预估 ${est.flowCredits} 分`,
+      shortBadge: est.flowCredits === 0 ? '预估 0 分（代码动效）' : `预估 ${est.flowCredits} 分`,
+      detail: est.summaryText
+    };
   }
 
   function formatShortTime(iso) {
@@ -1729,87 +1745,252 @@
     return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
   }
 
+  function renderHeaderRunnersInner() {
+    const runners = runnerCloudState.runners || [];
+    const slotNodes = buildThreeSlotClusterCards(runners);
+    const threeSlots = slotNodes.filter(r => r._slot >= 1 && r._slot <= 3);
+    const chipsHtml = threeSlots.map(r => {
+      const activeIds = Array.isArray(r.activeIds) ? r.activeIds : [];
+      const activeCnt = Math.max(Number(r.activeCount || 0), activeIds.length);
+      const maxConc = Math.max(1, Number(r.maxConcurrency || 2));
+      const stateCls = !r._registered ? 'is-pending' : (r.online ? (r.paused ? 'is-paused' : 'is-online') : (r.paused ? 'is-paused' : 'is-offline'));
+      const shortState = !r._registered
+        ? '待接入'
+        : (!r.online
+          ? '离线'
+          : (r.paused
+            ? '暂停'
+            : (activeCnt > 0 ? `运行 ${activeCnt}/${maxConc}` : '空闲')));
+      const slotLabel = `${r._slot}号`;
+      const fullName = r.displayName || getRunnerDisplayName(r.runnerId);
+      const tip = `${fullName} · ${shortState}${r.online && Number.isFinite(r.ageSec) ? `（${r.ageSec}s前心跳）` : ''}${r.lastLog ? ` · ${r.lastLog}` : ''}`;
+      return `
+        <button type="button" class="pc-hdr-runner-chip ${stateCls} ${runnerPopOpen ? 'is-open' : ''}" data-pc-runner-pop-toggle="1" title="${esc(tip)}">
+          <span class="pc-node-dot ${stateCls}" aria-hidden="true"></span>
+          <span class="pc-hdr-runner-no">${esc(slotLabel)}</span>
+          <span class="pc-hdr-runner-st">${esc(shortState)}</span>
+        </button>
+      `;
+    }).join('');
+
+    const popRowsHtml = slotNodes.map(r => {
+      const activeIds = Array.isArray(r.activeIds) ? r.activeIds : [];
+      const activeCnt = Math.max(Number(r.activeCount || 0), activeIds.length);
+      const maxConc = Math.max(1, Number(r.maxConcurrency || 2));
+      const stateCls = !r._registered ? 'is-pending' : (r.online ? (r.paused ? 'is-paused' : 'is-online') : (r.paused ? 'is-paused' : 'is-offline'));
+      const stateText = !r._registered
+        ? '待接入'
+        : (r.online
+          ? (r.paused ? '暂停接单' : `接单中 · ${r.ageSec}s 前`)
+          : (r.paused ? '离线 · 已暂停' : '离线'));
+      const fullName = r.displayName || getRunnerDisplayName(r.runnerId);
+      return `
+        <div class="pc-hdr-runner-row ${stateCls}">
+          <div class="pc-hdr-runner-row-top">
+            <div class="pc-hdr-runner-row-name">
+              <span class="pc-node-dot ${stateCls}" aria-hidden="true"></span>
+              <strong>${esc(fullName)}</strong>
+            </div>
+            <div class="pc-hdr-runner-row-ops">
+              <span class="pc-node-state ${stateCls}">${esc(stateText)}</span>
+              <span class="pc-hdr-slot-badge">${activeCnt}/${maxConc}</span>
+              ${r._registered ? `<button type="button" class="pc-btn" data-pc-hdr-runner-pause="${esc(r.runnerId)}">${r.paused ? '▶ 恢复' : '⏸ 暂停'}</button>` : ''}
+            </div>
+          </div>
+          ${r.lastLog ? `<div class="pc-hdr-runner-row-log" title="${esc(r.lastLog)}">${esc(r.lastLog)}</div>` : ''}
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="pc-header-runners-bar" id="pc-header-runners-bar" aria-label="1/2/3号机实时状态">${chipsHtml}</div>
+      <div class="pc-cost-panel pc-runner-pop-panel" ${runnerPopOpen ? '' : 'hidden'}>
+        <div class="pc-conv-panel-head">
+          <div class="pc-conv-panel-title">
+            <strong>1/2/3 号机集群实时状态</strong>
+            <span class="pc-conv-pill">${runnerCloudState.loaded ? `${runnerCloudState.onlineCount || 0}/3 在线` : '检测中…'}</span>
+          </div>
+          <div class="pc-conv-panel-actions">
+            <button type="button" class="pc-btn" data-pc-hdr-runner-refresh="1">刷新心跳</button>
+            <button type="button" class="pc-btn" data-pc-runner-pop-close="1">关闭</button>
+          </div>
+        </div>
+        <div class="pc-hdr-runner-list">${popRowsHtml}</div>
+      </div>
+    `;
+  }
+
   function renderCreditsOrbInner() {
     const cr = convState.credits || {};
     const snap = U.resolveGoogleCreditsSnapshot(cr);
     const actRows = snap.activity.length
-      ? snap.activity.slice(0, 10).map(a => `
-        <tr>
-          <td>${esc(a.time || '—')}</td>
-          <td>${esc(a.source || 'Google Flow')}</td>
-          <td class="pc-credits-val is-live"><strong>${esc(a.delta || '0')}</strong></td>
-          <td>${esc(a.detail || '生成扣分')}</td>
-        </tr>
-      `).join('')
-      : `<tr><td colspan="4" class="pc-conv-empty">暂无近期 Google Flow 扣分流水</td></tr>`;
+      ? snap.activity.slice(0, 12).map(a => {
+        const srcLabel = a.videoTitle ? `🎬 ${a.videoTitle}` : (a.source || 'Google Flow');
+        return `
+          <tr>
+            <td>${esc(a.time || '—')}</td>
+            <td>${esc(srcLabel)}</td>
+            <td class="pc-credits-val is-live"><strong>${esc(a.delta || '0')}</strong></td>
+            <td>${esc(a.detail || '生成扣分')}</td>
+          </tr>
+        `;
+      }).join('')
+      : `<tr><td colspan="4" class="pc-conv-empty">暂无近期 Google One 扣分流水</td></tr>`;
 
-    const otherRows = Array.isArray(cr.accounts) && cr.accounts.length
-      ? cr.accounts.map(a => `
-        <tr>
-          <td><strong>${esc(a.name || '')}</strong><div class="pc-cost-sub">${esc(a.plan || '')}</div></td>
-          <td class="pc-credits-val ${a.isLive ? 'is-live' : ''}"><strong>${esc(a.balance || '—')}</strong></td>
-          <td>${esc(a.usage || '—')}</td>
-          <td><span class="pc-cost-tag ${a.isUltra ? 'is-ultra' : ''}">${esc(a.note || '')}</span></td>
-        </tr>
+    // 聚合单视频积分消耗明细（优先云端流水聚合 + 已确认实耗项目 + 已完成视频实耗）
+    const perVideoMap = new Map();
+    for (const pv of snap.perVideoCredits || []) {
+      const k = pv.projectId ? `p:${pv.projectId}` : (pv.videoId ? `v:${pv.videoId}` : `t:${pv.videoTitle}`);
+      perVideoMap.set(k, {
+        projectId: pv.projectId || '',
+        videoId: pv.videoId || '',
+        title: pv.videoTitle || pv.projectId || pv.videoId || '未命名视频',
+        credits: Math.max(0, Number(pv.credits || 0)),
+        mode: 'actual',
+        note: pv.detail || (pv.lastTime ? `记账于 ${pv.lastTime}` : 'Google One 实耗')
+      });
+    }
+    for (const p of projects) {
+      const pc = estimateProjectCredits(p);
+      if (pc.mode === 'actual') {
+        const k = `p:${p.id}`;
+        const prev = perVideoMap.get(k);
+        if (!prev || pc.credits > prev.credits) {
+          perVideoMap.set(k, {
+            projectId: p.id,
+            videoId: p.linkedVideoId || '',
+            title: p.title || p.id,
+            credits: pc.credits,
+            mode: 'actual',
+            note: pc.detail
+          });
+        }
+      }
+    }
+    for (const v of videos) {
+      if (v.actualCredits !== null && v.actualCredits !== undefined) {
+        const linkedProj = projects.find(p => p.linkedVideoId === v.id);
+        const k = linkedProj ? `p:${linkedProj.id}` : `v:${v.id}`;
+        if (!perVideoMap.has(k)) {
+          perVideoMap.set(k, {
+            projectId: linkedProj?.id || '',
+            videoId: v.id,
+            title: v.title || v.id,
+            credits: Math.max(0, Number(v.actualCredits || 0)),
+            mode: 'actual',
+            note: v.estimatedCreditsNote || `Google One 实耗 ${v.actualCredits} 积分`
+          });
+        }
+      }
+    }
+    const perVideoActualList = [...perVideoMap.values()].slice(0, 12);
+    const fallbackProjectRows = !perVideoActualList.length
+      ? projects.slice(0, 8).map(p => {
+          const pc = estimateProjectCredits(p);
+          return {
+            projectId: p.id,
+            videoId: p.linkedVideoId || '',
+            title: p.title || p.id,
+            credits: pc.credits,
+            mode: pc.mode,
+            note: pc.detail
+          };
+        })
+      : [];
+    const perVideoDisplayList = perVideoActualList.length ? perVideoActualList : fallbackProjectRows;
+    const perVideoHtml = perVideoDisplayList.length
+      ? perVideoDisplayList.map(item => `
+        <div class="pc-pervideo-row">
+          <div class="pc-pervideo-main">
+            <strong title="${esc(item.title)}">${esc(item.title)}</strong>
+            <small>${esc(item.note)}</small>
+          </div>
+          <div class="pc-pervideo-right">
+            <span class="pc-pervideo-badge ${item.mode === 'actual' ? 'is-actual' : 'is-est'}">${item.mode === 'actual' ? `实耗 ${item.credits} 分` : `预估 ${item.credits} 分`}</span>
+            ${item.projectId ? `<button type="button" class="pc-btn" data-pc-pick-credit-proj="${esc(item.projectId)}">记实耗</button>` : ''}
+          </div>
+        </div>
       `).join('')
-      : '';
+      : '<div class="pc-conv-empty">暂无单视频消耗记录，可在下方选择任务直接记账</div>';
+
+    const projectOptionsHtml = projects.slice(0, 60).map(p => {
+      const parsed = U.parseBacklogTitle ? U.parseBacklogTitle(p.title) : { cleanTitle: p.title };
+      const pc = estimateProjectCredits(p);
+      const selected = creditsSelectedProjectId === p.id ? 'selected' : '';
+      return `<option value="${esc(p.id)}" ${selected}>${esc((parsed.cleanTitle || p.title || p.id).slice(0, 32))}（${esc(pc.label)}）</option>`;
+    }).join('');
 
     const kSuffix = snap.monthlyQuota >= 1000 ? `${Math.round(snap.monthlyQuota / 1000)}k` : String(snap.monthlyQuota);
-    const tipText = `账号 ${snap.account}｜Flow 剩余 ${snap.quotaText}（${snap.freshnessLabel}）${snap.refreshDate ? `｜重置: ${snap.refreshDate}` : ''}`;
+    const tipText = `Google One 账号 ${snap.account}｜本月已消耗 ${snap.used.toLocaleString('en-US')} 分 · 剩余 ${snap.quotaText}（${snap.freshnessLabel}）${snap.refreshDate ? `｜重置: ${snap.refreshDate}` : ''}`;
     const burnPill = snap.flowBurnToday > 0
       ? `今日 -${snap.flowBurnToday}`
-      : (snap.geminiCallsToday > 0 ? `Gemini ${snap.geminiCallsToday}次` : snap.freshnessLabel);
+      : (snap.geminiCallsToday > 0 ? `Gemini ${snap.geminiCallsToday}次` : '今日 0');
 
     return `
       <button type="button" class="pc-credits-orb ${creditsPanelOpen ? 'is-open' : ''}" id="pc-credits-orb" data-pc-credits-toggle="1" title="${esc(tipText)}">
         <span class="pc-credits-dot ${snap.isStale ? 'is-stale' : 'is-live'}" aria-hidden="true"></span>
-        <span class="pc-credits-orb-lbl">Flow / Gemini</span>
-        <strong class="pc-credits-orb-val">${esc(snap.compactText)}<small>/${esc(kSuffix)}</small></strong>
-        <span class="pc-credits-orb-delta">${esc(burnPill)}</span>
+        <span class="pc-credits-orb-lbl">Google One</span>
+        <strong class="pc-credits-orb-val">已耗 ${snap.used.toLocaleString('en-US')}<small> · 余 ${esc(snap.compactText)}/${esc(kSuffix)}</small></strong>
+        <span class="pc-credits-orb-delta ${snap.flowBurnToday > 0 ? 'is-burning' : ''}">${esc(burnPill)}</span>
       </button>
       <div class="pc-cost-panel pc-credits-panel" ${creditsPanelOpen ? '' : 'hidden'}>
         <div class="pc-conv-panel-head">
           <div class="pc-conv-panel-title">
-            <strong>Gemini &amp; Google Flow 实时积分监控</strong>
+            <strong>Google One 积分消耗监控</strong>
             <span class="pc-conv-pill">${esc(snap.account)} · ${esc(snap.freshnessLabel)}</span>
           </div>
           <div class="pc-conv-panel-actions">
-            <a class="pc-btn" href="${esc(snap.activityUrl)}" target="_blank" rel="noopener noreferrer">官方流水 ↗</a>
+            <a class="pc-btn" href="${esc(snap.activityUrl)}" target="_blank" rel="noopener noreferrer">Google One 流水 ↗</a>
             <button type="button" class="pc-btn" data-pc-conv-refresh="1">同步刷新</button>
             <button type="button" class="pc-btn" data-pc-credits-close="1">关闭</button>
           </div>
         </div>
         <div class="pc-credits-meter-wrap">
           <div class="pc-credits-meter-head">
-            <span>月度套餐余量占比 <strong>${snap.remainingPercent}%</strong></span>
-            <span>${esc(snap.quotaText)} 分</span>
+            <span>本月已消耗 <strong>${snap.used.toLocaleString('en-US')}</strong> 分 (${snap.usedPercent}%)</span>
+            <span>剩余 ${esc(snap.quotaText)} 分</span>
           </div>
           <div class="pc-credits-meter-track">
-            <div class="pc-credits-meter-fill" style="width:${Math.max(2, Math.min(100, snap.remainingPercent))}%"></div>
+            <div class="pc-credits-meter-fill is-used" style="width:${Math.max(2, Math.min(100, snap.usedPercent))}%"></div>
           </div>
         </div>
         <div class="pc-cost-kpi-row is-three">
           <div class="pc-cost-kpi">
-            <span>Google Flow 剩余</span>
-            <strong>${esc(snap.compactText)}</strong>
-            <small class="pc-cost-sub">本月已用 ${snap.used.toLocaleString('en-US')} · 赠额 ${snap.dailyRemaining}/${snap.dailyQuota}</small>
+            <span>本月已消耗</span>
+            <strong class="is-burn">${snap.used.toLocaleString('en-US')} 分</strong>
+            <small class="pc-cost-sub">月度额度 ${snap.monthlyQuota.toLocaleString('en-US')} · 已用 ${snap.usedPercent}%</small>
           </div>
           <div class="pc-cost-kpi">
-            <span>今日实耗 Flow</span>
+            <span>今日实耗</span>
             <strong class="${snap.flowBurnToday > 0 ? 'is-burn' : ''}">${snap.flowBurnToday > 0 ? `-${snap.flowBurnToday} 分` : '0 分'}</strong>
-            <small class="pc-cost-sub">${snap.refreshDate ? `重置 ${esc(snap.refreshDate)}` : 'Ultra 月度重置'}</small>
+            <small class="pc-cost-sub">${snap.geminiCallsToday > 0 ? `Gemini ${snap.geminiCallsToday} 次` : '当日实扣统计'}</small>
           </div>
           <div class="pc-cost-kpi">
-            <span>Gemini Ultra 调用</span>
-            <strong>${snap.geminiCallsToday > 0 ? `${snap.geminiCallsToday} 次` : '套餐内 0 扣'}</strong>
-            <small class="pc-cost-sub">生图/脚本 0 额外积分 · Drive 20TB</small>
+            <span>当前剩余</span>
+            <strong>${esc(snap.compactText)} 分</strong>
+            <small class="pc-cost-sub">${snap.refreshDate ? `重置 ${esc(snap.refreshDate)}` : 'Google AI Ultra'}</small>
           </div>
+        </div>
+        <div class="pc-pervideo-credits-box">
+          <div class="pc-pervideo-head">
+            <strong>单条视频积分消耗</strong>
+            <span>${perVideoActualList.length ? `已确认 ${perVideoActualList.length} 条` : '待确认实耗（按单条估算）'}</span>
+          </div>
+          <div class="pc-pervideo-list">${perVideoHtml}</div>
         </div>
         <div class="pc-credits-quickform">
           <div class="pc-credits-qf-tabs">
-            <button type="button" class="pc-btn ${creditsEditMode === 'deduct' ? 'primary' : ''}" data-pc-credits-mode="deduct">记一笔实耗</button>
+            <button type="button" class="pc-btn ${creditsEditMode === 'deduct' ? 'primary' : ''}" data-pc-credits-mode="deduct">记单视频消耗</button>
             <button type="button" class="pc-btn ${creditsEditMode === 'calibrate' ? 'primary' : ''}" data-pc-credits-mode="calibrate">⚡ 校准官方余量</button>
           </div>
+          ${creditsEditMode === 'deduct' ? `
+            <div class="pc-credits-qf-row">
+              <select id="pc-cr-project" aria-label="关联视频任务">
+                <option value="">通用消耗（不关联单视频）</option>
+                ${projectOptionsHtml}
+              </select>
+            </div>
+          ` : ''}
           <div class="pc-credits-qf-row">
             ${creditsEditMode === 'deduct' ? `
               <select id="pc-cr-source" aria-label="消耗来源">
@@ -1818,130 +1999,20 @@
               </select>
               <input type="number" id="pc-cr-amount" value="10" min="1" max="25000" step="1" placeholder="分/次">
             ` : `
-              <input type="number" id="pc-cr-remaining" value="${snap.remaining}" min="0" max="100000" step="1" placeholder="最新剩余 Flow 积分">
+              <input type="number" id="pc-cr-remaining" value="${snap.remaining}" min="0" max="100000" step="1" placeholder="最新剩余 Google One 积分">
             `}
-            <input type="text" id="pc-cr-detail" placeholder="${creditsEditMode === 'deduct' ? '说明（如：Flow 2镜/大雄v3）' : '校准备注（如：官方后台实测）'}">
+            <input type="text" id="pc-cr-detail" placeholder="${creditsEditMode === 'deduct' ? '说明（如：Flow 2镜实耗）' : '校准备注（如：one.google.com 实测）'}">
             <button type="button" class="pc-btn primary" data-pc-credits-submit="1" ${creditsSaving ? 'disabled' : ''}>${creditsSaving ? '保存中…' : '实时写入'}</button>
           </div>
         </div>
         <div class="pc-conv-table-wrap">
           <table class="pc-conv-table">
             <thead>
-              <tr><th>时间</th><th>来源</th><th>变动</th><th>说明</th></tr>
+              <tr><th>时间</th><th>关联视频 / 来源</th><th>消耗</th><th>说明</th></tr>
             </thead>
             <tbody>${actRows}</tbody>
           </table>
         </div>
-        ${otherRows ? `
-          <details class="pc-sub-details">
-            <summary>其他平台余额与核账</summary>
-            <div class="pc-conv-table-wrap">
-              <table class="pc-conv-table">
-                <thead>
-                  <tr><th>平台</th><th>余额</th><th>近期消耗</th><th>说明</th></tr>
-                </thead>
-                <tbody>${otherRows}</tbody>
-              </table>
-            </div>
-          </details>
-        ` : ''}
-      </div>
-    `;
-  }
-
-  function renderEstimateResultHtml(est) {
-    return `
-      <div class="pc-est-grid">
-        <div class="pc-est-item">
-          <span>预计消耗 Flow 积分</span>
-          <strong class="${est.requiresQuoteConfirmation ? 'is-warn' : ''}">${est.requiresQuoteConfirmation ? '先报报价确认' : `${est.flowCredits} 分`}</strong>
-        </div>
-        <div class="pc-est-item">
-          <span>Gemini 生图 / 配音</span>
-          <strong>0 分 · TTS ¥${est.ttsRmb.toFixed(2)}</strong>
-        </div>
-        <div class="pc-est-item">
-          <span>生成后剩余 Flow</span>
-          <strong>${est.remainingFlowCredits.toLocaleString('en-US')} → ${est.remainingAfter.toLocaleString('en-US')}</strong>
-        </div>
-        <div class="pc-est-item">
-          <span>当前余量可再做</span>
-          <strong>${est.affordableVideos !== null ? `约 ${est.affordableVideos} 条` : '不扣 Flow 积分'}</strong>
-        </div>
-      </div>
-      ${est.requiresQuoteConfirmation ? '<div class="pc-est-warn">LibTV 必须严格按 480p + 最便宜首个 6 折模型先报价确认，严禁未经确认扣分。</div>' : ''}
-    `;
-  }
-
-  function renderCostOrbInner() {
-    const snap = U.resolveGoogleCreditsSnapshot(convState.credits || {});
-    const est = U.estimateVideoCredits({
-      route: estimateForm.route,
-      shotCount: estimateForm.shotCount,
-      includeTts: estimateForm.includeTts,
-      remainingFlowCredits: snap.remaining
-    });
-    const c = convState.apiCosts || {
-      date: new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10),
-      totalRmb: 0,
-      ultraSavedCalls: 0,
-      providers: []
-    };
-    const rmbNum = Number(c.totalRmb || 0);
-    const rmbShort = rmbNum >= 100 ? `¥${Math.round(rmbNum)}` : `¥${rmbNum.toFixed(2)}`;
-    const rows = Array.isArray(c.providers) && c.providers.length
-      ? c.providers.map(p => `
-        <tr>
-          <td><strong>${esc(p.name || '')}</strong><div class="pc-cost-sub">${esc(p.plan || '')}</div></td>
-          <td>${esc(p.todayUsage || '0')}</td>
-          <td class="pc-cost-rmb ${p.isIncluded ? 'is-free' : ''}">${esc(p.todayCost || '¥0.00')}</td>
-          <td><span class="pc-cost-tag ${p.isIncluded ? 'is-ultra' : ''}">${esc(p.note || '')}</span></td>
-        </tr>
-      `).join('')
-      : `<tr><td colspan="4" class="pc-conv-empty">暂无今日额外 API 消耗</td></tr>`;
-
-    return `
-      <button type="button" class="pc-cost-orb ${costPanelOpen ? 'is-open' : ''}" id="pc-cost-orb" data-pc-cost-toggle="1" title="生成前单条视频积分预估（今日额外 ${rmbShort}）">
-        <span class="pc-cost-orb-lbl">单条预估</span>
-        <strong class="pc-cost-orb-val">${est.requiresQuoteConfirmation ? '待报价' : `~${est.flowCredits} 分`}</strong>
-      </button>
-      <div class="pc-cost-panel" ${costPanelOpen ? '' : 'hidden'}>
-        <div class="pc-conv-panel-head">
-          <div class="pc-conv-panel-title">
-            <strong>生成前单条视频积分预估</strong>
-            <span class="pc-conv-pill">当前余量 ${esc(snap.compactText)} 分</span>
-          </div>
-          <div class="pc-conv-panel-actions">
-            <button type="button" class="pc-btn" data-pc-goto-apis="1">核账页</button>
-            <button type="button" class="pc-btn" data-pc-cost-close="1">关闭</button>
-          </div>
-        </div>
-        <div class="pc-est-form">
-          <label>生成路线
-            <select id="pc-est-route">
-              ${Object.values(U.CREDIT_ROUTES).map(r => `<option value="${esc(r.key)}" ${estimateForm.route === r.key ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}
-            </select>
-          </label>
-          <label>镜头数
-            <input type="number" id="pc-est-shots" min="1" max="20" value="${estimateForm.shotCount}">
-          </label>
-          <label class="pc-est-check">
-            <input type="checkbox" id="pc-est-tts" ${estimateForm.includeTts ? 'checked' : ''}>
-            含男声配音 (¥0.30)
-          </label>
-        </div>
-        <div id="pc-est-result" class="pc-est-result">${renderEstimateResultHtml(est)}</div>
-        <details class="pc-sub-details">
-          <summary>今日实际消耗明细（额外 ${rmbShort} · Ultra 抵扣 ${esc(String(c.ultraSavedCalls || 0))} 次）</summary>
-          <div class="pc-conv-table-wrap">
-            <table class="pc-conv-table">
-              <thead>
-                <tr><th>接口 / 服务</th><th>今日调用</th><th>今日费用</th><th>说明</th></tr>
-              </thead>
-              <tbody>${rows}</tbody>
-            </table>
-          </div>
-        </details>
       </div>
     `;
   }
@@ -1958,28 +2029,56 @@
       if (storageEl) rightBox.append(storageEl);
     }
     rightBox.querySelector('.pc-conv-widget')?.remove();
+    rightBox.querySelector('.pc-cost-widget')?.remove();
+
+    let runnersWrap = rightBox.querySelector('.pc-runners-widget');
+    if (!runnersWrap) {
+      runnersWrap = document.createElement('div');
+      runnersWrap.className = 'pc-runners-widget';
+      runnersWrap.id = 'pc-header-runners-widget';
+      rightBox.prepend(runnersWrap);
+    }
+    runnersWrap.innerHTML = renderHeaderRunnersInner();
+    runnersWrap.querySelectorAll('[data-pc-runner-pop-toggle]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        runnerPopOpen = !runnerPopOpen;
+        if (runnerPopOpen) creditsPanelOpen = false;
+        syncConvProgressMount();
+      });
+    });
+    runnersWrap.querySelector('[data-pc-runner-pop-close]')?.addEventListener('click', () => {
+      runnerPopOpen = false;
+      syncConvProgressMount();
+    });
+    runnersWrap.querySelector('[data-pc-hdr-runner-refresh]')?.addEventListener('click', () => void pollRunnerCloudStatus(true));
+    runnersWrap.querySelectorAll('[data-pc-hdr-runner-pause]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const rid = btn.dataset.pcHdrRunnerPause;
+        const r = (runnerCloudState.runners || []).find(x => x.runnerId === rid);
+        if (!r) return;
+        void updateRunnerConfig(rid, { paused: !r.paused });
+      });
+    });
 
     let creditsWrap = rightBox.querySelector('.pc-credits-widget');
     if (!creditsWrap) {
       creditsWrap = document.createElement('div');
       creditsWrap.className = 'pc-credits-widget';
       creditsWrap.id = 'pc-credits-progress-widget';
-      rightBox.prepend(creditsWrap);
+      runnersWrap.after(creditsWrap);
     }
     creditsWrap.innerHTML = renderCreditsOrbInner();
     creditsWrap.querySelector('[data-pc-credits-toggle]')?.addEventListener('click', () => {
       creditsPanelOpen = !creditsPanelOpen;
-      if (creditsPanelOpen) costPanelOpen = false;
+      if (creditsPanelOpen) {
+        runnerPopOpen = false;
+        if (!loaded && !loading) void loadProjects(true);
+      }
       syncConvProgressMount();
     });
     creditsWrap.querySelector('[data-pc-credits-close]')?.addEventListener('click', () => {
       creditsPanelOpen = false;
       syncConvProgressMount();
-    });
-    creditsWrap.querySelector('[data-pc-goto-apis]')?.addEventListener('click', () => {
-      creditsPanelOpen = false;
-      syncConvProgressMount();
-      document.querySelector('aside .nav[data-view="apis"]')?.click();
     });
     creditsWrap.querySelector('[data-pc-conv-refresh]')?.addEventListener('click', () => void pollConvProgress(true));
     creditsWrap.querySelectorAll('[data-pc-credits-mode]').forEach(btn => {
@@ -1988,17 +2087,36 @@
         syncConvProgressMount();
       });
     });
+    creditsWrap.querySelectorAll('[data-pc-pick-credit-proj]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        creditsSelectedProjectId = btn.dataset.pcPickCreditProj || '';
+        creditsEditMode = 'deduct';
+        syncConvProgressMount();
+        creditsWrap.querySelector('#pc-cr-amount')?.focus();
+      });
+    });
+    creditsWrap.querySelector('#pc-cr-project')?.addEventListener('change', e => {
+      creditsSelectedProjectId = e.target.value || '';
+    });
     creditsWrap.querySelector('[data-pc-credits-submit]')?.addEventListener('click', async () => {
       if (creditsSaving) return;
       const detail = creditsWrap.querySelector('#pc-cr-detail')?.value?.trim() || '';
+      const selectedProjId = creditsWrap.querySelector('#pc-cr-project')?.value?.trim() || '';
+      const selectedProj = selectedProjId ? projects.find(p => p.id === selectedProjId) : null;
       const payload = creditsEditMode === 'calibrate'
         ? { mode: 'calibrate', remaining: Number(creditsWrap.querySelector('#pc-cr-remaining')?.value), detail }
         : (() => {
             const source = creditsWrap.querySelector('#pc-cr-source')?.value || 'Google Flow credits';
             const amt = Math.max(1, Math.round(Number(creditsWrap.querySelector('#pc-cr-amount')?.value || 10)));
-            return /gemini/i.test(source)
+            const baseObj = /gemini/i.test(source)
               ? { mode: 'deduct', source, delta: 0, geminiCalls: amt, detail }
               : { mode: 'deduct', source, delta: -amt, detail };
+            if (selectedProjId) {
+              baseObj.projectId = selectedProjId;
+              baseObj.videoTitle = selectedProj?.title || selectedProjId;
+              if (selectedProj?.linkedVideoId) baseObj.videoId = selectedProj.linkedVideoId;
+            }
+            return baseObj;
           })();
       creditsSaving = true;
       syncConvProgressMount();
@@ -2011,7 +2129,8 @@
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.ok) throw new Error(data.message || `HTTP ${res.status}`);
         convState.credits = data.credits;
-        toast(creditsEditMode === 'calibrate' ? '已校准最新 Google Flow 积分余额' : '已实时记账并刷新积分余额');
+        if (selectedProjId) void loadProjects(true);
+        toast(creditsEditMode === 'calibrate' ? '已校准最新 Google One 积分余额' : '已实时记账并更新单视频实耗');
       } catch (err) {
         toast(`积分更新失败：${err?.message || '请检查输入'}`, true);
       } finally {
@@ -2019,55 +2138,6 @@
         syncConvProgressMount();
       }
     });
-
-    let costWrap = rightBox.querySelector('.pc-cost-widget');
-    if (!costWrap) {
-      costWrap = document.createElement('div');
-      costWrap.className = 'pc-cost-widget';
-      costWrap.id = 'pc-cost-progress-widget';
-      creditsWrap.after(costWrap);
-    }
-    costWrap.innerHTML = renderCostOrbInner();
-    costWrap.querySelector('[data-pc-cost-toggle]')?.addEventListener('click', () => {
-      costPanelOpen = !costPanelOpen;
-      if (costPanelOpen) creditsPanelOpen = false;
-      syncConvProgressMount();
-    });
-    costWrap.querySelector('[data-pc-cost-close]')?.addEventListener('click', () => {
-      costPanelOpen = false;
-      syncConvProgressMount();
-    });
-    costWrap.querySelector('[data-pc-goto-apis]')?.addEventListener('click', () => {
-      costPanelOpen = false;
-      syncConvProgressMount();
-      document.querySelector('aside .nav[data-view="apis"]')?.click();
-    });
-    const refreshEstimateOnly = () => {
-      const snap = U.resolveGoogleCreditsSnapshot(convState.credits || {});
-      const est = U.estimateVideoCredits({
-        route: estimateForm.route,
-        shotCount: estimateForm.shotCount,
-        includeTts: estimateForm.includeTts,
-        remainingFlowCredits: snap.remaining
-      });
-      const resBox = costWrap.querySelector('#pc-est-result');
-      if (resBox) resBox.innerHTML = renderEstimateResultHtml(est);
-      const orbVal = costWrap.querySelector('.pc-cost-orb-val');
-      if (orbVal) orbVal.textContent = est.requiresQuoteConfirmation ? '待报价' : `~${est.flowCredits} 分`;
-    };
-    costWrap.querySelector('#pc-est-route')?.addEventListener('change', e => {
-      estimateForm.route = e.target.value;
-      refreshEstimateOnly();
-    });
-    costWrap.querySelector('#pc-est-shots')?.addEventListener('input', e => {
-      estimateForm.shotCount = Math.min(20, Math.max(1, Number(e.target.value) || 4));
-      refreshEstimateOnly();
-    });
-    costWrap.querySelector('#pc-est-tts')?.addEventListener('change', e => {
-      estimateForm.includeTts = Boolean(e.target.checked);
-      refreshEstimateOnly();
-    });
-    costWrap.querySelector('[data-pc-conv-refresh]')?.addEventListener('click', () => void pollConvProgress(true));
   }
 
   async function pollConvProgress(force = false) {
@@ -3612,7 +3682,7 @@
                   ${ownerTag ? `<div class="pb-card-sub">${esc(ownerTag)}</div>` : ''}
                   <div class="pc-card-est">${esc(scriptBadge)}</div>
                   <div class="pc-hc-card-row">${renderEmbedHcPill(p)}</div>
-                  ${tt !== 'graphic' ? `<div class="pc-card-est">${esc(projEst.summaryText)}</div>` : ''}
+                  ${(tt !== 'graphic' || projEst.mode === 'actual') ? `<div class="pc-card-est ${projEst.mode === 'actual' ? 'is-actual' : ''}" title="${esc(projEst.detail)}">${esc(projEst.shortBadge)}</div>` : ''}
                 </div>
                 <div class="pb-card-foot">
                   <button type="button" class="pc-btn primary pb-start-btn" data-pb-to-script="${esc(p.id)}">${tt === 'graphic' ? '▶ 放入文案加工' : '▶ 放入剧本加工'}</button>
@@ -3944,6 +4014,7 @@
             const sliceRule = U.computeSliceRule ? U.computeSliceRule(p?.sliceSpec?.totalDurationSec || 30) : { sliceSec: 5 };
             const shotCount = Array.isArray(p.scriptTable) ? p.scriptTable.length : 0;
             const castText = p?.characterSpec?.mode === 'dual' ? '双人对话' : '单人旁白';
+            const projEst = estimateProjectCredits(p);
             const statusText = phase === 'handoff_ready' ? '✓ 剧本已定稿' : (step === 'deconstruct' ? '02 拉片拆镜中' : (tt === 'graphic' ? '03 裂变文案中' : '03 6板块剧本中'));
 
             const fallbackThumb = `
@@ -4019,6 +4090,7 @@
                   <div class="pc-resource-row">
                     <span class="pc-chip">${tt === 'graphic' ? `裂变 ${p.graphicMeta?.variantCount || 3} 版 · 3:4` : `6板块剧本 · ${shotCount} 镜 · ${sliceRule.sliceSec}s切片`}</span>
                     <span class="pc-chip">${esc(castText)} · 整条连贯音轨</span>
+                    ${(tt !== 'graphic' || projEst.mode === 'actual') ? `<span class="pc-chip pc-chip-est ${projEst.mode === 'actual' ? 'is-actual' : ''}" title="${esc(projEst.detail)}">${esc(projEst.shortBadge)}</span>` : ''}
                     ${renderEmbedHcPill(p)}
                     ${p.sourceUrl ? `<a class="pc-mini-link" href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">原作 ↗</a>` : ''}
                   </div>
@@ -5428,7 +5500,7 @@
                     ${res.isConsuming ? '<i class="pc-dot"></i>' : ''}
                     ${esc(res.model)}
                   </span>
-                  <span class="pc-chip pc-chip-est" title="单条生成前积分预估">${esc(projEst.summaryText)}</span>
+                  <button type="button" class="pc-chip pc-chip-est ${projEst.mode === 'actual' ? 'is-actual' : ''}" data-pc-log-video-credits="${esc(p.id)}" title="${esc(projEst.detail)}（点击登记/确认本视频 Google One 实耗积分）">${projEst.mode === 'actual' ? `✓ ${esc(projEst.shortBadge)}` : `${esc(projEst.shortBadge)} · 记实耗`}</button>
                   <button type="button" class="pc-chip pc-chip-bgm ${bgm.isUnset ? 'is-unset' : ''}" data-pc-pick-bgm="${esc(p.id)}" title="点击选择或更换免费轻音乐 BGM">🎵 ${esc(bgm.isUnset ? '音乐选择（未选）' : bgm.title)}</button>
                   ${p.linkedVideoId ? `<span class="pc-chip"><code>${esc(p.linkedVideoId)}</code></span>` : ''}
                   ${p.sourceUrl ? `<a class="pc-mini-link" href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">原作 ↗</a>` : ''}
@@ -5495,6 +5567,16 @@
   function bindCenterEvents(summary) {
     root.querySelector('#pc-goto-apis')?.addEventListener('click', () => {
       document.querySelector('aside .nav[data-view="apis"]')?.click();
+    });
+    root.querySelectorAll('[data-pc-log-video-credits]').forEach(btn => {
+      btn.onclick = () => {
+        creditsSelectedProjectId = btn.dataset.pcLogVideoCredits || '';
+        creditsEditMode = 'deduct';
+        creditsPanelOpen = true;
+        runnerPopOpen = false;
+        syncConvProgressMount();
+        document.querySelector('#pc-credits-progress-widget #pc-cr-amount')?.focus();
+      };
     });
     root.querySelectorAll('[data-pc-date]').forEach(btn => {
       btn.onclick = () => {

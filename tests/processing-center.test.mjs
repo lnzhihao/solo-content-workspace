@@ -600,9 +600,11 @@ test('ProcessingUtils resolves Google Flow/Gemini credits snapshot and estimates
   assert.equal(estLibtv.requiresQuoteConfirmation, true);
 
   const pcCode = await readFile(new URL('../suishouji-preview/ip/processing-center.js', import.meta.url), 'utf8');
-  assert.ok(pcCode.includes('pc-est-route'));
-  assert.ok(pcCode.includes('Flow / Gemini'));
-  assert.ok(pcCode.includes('Gemini &amp; Google Flow 实时积分'));
+  assert.ok(pcCode.includes('Google One'));
+  assert.ok(pcCode.includes('Google One 积分消耗监控'));
+  assert.ok(pcCode.includes('pc-header-runners-widget'));
+  assert.equal(pcCode.includes('pc-cost-orb'), false);
+  assert.equal(pcCode.includes('其他平台余额与核账'), false);
 });
 
 test('relevant business filtering, BGM 2000 library, GitHub skills, leaderboard and architecture blueprint endpoints work', async () => {
@@ -674,7 +676,7 @@ test('relevant business filtering, BGM 2000 library, GitHub skills, leaderboard 
 
   const catRes = await (await worker.fetch(new Request(`${ORIGIN}/api/system/catalog`), env)).json();
   assert.equal(catRes.ok, true);
-  assert.equal(catRes.version, 'v2026.12.09.34');
+  assert.equal(catRes.version, 'v2026.12.09.35');
   assert.ok(Array.isArray(catRes.architectureBlueprint?.layers) && catRes.architectureBlueprint.layers.length >= 4);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.endToEndFlow) && catRes.architectureBlueprint.endToEndFlow.length >= 6);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.storageZones) && catRes.architectureBlueprint.storageZones.length === 4);
@@ -1533,8 +1535,8 @@ test('Jianying A-F Roll multi-track, 1fps token budget, beat sync engine, open v
   const studioCode = await readFile(new URL('../suishouji-preview/ip/script-layers-studio.js', import.meta.url), 'utf8');
   const indexHtml = await readFile(new URL('../online/index.html', import.meta.url), 'utf8');
   const shellJs = await readFile(new URL('../online/workspace-shell.js', import.meta.url), 'utf8');
-  assert.ok(indexHtml.includes('v2026.12.09.34') && !indexHtml.includes('v2026.12.09.11'));
-  assert.ok(shellJs.includes('v2026.12.09.34') && !shellJs.includes('v2026.12.09.11'));
+  assert.ok(indexHtml.includes('v2026.12.09.35') && !indexHtml.includes('v2026.12.09.11'));
+  assert.ok(shellJs.includes('v2026.12.09.35') && !shellJs.includes('v2026.12.09.11'));
 
   const sandbox = { globalThis: {} };
   runInNewContext(utilsCode, sandbox);
@@ -1737,4 +1739,151 @@ test('Ruby电脑 alias, /api/credits/live calibrate/deduct + report hook, runnin
   assert.equal(repRes.credits.googleMeta.remaining, 24596);
   assert.equal(repRes.credits.flowBurnToday, 30);
   assert.equal(repRes.credits.geminiCallsToday, 3);
+});
+
+test('v2026.12.09.35: topbar 1/2/3 runners, Google One consumption HUD, per-video credits tracking & cleanup', async () => {
+  const utilsCode = await readFile(new URL('../suishouji-preview/ip/processing-utils.js', import.meta.url), 'utf8');
+  const pcCode = await readFile(new URL('../suishouji-preview/ip/processing-center.js', import.meta.url), 'utf8');
+  const apiQuotaCode = await readFile(new URL('../suishouji-preview/ip/api-quota.js', import.meta.url), 'utf8');
+
+  assert.ok(pcCode.includes('pc-header-runners-widget'));
+  assert.ok(pcCode.includes('pc-header-runners-bar'));
+  assert.ok(pcCode.includes('data-pc-log-video-credits'));
+  assert.equal(pcCode.includes('renderCostOrbInner'), false);
+  assert.equal(pcCode.includes('pc-cost-orb'), false);
+  assert.equal(pcCode.includes('其他平台余额与核账'), false);
+  assert.equal(apiQuotaCode.includes('api-ledger-details'), false);
+  assert.ok(apiQuotaCode.includes('/api/credits/live'));
+  assert.ok(apiQuotaCode.includes('Google One 积分消耗'));
+
+  const sandbox = { globalThis: {} };
+  runInNewContext(utilsCode, sandbox);
+  const U = sandbox.globalThis.ProcessingUtils;
+
+  // resolveGoogleCreditsSnapshot summarizes today's googleActivity burn automatically
+  const shToday = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  const autoSnap = U.resolveGoogleCreditsSnapshot({
+    flowBurnToday: 0,
+    googleMeta: { remaining: 24626, monthlyQuota: 25000 },
+    googleActivity: [
+      { time: `${shToday} 01:00:00`, source: 'Google Flow credits', delta: '-24', detail: 'Flow 镜头' },
+      { time: `${shToday} 01:05:00`, source: 'Google Flow credits', delta: '-10', detail: 'Flow 镜头' },
+      { time: `${shToday} 01:10:00`, source: '余额校准', delta: '-100', detail: '校准忽略' }
+    ]
+  });
+  assert.equal(autoSnap.used, 374);
+  assert.equal(autoSnap.flowBurnToday, 34);
+
+  // resolveProjectCreditInfo distinguishes confirmed actual usage vs shot-based estimation
+  const actualInfo = U.resolveProjectCreditInfo({
+    id: 'cp-act-1',
+    title: '实耗确认视频',
+    usageMetrics: { flowCredits: 24, geminiCalls: 2, creditsConfirmed: true, creditsNote: '实耗 24 分' }
+  }, autoSnap);
+  assert.equal(actualInfo.mode, 'actual');
+  assert.equal(actualInfo.credits, 24);
+  assert.equal(actualInfo.label, '实耗 24 分');
+
+  const estInfo = U.resolveProjectCreditInfo({
+    id: 'cp-est-1',
+    title: '待估算视频',
+    scriptTable: [{ shotNo: 'S1' }, { shotNo: 'S2' }, { shotNo: 'S3' }]
+  }, autoSnap);
+  assert.equal(estInfo.mode, 'estimated');
+  assert.equal(estInfo.shotCount, 3);
+  assert.equal(estInfo.credits, 30);
+
+  // Backend: mergeCreditsWithLive today burn + perVideoCredits + project/video sync across GDrive & D1
+  const builtWorker = (await import(`../build/online-worker.mjs?v35=${Date.now()}`)).default;
+  const kvStore = new Map();
+  const gdEnv = {
+    STATE_KV: {
+      async get(k, type) {
+        const val = kvStore.get(k);
+        if (!val) return null;
+        return type === 'json' ? JSON.parse(val) : val;
+      },
+      async put(k, v) { kvStore.set(k, String(v)); }
+    },
+    GDRIVE_FETCH_OVERRIDE: {
+      videos: { videos: [] },
+      conversations: {
+        items: [],
+        credits: {
+          googleMeta: { remaining: 24626, monthlyQuota: 25000 },
+          googleActivity: [
+            { time: `${shToday} 00:58:24`, source: 'Google Flow credits', delta: '-10', detail: 'Flow 生成扣分' },
+            { time: `${shToday} 00:55:13`, source: 'Google Flow credits', delta: '-24', detail: 'Flow 生成扣分' }
+          ]
+        }
+      },
+      canvas: {
+        projects: [
+          {
+            id: 'cp-v35-gd-1',
+            title: 'GDrive 单视频积分实耗测试',
+            queueStatus: 'processing',
+            currentStep: 'video',
+            claimedBy: 'macdeMacBook-Pro.local',
+            leaseEpoch: 1,
+            leaseExpiresAt: '2099-01-01T00:00:00Z',
+            nodes: [],
+            edges: []
+          }
+        ]
+      },
+      benchmarks: { items: [] },
+      bgm: { items: [] }
+    }
+  };
+  const headers = { 'content-type': 'application/json', origin: ORIGIN, 'x-workspace-id': WORKSPACE_ID };
+
+  const liveGet = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/credits/live`), gdEnv)).json();
+  assert.equal(liveGet.ok, true);
+  assert.equal(liveGet.credits.monthlyUsed, 374);
+  assert.equal(liveGet.credits.flowBurnToday, 34);
+  assert.ok(Array.isArray(liveGet.credits.perVideoCredits));
+
+  // Deduct linked to projectId updates Google One ledger + project usageMetrics.flowCredits
+  const dedProj = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/credits/live`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      mode: 'deduct',
+      source: 'Google Flow credits',
+      delta: -20,
+      geminiCalls: 1,
+      projectId: 'cp-v35-gd-1',
+      videoTitle: 'GDrive 单视频积分实耗测试',
+      detail: 'Flow 2镜实耗'
+    })
+  }), gdEnv)).json();
+  assert.equal(dedProj.ok, true);
+  assert.equal(dedProj.credits.googleMeta.remaining, 24606);
+  assert.equal(dedProj.credits.monthlyUsed, 394);
+  assert.ok(dedProj.credits.perVideoCredits.some(x => x.projectId === 'cp-v35-gd-1' && x.credits === 20));
+
+  const gdCanvasAfterDed = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/canvas/projects`), gdEnv)).json();
+  const gdProj1 = gdCanvasAfterDed.projects.find(p => p.id === 'cp-v35-gd-1');
+  assert.equal(gdProj1.usageMetrics.flowCredits, 20);
+  assert.equal(gdProj1.usageMetrics.creditsConfirmed, true);
+
+  // Runner report accumulates flowCreditsUsed onto project usageMetrics without double counting
+  const repGd = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/runner/report`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      id: 'cp-v35-gd-1',
+      runnerId: 'macdeMacBook-Pro.local',
+      leaseEpoch: 1,
+      currentStep: 'voice',
+      flowCreditsUsed: 10,
+      geminiCalls: 1
+    })
+  }), gdEnv)).json();
+  assert.equal(repGd.ok, true);
+  assert.equal(repGd.project.usageMetrics.flowCredits, 30);
+  assert.equal(repGd.project.usageMetrics.geminiCalls, 2);
+  assert.equal(repGd.project.usageMetrics.creditsConfirmed, true);
+  assert.ok(repGd.credits.perVideoCredits.some(x => x.projectId === 'cp-v35-gd-1' && x.credits === 30));
 });
