@@ -3367,6 +3367,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261209-20',
+    ts: '2026-12-09T20:52:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.20 · 工作台品牌统一更名为「内容中台」',
+    detail: '将侧栏品牌、页面标题、iframe 标题与工作站入口文案统一由「个人助理」更名为「内容中台」，保持其余布局与功能不变并同步更新壳层及数据页单测。'
+  },
+  {
     id: 'log-20261209-19',
     ts: '2026-12-09T20:42:00+08:00',
     category: '版本发布',
@@ -3479,7 +3486,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.09.19',
+    version: 'v2026.12.09.20',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -3494,7 +3501,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.09.19',
+      version: 'v2026.12.09.20',
       endToEndFlow: [
         {
           step: '01 · 我发起需求',
