@@ -1546,6 +1546,8 @@ function buildCanonicalDispatchEnvelope(p = {}) {
     motionDeconstruction: canvasSanitizeMotionDeconstruction(p.motionDeconstruction, p.title || ''),
     backgroundCore: canvasSanitizeBackgroundCore(p.backgroundCore, p.title || ''),
     scriptTable: canvasSanitizeScriptTable(p.scriptTable),
+    embedHiCreator: canvasNormalizeEmbedHiCreator(p.embedHiCreator),
+    scriptPlan: canvasSanitizeScriptPlan(p.scriptPlan),
     nodes: Array.isArray(p.nodes) ? p.nodes : [],
     edges: Array.isArray(p.edges) ? p.edges : [],
     graphicMeta: canvasSanitizeGraphicMeta(p.graphicMeta),
@@ -1702,6 +1704,41 @@ function pickDefaultBgmTrack(bgmDoc, contextText = '') {
   return canvasSanitizeBgmTrack(match);
 }
 
+function canvasNormalizeEmbedHiCreator(val) {
+  if (val === true) return true;
+  if (val === false) return false;
+  return null;
+}
+
+function canvasSanitizeScriptPlan(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const coverIn = raw.coverSpec && typeof raw.coverSpec === 'object' ? raw.coverSpec : {};
+  const copyIn = raw.publishCopy && typeof raw.publishCopy === 'object' ? raw.publishCopy : {};
+  const tags = Array.isArray(copyIn.tags)
+    ? copyIn.tags.map(t => String(t || '').trim().slice(0, 40)).filter(Boolean).slice(0, 16)
+    : [];
+  const plan = {
+    theme: typeof raw.theme === 'string' ? raw.theme.trim().slice(0, 200) : '',
+    hookStrategy: typeof raw.hookStrategy === 'string' ? raw.hookStrategy.trim().slice(0, 600) : '',
+    hiCreatorPlan: typeof raw.hiCreatorPlan === 'string' ? raw.hiCreatorPlan.trim().slice(0, 600) : '',
+    fullVoiceover: typeof raw.fullVoiceover === 'string' ? raw.fullVoiceover.trim().slice(0, 4000) : '',
+    reconstructedAt: typeof raw.reconstructedAt === 'string' ? raw.reconstructedAt.trim().slice(0, 40) : '',
+    coverSpec: {
+      headline: typeof coverIn.headline === 'string' ? coverIn.headline.trim().slice(0, 80) : '',
+      subline: typeof coverIn.subline === 'string' ? coverIn.subline.trim().slice(0, 120) : '',
+      style: typeof coverIn.style === 'string' ? coverIn.style.trim().slice(0, 120) : ''
+    },
+    publishCopy: {
+      douyinTitle: typeof copyIn.douyinTitle === 'string' ? copyIn.douyinTitle.trim().slice(0, 200) : '',
+      xhsTitle: typeof copyIn.xhsTitle === 'string' ? copyIn.xhsTitle.trim().slice(0, 200) : '',
+      tags,
+      pinnedComment: typeof copyIn.pinnedComment === 'string' ? copyIn.pinnedComment.trim().slice(0, 600) : ''
+    }
+  };
+  const hasAny = Boolean(plan.theme || plan.hookStrategy || plan.hiCreatorPlan || plan.fullVoiceover || plan.coverSpec.headline || plan.publishCopy.douyinTitle);
+  return hasAny ? plan : null;
+}
+
 function inferDefaultSkillsForProject(p = {}) {
   if (p.taskType === 'graphic') {
     return ['skill-1', 'herness', 'xhs-34-layout', 'excel-6col-delivery'];
@@ -1809,6 +1846,8 @@ function canvasFormatProject(row) {
     motionDeconstruction: canvasSanitizeMotionDeconstruction(parsed.motionDeconstruction, row.title),
     backgroundCore: canvasSanitizeBackgroundCore(parsed.backgroundCore, row.title),
     scriptTable: canvasSanitizeScriptTable(parsed.scriptTable),
+    embedHiCreator: canvasNormalizeEmbedHiCreator(parsed.embedHiCreator),
+    scriptPlan: canvasSanitizeScriptPlan(parsed.scriptPlan),
     gates: {
       scriptApproved: Boolean(gates.scriptApproved),
       imagesApproved: Boolean(gates.imagesApproved),
@@ -1988,7 +2027,9 @@ async function handleCanvas(request, env, url) {
       layerPrioritySpec: canvasSanitizeLayerPrioritySpec(body.layerPrioritySpec ?? prev?.layerPrioritySpec),
       motionDeconstruction: canvasSanitizeMotionDeconstruction(body.motionDeconstruction ?? prev?.motionDeconstruction, title),
       backgroundCore: canvasSanitizeBackgroundCore(body.backgroundCore ?? prev?.backgroundCore, title),
-      scriptTable: canvasSanitizeScriptTable(body.scriptTable),
+      scriptTable: canvasSanitizeScriptTable(body.scriptTable !== undefined ? body.scriptTable : prev?.scriptTable),
+      embedHiCreator: body.embedHiCreator !== undefined ? canvasNormalizeEmbedHiCreator(body.embedHiCreator) : canvasNormalizeEmbedHiCreator(prev?.embedHiCreator),
+      scriptPlan: body.scriptPlan !== undefined ? canvasSanitizeScriptPlan(body.scriptPlan) : (prev?.scriptPlan || null),
       nodes: body.nodes,
       edges: body.edges
     };
@@ -2438,12 +2479,14 @@ function buildFullCanvasNodesFromBenchmark(pid, bm, queueStatus, workDate) {
 }
 
 function resolveEnqueueFactoryTarget(body = {}) {
+  const embedHiCreator = canvasNormalizeEmbedHiCreator(body?.embedHiCreator);
   const targetFactory = ['backlog', 'script', 'video'].includes(body?.targetFactory)
     ? body.targetFactory
     : (body?.queueStatus === 'processing' ? 'script' : 'backlog');
   if (targetFactory === 'video') {
     return {
       targetFactory,
+      embedHiCreator,
       queueStatus: 'processing',
       currentStep: 'image',
       stage: 'image',
@@ -2454,6 +2497,7 @@ function resolveEnqueueFactoryTarget(body = {}) {
   if (targetFactory === 'script') {
     return {
       targetFactory,
+      embedHiCreator,
       queueStatus: 'processing',
       currentStep: 'deconstruct',
       stage: 'deconstruct',
@@ -2463,6 +2507,7 @@ function resolveEnqueueFactoryTarget(body = {}) {
   }
   return {
     targetFactory: 'backlog',
+    embedHiCreator,
     queueStatus: 'queued',
     currentStep: 'queued',
     stage: 'queued',
@@ -2480,16 +2525,18 @@ function describeProjectFactoryLocation(p = {}) {
 }
 
 function buildUpgradedBenchmarkPayload(existing, bm, spec, defaultBgm, nowIso = new Date().toISOString()) {
-  const { targetFactory, queueStatus, currentStep, stage, statusLabel, gates } = spec;
+  const { targetFactory, queueStatus, currentStep, stage, statusLabel, gates, embedHiCreator } = spec;
   const nextNodes = targetFactory === 'video' && Array.isArray(existing.nodes)
     ? existing.nodes.map(n => (n && n.kind === 'script' ? { ...n, status: '已定稿' } : n))
     : existing.nodes;
+  const resolvedEmbed = embedHiCreator !== null ? embedHiCreator : canvasNormalizeEmbedHiCreator(existing.embedHiCreator);
   return {
     ...existing,
     stage,
     status: statusLabel,
     queueStatus,
     currentStep,
+    embedHiCreator: resolvedEmbed,
     gates: { ...(existing.gates || {}), ...gates },
     voiceTrack: existing.voiceTrack || DEFAULT_PINNED_VOICE_TRACK,
     bgmTrack: defaultBgm,
@@ -2539,6 +2586,7 @@ function buildBenchmarkCanvasPayload(pid, bm, spec, maxOrder, workDate, defaultB
     voiceSpec: 'MiniMax 固定男声 male-qn-jingying-jingpin（精英青年音色-beta）· 1.14x · -14.8 LUFS',
     voiceTrack: DEFAULT_PINNED_VOICE_TRACK,
     bgmTrack: defaultBgm,
+    embedHiCreator: spec.embedHiCreator ?? null,
     notes: `来源：AI爆款素材库 (${bm.keyword || bm.category})\n原链接：${sourceUrl}\n点赞：${bm.likes} 评论：${bm.comments} 转发：${bm.shares}`,
     gates,
     layerPrioritySpec: fullCanvas.layerPrioritySpec,
@@ -3450,6 +3498,8 @@ async function handleRunner(request, env, url) {
       claimedStep: typeof body.claimedStep === 'string' ? body.claimedStep.slice(0, 40) : current.claimedStep,
       lastLog: typeof body.lastLog === 'string' ? body.lastLog.slice(0, 400) : current.lastLog,
       needsApproval: body.needsApproval !== undefined ? Boolean(body.needsApproval) : current.needsApproval,
+      embedHiCreator: body.embedHiCreator !== undefined ? canvasNormalizeEmbedHiCreator(body.embedHiCreator) : current.embedHiCreator,
+      scriptPlan: body.scriptPlan !== undefined ? canvasSanitizeScriptPlan(body.scriptPlan) : current.scriptPlan,
       artifactManifest: mergedManifest,
       graphicMeta: mergedGraphicMeta,
       feishuOrigin: mergedFeishuOrigin
@@ -4010,6 +4060,8 @@ function formatGdriveCanvasItem(p) {
     motionDeconstruction: canvasSanitizeMotionDeconstruction(p.motionDeconstruction, p.title || p.id),
     backgroundCore: canvasSanitizeBackgroundCore(p.backgroundCore, p.title || p.id),
     scriptTable: canvasSanitizeScriptTable(p.scriptTable),
+    embedHiCreator: canvasNormalizeEmbedHiCreator(p.embedHiCreator),
+    scriptPlan: canvasSanitizeScriptPlan(p.scriptPlan),
     gates: {
       scriptApproved: Boolean(gates.scriptApproved),
       imagesApproved: Boolean(gates.imagesApproved),
@@ -4149,7 +4201,9 @@ async function handleCanvasGdrive(request, env, url) {
       layerPrioritySpec: canvasSanitizeLayerPrioritySpec(body.layerPrioritySpec ?? prev?.layerPrioritySpec),
       motionDeconstruction: canvasSanitizeMotionDeconstruction(body.motionDeconstruction ?? prev?.motionDeconstruction, title),
       backgroundCore: canvasSanitizeBackgroundCore(body.backgroundCore ?? prev?.backgroundCore, title),
-      scriptTable: canvasSanitizeScriptTable(body.scriptTable),
+      scriptTable: canvasSanitizeScriptTable(body.scriptTable !== undefined ? body.scriptTable : prev?.scriptTable),
+      embedHiCreator: body.embedHiCreator !== undefined ? canvasNormalizeEmbedHiCreator(body.embedHiCreator) : canvasNormalizeEmbedHiCreator(prev?.embedHiCreator),
+      scriptPlan: body.scriptPlan !== undefined ? canvasSanitizeScriptPlan(body.scriptPlan) : (prev?.scriptPlan || null),
       nodes: body.nodes,
       edges: body.edges,
       createdAt: prev?.createdAt || nowIso,
@@ -4916,6 +4970,8 @@ async function handleRunnerGdrive(request, env, url) {
       claimedStep: typeof body.claimedStep === 'string' ? body.claimedStep.slice(0, 40) : current.claimedStep,
       lastLog: typeof body.lastLog === 'string' ? body.lastLog.slice(0, 400) : current.lastLog,
       needsApproval: body.needsApproval !== undefined ? Boolean(body.needsApproval) : current.needsApproval,
+      embedHiCreator: body.embedHiCreator !== undefined ? canvasNormalizeEmbedHiCreator(body.embedHiCreator) : current.embedHiCreator,
+      scriptPlan: body.scriptPlan !== undefined ? canvasSanitizeScriptPlan(body.scriptPlan) : current.scriptPlan,
       artifactManifest: mergedManifest,
       graphicMeta: mergedGraphicMeta,
       feishuOrigin: mergedFeishuOrigin,
@@ -5043,6 +5099,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 }
 
 const DEFAULT_SYSTEM_LOGS = [
+  {
+    id: 'log-20261209-28',
+    ts: '2026-12-09T22:20:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.28 · 待入库 hiCreator 嵌入确认按钮 + 重构前弹窗确认 + 剧本加工厂一键查看完整剧本方案',
+    detail: '1) 爆款素材榜、我发给你的爆款、对标账号、手动新建与待加工库全面配备「嵌入/不嵌入 hiCreator」小开关按钮（embedHiCreator 状态全链路持久化）；2) 待加工库重构全部或单项放入剧本加工前弹出轻量确认弹窗，逐条确认是否嵌入 hiCreator 后再生成配套完整剧本方案；3) 剧本加工厂与各卡片上线「📖 查看剧本」一键弹窗，集中展示完整口播定稿、6板块分镜拆解、9:16 封面与双端发布文案/置顶评论，并支持 Markdown/Excel 导出与一键定稿入视频加工厂。'
+  },
   {
     id: 'log-20261209-27',
     ts: '2026-12-09T22:04:00+08:00',
@@ -5212,7 +5275,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.09.27',
+    version: 'v2026.12.09.28',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -5227,7 +5290,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.09.27',
+      version: 'v2026.12.09.28',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',

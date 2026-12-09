@@ -54,6 +54,21 @@
   const expandedScriptIds = new Set();
   const activeStepTabByProject = new Map();
   const PINNED_VOICES_KEY = 'pa-pinned-voices-v1';
+  const EMBED_HC_KEY = 'pa-default-embed-hicreator';
+  function getDefaultEmbedHiCreator() {
+    try { return localStorage.getItem(EMBED_HC_KEY) === 'true'; } catch { return false; }
+  }
+  function setDefaultEmbedHiCreator(val) {
+    const next = Boolean(val);
+    try { localStorage.setItem(EMBED_HC_KEY, next ? 'true' : 'false'); } catch { /* ignore */ }
+    return next;
+  }
+  function renderEmbedHcPill(project = {}) {
+    const v = project?.embedHiCreator;
+    const cls = v === true ? 'is-on' : (v === false ? 'is-off' : 'is-unset');
+    const txt = v === true ? '🏷️ 嵌入 hiCreator' : (v === false ? '🚫 不嵌入 hiCreator' : '❔ 待确认 hiCreator');
+    return `<button type="button" class="pc-hc-pill ${cls}" data-pb-toggle-hc="${esc(project.id)}" title="点击切换视频内容是否嵌入 hiCreator">${txt}</button>`;
+  }
   const DEFAULT_PINNED_VOICE_TRACK = {
     id: 'male-qn-jingying-jingpin',
     name: '精英青年音色-beta',
@@ -575,6 +590,10 @@
       carouselIntervalSec: 3.5,
       maxStaticBgHoldSec: 4.5
     });
+    base.embedHiCreator = item.embedHiCreator === true ? true : (item.embedHiCreator === false ? false : null);
+    if (item.scriptPlan && typeof item.scriptPlan === 'object') {
+      base.scriptPlan = item.scriptPlan;
+    }
     if (Array.isArray(item.scriptTable) && item.scriptTable.length) {
       base.scriptTable = item.scriptTable;
     } else if (!Array.isArray(base.scriptTable) || !base.scriptTable.length) {
@@ -940,6 +959,10 @@
             <button type="button" class="pc-btn" id="pc-in-voice-btn">🎙️ 音色：精英青年-beta ★</button>
             <button type="button" class="pc-btn" id="pc-in-bgm-btn">🎵 音乐：自动匹配轻音乐</button>
           </div>
+          <div class="pc-hc-form-row">
+            <span>视频内容是否嵌入 hiCreator</span>
+            <button type="button" class="pb-hc-toggle ${getDefaultEmbedHiCreator() ? 'is-on' : 'is-off'}" id="pc-in-hc-toggle" data-val="${getDefaultEmbedHiCreator() ? 'true' : 'false'}" aria-pressed="${getDefaultEmbedHiCreator() ? 'true' : 'false'}">${getDefaultEmbedHiCreator() ? '🏷️ 嵌入 hiCreator' : '🚫 不嵌入 hiCreator'}</button>
+          </div>
           <label>入库流转去向
             <select id="pc-in-dest">
               <option value="backlog">放入待加工库（先排队排期，稍后分发）</option>
@@ -973,10 +996,23 @@
           }
         });
       };
+      const addHcBtn = addDialog.querySelector('#pc-in-hc-toggle');
+      if (addHcBtn) {
+        addHcBtn.onclick = () => {
+          const next = addHcBtn.dataset.val !== 'true';
+          addHcBtn.dataset.val = next ? 'true' : 'false';
+          addHcBtn.classList.toggle('is-on', next);
+          addHcBtn.classList.toggle('is-off', !next);
+          addHcBtn.setAttribute('aria-pressed', String(next));
+          addHcBtn.textContent = next ? '🏷️ 嵌入 hiCreator' : '🚫 不嵌入 hiCreator';
+          setDefaultEmbedHiCreator(next);
+        };
+      }
       addDialog.querySelector('#pc-add-close').onclick = () => addDialog.close();
       addDialog.querySelector('#pc-add-form').addEventListener('submit', async event => {
         event.preventDefault();
         const dest = addDialog.querySelector('#pc-in-dest')?.value || 'backlog';
+        const embedHiCreator = addDialog.querySelector('#pc-in-hc-toggle')?.dataset.val === 'true';
         await enqueueFromCapture({
           title: addDialog.querySelector('#pc-in-title').value.trim(),
           sourcePlatform: addDialog.querySelector('#pc-in-platform').value,
@@ -984,6 +1020,7 @@
           workDate: addDialog.querySelector('#pc-in-date').value || todayBeijingYMD(),
           sourceUrl: addDialog.querySelector('#pc-in-url').value.trim(),
           groupName: addDialog.querySelector('#pc-in-group').value.trim() || '竞品复刻',
+          embedHiCreator,
           voiceTrack: addVoiceTrack,
           bgmTrack: addBgmTrack
         }, { targetFactory: dest, navigateToCenter: dest === 'video' });
@@ -2235,12 +2272,13 @@
     renderBenchmarkPoolMount();
   }
 
-  async function enqueueBenchmarkIds(ids, target = 'backlog') {
+  async function enqueueBenchmarkIds(ids, target = 'backlog', opts = {}) {
     if (!ids.length) return;
     const targetFactory = ['backlog', 'script', 'video'].includes(target)
       ? target
       : (target === 'processing' ? 'script' : 'backlog');
     const queueStatus = targetFactory === 'backlog' ? 'queued' : 'processing';
+    const embedHiCreator = typeof opts.embedHiCreator === 'boolean' ? opts.embedHiCreator : getDefaultEmbedHiCreator();
     try {
       const res = await fetch('/api/benchmarks/enqueue', {
         method: 'POST',
@@ -2248,7 +2286,7 @@
           'content-type': 'application/json',
           'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001'
         },
-        body: JSON.stringify({ ids, targetFactory, queueStatus })
+        body: JSON.stringify({ ids, targetFactory, queueStatus, embedHiCreator })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.message || '入库失败');
@@ -2365,6 +2403,7 @@
           <button type="button" class="pb-pill-switch ${bmState.platform === '小红书' ? 'is-active' : ''}" data-bm-quick-plat="小红书">小红书</button>
           <input type="search" id="pb-pool-q" class="pb-toolbar-search" value="${esc(bmState.q)}" placeholder="搜 AI 工具 / 海外达人 / 建联 / 关键词…">
           <span class="pb-match-count">匹配 ${bmState.total.toLocaleString('zh-CN')} 条</span>
+          <button type="button" class="pb-hc-toggle ${getDefaultEmbedHiCreator() ? 'is-on' : 'is-off'}" id="pb-hc-default-toggle" aria-pressed="${getDefaultEmbedHiCreator() ? 'true' : 'false'}" title="切换待入库时视频内容是否嵌入 hiCreator">${getDefaultEmbedHiCreator() ? '🏷️ 待入库：嵌入 hiCreator' : '🚫 待入库：不嵌入 hiCreator'}</button>
           <button type="button" class="pc-btn primary" id="pb-pool-batch-10" ${bmState.items.length ? '' : 'disabled'}>批量放入待加工库 (10)</button>
         </div>
 
@@ -2534,6 +2573,10 @@
         void loadBenchmarkPool(true);
       };
     });
+    host.querySelector('#pb-hc-default-toggle')?.addEventListener('click', () => {
+      setDefaultEmbedHiCreator(!getDefaultEmbedHiCreator());
+      renderBenchmarkPoolMount();
+    });
     host.querySelector('#pb-pool-batch-10')?.addEventListener('click', () => {
       const ids = bmState.items.slice(0, 10).map(x => x.id);
       void enqueueBenchmarkIds(ids, 'backlog');
@@ -2636,6 +2679,7 @@
     const linkedVid = item.linkedVideoId ? (videos || []).find(v => v.id === item.linkedVideoId) : null;
     const driveId = linkedVid?.videoUrl && U.extractDriveFileId ? U.extractDriveFileId(linkedVid.videoUrl) : '';
     const streamSrc = driveId ? `/api/media/gdrive-stream/${encodeURIComponent(driveId)}` : '';
+    let pvEmbedHiCreator = typeof item.embedHiCreator === 'boolean' ? item.embedHiCreator : getDefaultEmbedHiCreator();
 
     infoEl.innerHTML = `
       <div class="pc-bm-info-grid">
@@ -2646,6 +2690,7 @@
       </div>
       ${item.note || item.keyword ? `<div class="pc-bm-note-box"><strong>对标拆解 / 关键词</strong><p>${esc(item.note || item.keyword || '')}</p></div>` : ''}
       <div class="pc-bm-preview-actions">
+        <button type="button" class="pb-hc-toggle ${pvEmbedHiCreator ? 'is-on' : 'is-off'}" id="pc-bm-pv-hc-toggle" aria-pressed="${pvEmbedHiCreator ? 'true' : 'false'}">${pvEmbedHiCreator ? '🏷️ 嵌入 hiCreator' : '🚫 不嵌入 hiCreator'}</button>
         ${item.sourceUrl ? `<a class="pc-btn" href="${esc(item.sourceUrl)}" target="_blank" rel="noopener noreferrer">打开原视频 ↗</a>` : ''}
         ${streamSrc ? `<button type="button" class="pc-btn" id="pc-bm-play-remake">▶ 试看已复刻成片</button>` : ''}
         ${item.author && !String(item.author).includes('飞书发来') ? `<button type="button" class="pc-btn" id="pc-bm-filter-author">看该博主全部</button>` : ''}
@@ -2654,6 +2699,15 @@
       </div>
     `;
 
+    const pvHcBtn = infoEl.querySelector('#pc-bm-pv-hc-toggle');
+    pvHcBtn?.addEventListener('click', () => {
+      pvEmbedHiCreator = !pvEmbedHiCreator;
+      setDefaultEmbedHiCreator(pvEmbedHiCreator);
+      pvHcBtn.classList.toggle('is-on', pvEmbedHiCreator);
+      pvHcBtn.classList.toggle('is-off', !pvEmbedHiCreator);
+      pvHcBtn.setAttribute('aria-pressed', String(pvEmbedHiCreator));
+      pvHcBtn.textContent = pvEmbedHiCreator ? '🏷️ 嵌入 hiCreator' : '🚫 不嵌入 hiCreator';
+    });
     infoEl.querySelector('#pc-bm-play-remake')?.addEventListener('click', () => {
       if (!streamSrc) return;
       stageEl.innerHTML = `<video class="pc-bm-stage-video" controls autoplay playsinline preload="metadata" poster="${esc(coverSrc)}" src="${esc(streamSrc)}"></video>`;
@@ -2664,12 +2718,12 @@
       filterBenchmarkByAuthor(item.author);
     });
     infoEl.querySelector('#pc-bm-pv-enqueue')?.addEventListener('click', async () => {
-      if (typeof item.onEnqueue === 'function') { item.onEnqueue('queued', 'backlog'); dlg.close(); return; }
-      if (item.id) { await enqueueBenchmarkIds([item.id], 'backlog'); dlg.close(); }
+      if (typeof item.onEnqueue === 'function') { item.onEnqueue('queued', 'backlog', pvEmbedHiCreator); dlg.close(); return; }
+      if (item.id) { await enqueueBenchmarkIds([item.id], 'backlog', { embedHiCreator: pvEmbedHiCreator }); dlg.close(); }
     });
     infoEl.querySelector('#pc-bm-pv-start')?.addEventListener('click', async () => {
-      if (typeof item.onEnqueue === 'function') { item.onEnqueue('processing', 'script'); dlg.close(); return; }
-      if (item.id) { await enqueueBenchmarkIds([item.id], 'script'); dlg.close(); }
+      if (typeof item.onEnqueue === 'function') { item.onEnqueue('processing', 'script', pvEmbedHiCreator); dlg.close(); return; }
+      if (item.id) { await enqueueBenchmarkIds([item.id], 'script', { embedHiCreator: pvEmbedHiCreator }); dlg.close(); }
     });
 
     if (!dlg.open) dlg.showModal();
@@ -2692,6 +2746,379 @@
       if (document.visibilityState === 'hidden') return;
       void pollSystemMetrics();
     }, 5000);
+  }
+
+  async function toggleProjectEmbedHiCreator(proj) {
+    if (!proj) return;
+    const nextVal = proj.embedHiCreator === true ? false : true;
+    proj.embedHiCreator = nextVal;
+    ensureDefaultMediaSpecs(proj);
+    if (U.buildCompleteScriptPackage && (proj.scriptPlan || U.deriveQueueStatus(proj) === 'processing')) {
+      const pkg = U.buildCompleteScriptPackage(proj, { embedHiCreator: nextVal });
+      proj.sliceSpec = pkg.sliceSpec;
+      proj.characterSpec = pkg.characterSpec;
+      proj.scriptTable = pkg.scriptTable;
+      proj.scriptPlan = pkg.scriptPlan;
+    }
+    await saveProject(proj, `${nextVal ? '已设为「嵌入 hiCreator」' : '已设为「不嵌入 hiCreator」'}：${proj.title}`);
+  }
+
+  let reconstructConfirmDialog = null;
+  function ensureReconstructConfirmDialog() {
+    if (reconstructConfirmDialog) return reconstructConfirmDialog;
+    reconstructConfirmDialog = document.createElement('dialog');
+    reconstructConfirmDialog.id = 'pc-reconstruct-confirm-dialog';
+    reconstructConfirmDialog.className = 'vp-dialog pc-reconstruct-dialog';
+    document.body.append(reconstructConfirmDialog);
+    return reconstructConfirmDialog;
+  }
+
+  function openReconstructConfirmDialog(targetProjects = [], opts = {}) {
+    const list = (Array.isArray(targetProjects) ? targetProjects : [targetProjects]).filter(Boolean);
+    if (!list.length) {
+      toast('当前没有待加工素材需要重构');
+      return;
+    }
+    const dlg = ensureReconstructConfirmDialog();
+    const fallbackDefault = getDefaultEmbedHiCreator();
+    const selections = new Map(list.map(p => [
+      p.id,
+      p.embedHiCreator === true ? true : (p.embedHiCreator === false ? false : fallbackDefault)
+    ]));
+    const modeLabel = list.length > 1 ? `批量重构待加工素材（${list.length} 条）` : `放入剧本加工前确认（1 条）`;
+
+    const renderDlg = () => {
+      const ctx = getVisualContext();
+      const embedCount = [...selections.values()].filter(Boolean).length;
+      const cleanCount = list.length - embedCount;
+      dlg.innerHTML = `
+        <div class="vp-dialog-head">
+          <div>
+            <h2>✨ 重构前确认 · 是否嵌入 hiCreator</h2>
+            <p class="pc-rc-sub">${esc(modeLabel)} · 已选嵌入 <strong>${embedCount}</strong> 条 / 不嵌入 <strong>${cleanCount}</strong> 条</p>
+          </div>
+          <button type="button" class="secondary" id="pc-rc-close">关闭</button>
+        </div>
+        <div class="pc-rc-toolbar">
+          <span class="pc-rc-tip">请逐条确认视频内容是否嵌入 <code>hiCreator</code>（口播读作 Hi Creator），确认后将自动生成全套完整剧本方案并送入「剧本加工厂」。</span>
+          <div class="pc-rc-batch-ops">
+            <button type="button" class="pc-btn" id="pc-rc-all-on">全部嵌入 hiCreator</button>
+            <button type="button" class="pc-btn" id="pc-rc-all-off">全部不嵌入 hiCreator</button>
+          </div>
+        </div>
+        <div class="pc-rc-list">
+          ${list.map((p, i) => {
+            const on = Boolean(selections.get(p.id));
+            const vis = U.resolveBacklogVisual ? U.resolveBacklogVisual(p, ctx) : { coverUrl: p.sourceCoverUrl || '' };
+            const parsed = U.parseBacklogTitle ? U.parseBacklogTitle(p.title) : { cleanTitle: p.title || '' };
+            const sliceRule = U.computeSliceRule ? U.computeSliceRule(p?.sliceSpec?.totalDurationSec || 30) : { sliceSec: 5 };
+            const unconfirmed = p.embedHiCreator !== true && p.embedHiCreator !== false;
+            return `
+              <div class="pc-rc-row" data-rc-id="${esc(p.id)}">
+                <div class="pc-rc-left">
+                  <span class="pc-rc-index">#${String(i + 1).padStart(2, '0')}</span>
+                  ${vis.coverUrl ? `<img class="pc-rc-thumb" src="${esc(vis.coverUrl)}" alt="" referrerpolicy="no-referrer">` : `<span class="pc-rc-thumb-empty">🎬</span>`}
+                  <div class="pc-rc-info">
+                    <div class="pc-rc-title">${esc(parsed.cleanTitle || p.title)}</div>
+                    <div class="pc-rc-meta">${esc([p.sourcePlatform || '抖音', p.sourceAuthor || '', `${sliceRule.sliceSec}s切片 · 整条音轨`].filter(Boolean).join(' · '))}${unconfirmed ? ' · <em>原未确认</em>' : ''}</div>
+                  </div>
+                </div>
+                <div class="pc-rc-toggle-group" role="group" aria-label="是否嵌入 hiCreator">
+                  <button type="button" class="pb-hc-toggle ${on ? 'is-on' : 'is-off'}" data-rc-toggle="${esc(p.id)}" aria-pressed="${on ? 'true' : 'false'}">
+                    ${on ? '🏷️ 嵌入 hiCreator' : '🚫 不嵌入 hiCreator'}
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+        <div class="pc-rc-foot">
+          <button type="button" class="pc-btn" id="pc-rc-cancel">取消</button>
+          <button type="button" class="pc-btn" id="pc-rc-save-only">仅保存嵌入选择</button>
+          <button type="button" class="pc-btn primary" id="pc-rc-confirm-go">确认重构并生成完整剧本 →</button>
+        </div>
+      `;
+
+      dlg.querySelector('#pc-rc-close').onclick = () => dlg.close();
+      dlg.querySelector('#pc-rc-cancel').onclick = () => dlg.close();
+      dlg.querySelector('#pc-rc-all-on').onclick = () => {
+        for (const p of list) selections.set(p.id, true);
+        renderDlg();
+      };
+      dlg.querySelector('#pc-rc-all-off').onclick = () => {
+        for (const p of list) selections.set(p.id, false);
+        renderDlg();
+      };
+      dlg.querySelectorAll('[data-rc-toggle]').forEach(btn => {
+        btn.onclick = () => {
+          const pid = btn.dataset.rcToggle;
+          selections.set(pid, !selections.get(pid));
+          renderDlg();
+        };
+      });
+      dlg.querySelector('#pc-rc-save-only').onclick = async () => {
+        const saveBtn = dlg.querySelector('#pc-rc-save-only');
+        saveBtn.disabled = true;
+        try {
+          for (const p of list) {
+            p.embedHiCreator = Boolean(selections.get(p.id));
+            await saveProject(p);
+          }
+          dlg.close();
+          toast(`已保存 ${list.length} 条素材的 hiCreator 嵌入设置`);
+          renderAll();
+        } catch (err) {
+          toast('保存失败：' + (err?.message || '请重试'));
+          saveBtn.disabled = false;
+        }
+      };
+      dlg.querySelector('#pc-rc-confirm-go').onclick = async () => {
+        const goBtn = dlg.querySelector('#pc-rc-confirm-go');
+        goBtn.disabled = true;
+        goBtn.textContent = `正在生成完整剧本 (${list.length})…`;
+        try {
+          let firstSaved = null;
+          for (const p of list) {
+            const embedHiCreator = Boolean(selections.get(p.id));
+            ensureDefaultMediaSpecs(p);
+            const pkg = U.buildCompleteScriptPackage
+              ? U.buildCompleteScriptPackage(p, { embedHiCreator })
+              : { embedHiCreator, sliceSpec: p.sliceSpec, characterSpec: p.characterSpec, scriptTable: p.scriptTable, scriptPlan: null };
+            p.embedHiCreator = pkg.embedHiCreator;
+            p.sliceSpec = pkg.sliceSpec;
+            p.characterSpec = pkg.characterSpec;
+            p.audioTrackMode = pkg.audioTrackMode || 'continuous_full_track';
+            p.scriptTable = pkg.scriptTable;
+            p.scriptPlan = pkg.scriptPlan;
+            p.queueStatus = 'processing';
+            p.status = '剧本已重构';
+            applyStepState(p, 'script');
+            p.stepNote = `已完成全套剧本重构（${embedHiCreator ? '嵌入 hiCreator' : '不嵌入 hiCreator'} · ${pkg.scriptTable.length} 镜 · 整条音轨）`;
+            if (!p.startedAt) p.startedAt = new Date().toISOString();
+            const saved = await saveProject(p);
+            if (!firstSaved) firstSaved = saved;
+          }
+          dlg.close();
+          toast(`已完成 ${list.length} 条完整剧本重构并送入剧本加工厂`);
+          if (opts.stayInBacklog !== true) {
+            switchToScriptFactory('queue', firstSaved?.id || '');
+          } else {
+            renderAll();
+          }
+        } catch (err) {
+          toast('重构失败：' + (err?.message || '请重试'));
+          goBtn.disabled = false;
+          goBtn.textContent = '确认重构并生成完整剧本 →';
+        }
+      };
+    };
+
+    renderDlg();
+    if (!dlg.open) dlg.showModal();
+  }
+
+  let scriptViewerDialog = null;
+  function ensureScriptPlanViewerDialog() {
+    if (scriptViewerDialog) return scriptViewerDialog;
+    scriptViewerDialog = document.createElement('dialog');
+    scriptViewerDialog.id = 'pc-script-viewer-dialog';
+    scriptViewerDialog.className = 'vp-dialog pc-script-viewer-dialog';
+    document.body.append(scriptViewerDialog);
+    return scriptViewerDialog;
+  }
+
+  function openScriptPlanViewerDialog(projectOrId) {
+    const proj = typeof projectOrId === 'string'
+      ? projects.find(p => p.id === projectOrId)
+      : projectOrId;
+    if (!proj) {
+      toast('未找到对应剧本方案');
+      return;
+    }
+    const dlg = ensureScriptPlanViewerDialog();
+
+    const buildRenderData = p => {
+      const hasSavedPlan = Boolean(p.scriptPlan && p.scriptPlan.fullVoiceover && Array.isArray(p.scriptTable) && p.scriptTable.length);
+      const pkg = hasSavedPlan
+        ? {
+            embedHiCreator: p.embedHiCreator === true,
+            sliceSpec: p.sliceSpec || U.computeSliceRule(30),
+            characterSpec: p.characterSpec || { mode: 'single', lipSyncRule: '单人旁白限定嘴型' },
+            scriptTable: p.scriptTable,
+            scriptPlan: p.scriptPlan
+          }
+        : (U.buildCompleteScriptPackage ? U.buildCompleteScriptPackage(p, { embedHiCreator: p.embedHiCreator }) : {});
+      return { pkg, hasSavedPlan };
+    };
+
+    const renderViewer = () => {
+      const { pkg } = buildRenderData(proj);
+      const plan = pkg.scriptPlan || {};
+      const rows = Array.isArray(pkg.scriptTable) ? pkg.scriptTable : [];
+      const embedOn = pkg.embedHiCreator === true;
+      const castLabel = pkg.characterSpec?.mode === 'dual' ? '双人对话嘴型' : '单人旁白限定嘴型';
+      const sliceLabel = `${pkg.sliceSpec?.totalDurationSec || 30}s 总长 · ${pkg.sliceSpec?.sliceSec || 5}s/镜（≤15s硬上限）`;
+      const isVideoOrDone = ['video', 'completed'].includes(describeProjectFactory(proj));
+
+      dlg.innerHTML = `
+        <div class="vp-dialog-head">
+          <div class="pc-sv-title-block">
+            <div class="pc-sv-badges">
+              <span class="pc-sv-badge ${embedOn ? 'is-on' : 'is-off'}">${embedOn ? '🏷️ 嵌入 hiCreator（读作 Hi Creator）' : '🚫 不嵌入 hiCreator（纯净版）'}</span>
+              <span class="pc-sv-badge">${esc(sliceLabel)}</span>
+              <span class="pc-sv-badge">${esc(castLabel)}</span>
+              <span class="pc-sv-badge">${esc(proj.bgmTrack?.title ? `🎵 ${proj.bgmTrack.title}` : '🎵 轻快纯器乐 BGM')}</span>
+            </div>
+            <h2>📖 完整剧本方案 · ${esc(proj.title || plan.theme || '')}</h2>
+          </div>
+          <div class="pc-sv-head-ops">
+            <button type="button" class="pc-btn" id="pc-sv-toggle-hc">🔄 切换为「${embedOn ? '不嵌入' : '嵌入'} hiCreator」重算</button>
+            <button type="button" class="secondary" id="pc-sv-close">关闭</button>
+          </div>
+        </div>
+
+        <div class="pc-sv-body">
+          <section class="pc-sv-section">
+            <div class="pc-sv-sec-head">
+              <h3>一、爆款拆解策略与植入方案</h3>
+              <span class="pc-sv-sec-sub">${plan.reconstructedAt ? `方案更新于 ${esc(String(plan.reconstructedAt).slice(0, 16).replace('T', ' '))}` : '实时配套完整剧本方案'}</span>
+            </div>
+            <div class="pc-sv-strategy-grid">
+              <div><span>核心选题</span><strong>${esc(plan.theme || proj.title || '')}</strong></div>
+              <div><span>钩子与音轨策略</span><p>${esc(plan.hookStrategy || '')}</p></div>
+              <div><span>hiCreator 植入策略</span><p>${esc(plan.hiCreatorPlan || '')}</p></div>
+            </div>
+          </section>
+
+          <section class="pc-sv-section">
+            <div class="pc-sv-sec-head">
+              <h3>二、完整连贯口播定稿（整条音轨一次直出）</h3>
+              <button type="button" class="pc-btn" id="pc-sv-copy-vo">📋 复制完整口播</button>
+            </div>
+            <pre class="pc-sv-voiceover">${esc(plan.fullVoiceover || rows.map(r => r.line).filter(Boolean).join('\n'))}</pre>
+          </section>
+
+          <section class="pc-sv-section">
+            <div class="pc-sv-sec-head">
+              <h3>三、6 板块分镜拆解方案（${rows.length} 镜）</h3>
+              <button type="button" class="pc-btn" id="pc-sv-open-editor">📝 去6板块表格精细编辑</button>
+            </div>
+            <div class="pc-sv-shots">
+              ${rows.map((r, idx) => `
+                <div class="pc-sv-shot-card">
+                  <div class="pc-sv-shot-top">
+                    <strong>${esc(r.shotNo || `S${String(idx + 1).padStart(2, '0')}`)}</strong>
+                    <span>${esc(r.duration || '')}</span>
+                    <span>每3s采样：${esc(r.sampleTimeSec || '0s')}</span>
+                    <span>${esc(r.frameRatioDesc || r.shotScale || '')}</span>
+                  </div>
+                  <div class="pc-sv-shot-grid">
+                    <div><span>画面描述</span><p>${esc(r.sceneDesc || '')}</p></div>
+                    <div><span>口播与嘴型（${esc(r.speakerRole || '单人旁白')}）</span><p>${esc(r.line || '')}</p></div>
+                    <div><span>音乐音效</span><p>${esc(r.musicCue || '')}</p></div>
+                    <div><span>UI 由上及下动效</span><p>${esc(r.uiMotionDesc || r.motionDesc || '')}</p></div>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </section>
+
+          <section class="pc-sv-section">
+            <div class="pc-sv-sec-head">
+              <h3>四、9:16 封面设计 & 双端发布文案配套</h3>
+              <button type="button" class="pc-btn" id="pc-sv-copy-pub">📋 复制标题标签与评论</button>
+            </div>
+            <div class="pc-sv-strategy-grid">
+              <div><span>封面主标 / 副标</span><strong>${esc(plan.coverSpec?.headline || '')}${plan.coverSpec?.subline ? ` · ${esc(plan.coverSpec.subline)}` : ''}</strong><p>${esc(plan.coverSpec?.style || '')}</p></div>
+              <div><span>抖音标题</span><p>${esc(plan.publishCopy?.douyinTitle || '')}</p></div>
+              <div><span>小红书标题</span><p>${esc(plan.publishCopy?.xhsTitle || '')}</p></div>
+              <div><span>标签与置顶评论</span><p>${esc((plan.publishCopy?.tags || []).join(' '))}<br>置顶评论：${esc(plan.publishCopy?.pinnedComment || '')}</p></div>
+            </div>
+          </section>
+        </div>
+
+        <div class="pc-sv-foot">
+          <button type="button" class="pc-btn" id="pc-sv-export-csv">📥 导出 6板块 Excel</button>
+          <button type="button" class="pc-btn" id="pc-sv-copy-md">📋 复制完整 Markdown 方案</button>
+          <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
+            ${isVideoOrDone
+              ? `<button type="button" class="pc-btn primary" id="pc-sv-save-sync">💾 保存当前剧本方案</button>`
+              : `<button type="button" class="pc-btn primary" id="pc-sv-ship-video">▶ 定稿并放入视频加工厂 →</button>`}
+          </div>
+        </div>
+      `;
+
+      dlg.querySelector('#pc-sv-close').onclick = () => dlg.close();
+      dlg.querySelector('#pc-sv-toggle-hc').onclick = async () => {
+        const nextVal = !embedOn;
+        ensureDefaultMediaSpecs(proj);
+        const rebuilt = U.buildCompleteScriptPackage
+          ? U.buildCompleteScriptPackage(proj, { embedHiCreator: nextVal })
+          : { embedHiCreator: nextVal };
+        proj.embedHiCreator = rebuilt.embedHiCreator;
+        if (rebuilt.sliceSpec) proj.sliceSpec = rebuilt.sliceSpec;
+        if (rebuilt.characterSpec) proj.characterSpec = rebuilt.characterSpec;
+        if (rebuilt.scriptTable) proj.scriptTable = rebuilt.scriptTable;
+        if (rebuilt.scriptPlan) proj.scriptPlan = rebuilt.scriptPlan;
+        await saveProject(proj, `已重算完整剧本（${nextVal ? '嵌入 hiCreator' : '不嵌入 hiCreator'}）`);
+        renderViewer();
+      };
+      dlg.querySelector('#pc-sv-copy-vo').onclick = async () => {
+        const text = plan.fullVoiceover || rows.map(r => r.line).filter(Boolean).join('\n');
+        await navigator.clipboard?.writeText(text).catch(() => {});
+        toast('已复制完整连贯口播词');
+      };
+      dlg.querySelector('#pc-sv-copy-pub').onclick = async () => {
+        const pub = [
+          `抖音标题：${plan.publishCopy?.douyinTitle || ''}`,
+          `小红书标题：${plan.publishCopy?.xhsTitle || ''}`,
+          `标签：${(plan.publishCopy?.tags || []).join(' ')}`,
+          `置顶评论：${plan.publishCopy?.pinnedComment || ''}`
+        ].join('\n');
+        await navigator.clipboard?.writeText(pub).catch(() => {});
+        toast('已复制发布标题、标签与置顶评论');
+      };
+      dlg.querySelector('#pc-sv-open-editor').onclick = () => {
+        if (!proj.scriptPlan && pkg.scriptPlan) proj.scriptPlan = pkg.scriptPlan;
+        if ((!Array.isArray(proj.scriptTable) || !proj.scriptTable.length) && Array.isArray(pkg.scriptTable)) {
+          proj.scriptTable = pkg.scriptTable;
+        }
+        dlg.close();
+        openScriptEditor(proj.id);
+      };
+      dlg.querySelector('#pc-sv-export-csv').onclick = () => {
+        const tempProj = { ...proj, scriptTable: rows, sliceSpec: pkg.sliceSpec, characterSpec: pkg.characterSpec };
+        exportProjectScriptCsv(tempProj);
+      };
+      dlg.querySelector('#pc-sv-copy-md').onclick = async () => {
+        const md = U.buildScriptPlanMarkdown
+          ? U.buildScriptPlanMarkdown({ ...proj, embedHiCreator: embedOn, scriptTable: rows, scriptPlan: plan, sliceSpec: pkg.sliceSpec, characterSpec: pkg.characterSpec })
+          : (plan.fullVoiceover || '');
+        await navigator.clipboard?.writeText(md).catch(() => {});
+        toast('已复制完整 Markdown 剧本方案');
+      };
+      dlg.querySelector('#pc-sv-save-sync')?.addEventListener('click', async () => {
+        proj.embedHiCreator = embedOn;
+        proj.sliceSpec = pkg.sliceSpec;
+        proj.characterSpec = pkg.characterSpec;
+        proj.scriptTable = rows;
+        proj.scriptPlan = plan;
+        await saveProject(proj, `已保存完整剧本方案：${proj.title}`);
+        dlg.close();
+      });
+      dlg.querySelector('#pc-sv-ship-video')?.addEventListener('click', async () => {
+        proj.embedHiCreator = embedOn;
+        proj.sliceSpec = pkg.sliceSpec;
+        proj.characterSpec = pkg.characterSpec;
+        proj.scriptTable = rows;
+        proj.scriptPlan = plan;
+        dlg.close();
+        await sendProjectToVideoFactory(proj, { fromScript: true, copyCmd: true });
+      });
+    };
+
+    renderViewer();
+    if (!dlg.open) dlg.showModal();
   }
 
   function renderBacklog() {
@@ -2738,7 +3165,8 @@
             <button type="button" class="pc-btn" id="pb-refresh-btn">${loading ? '载入中…' : '刷新'}</button>
             <button type="button" class="pc-btn" id="pb-import-btn">导入</button>
             <button type="button" class="pc-btn" id="pb-add-graphic-btn">🖼️ + 图文任务</button>
-            <button type="button" class="pc-btn primary" id="pb-add-btn">+ 入库视频</button>
+            <button type="button" class="pc-btn" id="pb-add-btn">+ 入库视频</button>
+            <button type="button" class="pc-btn primary" id="pb-reconstruct-all-btn" ${backlog.length ? '' : 'disabled'}>✨ 重构全部待加工剧本 (${backlog.length})</button>
           </div>
         </div>
         <div class="pb-queue-note">全链路流转：爆款素材榜 → 待加工库（原料暂存、日期筛选、支持拖拽排序）→ 剧本加工厂（每3s截帧+6板块Excel剧本定稿）→ 视频加工厂（锁图切片+整条连贯音轨直出）→ 内容预览。</div>
@@ -2835,12 +3263,14 @@
                   ${subMeta ? `<div class="pb-card-sub">${esc(subMeta)}</div>` : ''}
                   ${ownerTag ? `<div class="pb-card-sub">${esc(ownerTag)}</div>` : ''}
                   <div class="pc-card-est">${esc(scriptBadge)}</div>
+                  <div class="pc-hc-card-row">${renderEmbedHcPill(p)}</div>
                   ${tt !== 'graphic' ? `<div class="pc-card-est">${esc(projEst.summaryText)}</div>` : ''}
                 </div>
                 <div class="pb-card-foot">
                   <button type="button" class="pc-btn primary pb-start-btn" data-pb-to-script="${esc(p.id)}">${tt === 'graphic' ? '▶ 放入文案加工' : '▶ 放入剧本加工'}</button>
                   <button type="button" class="pc-btn pb-video-btn" data-pb-to-video="${esc(p.id)}">${tt === 'graphic' ? '🖼️ 放入出图加工' : '🎬 放入视频加工'}</button>
                   <div class="pb-foot-split">
+                    <button type="button" class="pc-btn" data-sf-view-script="${esc(p.id)}">📖 查看剧本</button>
                     <button type="button" class="pc-btn danger pb-del-btn" data-pc-delete="${esc(p.id)}">移出</button>
                   </div>
                 </div>
@@ -2865,6 +3295,10 @@
       if (destSel) destSel.value = 'backlog';
       addDialog.showModal();
     };
+    backlogRoot.querySelector('#pb-reconstruct-all-btn')?.addEventListener('click', () => {
+      const targets = filtered.length ? filtered : backlog;
+      openReconstructConfirmDialog(targets, { mode: 'bulk', destination: 'script' });
+    });
     backlogRoot.querySelectorAll('[data-pb-date]').forEach(btn => {
       btn.onclick = () => {
         const next = btn.dataset.pbDate;
@@ -2877,10 +3311,16 @@
     backlogRoot.querySelector('#pb-search-input').oninput = e => { backlogQuery = e.target.value; renderBacklog(); };
 
     backlogRoot.querySelectorAll('[data-pb-to-script]').forEach(btn => {
-      btn.onclick = async () => {
+      btn.onclick = () => {
         const proj = projects.find(p => p.id === btn.dataset.pbToScript);
-        if (proj) await sendProjectToScriptFactory(proj);
+        if (proj) openReconstructConfirmDialog([proj], { mode: 'single', destination: 'script' });
       };
+    });
+    backlogRoot.querySelectorAll('[data-pb-toggle-hc]').forEach(btn => {
+      btn.onclick = () => void toggleProjectEmbedHiCreator(projects.find(p => p.id === btn.dataset.pbToggleHc));
+    });
+    backlogRoot.querySelectorAll('[data-sf-view-script]').forEach(btn => {
+      btn.onclick = () => openScriptPlanViewerDialog(btn.dataset.sfViewScript);
     });
     backlogRoot.querySelectorAll('[data-pb-to-video]').forEach(btn => {
       btn.onclick = async () => {
@@ -3173,13 +3613,15 @@
             if (phase === 'handoff_ready') {
               actionsHtml = `
                 <button type="button" class="pc-btn primary" data-pc-start-stage2="${esc(p.id)}">▶ 放入视频加工厂</button>
-                <button type="button" class="pc-btn" data-sf-open-editor="${esc(p.id)}">📝 查看/微调剧本</button>
+                <button type="button" class="pc-btn pc-btn-viewer" data-sf-view-script="${esc(p.id)}">📖 查看剧本</button>
+                <button type="button" class="pc-btn" data-sf-open-editor="${esc(p.id)}">📝 6板块表格</button>
                 ${tt !== 'graphic' ? `<button type="button" class="pc-btn" data-pc-export-csv="${esc(p.id)}">📥 导出Excel</button>` : ''}
                 <button type="button" class="pc-btn" data-pc-copy-stage2="${esc(p.id)}">📋 对话2指令</button>
               `;
             } else if (tt === 'graphic') {
               actionsHtml = `
                 <button type="button" class="pc-btn primary" data-sf-approve-and-ship="${esc(p.id)}">✓ 文案定稿并放入出图</button>
+                <button type="button" class="pc-btn pc-btn-viewer" data-sf-view-script="${esc(p.id)}">📖 查看剧本</button>
                 ${step === 'deconstruct' ? `<button type="button" class="pc-btn" data-sf-advance="${esc(p.id)}">推进裂变文案 →</button>` : ''}
                 <button type="button" class="pc-btn" data-pc-copy-stage1="${esc(p.id)}">📋 图文指令</button>
               `;
@@ -3190,7 +3632,8 @@
                      <button type="button" class="pc-btn" data-pc-finish-stage1="${esc(p.id)}">✓ 剧本定稿</button>`
                   : `<button type="button" class="pc-btn primary" data-sf-approve-and-ship="${esc(p.id)}">▶ 定稿并放入视频加工</button>
                      <button type="button" class="pc-btn" data-pc-finish-stage1="${esc(p.id)}">✓ 仅标定稿</button>`}
-                <button type="button" class="pc-btn" data-sf-open-editor="${esc(p.id)}">📝 编辑6板块剧本</button>
+                <button type="button" class="pc-btn pc-btn-viewer" data-sf-view-script="${esc(p.id)}">📖 查看剧本</button>
+                <button type="button" class="pc-btn" data-sf-open-editor="${esc(p.id)}">📝 编辑6板块</button>
                 <button type="button" class="pc-btn" data-pc-export-csv="${esc(p.id)}">📥 导出Excel</button>
                 <button type="button" class="pc-btn" data-pc-copy-stage1="${esc(p.id)}">📋 对话1指令</button>
               `;
@@ -3228,6 +3671,7 @@
                   <div class="pc-resource-row">
                     <span class="pc-chip">${tt === 'graphic' ? `裂变 ${p.graphicMeta?.variantCount || 3} 版 · 3:4` : `6板块剧本 · ${shotCount} 镜 · ${sliceRule.sliceSec}s切片`}</span>
                     <span class="pc-chip">${esc(castText)} · 整条连贯音轨</span>
+                    ${renderEmbedHcPill(p)}
                     ${p.sourceUrl ? `<a class="pc-mini-link" href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">原作 ↗</a>` : ''}
                   </div>
 
@@ -3293,6 +3737,12 @@
     });
     scope.querySelectorAll('[data-sf-open-editor]').forEach(btn => {
       btn.onclick = () => openScriptEditor(btn.dataset.sfOpenEditor);
+    });
+    scope.querySelectorAll('[data-sf-view-script]').forEach(btn => {
+      btn.onclick = () => openScriptPlanViewerDialog(btn.dataset.sfViewScript);
+    });
+    scope.querySelectorAll('[data-pb-toggle-hc]').forEach(btn => {
+      btn.onclick = () => void toggleProjectEmbedHiCreator(projects.find(p => p.id === btn.dataset.pbToggleHc));
     });
     scope.querySelectorAll('[data-sf-advance]').forEach(btn => {
       btn.onclick = async () => {
@@ -3441,6 +3891,7 @@
             </select>
           </div>
           <div class="vc-bitable-actions">
+            <button type="button" class="pc-btn pc-btn-viewer" id="sf-view-full-plan">📖 查看完整剧本方案</button>
             <button type="button" class="pc-btn" id="sf-auto-slice">⚡ 按时长自动切片</button>
             <button type="button" class="pc-btn" id="sf-export-csv">📥 导出 Excel (.csv)</button>
             <button type="button" class="pc-btn" id="sf-shot-add">+ 新增一镜</button>
@@ -3744,6 +4195,10 @@
     editorPane.querySelector('#sf-shot-save')?.addEventListener('click', async () => {
       collectEditorState();
       await saveProject(proj, `已保存 6 板块 Excel 剧本表（${proj.scriptTable.length} 镜）`);
+    });
+    editorPane.querySelector('#sf-view-full-plan')?.addEventListener('click', () => {
+      collectEditorState();
+      openScriptPlanViewerDialog(proj);
     });
     editorPane.querySelector('#sf-approve-ship-btn')?.addEventListener('click', async () => {
       collectEditorState();
@@ -4103,7 +4558,8 @@
           <div class="pc-handoff-meta">
             <span>交接包（只读）：<code>${esc(handoffFile)}</code>${convMeta ? ` · ${esc(convMeta)}` : ''}</span>
             <div class="pc-bgm-inline-ops">
-              <button type="button" class="pc-btn" data-pc-goto-script="${esc(project.id)}">查看定稿剧本 ↗</button>
+              <button type="button" class="pc-btn" data-sf-view-script="${esc(project.id)}">📖 查看完整剧本</button>
+              <button type="button" class="pc-btn" data-pc-goto-script="${esc(project.id)}">去剧本加工厂微调 ↗</button>
               <button type="button" class="pc-btn" data-pc-copy-stage2="${esc(project.id)}">📋 复制对话2指令</button>
             </div>
           </div>
@@ -4576,6 +5032,7 @@
                         <button type="button" class="pc-btn" data-pc-toggle-wf="${esc(p.id)}">${expandedCenterIds.has(p.id) ? '收起出片明细' : '展开出片明细'}</button>
                         <button type="button" class="pc-btn" data-pc-pick-voice="${esc(p.id)}">🎙️ 更换音色</button>
                         <button type="button" class="pc-btn" data-pc-pick-bgm="${esc(p.id)}">🎵 更换 BGM</button>
+                        <button type="button" class="pc-btn" data-sf-view-script="${esc(p.id)}">📖 查看完整剧本</button>
                         <button type="button" class="pc-btn" data-pc-goto-script="${esc(p.id)}">📝 去剧本加工厂改剧本</button>
                         ${!isCompleted ? `
                           ${qs !== 'processing' ? `<button type="button" class="pc-btn" data-pc-start="${esc(p.id)}">▶ 恢复出片</button>` : ''}
@@ -4798,6 +5255,9 @@
     root.querySelectorAll('[data-pc-pick-bgm]').forEach(btn => {
       btn.onclick = () => openBgmLibraryDialog(btn.dataset.pcPickBgm);
     });
+    root.querySelectorAll('[data-sf-view-script]').forEach(btn => {
+      btn.onclick = () => openScriptPlanViewerDialog(btn.dataset.sfViewScript);
+    });
     root.querySelectorAll('[data-pc-goto-skill]').forEach(btn => {
       btn.onclick = () => {
         document.querySelector('aside .nav[data-view="skills"]')?.click();
@@ -4956,6 +5416,9 @@
     openProjectCanvas,
     openProjectByVideo,
     openScriptEditor,
+    openScriptViewer: openScriptPlanViewerDialog,
+    getDefaultEmbedHiCreator,
+    setDefaultEmbedHiCreator,
     switchToScriptFactory,
     switchToBacklogView,
     switchToProcessingView,

@@ -180,9 +180,12 @@
         businessCategory: item.category || '对标爆款',
         note: item.note || '',
         linkedVideoId: item.linkedVideoId || '',
-        onEnqueue: (queueStatus, targetFactory) => {
+        onEnqueue: (queueStatus, targetFactory, embedOverride) => {
           if (globalThis.ProcessingCenter?.enqueueFromCapture) {
             const tf = targetFactory || (queueStatus === 'processing' ? 'script' : 'backlog');
+            const embedHiCreator = typeof embedOverride === 'boolean'
+              ? embedOverride
+              : Boolean(globalThis.ProcessingCenter?.getDefaultEmbedHiCreator?.());
             void globalThis.ProcessingCenter.enqueueFromCapture({
               title: item.title,
               sourceUrl: item.url,
@@ -190,6 +193,7 @@
               sourceLikes: item.likes || null,
               sourcePlatform: item.platform || '抖音',
               sourceAuthor: item.author || '飞书发来',
+              embedHiCreator,
               stepNote: '来自「我发给你的爆款」'
             }, { targetFactory: tf, autoStart: tf !== 'backlog' });
           }
@@ -210,7 +214,10 @@
             <h2>我发给你的爆款（${items.length}）</h2>
             <p>集中收纳飞书发来的全部对标爆款（9:16 实图封面 + 全量预览 + 一键放入待加工库或剧本加工厂）。</p>
           </div>
-          <button type="button" class="primary" id="us-add-toggle">+ 粘贴新爆款链接</button>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button type="button" class="secondary pb-hc-toggle ${globalThis.ProcessingCenter?.getDefaultEmbedHiCreator?.() ? 'is-on' : 'is-off'}" id="us-hc-default-toggle" aria-pressed="${globalThis.ProcessingCenter?.getDefaultEmbedHiCreator?.() ? 'true' : 'false'}">${globalThis.ProcessingCenter?.getDefaultEmbedHiCreator?.() ? '🏷️ 待入库：嵌入 hiCreator' : '🚫 待入库：不嵌入 hiCreator'}</button>
+            <button type="button" class="primary" id="us-add-toggle">+ 粘贴新爆款链接</button>
+          </div>
         </div>
         <form id="us-add-form" class="us-add-form" hidden>
           <input id="us-in-title" required maxlength="120" placeholder="爆款标题（例如：粤语双猫对话对标）">
@@ -260,6 +267,18 @@
       </section>
     `;
     const toggleBtn = userSentPage.querySelector('#us-add-toggle');
+    const hcDefaultBtn = userSentPage.querySelector('#us-hc-default-toggle');
+    if (hcDefaultBtn) {
+      hcDefaultBtn.onclick = () => {
+        const cur = Boolean(globalThis.ProcessingCenter?.getDefaultEmbedHiCreator?.());
+        const next = !cur;
+        globalThis.ProcessingCenter?.setDefaultEmbedHiCreator?.(next);
+        hcDefaultBtn.classList.toggle('is-on', next);
+        hcDefaultBtn.classList.toggle('is-off', !next);
+        hcDefaultBtn.setAttribute('aria-pressed', String(next));
+        hcDefaultBtn.textContent = next ? '🏷️ 待入库：嵌入 hiCreator' : '🚫 待入库：不嵌入 hiCreator';
+      };
+    }
     const form = userSentPage.querySelector('#us-add-form');
     toggleBtn.onclick = () => { form.hidden = !form.hidden; };
     form.onsubmit = event => {
@@ -293,6 +312,7 @@
             sourceLikes: item.likes || null,
             sourcePlatform: item.platform || '抖音',
             sourceAuthor: item.author || '飞书发来',
+            embedHiCreator: Boolean(globalThis.ProcessingCenter?.getDefaultEmbedHiCreator?.()),
             stepNote: '来自「我发给你的爆款」'
           }, { targetFactory: 'backlog', autoStart: false });
         }
@@ -309,6 +329,7 @@
             sourceLikes: item.likes || null,
             sourcePlatform: item.platform || '抖音',
             sourceAuthor: item.author || '飞书发来',
+            embedHiCreator: Boolean(globalThis.ProcessingCenter?.getDefaultEmbedHiCreator?.()),
             stepNote: '来自「我发给你的爆款」'
           }, { targetFactory: 'script', autoStart: true });
         }
@@ -522,7 +543,8 @@
     if (button.dataset.cloudEnqueue) {
       button.disabled = true;
       try {
-        const res = await fetch('/api/benchmarks/enqueue', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001' }, body: JSON.stringify({ ids: [button.dataset.cloudEnqueue], targetFactory: 'backlog', queueStatus: 'queued' }) });
+        const embedHiCreator = Boolean(globalThis.ProcessingCenter?.getDefaultEmbedHiCreator?.());
+        const res = await fetch('/api/benchmarks/enqueue', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001' }, body: JSON.stringify({ ids: [button.dataset.cloudEnqueue], targetFactory: 'backlog', queueStatus: 'queued', embedHiCreator }) });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const enqData = await res.json().catch(() => ({}));
         if (enqData?.skipped && !enqData?.enqueued && Array.isArray(enqData.existingLocations) && enqData.existingLocations[0]) {
@@ -640,6 +662,7 @@
               sourceLikes: Number.isSafeInteger(work.likes) && work.likes >= 0 ? work.likes : null,
               sourcePlatform: work.platform || '',
               sourceAuthor: work.account || '',
+              embedHiCreator: Boolean(globalThis.ProcessingCenter?.getDefaultEmbedHiCreator?.()),
               stepNote: '来自爆款素材榜'
             }, { targetFactory: 'backlog', autoStart: false });
           }

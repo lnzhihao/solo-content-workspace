@@ -431,6 +431,7 @@
       `自适应切片规格：${sliceRule.label}（每 ${sliceRule.sampleSec}s 截参考图，单镜硬上限 ≤15s）`,
       `双层分离与双优先级：背景层与动效层彻底分离 | 动效优先级=${priority.motionPriority || 'P0'}（最高） | 背景轮播优先级=${priority.bgCarouselPriority || 'P0'}（每${priority.carouselIntervalSec || 3.5}s切换，单图≤${priority.maxStaticBgHoldSec || 4.5}s）`,
       kwHint ? `文案关键词图搜种子：${kwHint}` : '',
+      `hiCreator 植入策略：${project.embedHiCreator === true ? '嵌入 hiCreator（口播读音 Hi Creator，后半程自然带出 + 置顶评论承接）' : (project.embedHiCreator === false ? '不嵌入 hiCreator（全片 0 品牌植入）' : '待待加工库弹窗确认是否嵌入 hiCreator')}`,
       authorLine ? `对标账号与原作：${authorLine}` : '',
       '执行范围（本对话到此完结，严禁生图/调用视频模型出片）：',
       '1. 对对标账号/作品做 0 积分 ffprobe 每 3 秒抽帧截图，先定人物限定（单人旁白 vs 双人对话嘴型）与画面比例（远/中/近景 + 70%主场景占比）。',
@@ -454,6 +455,7 @@
       `切片与音轨约束：${sliceRule.label} · 整条完整音轨一次性直出（视频按音轨精细对齐，严禁碎段配音割裂）`,
       `分层渲染优先级：动效层=${priority.motionPriority || 'P0'}（高优先独立渲染） · 背景轮播=${priority.bgCarouselPriority || 'P0'}（每${priority.carouselIntervalSec || 3.5}s切换 · 已填背景 ${filledBgCount} 镜）`,
       `交接文件（直接读取，禁止重拉片改选题）：${handoffPath}`,
+      `hiCreator 植入规范：${project.embedHiCreator === true ? '需自然嵌入 hiCreator（读音统一 Hi Creator，按完整剧本执行）' : '不嵌入 hiCreator（全片 0 品牌词）'}`,
       `编导稿参考：${briefPath}`,
       project.stage1ConvId ? `来源对话1 ID：${project.stage1ConvId}` : '',
       `选定音色：${voice} | 选定 BGM：${bgmName}`,
@@ -1370,6 +1372,158 @@
     return '\uFEFF' + [header, ...lines].join('\r\n');
   }
 
+  function buildCompleteScriptPackage(project = {}, opts = {}) {
+    const rawEmbed = opts.embedHiCreator !== undefined ? opts.embedHiCreator : project.embedHiCreator;
+    const embed = rawEmbed === true;
+    const dur = opts.totalDurationSec ?? project?.sliceSpec?.totalDurationSec ?? 30;
+    const rule = computeSliceRule(dur);
+    const castMode = (opts.castMode || project?.characterSpec?.mode) === 'dual' ? 'dual' : 'single';
+    const bgmTitle = String(opts.bgmTitle || project?.bgmTrack?.title || '轻快纯器乐 BGM（整条连贯混音）').trim();
+    const cleanTopic = String(project.title || 'AI 爆款内容复刻').replace(/^@[^·]+·\s*/, '').trim() || 'AI 爆款内容复刻';
+    const author = String(project.sourceAuthor || '').trim();
+    const baseRows = buildAutoSlicedScriptTable(rule.totalDurationSec, {
+      castMode,
+      refFrameUrl: project?.sourceCoverUrl || '',
+      bgmTitle
+    });
+    const rows = baseRows.map((row, idx) => {
+      const total = baseRows.length;
+      const isFirst = idx === 0;
+      const isLast = idx === total - 1;
+      const midRole = idx === 1 ? '痛点拆解' : (idx === total - 2 ? '实操演示' : '关键方法对比');
+      let sceneDesc = '';
+      let line = '';
+      let uiMotionDesc = '';
+      if (isFirst) {
+        sceneDesc = `【${row.duration}】首帧 3 秒强钩子：暗调/极简背景 70% + 主角/核心结果卡片 30%，顶部重磅大字定住「${cleanTopic.slice(0, 18)}」防划走。`;
+        line = `很多人做「${cleanTopic.slice(0, 18)}」一直没效果，其实差的就是最关键的这一步。`;
+        uiMotionDesc = '顶部主标题卡片由上及下弹性掉入（60FPS 弹簧错频），高亮数字放大 1.15x 定拍。';
+      } else if (isLast) {
+        if (embed) {
+          sceneDesc = `【${row.duration}】收口转化镜：右侧展示 Hi Creator 一键自动化生成界面动态，留出顶部与底部安全区引导评论区。`;
+          line = '现在直接交给 Hi Creator 按这套拆解流跑完一遍，效率翻倍的同时还能稳定出片，同款模板我都放评论区了。';
+          uiMotionDesc = 'Hi Creator 流程进度条由上及下逐行勾选完成，底部引导提示轻微呼吸上浮。';
+        } else {
+          sceneDesc = `【${row.duration}】收口总结镜：汇总三步核心清单卡片定格 1.5 秒，全屏无品牌弹窗与杂乱贴纸，干净引导互动。`;
+          line = '把上面这几步按节奏跑通，你也能稳定复刻同款高完播内容，觉得有用记得点赞收藏。';
+          uiMotionDesc = '三点总结清单由上及下依次展开高亮，「点赞收藏」轻提示图标收尾。';
+        }
+      } else if (embed && idx === total - 2 && total >= 3) {
+        sceneDesc = `【${row.duration}】工具提效切入：屏幕主舞台呈现「${cleanTopic.slice(0, 14)}」结构化步骤面板，顺滑引出 Hi Creator 辅助编排。`;
+        line = '以前手动对齐分镜和口播要耗一晚上，现在配合 Hi Creator 自动把节奏与字幕对齐，几分钟就能出初稿。';
+        uiMotionDesc = '步骤卡片由上及下展开「素材解析 → 节奏生成」两段进度条，关键词金白色描边强调。';
+      } else {
+        sceneDesc = `【${row.duration}】${midRole}：按对标${author ? `@${author}` : ''}节奏锁死构图比例，每 3 秒匹配参考图防 Flow 画面偏移。`;
+        line = idx === 1
+          ? `核心逻辑很简单：先把前 3 秒结果抛出来，再围绕「${cleanTopic.slice(0, 14)}」做分段拆解，让观众一眼看懂价值。`
+          : `第 ${idx + 1} 拍重点把画面节奏和完整口播咬合紧，不堆砌废话，每个镜头严格控制在 ${rule.sliceSec} 秒内完成信息推进。`;
+        uiMotionDesc = '数据对比标签由上及下逐条滑入，与口播重音节点精确对齐。';
+      }
+      return {
+        ...row,
+        sceneDesc,
+        line,
+        uiMotionDesc,
+        motionDesc: uiMotionDesc,
+        tuneNote: `${rule.sliceSec}s切片锁图${embed ? ' · 含hiCreator' : ' · 纯净无植入'}`
+      };
+    });
+    const fullVoiceover = rows.map(r => r.line).join('\n');
+    const scriptPlan = {
+      theme: cleanTopic,
+      hookStrategy: `前 3 秒围绕「${cleanTopic.slice(0, 24)}」直接给结果对比；${rule.label}；整条完整口播音轨一次直出（-14.8 LUFS + ${bgmTitle}）。`,
+      hiCreatorPlan: embed
+        ? '嵌入 hiCreator（口播统一读作「Hi Creator」）：中后段顺滑展示自动化工作流提效，并在置顶评论自然承接同款模板，避免生硬广告感。'
+        : '不嵌入品牌内容：全片保持纯干货与原生叙事节奏，口播、字幕、画面、封面与评论区 0 品牌提及。',
+      fullVoiceover,
+      coverSpec: {
+        headline: cleanTopic.slice(0, 10),
+        subline: embed ? '3步拆解同款爆款工作流' : '1:1 节奏拆解 · 建议收藏',
+        style: '9:16 竖版封面 · 归藏极简排印（字数≤2组重点词，严禁遮挡主体/杂乱胶囊）'
+      },
+      publishCopy: {
+        douyinTitle: embed
+          ? `${cleanTopic.slice(0, 40)}｜靠这套 Hi Creator 工作流半小时搞定复刻`
+          : `${cleanTopic.slice(0, 44)}｜建议先收藏再照着拍`,
+        xhsTitle: embed
+          ? `${cleanTopic.slice(0, 32)}｜用 Hi Creator 拆解完直接起飞`
+          : `${cleanTopic.slice(0, 34)}｜把高赞结构拆透了，新手也能照做`,
+        tags: embed
+          ? ['#AI工具', '#一人公司', '#爆款工作流', '#hiCreator', '#效率神器']
+          : ['#AI工具', '#内容创作', '#爆款拆解', '#效率提升', '#实操笔记'],
+        pinnedComment: embed
+          ? '这套完整 6 板块拆解表格和同款 hiCreator 自动化流程都整理好了，需要直接评论区扣「工作流」。'
+          : '这期拆解的分镜节奏和关键帧清单都放在合集里了，想看下一期拆哪条爆款可以留言。'
+      },
+      reconstructedAt: new Date().toISOString()
+    };
+    return {
+      embedHiCreator: embed,
+      sliceSpec: {
+        totalDurationSec: rule.totalDurationSec,
+        sliceSec: rule.sliceSec,
+        sampleSec: rule.sampleSec,
+        maxSliceSec: rule.maxSliceSec
+      },
+      characterSpec: {
+        mode: castMode,
+        castCount: castMode === 'dual' ? 2 : 1,
+        lipSyncRule: castMode === 'dual' ? '双人对话各自独立嘴型' : '单人旁白限定嘴型'
+      },
+      audioTrackMode: 'continuous_full_track',
+      scriptTable: rows,
+      scriptPlan
+    };
+  }
+
+  function buildScriptPlanMarkdown(project = {}) {
+    const pkg = project?.scriptPlan && Array.isArray(project?.scriptTable) && project.scriptTable.length
+      ? {
+          embedHiCreator: project.embedHiCreator === true,
+          sliceSpec: project.sliceSpec || { totalDurationSec: 30, sliceSec: 5, sampleSec: 3 },
+          characterSpec: project.characterSpec || { mode: 'single' },
+          scriptTable: project.scriptTable,
+          scriptPlan: project.scriptPlan
+        }
+      : buildCompleteScriptPackage(project, { embedHiCreator: project.embedHiCreator });
+    const plan = pkg.scriptPlan || {};
+    const rows = Array.isArray(pkg.scriptTable) ? pkg.scriptTable : [];
+    const embedBadge = pkg.embedHiCreator ? '嵌入 hiCreator（读音 Hi Creator）' : '不嵌入 hiCreator（纯净版）';
+    const castLabel = pkg.characterSpec?.mode === 'dual' ? '双人对话嘴型' : '单人旁白限定嘴型';
+    const tableLines = [
+      '| 镜号 / 切片 | 3s采样 | 1.画面比例与构图 | 3.画面文字描述 | 4.口播内容与嘴型 | 5.音乐音效 | 6.UI由上及下动效 |',
+      '| --- | --- | --- | --- | --- | --- | --- |',
+      ...rows.map((r, i) => `| ${r.shotNo || `S${String(i + 1).padStart(2, '0')}`} (${r.duration || ''}) | ${r.sampleTimeSec || '0s'} | ${(r.frameRatioDesc || r.shotScale || '').replace(/\|/g, '/')} | ${(r.sceneDesc || '').replace(/\|/g, '/')} | ${(r.line || '').replace(/\|/g, '/')} (${r.lipSyncNote || ''}) | ${(r.musicCue || '').replace(/\|/g, '/')} | ${(r.uiMotionDesc || r.motionDesc || '').replace(/\|/g, '/')} |`)
+    ].join('\n');
+    return [
+      `# 完整剧本方案 · ${project.title || plan.theme || '未命名项目'}`,
+      '',
+      `- **项目 ID**：${project.id || '-'}`,
+      `- **hiCreator 策略**：${embedBadge}`,
+      `- **切片与人物规范**：总长 ${pkg.sliceSpec?.totalDurationSec || 30}s（${pkg.sliceSpec?.sliceSec || 5}s/镜） · ${castLabel}`,
+      `- **爆款切入策略**：${plan.hookStrategy || ''}`,
+      `- **植入执行说明**：${plan.hiCreatorPlan || ''}`,
+      '',
+      '## 一、完整连贯口播定稿（整条音轨直出）',
+      '',
+      plan.fullVoiceover || rows.map(r => r.line).filter(Boolean).join('\n'),
+      '',
+      '## 二、6 板块分镜拆解表',
+      '',
+      tableLines,
+      '',
+      '## 三、9:16 封面与双端发布配套',
+      '',
+      `- **封面主标题**：${plan.coverSpec?.headline || ''}`,
+      `- **封面副标**：${plan.coverSpec?.subline || ''}`,
+      `- **视觉规范**：${plan.coverSpec?.style || ''}`,
+      `- **抖音标题**：${plan.publishCopy?.douyinTitle || ''}`,
+      `- **小红书标题**：${plan.publishCopy?.xhsTitle || ''}`,
+      `- **话题标签**：${Array.isArray(plan.publishCopy?.tags) ? plan.publishCopy.tags.join(' ') : ''}`,
+      `- **置顶评论**：${plan.publishCopy?.pinnedComment || ''}`
+    ].join('\n');
+  }
+
   globalThis.ProcessingUtils = {
     STEPS,
     GRAPHIC_STEPS,
@@ -1394,6 +1548,8 @@
     buildBackgroundCoreSpec,
     computeSliceRule,
     buildAutoSlicedScriptTable,
+    buildCompleteScriptPackage,
+    buildScriptPlanMarkdown,
     exportScriptTableCsv,
     clampConcurrency,
     deriveTaskType,

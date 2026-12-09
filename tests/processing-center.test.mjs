@@ -674,7 +674,7 @@ test('relevant business filtering, BGM 2000 library, GitHub skills, leaderboard 
 
   const catRes = await (await worker.fetch(new Request(`${ORIGIN}/api/system/catalog`), env)).json();
   assert.equal(catRes.ok, true);
-  assert.equal(catRes.version, 'v2026.12.09.27');
+  assert.equal(catRes.version, 'v2026.12.09.28');
   assert.ok(Array.isArray(catRes.architectureBlueprint?.layers) && catRes.architectureBlueprint.layers.length >= 4);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.endToEndFlow) && catRes.architectureBlueprint.endToEndFlow.length >= 6);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.storageZones) && catRes.architectureBlueprint.storageZones.length === 4);
@@ -1287,4 +1287,111 @@ test('Worker separates background/motion layers across /api/materials/search-ima
   assert.equal(reloaded.layerPrioritySpec.bgCarouselPriority, 'P0');
   assert.equal(reloaded.scriptTable[0].bgCarouselSec, 3.5);
   assert.equal(reloaded.scriptTable[0].motionPriority, 'P0');
+});
+
+test('hiCreator embed toggle, reconstruct confirm dialog, complete script package, and one-click viewer', async () => {
+  const utilsCode = await readFile(new URL('../suishouji-preview/ip/processing-utils.js', import.meta.url), 'utf8');
+  const sandbox = { globalThis: {} };
+  runInNewContext(utilsCode, sandbox);
+  const U = sandbox.globalThis.ProcessingUtils;
+
+  const baseProj = {
+    id: 'cp-hc-pkg-1',
+    title: '@极物君 · Codex 零基础保姆级教程',
+    sourceAuthor: '极物君',
+    sourcePlatform: '抖音',
+    sliceSpec: { totalDurationSec: 30, sliceSec: 5 },
+    bgmTrack: { title: 'Plukx - Anyone can play guitar' }
+  };
+
+  const pkgWithHc = U.buildCompleteScriptPackage(baseProj, { embedHiCreator: true });
+  assert.equal(pkgWithHc.embedHiCreator, true);
+  assert.equal(pkgWithHc.scriptTable.length, 6);
+  assert.ok(pkgWithHc.scriptPlan.fullVoiceover.includes('Hi Creator'), 'embedded script uses Hi Creator pronunciation');
+  assert.ok(pkgWithHc.scriptPlan.publishCopy.tags.includes('#hiCreator'));
+  assert.ok(pkgWithHc.scriptPlan.publishCopy.pinnedComment.includes('hiCreator'));
+
+  const pkgClean = U.buildCompleteScriptPackage(baseProj, { embedHiCreator: false });
+  assert.equal(pkgClean.embedHiCreator, false);
+  assert.equal(pkgClean.scriptTable.length, 6);
+  const cleanSurface = [
+    pkgClean.scriptPlan.fullVoiceover,
+    pkgClean.scriptPlan.coverSpec.headline,
+    pkgClean.scriptPlan.coverSpec.subline,
+    pkgClean.scriptPlan.publishCopy.douyinTitle,
+    pkgClean.scriptPlan.publishCopy.xhsTitle,
+    pkgClean.scriptPlan.publishCopy.pinnedComment,
+    pkgClean.scriptPlan.publishCopy.tags.join(' '),
+    ...pkgClean.scriptTable.map(r => r.line),
+    ...pkgClean.scriptTable.map(r => r.sceneDesc)
+  ].join('\n');
+  assert.equal(/hicreator|hi creator/i.test(cleanSurface), false, 'clean script must have zero hiCreator mentions');
+
+  const md = U.buildScriptPlanMarkdown({ ...baseProj, ...pkgWithHc });
+  assert.ok(md.includes('完整剧本方案'));
+  assert.ok(md.includes('一、完整连贯口播定稿'));
+  assert.ok(md.includes('二、6 板块分镜拆解表'));
+  assert.ok(md.includes('三、9:16 封面与双端发布配套'));
+
+  const builtWorker = (await import(`../build/online-worker.mjs?hc=${Date.now()}`)).default;
+  const env = { DB: createSqliteD1() };
+  const postRes = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/canvas/projects`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({
+      id: 'cp-20261209-hc1',
+      title: '嵌入开关与完整剧本持久化测试',
+      workDate: '2026-12-09',
+      stage: 'script',
+      queueStatus: 'processing',
+      currentStep: 'script',
+      embedHiCreator: false,
+      scriptTable: pkgClean.scriptTable,
+      scriptPlan: pkgClean.scriptPlan,
+      nodes: [{ id: 'n1', kind: 'script', title: '剧本', x: 10, y: 10 }],
+      edges: []
+    })
+  }), env)).json();
+  assert.equal(postRes.ok, true);
+  assert.equal(postRes.project.embedHiCreator, false);
+  assert.equal(postRes.project.scriptPlan?.theme, 'Codex 零基础保姆级教程');
+  assert.ok(postRes.project.scriptPlan?.fullVoiceover);
+
+  await builtWorker.fetch(new Request(`${ORIGIN}/api/benchmarks/batch`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({
+      items: [{
+        id: 'bm-hc-check-1',
+        platform: '抖音',
+        author: '测试博主',
+        title: '一键工作流对比实测',
+        sourceUrl: 'https://www.douyin.com/video/7666798588350099999',
+        likes: 8800,
+        category: 'AI工具'
+      }]
+    })
+  }), env);
+
+  const enqHc = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/benchmarks/enqueue`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({ ids: ['bm-hc-check-1'], targetFactory: 'backlog', embedHiCreator: true })
+  }), env)).json();
+  assert.equal(enqHc.ok, true);
+  assert.equal(enqHc.enqueued, 1);
+
+  const listAfter = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/canvas/projects`), env)).json();
+  const enqItem = listAfter.projects.find(p => p.id === enqHc.createdIds[0]);
+  assert.equal(enqItem?.embedHiCreator, true);
+
+  const pcSrc = await readFile(new URL('../suishouji-preview/ip/processing-center.js', import.meta.url), 'utf8');
+  assert.ok(pcSrc.includes('pb-hc-default-toggle'));
+  assert.ok(pcSrc.includes('pc-bm-pv-hc-toggle'));
+  assert.ok(pcSrc.includes('pc-in-hc-toggle'));
+  assert.ok(pcSrc.includes('pb-reconstruct-all-btn'));
+  assert.ok(pcSrc.includes('pc-reconstruct-confirm-dialog'));
+  assert.ok(pcSrc.includes('pc-script-viewer-dialog'));
+  assert.ok(pcSrc.includes('data-sf-view-script'));
+  assert.ok(pcSrc.includes('openScriptViewer: openScriptPlanViewerDialog'));
 });
