@@ -34,6 +34,9 @@ const protocol = await read('src/server/assistant-mcp.mjs') + '\nconst respondAs
 const portable = protocol + await read('scripts/assistant-stdio.mjs');
 files['/personal-assistant.mjs'] = {body:portable,type:'text/javascript; charset=utf-8'};
 files['/connect'] = {body:await read('online/connect.html'),type:'text/html; charset=utf-8'};
+const consensusDoc = await read('docs/three-mac-consensus-skill.md');
+files['/skills/three-mac-cluster/SKILL.md'] = {body:consensusDoc,type:'text/markdown; charset=utf-8'};
+files['/docs/three-mac-consensus.md'] = {body:consensusDoc,type:'text/markdown; charset=utf-8'};
 let gdriveDbConfig = {};
 try {
   gdriveDbConfig = JSON.parse(await read('config/gdrive-db.json'));

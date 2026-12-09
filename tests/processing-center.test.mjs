@@ -664,7 +664,7 @@ test('relevant business filtering, BGM 2000 library, GitHub skills, leaderboard 
 
   const catRes = await (await worker.fetch(new Request(`${ORIGIN}/api/system/catalog`), env)).json();
   assert.equal(catRes.ok, true);
-  assert.equal(catRes.version, 'v2026.12.09.20');
+  assert.equal(catRes.version, 'v2026.12.09.21');
   assert.ok(Array.isArray(catRes.architectureBlueprint?.layers) && catRes.architectureBlueprint.layers.length >= 4);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.endToEndFlow) && catRes.architectureBlueprint.endToEndFlow.length >= 6);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.storageZones) && catRes.architectureBlueprint.storageZones.length === 4);

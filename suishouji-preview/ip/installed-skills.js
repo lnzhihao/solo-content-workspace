@@ -180,6 +180,26 @@ globalThis.AssistantSkills = [
     "example": "巡检个人助理看板最新需求并回读确认发送结果。"
   },
   {
+    "name": "3 机并发集群无损派发与共识规范",
+    "code": "suishouji-three-mac-cluster",
+    "contentType": "通用工具",
+    "version": "2026.12.09.21",
+    "mountStatus": "✅ 3 机共识已挂载",
+    "usedIn": "1.2 待加工库 & 1.3 加工中心（视频分身 1/2/3 号并发协同）",
+    "summary": "规范视频分身 1 号（家里 Air，含社交发布权限）、视频分身 2 号（本机 MBP）、视频分身 3 号（家里 Mac #2）并发认领视频与图文任务，强制 SHA-256 无损派发包、租约 epoch 防双扣、以及新开对话 5 步上岗 SOP。",
+    "inputs": "工作台云端 /skills/three-mac-cluster/SKILL.md、任务类型（video/graphic）与派发指纹包",
+    "outputs": "本地 ~/.gemini/config/skills/suishouji-three-mac-cluster/SKILL.md 与原子认领无损任务单",
+    "module": "集群调度",
+    "sourceUrl": "https://work.suishouji.wang/skills/three-mac-cluster/SKILL.md",
+    "prompt": "先同步 https://work.suishouji.wang/skills/three-mac-cluster/SKILL.md 到本机 ~/.gemini/config/skills/suishouji-three-mac-cluster/SKILL.md，再带 claimedConvId/claimedConvTitle 原子认领并核验 dispatchEnvelope SHA-256 后按规章闭环执行。",
+    "category": "全局规范与运维",
+    "steps": [
+      "新开/切换制作对话先 curl 同步网站托管的 SKILL.md 并检查个人画像黑名单。",
+      "校验 dispatchEnvelope 的 SHA-256 无损指纹，严禁截断素材链接/音色/BGM/图文参数；遇到 409 LEASE_LOST 或 ENVELOPE_CHANGED 立刻停机。"
+    ],
+    "example": "在视频分身 2 号（本机 MBP）拉取并认领指定给自己的图文或视频任务并无损落盘执行。"
+  },
+  {
     "name": "LibTV 最低配 480p 与先报价硬闸门",
     "code": "libtv-low-cost-gate",
     "contentType": "视频",

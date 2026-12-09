@@ -1023,18 +1023,32 @@ async function handleMedia(request, env, url) {
 }
 
 const CANVAS_PREFIX = '/api/canvas';
-const CANVAS_STAGES = new Set(['queued', 'brief', 'deconstruct', 'script', 'image', 'video', 'voice', 'bgm', 'post', 'qa', 'done']);
+const CANVAS_TASK_TYPES = new Set(['video', 'graphic']);
+const CANVAS_DISPATCH_MODES = new Set(['auto', 'pinned']);
+const CANVAS_STAGES = new Set(['queued', 'brief', 'deconstruct', 'script', 'copy', 'image', 'video', 'voice', 'bgm', 'post', 'qa', 'excel', 'done']);
 const CANVAS_QUEUE_STATUSES = new Set(['queued', 'processing', 'waiting_review', 'paused', 'completed']);
 const MANDATORY_CANVAS_STEPS = ['queued', 'deconstruct', 'script', 'image', 'video', 'voice', 'bgm', 'post', 'qa', 'done'];
-const CANVAS_STEPS = new Set(MANDATORY_CANVAS_STEPS);
+const MANDATORY_GRAPHIC_STEPS = ['queued', 'deconstruct', 'copy', 'image', 'excel', 'done'];
+const CANVAS_STEPS = new Set([...MANDATORY_CANVAS_STEPS, ...MANDATORY_GRAPHIC_STEPS]);
+const PAID_VIDEO_STEPS = new Set(['image', 'video']);
 const CANVAS_MAX_BYTES = 512000;
 const canvasReadyDatabases = new WeakSet();
 
-function canvasNormalizeStep(step, stage) {
-  if (typeof step === 'string' && CANVAS_STEPS.has(step)) return step;
-  if (stage === 'brief') return 'script';
-  if (typeof stage === 'string' && CANVAS_STEPS.has(stage)) return stage;
-  return 'script';
+function canvasNormalizeTaskType(raw) {
+  return raw === 'graphic' ? 'graphic' : 'video';
+}
+
+function canvasNormalizeDispatchMode(raw) {
+  return raw === 'pinned' ? 'pinned' : 'auto';
+}
+
+function canvasNormalizeStep(step, stage, taskType = 'video') {
+  const tt = canvasNormalizeTaskType(taskType);
+  const validSet = tt === 'graphic' ? new Set(MANDATORY_GRAPHIC_STEPS) : CANVAS_STEPS;
+  if (typeof step === 'string' && validSet.has(step)) return step;
+  if (stage === 'brief') return tt === 'graphic' ? 'deconstruct' : 'script';
+  if (typeof stage === 'string' && validSet.has(stage)) return stage;
+  return tt === 'graphic' ? 'deconstruct' : 'script';
 }
 
 function canvasNormalizeQueueStatus(queueStatus, stage, status) {
@@ -1042,6 +1056,173 @@ function canvasNormalizeQueueStatus(queueStatus, stage, status) {
   if (stage === 'done' || status === '已出片') return 'completed';
   if (stage === 'queued') return 'queued';
   return 'processing';
+}
+
+function canvasSanitizeGraphicMeta(raw) {
+  if (!raw || typeof raw !== 'object') return {};
+  const sourceImages = Array.isArray(raw.sourceImages)
+    ? raw.sourceImages.map((img, idx) => {
+        if (typeof img === 'string') {
+          const url = canvasSanitizeCoverUrl(img);
+          return url ? { order: idx + 1, url, name: `orig-${idx + 1}` } : null;
+        }
+        if (!img || typeof img !== 'object') return null;
+        const url = canvasSanitizeCoverUrl(img.url || img.src || '');
+        const name = typeof img.name === 'string' ? img.name.trim().slice(0, 120) : `orig-${idx + 1}`;
+        const sha256 = typeof img.sha256 === 'string' ? img.sha256.trim().slice(0, 64) : '';
+        if (!url && !name) return null;
+        return { order: Number.isSafeInteger(img.order) ? img.order : idx + 1, url, name, sha256 };
+      }).filter(Boolean).slice(0, 20)
+    : [];
+  const variantCountNum = Number(raw.variantCount);
+  const variantCount = Number.isFinite(variantCountNum) ? Math.max(1, Math.min(10, Math.round(variantCountNum))) : 3;
+  return {
+    sourceNoteId: typeof raw.sourceNoteId === 'string' ? raw.sourceNoteId.trim().slice(0, 80) : '',
+    sourceImages,
+    variantCount,
+    targetTopic: typeof raw.targetTopic === 'string' ? raw.targetTopic.trim().slice(0, 200) : '',
+    ratio34Verified: Boolean(raw.ratio34Verified),
+    zeroAdVerified: Boolean(raw.zeroAdVerified),
+    excelUrl: canvasSanitizeHttpUrl(raw.excelUrl),
+    excelColumns: Array.isArray(raw.excelColumns) && raw.excelColumns.length
+      ? raw.excelColumns.map(c => String(c || '').slice(0, 40)).slice(0, 6)
+      : ['标题', '正文', '标签', '评论任务兼职', '兼职大号评论1', '兼职小号评论2'],
+    deliverables: Array.isArray(raw.deliverables) ? raw.deliverables.slice(0, 30) : [],
+    notes: typeof raw.notes === 'string' ? raw.notes.slice(0, 2000) : ''
+  };
+}
+
+function canvasSanitizeArtifactManifest(raw) {
+  if (!raw || typeof raw !== 'object') return { steps: {} };
+  const stepsIn = raw.steps && typeof raw.steps === 'object' ? raw.steps : {};
+  const steps = {};
+  for (const [k, v] of Object.entries(stepsIn)) {
+    if (!CANVAS_STEPS.has(k) || !v || typeof v !== 'object') continue;
+    const files = Array.isArray(v.files)
+      ? v.files.map(f => {
+          if (!f || typeof f !== 'object') return null;
+          const name = typeof f.name === 'string' ? f.name.trim().slice(0, 160) : '';
+          if (!name) return null;
+          return {
+            name,
+            role: typeof f.role === 'string' ? f.role.trim().slice(0, 40) : 'artifact',
+            cloudUrl: canvasSanitizeHttpUrl(f.cloudUrl || f.url),
+            gdrivePath: typeof f.gdrivePath === 'string' ? f.gdrivePath.trim().slice(0, 300) : '',
+            sha256: typeof f.sha256 === 'string' ? f.sha256.trim().slice(0, 64) : '',
+            bytes: Number.isFinite(Number(f.bytes)) && Number(f.bytes) >= 0 ? Math.round(Number(f.bytes)) : 0,
+            width: Number.isFinite(Number(f.width)) && Number(f.width) >= 0 ? Math.round(Number(f.width)) : 0,
+            height: Number.isFinite(Number(f.height)) && Number(f.height) >= 0 ? Math.round(Number(f.height)) : 0
+          };
+        }).filter(Boolean).slice(0, 30)
+      : [];
+    steps[k] = {
+      completedAt: typeof v.completedAt === 'string' ? v.completedAt.slice(0, 40) : '',
+      runnerId: typeof v.runnerId === 'string' ? v.runnerId.slice(0, 80) : '',
+      leaseEpoch: Number.isSafeInteger(v.leaseEpoch) ? v.leaseEpoch : 0,
+      verified: Boolean(v.verified),
+      files
+    };
+  }
+  return { steps };
+}
+
+function canvasMergeArtifactManifest(prevRaw, patchRaw) {
+  const prev = canvasSanitizeArtifactManifest(prevRaw);
+  const patch = canvasSanitizeArtifactManifest(patchRaw);
+  const mergedSteps = { ...prev.steps };
+  for (const [stepKey, stepData] of Object.entries(patch.steps)) {
+    const existing = mergedSteps[stepKey];
+    if (!existing) {
+      mergedSteps[stepKey] = stepData;
+      continue;
+    }
+    const fileMap = new Map();
+    for (const f of existing.files || []) fileMap.set(`${f.role}::${f.name}`, f);
+    for (const f of stepData.files || []) fileMap.set(`${f.role}::${f.name}`, f);
+    mergedSteps[stepKey] = {
+      completedAt: stepData.completedAt || existing.completedAt,
+      runnerId: stepData.runnerId || existing.runnerId,
+      leaseEpoch: stepData.leaseEpoch || existing.leaseEpoch,
+      verified: stepData.verified || existing.verified,
+      files: [...fileMap.values()].slice(0, 30)
+    };
+  }
+  return { steps: mergedSteps };
+}
+
+function canonicalSortJson(value) {
+  if (value === null || value === undefined) return null;
+  if (Array.isArray(value)) return value.map(canonicalSortJson);
+  if (typeof value === 'object') {
+    const sorted = {};
+    for (const key of Object.keys(value).sort()) {
+      if (value[key] === undefined) continue;
+      sorted[key] = canonicalSortJson(value[key]);
+    }
+    return sorted;
+  }
+  return value;
+}
+
+function buildCanonicalDispatchEnvelope(p = {}) {
+  const taskType = canvasNormalizeTaskType(p.taskType);
+  const gates = p.gates && typeof p.gates === 'object' ? p.gates : {};
+  return canonicalSortJson({
+    id: String(p.id || ''),
+    title: String(p.title || ''),
+    workDate: String(p.workDate || ''),
+    groupName: String(p.groupName || ''),
+    taskType,
+    dispatchMode: canvasNormalizeDispatchMode(p.dispatchMode),
+    targetRunnerId: String(p.targetRunnerId || ''),
+    stage: String(p.stage || ''),
+    queueStatus: String(p.queueStatus || ''),
+    currentStep: String(p.currentStep || ''),
+    aspect: String(p.aspect || (taskType === 'graphic' ? '3:4' : '9:16')),
+    benchmark: String(p.benchmark || ''),
+    productName: String(p.productName || ''),
+    notes: String(p.notes || ''),
+    sourceUrl: String(p.sourceUrl || ''),
+    sourceCoverUrl: String(p.sourceCoverUrl || ''),
+    sourceLikes: p.sourceLikes ?? null,
+    sourcePlatform: String(p.sourcePlatform || ''),
+    sourceAuthor: String(p.sourceAuthor || ''),
+    voiceSpec: String(p.voiceSpec || ''),
+    voiceTrack: p.voiceTrack || null,
+    bgmTrack: p.bgmTrack || null,
+    skillsUsed: Array.isArray(p.skillsUsed) ? p.skillsUsed : [],
+    requiredSteps: Array.isArray(p.requiredSteps) ? p.requiredSteps : (taskType === 'graphic' ? [...MANDATORY_GRAPHIC_STEPS] : [...MANDATORY_CANVAS_STEPS]),
+    gates: {
+      scriptApproved: Boolean(gates.scriptApproved),
+      imagesApproved: Boolean(gates.imagesApproved),
+      videoReady: Boolean(gates.videoReady)
+    },
+    scriptTable: Array.isArray(p.scriptTable) ? p.scriptTable : [],
+    nodes: Array.isArray(p.nodes) ? p.nodes : [],
+    edges: Array.isArray(p.edges) ? p.edges : [],
+    graphicMeta: canvasSanitizeGraphicMeta(p.graphicMeta),
+    directorBriefPath: String(p.directorBriefPath || ''),
+    handoffJsonPath: String(p.handoffJsonPath || '')
+  });
+}
+
+async function computeEnvelopeSha256(envelope) {
+  const bytes = new TextEncoder().encode(JSON.stringify(canonicalSortJson(envelope)));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function stampDispatchEnvelope(project, prev = null) {
+  const envelope = buildCanonicalDispatchEnvelope(project);
+  const sha = await computeEnvelopeSha256(envelope);
+  const prevSha = prev?.envelopeSha256 || '';
+  const prevVer = Number.isSafeInteger(prev?.envelopeVersion) ? prev.envelopeVersion : (Number.isSafeInteger(project.envelopeVersion) ? project.envelopeVersion : 1);
+  const nextVer = prev ? (prevSha && prevSha !== sha ? prevVer + 1 : prevVer) : Math.max(1, prevVer);
+  return {
+    ...project,
+    envelopeVersion: nextVer,
+    envelopeSha256: sha
+  };
 }
 
 function canvasSanitizeHttpUrl(raw) {
@@ -1083,8 +1264,23 @@ async function canvasSchema(db) {
   if (canvasReadyDatabases.has(db)) return;
   await db.batch([
     "CREATE TABLE IF NOT EXISTS canvas_projects(id TEXT PRIMARY KEY,title TEXT NOT NULL,work_date TEXT NOT NULL DEFAULT '',group_name TEXT NOT NULL DEFAULT '视频画布',stage TEXT NOT NULL DEFAULT 'script',status TEXT NOT NULL DEFAULT '进行中',linked_video_id TEXT NOT NULL DEFAULT '',payload_json TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
-    'CREATE INDEX IF NOT EXISTS canvas_projects_recent ON canvas_projects(work_date DESC, updated_at DESC, id DESC)'
+    'CREATE INDEX IF NOT EXISTS canvas_projects_recent ON canvas_projects(work_date DESC, updated_at DESC, id DESC)',
+    "CREATE TABLE IF NOT EXISTS dispatch_events(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,event_type TEXT NOT NULL,runner_id TEXT NOT NULL DEFAULT '',lease_epoch INTEGER NOT NULL DEFAULT 0,step_key TEXT NOT NULL DEFAULT '',envelope_sha256 TEXT NOT NULL DEFAULT '',payload_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+    'CREATE INDEX IF NOT EXISTS idx_dispatch_events_project_time ON dispatch_events(project_id, created_at DESC)'
   ].map(sql => db.prepare(sql)));
+  const alterCols = [
+    "ALTER TABLE canvas_projects ADD COLUMN task_type TEXT NOT NULL DEFAULT 'video'",
+    "ALTER TABLE canvas_projects ADD COLUMN dispatch_mode TEXT NOT NULL DEFAULT 'auto'",
+    "ALTER TABLE canvas_projects ADD COLUMN target_runner_id TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE canvas_projects ADD COLUMN lease_epoch INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE canvas_projects ADD COLUMN envelope_version INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE canvas_projects ADD COLUMN envelope_sha256 TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE canvas_projects ADD COLUMN artifact_manifest_json TEXT NOT NULL DEFAULT '{}'",
+    "ALTER TABLE canvas_projects ADD COLUMN graphic_meta_json TEXT NOT NULL DEFAULT '{}'"
+  ];
+  for (const sql of alterCols) {
+    try { await db.prepare(sql).run(); } catch { /* ignore duplicate column */ }
+  }
   canvasReadyDatabases.add(db);
 }
 
@@ -1158,6 +1354,9 @@ function pickDefaultBgmTrack(bgmDoc, contextText = '') {
 }
 
 function inferDefaultSkillsForProject(p = {}) {
+  if (p.taskType === 'graphic') {
+    return ['skill-1', 'herness', 'xhs-34-layout', 'excel-6col-delivery'];
+  }
   const hay = `${p.title || ''} ${p.activeModel || ''} ${p.groupName || ''} ${p.stepNote || ''}`.toLowerCase();
   const set = new Set(['video-1to1-iteration-engine', 'herness']);
   if (/remotion|60fps|代码动效|标杆/.test(hay)) set.add('remotion-best-practices');
@@ -1177,22 +1376,49 @@ function canvasFormatProject(row) {
   } catch {
     parsed = {};
   }
+  const taskType = canvasNormalizeTaskType(parsed.taskType || row.task_type);
+  const dispatchMode = canvasNormalizeDispatchMode(parsed.dispatchMode || row.dispatch_mode);
+  const targetRunnerId = typeof (parsed.targetRunnerId ?? row.target_runner_id) === 'string'
+    ? String(parsed.targetRunnerId ?? row.target_runner_id).trim().slice(0, 80)
+    : '';
+  const leaseEpoch = Number.isSafeInteger(Number(parsed.leaseEpoch ?? row.lease_epoch))
+    ? Math.max(0, Number(parsed.leaseEpoch ?? row.lease_epoch))
+    : 0;
+  const envelopeVersion = Number.isSafeInteger(Number(parsed.envelopeVersion ?? row.envelope_version))
+    ? Math.max(1, Number(parsed.envelopeVersion ?? row.envelope_version))
+    : 1;
+  const envelopeSha256 = typeof (parsed.envelopeSha256 ?? row.envelope_sha256) === 'string'
+    ? String(parsed.envelopeSha256 ?? row.envelope_sha256).trim().slice(0, 64)
+    : '';
+  let rowManifest = {};
+  try { rowManifest = row.artifact_manifest_json ? JSON.parse(row.artifact_manifest_json) : {}; } catch { rowManifest = {}; }
+  let rowGraphicMeta = {};
+  try { rowGraphicMeta = row.graphic_meta_json ? JSON.parse(row.graphic_meta_json) : {}; } catch { rowGraphicMeta = {}; }
   const gates = parsed.gates && typeof parsed.gates === 'object' ? parsed.gates : {};
-  const stage = CANVAS_STAGES.has(row.stage) ? row.stage : 'script';
+  const stage = CANVAS_STAGES.has(row.stage) ? row.stage : (taskType === 'graphic' ? 'deconstruct' : 'script');
   const status = row.status || '进行中';
   const queueOrder = Number.isSafeInteger(parsed.queueOrder) ? parsed.queueOrder : 1000;
+  const expectedSteps = taskType === 'graphic' ? MANDATORY_GRAPHIC_STEPS : MANDATORY_CANVAS_STEPS;
   return {
     ...parsed,
     id: row.id,
     title: row.title,
     workDate: mediaDeriveWorkDate(row.work_date, row.id, row.created_at),
-    groupName: row.group_name || '视频画布',
+    groupName: row.group_name || (taskType === 'graphic' ? '小红书图文' : '视频画布'),
+    taskType,
+    dispatchMode,
+    targetRunnerId,
+    leaseEpoch,
+    envelopeVersion,
+    envelopeSha256,
+    artifactManifest: canvasSanitizeArtifactManifest(parsed.artifactManifest || rowManifest),
+    graphicMeta: taskType === 'graphic' ? canvasSanitizeGraphicMeta(parsed.graphicMeta || rowGraphicMeta) : (parsed.graphicMeta ? canvasSanitizeGraphicMeta(parsed.graphicMeta) : {}),
     stage,
     status,
     linkedVideoId: row.linked_video_id || '',
     queueStatus: canvasNormalizeQueueStatus(parsed.queueStatus, stage, status),
     queueOrder,
-    currentStep: canvasNormalizeStep(parsed.currentStep, stage),
+    currentStep: canvasNormalizeStep(parsed.currentStep, stage, taskType),
     stepNote: typeof parsed.stepNote === 'string' ? parsed.stepNote.slice(0, 240) : '',
     activeModel: typeof parsed.activeModel === 'string' ? parsed.activeModel.slice(0, 100) : '',
     activeApi: typeof parsed.activeApi === 'string' ? parsed.activeApi.slice(0, 160) : '',
@@ -1212,15 +1438,18 @@ function canvasFormatProject(row) {
     directorApprovedAt: typeof parsed.directorApprovedAt === 'string' ? parsed.directorApprovedAt.slice(0, 40) : '',
     localVideoPath: typeof parsed.localVideoPath === 'string' ? parsed.localVideoPath.slice(0, 400) : '',
     claimedBy: typeof parsed.claimedBy === 'string' ? parsed.claimedBy.slice(0, 80) : '',
+    claimedAlias: typeof parsed.claimedAlias === 'string' && parsed.claimedAlias ? parsed.claimedAlias.slice(0, 80) : (parsed.claimedBy ? resolveDefaultRunnerAlias(parsed.claimedBy, parsed.claimedBy) : ''),
+    claimedConvId: typeof parsed.claimedConvId === 'string' ? parsed.claimedConvId.slice(0, 80) : '',
+    claimedConvTitle: typeof parsed.claimedConvTitle === 'string' ? parsed.claimedConvTitle.slice(0, 120) : '',
     leaseExpiresAt: typeof parsed.leaseExpiresAt === 'string' ? parsed.leaseExpiresAt.slice(0, 40) : '',
     runnerState: typeof parsed.runnerState === 'string' ? parsed.runnerState.slice(0, 32) : '',
     claimedStep: typeof parsed.claimedStep === 'string' ? parsed.claimedStep.slice(0, 40) : '',
     lastLog: typeof parsed.lastLog === 'string' ? parsed.lastLog.slice(0, 400) : '',
     needsApproval: Boolean(parsed.needsApproval),
-    skillsUsed: canvasSanitizeSkillsUsed(parsed.skillsUsed).length ? canvasSanitizeSkillsUsed(parsed.skillsUsed) : inferDefaultSkillsForProject(parsed),
-    requiredSteps: Array.isArray(parsed.requiredSteps) && parsed.requiredSteps.length === MANDATORY_CANVAS_STEPS.length
+    skillsUsed: canvasSanitizeSkillsUsed(parsed.skillsUsed).length ? canvasSanitizeSkillsUsed(parsed.skillsUsed) : inferDefaultSkillsForProject({ ...parsed, taskType }),
+    requiredSteps: Array.isArray(parsed.requiredSteps) && parsed.requiredSteps.length === expectedSteps.length
       ? parsed.requiredSteps
-      : [...MANDATORY_CANVAS_STEPS],
+      : [...expectedSteps],
     bgmTrack: canvasSanitizeBgmTrack(parsed.bgmTrack),
     voiceTrack: canvasSanitizeVoiceTrack(parsed.voiceTrack),
     gates: {
@@ -1248,6 +1477,30 @@ async function handleCanvas(request, env, url) {
       String(b.id).localeCompare(String(a.id))
     );
     return response({ projects });
+  }
+
+  if (route.startsWith('/projects/') && route.endsWith('/dispatch') && request.method === 'GET') {
+    const id = decodeURIComponent(route.slice('/projects/'.length, -'/dispatch'.length));
+    if (!MEDIA_ID_RE.test(id)) return response({ error: 'INVALID_ID' }, 400);
+    const row = await env.DB.prepare('SELECT * FROM canvas_projects WHERE id=?').bind(id).first();
+    if (!row) return response({ error: 'NOT_FOUND' }, 404);
+    const project = await stampDispatchEnvelope(canvasFormatProject(row));
+    const events = await loadDispatchEventsD1(env.DB, id);
+    return response({
+      ok: true,
+      projectId: project.id,
+      taskType: project.taskType,
+      dispatchMode: project.dispatchMode,
+      targetRunnerId: project.targetRunnerId,
+      claimedBy: project.claimedBy,
+      leaseEpoch: project.leaseEpoch,
+      envelopeVersion: project.envelopeVersion,
+      envelopeSha256: project.envelopeSha256,
+      envelope: buildCanonicalDispatchEnvelope(project),
+      artifactManifest: project.artifactManifest,
+      graphicMeta: project.graphicMeta,
+      events
+    });
   }
 
   const authError = mediaAuthorizeWrite(request, url);
@@ -1283,9 +1536,16 @@ async function handleCanvas(request, env, url) {
       return response({ error: 'INVALID_ID', message: '画布项目 ID 格式无效' }, 400);
     }
 
-    const workDate = mediaDeriveWorkDate(body.workDate, id, null);
-    const groupName = typeof body.groupName === 'string' && body.groupName.trim() ? body.groupName.trim().slice(0, 60) : '视频画布';
-    const stage = typeof body.stage === 'string' && CANVAS_STAGES.has(body.stage) ? body.stage : 'script';
+    const existingRow = await env.DB.prepare('SELECT * FROM canvas_projects WHERE id=?').bind(id).first();
+    const prev = existingRow ? canvasFormatProject(existingRow) : null;
+    const taskType = canvasNormalizeTaskType(body.taskType ?? prev?.taskType);
+    const dispatchMode = canvasNormalizeDispatchMode(body.dispatchMode ?? prev?.dispatchMode);
+    const targetRunnerId = typeof (body.targetRunnerId ?? prev?.targetRunnerId) === 'string'
+      ? String(body.targetRunnerId ?? prev?.targetRunnerId).trim().slice(0, 80)
+      : '';
+    const workDate = mediaDeriveWorkDate(body.workDate, id, prev?.createdAt || null);
+    const groupName = typeof body.groupName === 'string' && body.groupName.trim() ? body.groupName.trim().slice(0, 60) : (taskType === 'graphic' ? '小红书图文' : '视频画布');
+    const stage = typeof body.stage === 'string' && CANVAS_STAGES.has(body.stage) ? body.stage : (taskType === 'graphic' ? 'deconstruct' : 'script');
     const status = typeof body.status === 'string' && body.status.trim() ? body.status.trim().slice(0, 40) : '进行中';
     const linkedVideoId = typeof body.linkedVideoId === 'string' && MEDIA_ID_RE.test(body.linkedVideoId.trim()) ? body.linkedVideoId.trim() : '';
     const gatesIn = body.gates && typeof body.gates === 'object' ? body.gates : {};
@@ -1296,13 +1556,26 @@ async function handleCanvas(request, env, url) {
     };
     const queueStatus = canvasNormalizeQueueStatus(body.queueStatus, stage, status);
     const queueOrder = Number.isSafeInteger(body.queueOrder) ? body.queueOrder : 1000;
-    const currentStep = canvasNormalizeStep(body.currentStep, stage);
+    const currentStep = canvasNormalizeStep(body.currentStep, stage, taskType);
+    const artifactManifest = body.artifactManifest !== undefined
+      ? canvasMergeArtifactManifest(prev?.artifactManifest, body.artifactManifest)
+      : (prev?.artifactManifest || { steps: {} });
+    const graphicMeta = body.graphicMeta !== undefined
+      ? canvasSanitizeGraphicMeta(body.graphicMeta)
+      : (prev?.graphicMeta || {});
+    const leaseEpoch = prev ? prev.leaseEpoch : (Number.isSafeInteger(body.leaseEpoch) ? body.leaseEpoch : 0);
 
-    const payload = {
+    const rawPayload = {
       id,
       title,
       workDate,
       groupName,
+      taskType,
+      dispatchMode,
+      targetRunnerId,
+      leaseEpoch,
+      artifactManifest,
+      graphicMeta,
       stage,
       status,
       linkedVideoId,
@@ -1328,17 +1601,21 @@ async function handleCanvas(request, env, url) {
       directorApprovedAt: typeof body.directorApprovedAt === 'string' ? body.directorApprovedAt.slice(0, 40) : '',
       localVideoPath: typeof body.localVideoPath === 'string' ? body.localVideoPath.slice(0, 400) : '',
       claimedBy: typeof body.claimedBy === 'string' ? body.claimedBy.slice(0, 80) : '',
+      claimedAlias: typeof body.claimedAlias === 'string' ? body.claimedAlias.slice(0, 80) : '',
+      claimedConvId: typeof body.claimedConvId === 'string' ? body.claimedConvId.slice(0, 80) : (prev?.claimedConvId || ''),
+      claimedConvTitle: typeof body.claimedConvTitle === 'string' ? body.claimedConvTitle.slice(0, 120) : (prev?.claimedConvTitle || ''),
       leaseExpiresAt: typeof body.leaseExpiresAt === 'string' ? body.leaseExpiresAt.slice(0, 40) : '',
       runnerState: typeof body.runnerState === 'string' ? body.runnerState.slice(0, 32) : '',
       claimedStep: typeof body.claimedStep === 'string' ? body.claimedStep.slice(0, 40) : '',
       lastLog: typeof body.lastLog === 'string' ? body.lastLog.slice(0, 400) : '',
       needsApproval: Boolean(body.needsApproval),
-      aspect: typeof body.aspect === 'string' ? body.aspect.slice(0, 20) : '9:16',
+      aspect: typeof body.aspect === 'string' ? body.aspect.slice(0, 20) : (taskType === 'graphic' ? '3:4' : '9:16'),
       benchmark: typeof body.benchmark === 'string' ? body.benchmark.slice(0, 500) : '',
       productName: typeof body.productName === 'string' ? body.productName.slice(0, 120) : '',
       voiceSpec: typeof body.voiceSpec === 'string' ? body.voiceSpec.slice(0, 200) : '',
       notes: typeof body.notes === 'string' ? body.notes.slice(0, 4000) : '',
-      skillsUsed: canvasSanitizeSkillsUsed(body.skillsUsed).length ? canvasSanitizeSkillsUsed(body.skillsUsed) : inferDefaultSkillsForProject(body),
+      skillsUsed: canvasSanitizeSkillsUsed(body.skillsUsed).length ? canvasSanitizeSkillsUsed(body.skillsUsed) : inferDefaultSkillsForProject({ ...body, taskType }),
+      requiredSteps: taskType === 'graphic' ? [...MANDATORY_GRAPHIC_STEPS] : [...MANDATORY_CANVAS_STEPS],
       bgmTrack: canvasSanitizeBgmTrack(body.bgmTrack),
       voiceTrack: canvasSanitizeVoiceTrack(body.voiceTrack),
       gates,
@@ -1348,11 +1625,28 @@ async function handleCanvas(request, env, url) {
       nodes: body.nodes,
       edges: body.edges
     };
+    const payload = await stampDispatchEnvelope(rawPayload, prev);
 
     await env.DB.prepare(
-      'INSERT INTO canvas_projects(id,title,work_date,group_name,stage,status,linked_video_id,payload_json) VALUES(?,?,?,?,?,?,?,?) ' +
-      'ON CONFLICT(id) DO UPDATE SET title=excluded.title,work_date=excluded.work_date,group_name=excluded.group_name,stage=excluded.stage,status=excluded.status,linked_video_id=excluded.linked_video_id,payload_json=excluded.payload_json,updated_at=CURRENT_TIMESTAMP'
-    ).bind(id, title, workDate, groupName, stage, status, linkedVideoId, JSON.stringify(payload)).run();
+      'INSERT INTO canvas_projects(id,title,work_date,group_name,stage,status,linked_video_id,task_type,dispatch_mode,target_runner_id,lease_epoch,envelope_version,envelope_sha256,artifact_manifest_json,graphic_meta_json,payload_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
+      'ON CONFLICT(id) DO UPDATE SET title=excluded.title,work_date=excluded.work_date,group_name=excluded.group_name,stage=excluded.stage,status=excluded.status,linked_video_id=excluded.linked_video_id,task_type=excluded.task_type,dispatch_mode=excluded.dispatch_mode,target_runner_id=excluded.target_runner_id,lease_epoch=excluded.lease_epoch,envelope_version=excluded.envelope_version,envelope_sha256=excluded.envelope_sha256,artifact_manifest_json=excluded.artifact_manifest_json,graphic_meta_json=excluded.graphic_meta_json,payload_json=excluded.payload_json,updated_at=CURRENT_TIMESTAMP'
+    ).bind(
+      id, title, workDate, groupName, stage, status, linkedVideoId,
+      taskType, dispatchMode, targetRunnerId, leaseEpoch, payload.envelopeVersion, payload.envelopeSha256,
+      JSON.stringify(artifactManifest), JSON.stringify(graphicMeta), JSON.stringify(payload)
+    ).run();
+
+    if (!prev || prev.envelopeSha256 !== payload.envelopeSha256) {
+      await appendDispatchEventD1(env.DB, {
+        projectId: id,
+        eventType: prev ? 'ENVELOPE_UPDATED' : 'ENQUEUED',
+        runnerId: targetRunnerId || '',
+        leaseEpoch,
+        stepKey: currentStep,
+        envelopeSha256: payload.envelopeSha256,
+        payload: { taskType, dispatchMode, targetRunnerId, envelopeVersion: payload.envelopeVersion }
+      });
+    }
 
     const saved = await env.DB.prepare('SELECT * FROM canvas_projects WHERE id=?').bind(id).first();
     return response({ ok: true, project: canvasFormatProject(saved) });
@@ -2143,29 +2437,209 @@ async function runnerSchema(db) {
   await db.prepare(
     "CREATE TABLE IF NOT EXISTS runner_heartbeats(runner_id TEXT PRIMARY KEY,hostname TEXT NOT NULL DEFAULT '',platform TEXT NOT NULL DEFAULT 'macos',status TEXT NOT NULL DEFAULT 'online',max_concurrency INTEGER NOT NULL DEFAULT 3,active_count INTEGER NOT NULL DEFAULT 0,active_ids_json TEXT NOT NULL DEFAULT '[]',capabilities_json TEXT NOT NULL DEFAULT '[]',last_log TEXT NOT NULL DEFAULT '',last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
   ).run();
+  await db.prepare(
+    "CREATE TABLE IF NOT EXISTS runner_configs(runner_id TEXT PRIMARY KEY,display_name TEXT NOT NULL DEFAULT '',max_concurrency INTEGER NOT NULL DEFAULT 3,accepted_types_json TEXT NOT NULL DEFAULT '[\"video\",\"graphic\"]',paused INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+  ).run();
+  const alterCols = [
+    "ALTER TABLE runner_heartbeats ADD COLUMN display_name TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE runner_heartbeats ADD COLUMN accepted_types_json TEXT NOT NULL DEFAULT '[\"video\",\"graphic\"]'",
+    "ALTER TABLE runner_heartbeats ADD COLUMN paused INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE runner_heartbeats ADD COLUMN sys_metrics_json TEXT NOT NULL DEFAULT '{}'",
+    "ALTER TABLE runner_heartbeats ADD COLUMN workspace_root TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE runner_heartbeats ADD COLUMN runner_version TEXT NOT NULL DEFAULT ''"
+  ];
+  for (const sql of alterCols) {
+    try { await db.prepare(sql).run(); } catch { /* ignore duplicate column */ }
+  }
   runnerReadyDatabases.add(db);
 }
 
-function canRunnerClaimProject(p, runnerId, nowMs, reclaim = false) {
-  if (!p || p.queueStatus !== 'processing' || p.needsApproval) return false;
-  const expMs = Date.parse(p.leaseExpiresAt || '');
-  // Active lease blocks re-claiming even by the same runnerId (prevents 25s KV write storms)
-  if (p.claimedBy && Number.isFinite(expMs) && expMs > nowMs) return false;
-  if (!reclaim && p.claimedBy === runnerId && p.runnerState === 'claimed' && (!p.claimedStep || p.claimedStep === p.currentStep)) {
-    return false;
-  }
-  return true;
+async function appendDispatchEventD1(db, evt) {
+  try {
+    await canvasSchema(db);
+    await db.prepare(
+      'INSERT INTO dispatch_events(id,project_id,event_type,runner_id,lease_epoch,step_key,envelope_sha256,payload_json,created_at) VALUES(?,?,?,?,?,?,?,?,?)'
+    ).bind(
+      'de-' + crypto.randomUUID(),
+      String(evt.projectId || ''),
+      String(evt.eventType || 'EVENT'),
+      String(evt.runnerId || ''),
+      Number(evt.leaseEpoch || 0),
+      String(evt.stepKey || ''),
+      String(evt.envelopeSha256 || ''),
+      JSON.stringify(evt.payload || {}),
+      new Date().toISOString()
+    ).run();
+  } catch { /* non-blocking audit log */ }
 }
 
-function buildClaimedProjectUpdate(p, runnerId, hostLabel, leaseExpiresAt, updatedAt) {
-  const label = hostLabel || runnerId;
+async function loadDispatchEventsD1(db, projectId) {
+  try {
+    await canvasSchema(db);
+    const res = await db.prepare('SELECT * FROM dispatch_events WHERE project_id=? ORDER BY created_at DESC LIMIT 50').bind(projectId).all();
+    return (res.results || []).map(r => {
+      let payload = {};
+      try { payload = JSON.parse(r.payload_json || '{}'); } catch { payload = {}; }
+      return {
+        id: r.id,
+        projectId: r.project_id,
+        eventType: r.event_type,
+        runnerId: r.runner_id,
+        leaseEpoch: Number(r.lease_epoch || 0),
+        stepKey: r.step_key,
+        envelopeSha256: r.envelope_sha256,
+        payload,
+        createdAt: r.created_at
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+function sanitizeAcceptedTypes(raw, fallback = ['video', 'graphic']) {
+  const arr = Array.isArray(raw) ? raw.map(x => String(x || '').trim()).filter(x => x === 'video' || x === 'graphic') : [];
+  const unique = [...new Set(arr)];
+  return unique.length ? unique : [...fallback];
+}
+
+function resolveDefaultRunnerAlias(runnerId = '', hostname = '') {
+  const hay = `${runnerId} ${hostname}`.toLowerCase();
+  if (hay.includes('linzhihaodemacbook-air') || hay.includes('mac-home-air') || hay.includes('clone-1')) {
+    return '视频分身 1 号 · 家里 Air';
+  }
+  if (hay.includes('macdemacbook-pro') || hay.includes('mac-office-mbp') || hay.includes('clone-2')) {
+    return '视频分身 2 号 · 本机 MBP';
+  }
+  if (hay.includes('mac-home-2') || hay.includes('clone-3')) {
+    return '视频分身 3 号 · 家里 Mac #2';
+  }
+  return hostname || runnerId;
+}
+
+function sanitizeRunnerConfig(raw = {}, runnerId = '') {
+  const maxConcNum = Number(raw.maxConcurrency);
+  return {
+    runnerId: String(raw.runnerId || runnerId || '').trim().slice(0, 80),
+    displayName: typeof raw.displayName === 'string' ? raw.displayName.trim().slice(0, 60) : '',
+    maxConcurrency: Number.isFinite(maxConcNum) && maxConcNum > 0 ? Math.max(1, Math.min(8, Math.round(maxConcNum))) : 3,
+    acceptedTypes: sanitizeAcceptedTypes(raw.acceptedTypes),
+    paused: Boolean(raw.paused),
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString()
+  };
+}
+
+function mergeRunnerWithConfig(entry, cfg) {
+  const acceptedTypes = cfg ? sanitizeAcceptedTypes(cfg.acceptedTypes) : sanitizeAcceptedTypes(entry.acceptedTypes);
+  const paused = cfg ? Boolean(cfg.paused) : Boolean(entry.paused);
+  const maxConcurrency = cfg && Number.isFinite(Number(cfg.maxConcurrency))
+    ? Math.max(1, Math.min(8, Number(cfg.maxConcurrency)))
+    : Math.max(1, Math.min(8, Number(entry.maxConcurrency || 3)));
+  const rawName = (cfg && cfg.displayName) || entry.displayName || '';
+  const displayName = rawName && rawName !== entry.hostname && rawName !== entry.runnerId
+    ? rawName
+    : resolveDefaultRunnerAlias(entry.runnerId, entry.hostname);
+  return {
+    ...entry,
+    displayName,
+    acceptedTypes,
+    paused,
+    maxConcurrency,
+    status: entry.online ? (paused ? 'paused' : (entry.status || 'online')) : 'offline'
+  };
+}
+
+function computeRunnerClusterStats(runners = [], projects = []) {
+  const onlineRunners = runners.filter(r => r.online);
+  const activeRunners = onlineRunners.filter(r => !r.paused);
+  const clusterMax = activeRunners.reduce((sum, r) => sum + Math.max(1, Number(r.maxConcurrency || 3)), 0);
+  const activeProjects = projects.filter(p => p.queueStatus === 'processing');
+  const countBy = list => ({
+    queued: list.filter(p => p.queueStatus === 'queued').length,
+    processing: list.filter(p => p.queueStatus === 'processing').length,
+    waitingApproval: list.filter(p => p.needsApproval).length,
+    completed: list.filter(p => p.queueStatus === 'completed').length
+  });
+  const videoProjects = projects.filter(p => canvasNormalizeTaskType(p.taskType) === 'video');
+  const graphicProjects = projects.filter(p => canvasNormalizeTaskType(p.taskType) === 'graphic');
+  return {
+    cluster: {
+      onlineCount: onlineRunners.length,
+      totalCount: runners.length,
+      pausedCount: onlineRunners.filter(r => r.paused).length,
+      activeConcurrency: activeProjects.length,
+      maxConcurrency: clusterMax || 3
+    },
+    counts: countBy(projects),
+    countsByType: {
+      video: countBy(videoProjects),
+      graphic: countBy(graphicProjects)
+    },
+    consensusSkillUrl: '/skills/three-mac-cluster/SKILL.md',
+    consensusDocUrl: '/docs/three-mac-consensus.md'
+  };
+}
+
+function isPaidStepForProject(p) {
+  return PAID_VIDEO_STEPS.has(p?.currentStep);
+}
+
+function evaluateRunnerClaimEligibility(p, runnerId, nowMs, reclaim = false, runnerCfg = null) {
+  if (!p || p.queueStatus !== 'processing' || p.needsApproval) return { ok: false, reason: 'not_eligible' };
+  const cfg = runnerCfg || { paused: false, acceptedTypes: ['video', 'graphic'] };
+  if (cfg.paused) return { ok: false, reason: 'runner_paused' };
+  const tt = canvasNormalizeTaskType(p.taskType);
+  if (!sanitizeAcceptedTypes(cfg.acceptedTypes).includes(tt)) return { ok: false, reason: 'type_filtered' };
+  if (p.dispatchMode === 'pinned' && p.targetRunnerId && p.targetRunnerId !== runnerId) {
+    return { ok: false, reason: 'pinned_other' };
+  }
+  const expMs = Date.parse(p.leaseExpiresAt || '');
+  if (p.claimedBy && Number.isFinite(expMs) && expMs > nowMs) {
+    return { ok: false, reason: 'active_lease' };
+  }
+  if (p.claimedBy && p.claimedBy !== runnerId && (!Number.isFinite(expMs) || expMs <= nowMs) && isPaidStepForProject(p) && p.runnerState && p.runnerState !== 'claimed') {
+    return { ok: false, reason: 'paid_expired', paidExpired: true };
+  }
+  if (!reclaim && p.claimedBy === runnerId && p.runnerState === 'claimed' && (!p.claimedStep || p.claimedStep === p.currentStep)) {
+    return { ok: false, reason: 'already_claimed_step' };
+  }
+  return { ok: true };
+}
+
+function canRunnerClaimProject(p, runnerId, nowMs, reclaim = false, runnerCfg = null) {
+  return evaluateRunnerClaimEligibility(p, runnerId, nowMs, reclaim, runnerCfg).ok;
+}
+
+function sortClaimCandidates(projects = [], runnerId = '') {
+  return [...projects].sort((a, b) => {
+    const aPinned = a.dispatchMode === 'pinned' && a.targetRunnerId === runnerId ? 0 : 1;
+    const bPinned = b.dispatchMode === 'pinned' && b.targetRunnerId === runnerId ? 0 : 1;
+    if (aPinned !== bPinned) return aPinned - bPinned;
+    return (Number(a.queueOrder || 1000) - Number(b.queueOrder || 1000)) || String(a.updatedAt || '').localeCompare(String(b.updatedAt || ''));
+  });
+}
+
+function buildClaimedProjectUpdate(p, runnerId, hostLabel, leaseExpiresAt, updatedAt, convInfo = {}) {
+  const label = hostLabel || resolveDefaultRunnerAlias(runnerId, runnerId);
+  const nextEpoch = Math.max(0, Number(p.leaseEpoch || 0)) + 1;
+  const claimedConvId = typeof convInfo.claimedConvId === 'string' && convInfo.claimedConvId.trim()
+    ? convInfo.claimedConvId.trim().slice(0, 80)
+    : (p.claimedConvId || p.stage2ConvId || p.stage1ConvId || p.conversationId || '');
+  const claimedConvTitle = typeof convInfo.claimedConvTitle === 'string' && convInfo.claimedConvTitle.trim()
+    ? convInfo.claimedConvTitle.trim().slice(0, 120)
+    : (p.claimedConvTitle || '');
+  const convLabel = claimedConvTitle ? ` · 对话「${claimedConvTitle}」` : (claimedConvId ? ` · 对话(${claimedConvId.slice(0, 8)})` : '');
   return {
     ...p,
     claimedBy: runnerId,
+    claimedAlias: label,
+    claimedConvId,
+    claimedConvTitle,
     leaseExpiresAt,
+    leaseEpoch: nextEpoch,
     runnerState: 'claimed',
     claimedStep: p.currentStep || '',
-    lastLog: `[${label}] 已认领并落盘任务单，等待「推进」或对话分身执行 ${p.currentStep}`,
+    lastLog: `[${label}${convLabel}] 已认领并落盘任务单 (epoch #${nextEpoch})，等待/执行 ${p.currentStep}`,
     ...(updatedAt ? { updatedAt } : {})
   };
 }
@@ -2177,43 +2651,92 @@ async function handleRunner(request, env, url) {
   const route = url.pathname.slice('/api/runner'.length);
 
   if (route === '/status' && request.method === 'GET') {
-    const runnersRes = await env.DB.prepare('SELECT * FROM runner_heartbeats ORDER BY last_seen_at DESC LIMIT 10').all();
+    const [runnersRes, cfgRes, projRes] = await Promise.all([
+      env.DB.prepare('SELECT * FROM runner_heartbeats ORDER BY last_seen_at DESC LIMIT 12').all(),
+      env.DB.prepare('SELECT * FROM runner_configs').all(),
+      env.DB.prepare('SELECT * FROM canvas_projects').all()
+    ]);
+    const cfgMap = new Map();
+    for (const c of cfgRes.results || []) {
+      let acceptedTypes = ['video', 'graphic'];
+      try { acceptedTypes = JSON.parse(c.accepted_types_json || '["video","graphic"]'); } catch { /* ignore */ }
+      cfgMap.set(c.runner_id, sanitizeRunnerConfig({
+        runnerId: c.runner_id,
+        displayName: c.display_name,
+        maxConcurrency: c.max_concurrency,
+        acceptedTypes,
+        paused: Boolean(c.paused),
+        updatedAt: c.updated_at
+      }, c.runner_id));
+    }
     const now = Date.now();
     const runners = (runnersRes.results || []).map(r => {
       const seenMs = Date.parse(r.last_seen_at || '');
       const ageSec = Number.isFinite(seenMs) ? Math.max(0, Math.round((now - seenMs) / 1000)) : 99999;
       let activeIds = [];
       let capabilities = [];
+      let acceptedTypes = ['video', 'graphic'];
+      let sysMetrics = null;
       try { activeIds = JSON.parse(r.active_ids_json || '[]'); } catch { activeIds = []; }
       try { capabilities = JSON.parse(r.capabilities_json || '[]'); } catch { capabilities = []; }
-      return {
+      try { acceptedTypes = JSON.parse(r.accepted_types_json || '["video","graphic"]'); } catch { acceptedTypes = ['video', 'graphic']; }
+      try { sysMetrics = r.sys_metrics_json ? JSON.parse(r.sys_metrics_json) : null; } catch { sysMetrics = null; }
+      const base = {
         runnerId: r.runner_id,
         hostname: r.hostname,
+        displayName: r.display_name || r.hostname || r.runner_id,
         platform: r.platform,
-        online: ageSec <= 90,
+        online: ageSec <= 240,
         ageSec,
-        status: ageSec <= 90 ? (r.status || 'online') : 'offline',
+        status: ageSec <= 240 ? (r.status || 'online') : 'offline',
         maxConcurrency: Number(r.max_concurrency || 3),
         activeCount: Number(r.active_count || 0),
         activeIds: Array.isArray(activeIds) ? activeIds : [],
         capabilities: Array.isArray(capabilities) ? capabilities : [],
+        acceptedTypes: sanitizeAcceptedTypes(acceptedTypes),
+        paused: Boolean(r.paused),
+        sysMetrics,
+        workspaceRoot: r.workspace_root || '',
+        runnerVersion: r.runner_version || '',
         lastLog: r.last_log || '',
         lastSeenAt: r.last_seen_at
       };
+      return mergeRunnerWithConfig(base, cfgMap.get(r.runner_id));
     });
-    const projRes = await env.DB.prepare('SELECT * FROM canvas_projects').all();
     const projects = (projRes.results || []).map(canvasFormatProject);
-    const counts = {
-      queued: projects.filter(p => p.queueStatus === 'queued').length,
-      processing: projects.filter(p => p.queueStatus === 'processing').length,
-      waitingApproval: projects.filter(p => p.needsApproval).length,
-      completed: projects.filter(p => p.queueStatus === 'completed').length
-    };
-    return response({ ok: true, onlineCount: runners.filter(r => r.online).length, runners, counts, serverTime: new Date().toISOString() });
+    const stats = computeRunnerClusterStats(runners, projects);
+    return response({ ok: true, onlineCount: stats.cluster.onlineCount, runners, ...stats, serverTime: new Date().toISOString() });
   }
 
   const authError = mediaAuthorizeWrite(request, url);
   if (authError) return authError;
+
+  if (route === '/config' && request.method === 'POST') {
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const runnerId = typeof body?.runnerId === 'string' && body.runnerId.trim() ? body.runnerId.trim().slice(0, 80) : '';
+    if (!runnerId) return response({ error: 'INVALID_RUNNER', message: '缺少 runnerId' }, 400);
+    const existingCfg = await env.DB.prepare('SELECT * FROM runner_configs WHERE runner_id=?').bind(runnerId).first();
+    let prevTypes = ['video', 'graphic'];
+    if (existingCfg?.accepted_types_json) {
+      try { prevTypes = JSON.parse(existingCfg.accepted_types_json); } catch { /* ignore */ }
+    }
+    const cfg = sanitizeRunnerConfig({
+      runnerId,
+      displayName: body.displayName !== undefined ? body.displayName : (existingCfg?.display_name || ''),
+      maxConcurrency: body.maxConcurrency !== undefined ? body.maxConcurrency : (existingCfg?.max_concurrency || 3),
+      acceptedTypes: body.acceptedTypes !== undefined ? body.acceptedTypes : prevTypes,
+      paused: body.paused !== undefined ? body.paused : Boolean(existingCfg?.paused),
+      updatedAt: new Date().toISOString()
+    }, runnerId);
+    await env.DB.prepare(
+      'INSERT INTO runner_configs(runner_id,display_name,max_concurrency,accepted_types_json,paused,updated_at) VALUES(?,?,?,?,?,?) ' +
+      'ON CONFLICT(runner_id) DO UPDATE SET display_name=excluded.display_name,max_concurrency=excluded.max_concurrency,accepted_types_json=excluded.accepted_types_json,paused=excluded.paused,updated_at=excluded.updated_at'
+    ).bind(cfg.runnerId, cfg.displayName, cfg.maxConcurrency, JSON.stringify(cfg.acceptedTypes), cfg.paused ? 1 : 0, cfg.updatedAt).run();
+    await env.DB.prepare('UPDATE runner_heartbeats SET display_name=?, max_concurrency=?, accepted_types_json=?, paused=? WHERE runner_id=?')
+      .bind(cfg.displayName, cfg.maxConcurrency, JSON.stringify(cfg.acceptedTypes), cfg.paused ? 1 : 0, cfg.runnerId).run();
+    return response({ ok: true, config: cfg });
+  }
 
   if (route === '/heartbeat' && request.method === 'POST') {
     let body = {};
@@ -2222,17 +2745,57 @@ async function handleRunner(request, env, url) {
     if (!runnerId) return response({ error: 'INVALID_RUNNER', message: '缺少 runnerId' }, 400);
     const hostname = typeof body.hostname === 'string' ? body.hostname.trim().slice(0, 80) : runnerId;
     const platform = typeof body.platform === 'string' ? body.platform.trim().slice(0, 32) : 'macos';
-    const status = typeof body.status === 'string' ? body.status.trim().slice(0, 24) : 'online';
-    const maxConcurrency = Math.max(1, Math.min(10, Number(body.maxConcurrency || 3) || 3));
+    const existingCfgRow = await env.DB.prepare('SELECT * FROM runner_configs WHERE runner_id=?').bind(runnerId).first();
+    let cfgTypes = null;
+    if (existingCfgRow?.accepted_types_json) {
+      try { cfgTypes = JSON.parse(existingCfgRow.accepted_types_json); } catch { /* ignore */ }
+    }
+    const displayName = (existingCfgRow?.display_name) || (typeof body.displayName === 'string' ? body.displayName.trim().slice(0, 60) : '') || hostname;
+    const paused = existingCfgRow ? Boolean(existingCfgRow.paused) : Boolean(body.paused);
+    const maxConcurrency = existingCfgRow ? Number(existingCfgRow.max_concurrency || 3) : Math.max(1, Math.min(8, Number(body.maxConcurrency || 3) || 3));
+    const acceptedTypes = cfgTypes ? sanitizeAcceptedTypes(cfgTypes) : sanitizeAcceptedTypes(body.acceptedTypes);
+    const status = paused ? 'paused' : (typeof body.status === 'string' ? body.status.trim().slice(0, 24) : 'online');
     const activeIds = Array.isArray(body.activeIds) ? body.activeIds.slice(0, 20).map(String) : [];
     const capabilities = Array.isArray(body.capabilities) ? body.capabilities.slice(0, 20).map(String) : [];
+    const sysMetrics = body.sysMetrics && typeof body.sysMetrics === 'object' ? body.sysMetrics : {};
+    const workspaceRoot = typeof body.workspaceRoot === 'string' ? body.workspaceRoot.trim().slice(0, 200) : '';
+    const runnerVersion = typeof body.runnerVersion === 'string' ? body.runnerVersion.trim().slice(0, 40) : '';
     const lastLog = typeof body.lastLog === 'string' ? body.lastLog.slice(0, 300) : '';
     const nowIso = new Date().toISOString();
     await env.DB.prepare(
-      'INSERT INTO runner_heartbeats(runner_id,hostname,platform,status,max_concurrency,active_count,active_ids_json,capabilities_json,last_log,last_seen_at) VALUES(?,?,?,?,?,?,?,?,?,?) ' +
-      'ON CONFLICT(runner_id) DO UPDATE SET hostname=excluded.hostname,platform=excluded.platform,status=excluded.status,max_concurrency=excluded.max_concurrency,active_count=excluded.active_count,active_ids_json=excluded.active_ids_json,capabilities_json=excluded.capabilities_json,last_log=excluded.last_log,last_seen_at=excluded.last_seen_at'
-    ).bind(runnerId, hostname, platform, status, maxConcurrency, activeIds.length, JSON.stringify(activeIds), JSON.stringify(capabilities), lastLog, nowIso).run();
-    return response({ ok: true, runnerId, serverTime: nowIso });
+      'INSERT INTO runner_heartbeats(runner_id,hostname,display_name,platform,status,max_concurrency,active_count,active_ids_json,capabilities_json,accepted_types_json,paused,sys_metrics_json,workspace_root,runner_version,last_log,last_seen_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
+      'ON CONFLICT(runner_id) DO UPDATE SET hostname=excluded.hostname,display_name=excluded.display_name,platform=excluded.platform,status=excluded.status,max_concurrency=excluded.max_concurrency,active_count=excluded.active_count,active_ids_json=excluded.active_ids_json,capabilities_json=excluded.capabilities_json,accepted_types_json=excluded.accepted_types_json,paused=excluded.paused,sys_metrics_json=excluded.sys_metrics_json,workspace_root=excluded.workspace_root,runner_version=excluded.runner_version,last_log=excluded.last_log,last_seen_at=excluded.last_seen_at'
+    ).bind(
+      runnerId, hostname, displayName, platform, status, maxConcurrency, activeIds.length,
+      JSON.stringify(activeIds), JSON.stringify(capabilities), JSON.stringify(acceptedTypes),
+      paused ? 1 : 0, JSON.stringify(sysMetrics), workspaceRoot, runnerVersion, lastLog, nowIso
+    ).run();
+
+    const revokedIds = [];
+    const nextLeaseIso = new Date(Date.now() + 300 * 1000).toISOString();
+    for (const aid of activeIds) {
+      const row = await env.DB.prepare('SELECT * FROM canvas_projects WHERE id=?').bind(aid).first();
+      if (!row) {
+        revokedIds.push(aid);
+        continue;
+      }
+      const proj = canvasFormatProject(row);
+      if (proj.claimedBy !== runnerId || proj.queueStatus !== 'processing') {
+        revokedIds.push(aid);
+      } else if (proj.claimedBy === runnerId && proj.queueStatus === 'processing') {
+        const renewed = { ...proj, leaseExpiresAt: nextLeaseIso };
+        await env.DB.prepare('UPDATE canvas_projects SET payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?')
+          .bind(JSON.stringify(renewed), aid).run();
+      }
+    }
+
+    return response({
+      ok: true,
+      runnerId,
+      serverTime: nowIso,
+      serverConfig: { displayName, paused, maxConcurrency, acceptedTypes },
+      revokedIds
+    });
   }
 
   if (route === '/claim' && request.method === 'POST') {
@@ -2240,28 +2803,73 @@ async function handleRunner(request, env, url) {
     try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
     const runnerId = typeof body?.runnerId === 'string' && body.runnerId.trim() ? body.runnerId.trim().slice(0, 80) : '';
     if (!runnerId) return response({ error: 'INVALID_RUNNER', message: '缺少 runnerId' }, 400);
-    const hostLabel = typeof body?.hostname === 'string' && body.hostname.trim() ? body.hostname.trim().slice(0, 80) : runnerId;
+    const hostLabel = typeof body?.displayName === 'string' && body.displayName.trim()
+      ? body.displayName.trim().slice(0, 60)
+      : (typeof body?.hostname === 'string' && body.hostname.trim() && body.hostname.trim() !== runnerId ? body.hostname.trim().slice(0, 80) : resolveDefaultRunnerAlias(runnerId, body?.hostname || runnerId));
+    const convInfo = {
+      claimedConvId: typeof body?.convId === 'string' ? body.convId : (typeof body?.claimedConvId === 'string' ? body.claimedConvId : ''),
+      claimedConvTitle: typeof body?.convTitle === 'string' ? body.convTitle : (typeof body?.claimedConvTitle === 'string' ? body.claimedConvTitle : '')
+    };
     const reclaim = Boolean(body?.reclaim);
     const maxSlots = Math.max(1, Math.min(5, Number(body.maxSlots || 1) || 1));
-    const leaseSec = Math.max(60, Math.min(600, Number(body.leaseSec || 180) || 180));
+    const leaseSec = Math.max(60, Math.min(600, Number(body.leaseSec || 300) || 300));
+    const existingCfgRow = await env.DB.prepare('SELECT * FROM runner_configs WHERE runner_id=?').bind(runnerId).first();
+    let cfgTypes = null;
+    if (existingCfgRow?.accepted_types_json) {
+      try { cfgTypes = JSON.parse(existingCfgRow.accepted_types_json); } catch { /* ignore */ }
+    }
+    const runnerCfg = {
+      paused: existingCfgRow ? Boolean(existingCfgRow.paused) : Boolean(body.paused),
+      acceptedTypes: cfgTypes ? sanitizeAcceptedTypes(cfgTypes) : sanitizeAcceptedTypes(body.acceptedTypes),
+      maxConcurrency: existingCfgRow ? Number(existingCfgRow.max_concurrency || 3) : Math.max(1, Math.min(8, Number(body.maxConcurrency || 3) || 3))
+    };
+    if (runnerCfg.paused) {
+      return response({ ok: true, runnerId, claimed: [], dispatchEnvelopes: {}, reason: 'paused' });
+    }
+
     const nowMs = Date.now();
     const leaseExpiresAt = new Date(nowMs + leaseSec * 1000).toISOString();
-
     const rowsRes = await env.DB.prepare('SELECT * FROM canvas_projects').all();
-    const projects = (rowsRes.results || []).map(canvasFormatProject)
-      .filter(p => p.queueStatus === 'processing' && !p.needsApproval)
-      .sort((a, b) => (a.queueOrder - b.queueOrder) || String(a.updatedAt).localeCompare(String(b.updatedAt)));
-
-    const claimed = [];
-    for (const p of projects) {
-      if (claimed.length >= maxSlots) break;
-      if (!canRunnerClaimProject(p, runnerId, nowMs, reclaim)) continue;
-      const updated = buildClaimedProjectUpdate(p, runnerId, hostLabel, leaseExpiresAt);
-      await env.DB.prepare('UPDATE canvas_projects SET payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?')
-        .bind(JSON.stringify(updated), p.id).run();
-      claimed.push(updated);
+    const allProjects = (rowsRes.results || []).map(canvasFormatProject);
+    const activeOwned = allProjects.filter(p => p.queueStatus === 'processing' && p.claimedBy === runnerId && Date.parse(p.leaseExpiresAt || '') > nowMs).length;
+    if (activeOwned >= runnerCfg.maxConcurrency) {
+      return response({ ok: true, runnerId, claimed: [], dispatchEnvelopes: {}, reason: 'full' });
     }
-    return response({ ok: true, runnerId, claimed });
+
+    const candidates = sortClaimCandidates(allProjects.filter(p => p.queueStatus === 'processing' && !p.needsApproval), runnerId);
+    const claimed = [];
+    const dispatchEnvelopes = {};
+    const remainingCap = Math.max(0, Math.min(maxSlots, runnerCfg.maxConcurrency - activeOwned));
+
+    for (const p of candidates) {
+      if (claimed.length >= remainingCap) break;
+      const elig = evaluateRunnerClaimEligibility(p, runnerId, nowMs, reclaim, runnerCfg);
+      if (!elig.ok) {
+        if (elig.paidExpired && p.runnerState !== 'lease_expired_paid') {
+          const flagged = { ...p, runnerState: 'lease_expired_paid', lastLog: `[${p.claimedBy}] 付费步(${p.currentStep})租约已过期，等待人工确认后转交` };
+          await env.DB.prepare('UPDATE canvas_projects SET payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_epoch=?')
+            .bind(JSON.stringify(flagged), p.id, Number(p.leaseEpoch || 0)).run();
+          await appendDispatchEventD1(env.DB, {
+            projectId: p.id, eventType: 'LEASE_EXPIRED', runnerId: p.claimedBy, leaseEpoch: p.leaseEpoch,
+            stepKey: p.currentStep, envelopeSha256: p.envelopeSha256, payload: { paidProtected: true }
+          });
+        }
+        continue;
+      }
+      const prevEpoch = Number(p.leaseEpoch || 0);
+      const stamped = await stampDispatchEnvelope(buildClaimedProjectUpdate(p, runnerId, hostLabel, leaseExpiresAt, undefined, convInfo));
+      const res = await env.DB.prepare(
+        'UPDATE canvas_projects SET lease_epoch=lease_epoch+1, envelope_version=?, envelope_sha256=?, payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_epoch=?'
+      ).bind(stamped.envelopeVersion, stamped.envelopeSha256, JSON.stringify(stamped), p.id, prevEpoch).run();
+      if (res.meta?.changes !== 1) continue;
+      claimed.push(stamped);
+      dispatchEnvelopes[stamped.id] = buildCanonicalDispatchEnvelope(stamped);
+      await appendDispatchEventD1(env.DB, {
+        projectId: stamped.id, eventType: 'CLAIMED', runnerId, leaseEpoch: stamped.leaseEpoch,
+        stepKey: stamped.currentStep, envelopeSha256: stamped.envelopeSha256, payload: { hostLabel }
+      });
+    }
+    return response({ ok: true, runnerId, claimed, dispatchEnvelopes });
   }
 
   if (route === '/report' && request.method === 'POST') {
@@ -2272,11 +2880,30 @@ async function handleRunner(request, env, url) {
     const row = await env.DB.prepare('SELECT * FROM canvas_projects WHERE id=?').bind(id).first();
     if (!row) return response({ error: 'NOT_FOUND' }, 404);
     const current = canvasFormatProject(row);
+    const reqRunnerId = typeof body.runnerId === 'string' ? body.runnerId.trim().slice(0, 80) : '';
+    if (body.leaseEpoch !== undefined && body.leaseEpoch !== null) {
+      const reqEpoch = Number(body.leaseEpoch);
+      if ((reqRunnerId && current.claimedBy && current.claimedBy !== reqRunnerId) || reqEpoch !== Number(current.leaseEpoch || 0)) {
+        return response({ error: 'LEASE_LOST', code: 'LEASE_LOST', message: '任务已被其他电脑接管或租约已失效', currentEpoch: current.leaseEpoch, claimedBy: current.claimedBy }, 409);
+      }
+    } else if (reqRunnerId && current.claimedBy && current.claimedBy !== reqRunnerId && Date.parse(current.leaseExpiresAt || '') > Date.now()) {
+      return response({ error: 'LEASE_LOST', code: 'LEASE_LOST', message: '任务已被其他电脑认领', currentEpoch: current.leaseEpoch, claimedBy: current.claimedBy }, 409);
+    }
+    if (typeof body.expectedEnvelopeSha256 === 'string' && body.expectedEnvelopeSha256 && current.envelopeSha256 && body.expectedEnvelopeSha256 !== current.envelopeSha256) {
+      return response({ error: 'ENVELOPE_CHANGED', code: 'ENVELOPE_CHANGED', message: '任务内容已更新，请重新拉取最新派单包', latestEnvelopeSha256: current.envelopeSha256 }, 409);
+    }
+
     const nextStep = typeof body.currentStep === 'string' && CANVAS_STEPS.has(body.currentStep) ? body.currentStep : current.currentStep;
     const nextStage = typeof body.stage === 'string' && CANVAS_STAGES.has(body.stage) ? body.stage : current.stage;
     const nextQueueStatus = typeof body.queueStatus === 'string' && CANVAS_QUEUE_STATUSES.has(body.queueStatus) ? body.queueStatus : current.queueStatus;
     const nextStatus = typeof body.status === 'string' && body.status.trim() ? body.status.trim().slice(0, 40) : current.status;
-    const updated = {
+    const mergedManifest = body.artifactManifest !== undefined
+      ? canvasMergeArtifactManifest(current.artifactManifest, body.artifactManifest)
+      : current.artifactManifest;
+    const mergedGraphicMeta = body.graphicMeta !== undefined
+      ? canvasSanitizeGraphicMeta({ ...current.graphicMeta, ...body.graphicMeta })
+      : current.graphicMeta;
+    const updatedRaw = {
       ...current,
       stage: nextStage,
       status: nextStatus,
@@ -2284,14 +2911,110 @@ async function handleRunner(request, env, url) {
       currentStep: nextStep,
       stepNote: typeof body.stepNote === 'string' ? body.stepNote.slice(0, 240) : current.stepNote,
       claimedBy: typeof body.claimedBy === 'string' ? body.claimedBy.slice(0, 80) : current.claimedBy,
+      claimedAlias: typeof body.claimedAlias === 'string' ? body.claimedAlias.slice(0, 80) : (reqRunnerId ? resolveDefaultRunnerAlias(reqRunnerId, reqRunnerId) : current.claimedAlias),
+      claimedConvId: typeof body.claimedConvId === 'string' ? body.claimedConvId.slice(0, 80) : (typeof body.convId === 'string' ? body.convId.slice(0, 80) : current.claimedConvId),
+      claimedConvTitle: typeof body.claimedConvTitle === 'string' ? body.claimedConvTitle.slice(0, 120) : (typeof body.convTitle === 'string' ? body.convTitle.slice(0, 120) : current.claimedConvTitle),
       leaseExpiresAt: typeof body.leaseExpiresAt === 'string' ? body.leaseExpiresAt.slice(0, 40) : current.leaseExpiresAt,
       runnerState: typeof body.runnerState === 'string' ? body.runnerState.slice(0, 32) : current.runnerState,
+      claimedStep: typeof body.claimedStep === 'string' ? body.claimedStep.slice(0, 40) : current.claimedStep,
       lastLog: typeof body.lastLog === 'string' ? body.lastLog.slice(0, 400) : current.lastLog,
-      needsApproval: body.needsApproval !== undefined ? Boolean(body.needsApproval) : current.needsApproval
+      needsApproval: body.needsApproval !== undefined ? Boolean(body.needsApproval) : current.needsApproval,
+      artifactManifest: mergedManifest,
+      graphicMeta: mergedGraphicMeta
     };
+    const updated = await stampDispatchEnvelope(updatedRaw, current);
     await env.DB.prepare(
-      'UPDATE canvas_projects SET stage=?, status=?, payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?'
-    ).bind(nextStage, nextStatus, JSON.stringify(updated), id).run();
+      'UPDATE canvas_projects SET stage=?, status=?, envelope_version=?, envelope_sha256=?, artifact_manifest_json=?, graphic_meta_json=?, payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?'
+    ).bind(
+      nextStage, nextStatus, updated.envelopeVersion, updated.envelopeSha256,
+      JSON.stringify(updated.artifactManifest), JSON.stringify(updated.graphicMeta), JSON.stringify(updated), id
+    ).run();
+    await appendDispatchEventD1(env.DB, {
+      projectId: id,
+      eventType: nextStep === 'done' || nextQueueStatus === 'completed' ? 'COMPLETED' : (body.artifactManifest ? 'ARTIFACT_RECORDED' : 'STEP_COMPLETED'),
+      runnerId: reqRunnerId || updated.claimedBy,
+      leaseEpoch: updated.leaseEpoch,
+      stepKey: nextStep,
+      envelopeSha256: updated.envelopeSha256,
+      payload: { runnerState: updated.runnerState, lastLog: updated.lastLog }
+    });
+    return response({ ok: true, project: updated });
+  }
+
+  if (route === '/takeover' && request.method === 'POST') {
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const id = typeof body?.id === 'string' ? body.id.trim() : '';
+    if (!MEDIA_ID_RE.test(id)) return response({ error: 'INVALID_ID' }, 400);
+    const row = await env.DB.prepare('SELECT * FROM canvas_projects WHERE id=?').bind(id).first();
+    if (!row) return response({ error: 'NOT_FOUND' }, 404);
+    const current = canvasFormatProject(row);
+    const expMs = Date.parse(current.leaseExpiresAt || '');
+    const activeLease = Boolean(current.claimedBy && Number.isFinite(expMs) && expMs > Date.now());
+    if (activeLease && isPaidStepForProject(current) && !body.forcePaid) {
+      return response({ error: 'PAID_STEP_ACTIVE', code: 'PAID_STEP_ACTIVE', message: `任务正由 ${current.claimedBy} 执行付费步骤(${current.currentStep})且租约未过期，确认强行抢占请传 forcePaid=true` }, 409);
+    }
+    const targetRunnerId = typeof body.targetRunnerId === 'string' ? body.targetRunnerId.trim().slice(0, 80) : '';
+    const dispatchMode = targetRunnerId ? 'pinned' : (body.dispatchMode === 'pinned' ? 'pinned' : 'auto');
+    const nextEpoch = Number(current.leaseEpoch || 0) + 1;
+    const prevOwner = current.claimedBy || '未认领';
+    const updated = await stampDispatchEnvelope({
+      ...current,
+      dispatchMode,
+      targetRunnerId,
+      claimedBy: '',
+      claimedAlias: '',
+      claimedConvId: '',
+      claimedConvTitle: '',
+      leaseExpiresAt: '',
+      leaseEpoch: nextEpoch,
+      runnerState: 'handoff_ready',
+      claimedStep: '',
+      lastLog: targetRunnerId
+        ? `[看板调度] 已从 ${prevOwner} 转交至 ${targetRunnerId} (epoch #${nextEpoch})，保留全部历史工件`
+        : `[看板调度] 已从 ${prevOwner} 释放至集群公池 (epoch #${nextEpoch})，保留全部历史工件`
+    }, current);
+    await env.DB.prepare(
+      'UPDATE canvas_projects SET dispatch_mode=?, target_runner_id=?, lease_epoch=?, envelope_version=?, envelope_sha256=?, payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?'
+    ).bind(dispatchMode, targetRunnerId, nextEpoch, updated.envelopeVersion, updated.envelopeSha256, JSON.stringify(updated), id).run();
+    await appendDispatchEventD1(env.DB, {
+      projectId: id, eventType: 'TAKEN_OVER', runnerId: targetRunnerId || '', leaseEpoch: nextEpoch,
+      stepKey: current.currentStep, envelopeSha256: updated.envelopeSha256, payload: { from: prevOwner, to: targetRunnerId || 'auto_pool' }
+    });
+    return response({ ok: true, project: updated });
+  }
+
+  if (route === '/release' && request.method === 'POST') {
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const id = typeof body?.id === 'string' ? body.id.trim() : '';
+    if (!MEDIA_ID_RE.test(id)) return response({ error: 'INVALID_ID' }, 400);
+    const row = await env.DB.prepare('SELECT * FROM canvas_projects WHERE id=?').bind(id).first();
+    if (!row) return response({ error: 'NOT_FOUND' }, 404);
+    const current = canvasFormatProject(row);
+    const nextEpoch = Number(current.leaseEpoch || 0) + 1;
+    const prevOwner = current.claimedBy || '';
+    const updated = await stampDispatchEnvelope({
+      ...current,
+      dispatchMode: 'auto',
+      targetRunnerId: '',
+      claimedBy: '',
+      claimedAlias: '',
+      claimedConvId: '',
+      claimedConvTitle: '',
+      leaseExpiresAt: '',
+      leaseEpoch: nextEpoch,
+      runnerState: 'released',
+      claimedStep: '',
+      lastLog: `[看板调度] 已释放原租约 (${prevOwner || '空闲'}) 回公池等待任意在线 Mac 接单 (epoch #${nextEpoch})`
+    }, current);
+    await env.DB.prepare(
+      'UPDATE canvas_projects SET dispatch_mode=?, target_runner_id=?, lease_epoch=?, envelope_version=?, envelope_sha256=?, payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?'
+    ).bind('auto', '', nextEpoch, updated.envelopeVersion, updated.envelopeSha256, JSON.stringify(updated), id).run();
+    await appendDispatchEventD1(env.DB, {
+      projectId: id, eventType: 'RELEASED', runnerId: prevOwner, leaseEpoch: nextEpoch,
+      stepKey: current.currentStep, envelopeSha256: updated.envelopeSha256, payload: { prevOwner }
+    });
     return response({ ok: true, project: updated });
   }
 
@@ -2625,23 +3348,76 @@ async function handleMediaGdrive(request, env, url, route) {
   return response({ error: 'NOT_FOUND' }, 404);
 }
 
+async function appendDispatchEventGdrive(env, evt) {
+  if (env?.DB) {
+    return appendDispatchEventD1(env.DB, evt);
+  }
+  try {
+    const pid = String(evt?.projectId || '').trim();
+    if (!pid) return;
+    const store = await kvReadJson(env, 'dispatch_events', {});
+    const list = Array.isArray(store[pid]) ? store[pid] : [];
+    list.unshift({
+      id: 'de-' + crypto.randomUUID(),
+      projectId: pid,
+      eventType: String(evt.eventType || 'EVENT'),
+      runnerId: String(evt.runnerId || ''),
+      leaseEpoch: Number(evt.leaseEpoch || 0),
+      stepKey: String(evt.stepKey || ''),
+      envelopeSha256: String(evt.envelopeSha256 || ''),
+      payload: evt.payload && typeof evt.payload === 'object' ? evt.payload : {},
+      createdAt: new Date().toISOString()
+    });
+    store[pid] = list.slice(0, 35);
+    await kvWriteJson(env, 'dispatch_events', store);
+  } catch { /* non-blocking audit log */ }
+}
+
+async function loadDispatchEventsGdrive(env, projectId) {
+  if (env?.DB) {
+    const d1Events = await loadDispatchEventsD1(env.DB, projectId);
+    if (d1Events.length) return d1Events;
+  }
+  try {
+    const store = await kvReadJson(env, 'dispatch_events', {});
+    return Array.isArray(store?.[projectId]) ? store[projectId] : [];
+  } catch {
+    return [];
+  }
+}
+
 function formatGdriveCanvasItem(p) {
+  const taskType = canvasNormalizeTaskType(p.taskType);
+  const dispatchMode = canvasNormalizeDispatchMode(p.dispatchMode);
+  const targetRunnerId = typeof p.targetRunnerId === 'string' ? p.targetRunnerId.trim().slice(0, 80) : '';
+  const leaseEpoch = Number.isSafeInteger(Number(p.leaseEpoch)) ? Math.max(0, Number(p.leaseEpoch)) : 0;
+  const envelopeVersion = Number.isSafeInteger(Number(p.envelopeVersion)) ? Math.max(1, Number(p.envelopeVersion)) : 1;
+  const envelopeSha256 = typeof p.envelopeSha256 === 'string' ? p.envelopeSha256.trim().slice(0, 64) : '';
   const gates = p.gates && typeof p.gates === 'object' ? p.gates : {};
-  const stage = CANVAS_STAGES.has(p.stage) ? p.stage : 'script';
+  const stage = CANVAS_STAGES.has(p.stage) ? p.stage : (taskType === 'graphic' ? 'deconstruct' : 'script');
   const status = p.status || '进行中';
   const queueOrder = Number.isSafeInteger(p.queueOrder) ? p.queueOrder : 1000;
+  const expectedSteps = taskType === 'graphic' ? MANDATORY_GRAPHIC_STEPS : MANDATORY_CANVAS_STEPS;
   return {
     ...p,
     id: p.id,
     title: p.title || p.id,
     workDate: mediaDeriveWorkDate(p.workDate, p.id, p.createdAt),
-    groupName: p.groupName || '视频画布',
+    groupName: p.groupName || (taskType === 'graphic' ? '小红书图文' : '视频画布'),
+    taskType,
+    dispatchMode,
+    targetRunnerId,
+    leaseEpoch,
+    envelopeVersion,
+    envelopeSha256,
+    artifactManifest: canvasSanitizeArtifactManifest(p.artifactManifest),
+    graphicMeta: taskType === 'graphic' ? canvasSanitizeGraphicMeta(p.graphicMeta) : (p.graphicMeta ? canvasSanitizeGraphicMeta(p.graphicMeta) : {}),
     stage,
     status,
     linkedVideoId: p.linkedVideoId || '',
     queueStatus: canvasNormalizeQueueStatus(p.queueStatus, stage, status),
     queueOrder,
-    currentStep: canvasNormalizeStep(p.currentStep, stage),
+    currentStep: canvasNormalizeStep(p.currentStep, stage, taskType),
     stepNote: typeof p.stepNote === 'string' ? p.stepNote.slice(0, 240) : '',
     activeModel: typeof p.activeModel === 'string' ? p.activeModel.slice(0, 100) : '',
     activeApi: typeof p.activeApi === 'string' ? p.activeApi.slice(0, 160) : '',
@@ -2661,15 +3437,18 @@ function formatGdriveCanvasItem(p) {
     directorApprovedAt: typeof p.directorApprovedAt === 'string' ? p.directorApprovedAt.slice(0, 40) : '',
     localVideoPath: typeof p.localVideoPath === 'string' ? p.localVideoPath.slice(0, 400) : '',
     claimedBy: typeof p.claimedBy === 'string' ? p.claimedBy.slice(0, 80) : '',
+    claimedAlias: typeof p.claimedAlias === 'string' && p.claimedAlias ? p.claimedAlias.slice(0, 80) : (p.claimedBy ? resolveDefaultRunnerAlias(p.claimedBy, p.claimedBy) : ''),
+    claimedConvId: typeof p.claimedConvId === 'string' ? p.claimedConvId.slice(0, 80) : '',
+    claimedConvTitle: typeof p.claimedConvTitle === 'string' ? p.claimedConvTitle.slice(0, 120) : '',
     leaseExpiresAt: typeof p.leaseExpiresAt === 'string' ? p.leaseExpiresAt.slice(0, 40) : '',
     runnerState: typeof p.runnerState === 'string' ? p.runnerState.slice(0, 32) : '',
     claimedStep: typeof p.claimedStep === 'string' ? p.claimedStep.slice(0, 40) : '',
     lastLog: typeof p.lastLog === 'string' ? p.lastLog.slice(0, 400) : '',
     needsApproval: Boolean(p.needsApproval),
-    skillsUsed: canvasSanitizeSkillsUsed(p.skillsUsed).length ? canvasSanitizeSkillsUsed(p.skillsUsed) : inferDefaultSkillsForProject(p),
-    requiredSteps: Array.isArray(p.requiredSteps) && p.requiredSteps.length === MANDATORY_CANVAS_STEPS.length
+    skillsUsed: canvasSanitizeSkillsUsed(p.skillsUsed).length ? canvasSanitizeSkillsUsed(p.skillsUsed) : inferDefaultSkillsForProject({ ...p, taskType }),
+    requiredSteps: Array.isArray(p.requiredSteps) && p.requiredSteps.length === expectedSteps.length
       ? p.requiredSteps
-      : [...MANDATORY_CANVAS_STEPS],
+      : [...expectedSteps],
     bgmTrack: canvasSanitizeBgmTrack(p.bgmTrack),
     voiceTrack: canvasSanitizeVoiceTrack(p.voiceTrack),
     gates: {
@@ -2704,6 +3483,31 @@ async function handleCanvasGdrive(request, env, url) {
     return response({ projects });
   }
 
+  if (route.startsWith('/projects/') && route.endsWith('/dispatch') && request.method === 'GET') {
+    const id = decodeURIComponent(route.slice('/projects/'.length, -'/dispatch'.length));
+    if (!MEDIA_ID_RE.test(id)) return response({ error: 'INVALID_ID' }, 400);
+    const { projects } = await loadMergedCanvasGdrive(env);
+    const found = projects.find(x => x.id === id);
+    if (!found) return response({ error: 'NOT_FOUND' }, 404);
+    const project = await stampDispatchEnvelope(found);
+    const events = await loadDispatchEventsGdrive(env, id);
+    return response({
+      ok: true,
+      projectId: project.id,
+      taskType: project.taskType,
+      dispatchMode: project.dispatchMode,
+      targetRunnerId: project.targetRunnerId,
+      claimedBy: project.claimedBy,
+      leaseEpoch: project.leaseEpoch,
+      envelopeVersion: project.envelopeVersion,
+      envelopeSha256: project.envelopeSha256,
+      envelope: buildCanonicalDispatchEnvelope(project),
+      artifactManifest: project.artifactManifest,
+      graphicMeta: project.graphicMeta,
+      events
+    });
+  }
+
   const authError = mediaAuthorizeWrite(request, url);
   if (authError) return authError;
 
@@ -2727,16 +3531,36 @@ async function handleCanvasGdrive(request, env, url) {
 
     const { projects, overlay } = await loadMergedCanvasGdrive(env);
     const prev = projects.find(x => x.id === id);
-    const stage = typeof body.stage === 'string' && CANVAS_STAGES.has(body.stage) ? body.stage : 'script';
+    const taskType = canvasNormalizeTaskType(body.taskType ?? prev?.taskType);
+    const dispatchMode = canvasNormalizeDispatchMode(body.dispatchMode ?? prev?.dispatchMode);
+    const targetRunnerId = typeof (body.targetRunnerId ?? prev?.targetRunnerId) === 'string'
+      ? String(body.targetRunnerId ?? prev?.targetRunnerId).trim().slice(0, 80)
+      : '';
+    const stage = typeof body.stage === 'string' && CANVAS_STAGES.has(body.stage) ? body.stage : (taskType === 'graphic' ? 'deconstruct' : 'script');
     const status = typeof body.status === 'string' && body.status.trim() ? body.status.trim().slice(0, 40) : '进行中';
     const gatesIn = body.gates && typeof body.gates === 'object' ? body.gates : {};
     const nowIso = new Date().toISOString();
-    const project = formatGdriveCanvasItem({
+    const artifactManifest = body.artifactManifest !== undefined
+      ? canvasMergeArtifactManifest(prev?.artifactManifest, body.artifactManifest)
+      : (prev?.artifactManifest || { steps: {} });
+    const graphicMeta = body.graphicMeta !== undefined
+      ? canvasSanitizeGraphicMeta(body.graphicMeta)
+      : (prev?.graphicMeta || {});
+    const leaseEpoch = prev ? prev.leaseEpoch : (Number.isSafeInteger(body.leaseEpoch) ? body.leaseEpoch : 0);
+
+    const formatted = formatGdriveCanvasItem({
       ...body,
       id,
       title,
       workDate: mediaDeriveWorkDate(body.workDate, id, prev?.createdAt || null),
-      groupName: typeof body.groupName === 'string' && body.groupName.trim() ? body.groupName.trim().slice(0, 60) : '视频画布',
+      groupName: typeof body.groupName === 'string' && body.groupName.trim() ? body.groupName.trim().slice(0, 60) : (taskType === 'graphic' ? '小红书图文' : '视频画布'),
+      taskType,
+      dispatchMode,
+      targetRunnerId,
+      leaseEpoch,
+      artifactManifest,
+      graphicMeta,
+      aspect: typeof body.aspect === 'string' ? body.aspect.slice(0, 20) : (taskType === 'graphic' ? '3:4' : '9:16'),
       stage,
       status,
       linkedVideoId: typeof body.linkedVideoId === 'string' && MEDIA_ID_RE.test(body.linkedVideoId.trim()) ? body.linkedVideoId.trim() : '',
@@ -2745,7 +3569,8 @@ async function handleCanvasGdrive(request, env, url) {
       stage1ConvId: typeof body.stage1ConvId === 'string' ? body.stage1ConvId.slice(0, 80) : '',
       stage2ConvId: typeof body.stage2ConvId === 'string' ? body.stage2ConvId.slice(0, 80) : '',
       directorApprovedAt: typeof body.directorApprovedAt === 'string' ? body.directorApprovedAt.slice(0, 40) : '',
-      skillsUsed: canvasSanitizeSkillsUsed(body.skillsUsed).length ? canvasSanitizeSkillsUsed(body.skillsUsed) : inferDefaultSkillsForProject(body),
+      skillsUsed: canvasSanitizeSkillsUsed(body.skillsUsed).length ? canvasSanitizeSkillsUsed(body.skillsUsed) : inferDefaultSkillsForProject({ ...body, taskType }),
+      requiredSteps: taskType === 'graphic' ? [...MANDATORY_GRAPHIC_STEPS] : [...MANDATORY_CANVAS_STEPS],
       bgmTrack: canvasSanitizeBgmTrack(body.bgmTrack),
       voiceTrack: canvasSanitizeVoiceTrack(body.voiceTrack),
       gates: {
@@ -2761,9 +3586,21 @@ async function handleCanvasGdrive(request, env, url) {
       createdAt: prev?.createdAt || nowIso,
       updatedAt: nowIso
     });
+    const project = await stampDispatchEnvelope(formatted, prev);
     overlay.upserts[id] = project;
     overlay.deletes = overlay.deletes.filter(x => x !== id);
     await kvWriteJson(env, 'canvas_overlay', overlay);
+    if (!prev || prev.envelopeSha256 !== project.envelopeSha256) {
+      await appendDispatchEventGdrive(env, {
+        projectId: id,
+        eventType: prev ? 'ENVELOPE_UPDATED' : 'ENQUEUED',
+        runnerId: targetRunnerId || '',
+        leaseEpoch,
+        stepKey: project.currentStep,
+        envelopeSha256: project.envelopeSha256,
+        payload: { taskType, dispatchMode, targetRunnerId, envelopeVersion: project.envelopeVersion }
+      });
+    }
     return response({ ok: true, project });
   }
 
@@ -3211,8 +4048,9 @@ async function handleBenchmarksGdrive(request, env, url) {
 async function handleRunnerGdrive(request, env, url) {
   const route = url.pathname.slice('/api/runner'.length);
   if (route === '/status' && request.method === 'GET') {
-    const [kvRunners, { projects }] = await Promise.all([
+    const [kvRunners, kvConfigs, { projects }] = await Promise.all([
       kvReadJson(env, 'runner_heartbeats', {}),
+      kvReadJson(env, 'runner_configs', {}),
       loadMergedCanvasGdrive(env)
     ]);
     const combined = { ...(kvRunners || {}) };
@@ -3221,50 +4059,137 @@ async function handleRunnerGdrive(request, env, url) {
         combined[k] = v;
       }
     }
+    const cfgObj = kvConfigs && typeof kvConfigs === 'object' ? kvConfigs : {};
+    for (const [rid, cfg] of Object.entries(cfgObj)) {
+      if (!combined[rid]) {
+        combined[rid] = {
+          runnerId: rid,
+          hostname: rid,
+          displayName: cfg.displayName || rid,
+          platform: 'macos',
+          status: 'offline',
+          maxConcurrency: cfg.maxConcurrency || 3,
+          activeIds: [],
+          activeCount: 0,
+          capabilities: [],
+          acceptedTypes: sanitizeAcceptedTypes(cfg.acceptedTypes),
+          paused: Boolean(cfg.paused),
+          lastLog: '',
+          lastSeenAt: ''
+        };
+      }
+    }
     const now = Date.now();
     const runners = Object.values(combined).map(r => {
       const seenMs = Date.parse(r.lastSeenAt || '');
       const ageSec = Number.isFinite(seenMs) ? Math.max(0, Math.round((now - seenMs) / 1000)) : 99999;
-      return {
+      const base = {
         ...r,
         online: ageSec <= 240,
         ageSec,
         status: ageSec <= 240 ? (r.status || 'online') : 'offline'
       };
-    }).sort((a, b) => String(b.lastSeenAt || '').localeCompare(String(a.lastSeenAt || ''))).slice(0, 10);
-    const counts = {
-      queued: projects.filter(p => p.queueStatus === 'queued').length,
-      processing: projects.filter(p => p.queueStatus === 'processing').length,
-      waitingApproval: projects.filter(p => p.needsApproval).length,
-      completed: projects.filter(p => p.queueStatus === 'completed').length
-    };
-    return response({ ok: true, onlineCount: runners.filter(r => r.online).length, runners, counts, serverTime: new Date().toISOString() });
+      return mergeRunnerWithConfig(base, cfgObj[r.runnerId]);
+    }).sort((a, b) => Number(b.online) - Number(a.online) || String(b.lastSeenAt || '').localeCompare(String(a.lastSeenAt || ''))).slice(0, 12);
+    const stats = computeRunnerClusterStats(runners, projects);
+    return response({ ok: true, onlineCount: stats.cluster.onlineCount, runners, ...stats, serverTime: new Date().toISOString() });
   }
 
   const authError = mediaAuthorizeWrite(request, url);
   if (authError) return authError;
+
+  if (route === '/config' && request.method === 'POST') {
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const runnerId = typeof body?.runnerId === 'string' && body.runnerId.trim() ? body.runnerId.trim().slice(0, 80) : '';
+    if (!runnerId) return response({ error: 'INVALID_RUNNER', message: '缺少 runnerId' }, 400);
+    const existingConfigs = (await kvReadJson(env, 'runner_configs', {})) || {};
+    const prevCfg = existingConfigs[runnerId] || {};
+    const nextCfg = sanitizeRunnerConfig({
+      runnerId,
+      displayName: body.displayName !== undefined ? body.displayName : prevCfg.displayName,
+      maxConcurrency: body.maxConcurrency !== undefined ? body.maxConcurrency : prevCfg.maxConcurrency,
+      acceptedTypes: body.acceptedTypes !== undefined ? body.acceptedTypes : prevCfg.acceptedTypes,
+      paused: body.paused !== undefined ? body.paused : prevCfg.paused,
+      updatedAt: new Date().toISOString()
+    }, runnerId);
+    existingConfigs[runnerId] = nextCfg;
+    await kvWriteJson(env, 'runner_configs', existingConfigs);
+    const mem = _runnerMemHeartbeats.get(runnerId);
+    if (mem) {
+      _runnerMemHeartbeats.set(runnerId, {
+        ...mem,
+        displayName: nextCfg.displayName || mem.displayName,
+        maxConcurrency: nextCfg.maxConcurrency,
+        acceptedTypes: nextCfg.acceptedTypes,
+        paused: nextCfg.paused
+      });
+    }
+    return response({ ok: true, config: nextCfg });
+  }
 
   if (route === '/heartbeat' && request.method === 'POST') {
     let body = {};
     try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
     const runnerId = typeof body?.runnerId === 'string' && body.runnerId.trim() ? body.runnerId.trim().slice(0, 80) : '';
     if (!runnerId) return response({ error: 'INVALID_RUNNER', message: '缺少 runnerId' }, 400);
+    const [existingConfigs, { projects, overlay }] = await Promise.all([
+      kvReadJson(env, 'runner_configs', {}),
+      loadMergedCanvasGdrive(env)
+    ]);
+    const cloudCfg = existingConfigs?.[runnerId] || null;
+    const hostname = typeof body.hostname === 'string' ? body.hostname.trim().slice(0, 80) : runnerId;
+    const displayName = (cloudCfg?.displayName) || (typeof body.displayName === 'string' ? body.displayName.trim().slice(0, 60) : '') || hostname;
+    const paused = cloudCfg ? Boolean(cloudCfg.paused) : Boolean(body.paused);
+    const maxConcurrency = cloudCfg ? Number(cloudCfg.maxConcurrency || 3) : Math.max(1, Math.min(8, Number(body.maxConcurrency || 3) || 3));
+    const acceptedTypes = cloudCfg ? sanitizeAcceptedTypes(cloudCfg.acceptedTypes) : sanitizeAcceptedTypes(body.acceptedTypes);
+    const activeIds = Array.isArray(body.activeIds) ? body.activeIds.slice(0, 20).map(String) : [];
     const nowIso = new Date().toISOString();
     const entry = {
       runnerId,
-      hostname: typeof body.hostname === 'string' ? body.hostname.trim().slice(0, 80) : runnerId,
+      hostname,
+      displayName,
       platform: typeof body.platform === 'string' ? body.platform.trim().slice(0, 32) : 'macos',
-      status: typeof body.status === 'string' ? body.status.trim().slice(0, 24) : 'online',
-      maxConcurrency: Math.max(1, Math.min(10, Number(body.maxConcurrency || 3) || 3)),
-      activeIds: Array.isArray(body.activeIds) ? body.activeIds.slice(0, 20).map(String) : [],
-      activeCount: Array.isArray(body.activeIds) ? Math.min(20, body.activeIds.length) : 0,
+      status: paused ? 'paused' : (typeof body.status === 'string' ? body.status.trim().slice(0, 24) : 'online'),
+      maxConcurrency,
+      activeIds,
+      activeCount: activeIds.length,
       capabilities: Array.isArray(body.capabilities) ? body.capabilities.slice(0, 20).map(String) : [],
+      acceptedTypes,
+      paused,
+      sysMetrics: body.sysMetrics && typeof body.sysMetrics === 'object' ? body.sysMetrics : null,
+      workspaceRoot: typeof body.workspaceRoot === 'string' ? body.workspaceRoot.trim().slice(0, 200) : '',
+      runnerVersion: typeof body.runnerVersion === 'string' ? body.runnerVersion.trim().slice(0, 40) : '',
       lastLog: typeof body.lastLog === 'string' ? body.lastLog.slice(0, 300) : '',
       lastSeenAt: nowIso
     };
     _runnerMemHeartbeats.set(runnerId, entry);
-    // Throttle KV persistence to once per 180s to preserve KV free-tier daily write budget
+
+    const revokedIds = [];
     const nowMs = Date.now();
+    const nextLeaseIso = new Date(nowMs + 300 * 1000).toISOString();
+    let leaseRenewed = false;
+    for (const aid of activeIds) {
+      const p = projects.find(x => x.id === aid);
+      if (!p) {
+        revokedIds.push(aid);
+        continue;
+      }
+      if (p.claimedBy !== runnerId || p.queueStatus !== 'processing') {
+        revokedIds.push(aid);
+      } else if (p.claimedBy === runnerId && p.queueStatus === 'processing') {
+        const expMs = Date.parse(p.leaseExpiresAt || '');
+        if (!Number.isFinite(expMs) || expMs < nowMs + 180_000) {
+          overlay.upserts[aid] = formatGdriveCanvasItem({ ...p, leaseExpiresAt: nextLeaseIso, updatedAt: nowIso });
+          leaseRenewed = true;
+        }
+      }
+    }
+    if (leaseRenewed) {
+      await kvWriteJson(env, 'canvas_overlay', overlay).catch(() => {});
+    }
+
+    // Throttle KV persistence to once per 180s to preserve KV free-tier daily write budget
     let kvPersisted = false;
     if (nowMs - _lastRunnerKvPersistMs > 180000) {
       try {
@@ -3278,7 +4203,14 @@ async function handleRunnerGdrive(request, env, url) {
         _lastRunnerKvPersistMs = nowMs;
       }
     }
-    return response({ ok: true, runnerId, serverTime: nowIso, kvPersisted });
+    return response({
+      ok: true,
+      runnerId,
+      serverTime: nowIso,
+      kvPersisted,
+      serverConfig: { displayName, paused, maxConcurrency, acceptedTypes },
+      revokedIds
+    });
   }
 
   if (route === '/claim' && request.method === 'POST') {
@@ -3286,27 +4218,75 @@ async function handleRunnerGdrive(request, env, url) {
     try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
     const runnerId = typeof body?.runnerId === 'string' && body.runnerId.trim() ? body.runnerId.trim().slice(0, 80) : '';
     if (!runnerId) return response({ error: 'INVALID_RUNNER', message: '缺少 runnerId' }, 400);
-    const hostLabel = typeof body?.hostname === 'string' && body.hostname.trim() ? body.hostname.trim().slice(0, 80) : runnerId;
+    const hostLabel = typeof body?.displayName === 'string' && body.displayName.trim()
+      ? body.displayName.trim().slice(0, 60)
+      : (typeof body?.hostname === 'string' && body.hostname.trim() && body.hostname.trim() !== runnerId ? body.hostname.trim().slice(0, 80) : resolveDefaultRunnerAlias(runnerId, body?.hostname || runnerId));
+    const convInfo = {
+      claimedConvId: typeof body?.convId === 'string' ? body.convId : (typeof body?.claimedConvId === 'string' ? body.claimedConvId : ''),
+      claimedConvTitle: typeof body?.convTitle === 'string' ? body.convTitle : (typeof body?.claimedConvTitle === 'string' ? body.claimedConvTitle : '')
+    };
     const reclaim = Boolean(body?.reclaim);
     const maxSlots = Math.max(1, Math.min(5, Number(body.maxSlots || 1) || 1));
-    const leaseSec = Math.max(60, Math.min(600, Number(body.leaseSec || 180) || 180));
-    const nowMs = Date.now();
-    const leaseExpiresAt = new Date(nowMs + leaseSec * 1000).toISOString();
-    const { projects, overlay } = await loadMergedCanvasGdrive(env);
-    const eligible = projects
-      .filter(p => p.queueStatus === 'processing' && !p.needsApproval)
-      .sort((a, b) => (a.queueOrder - b.queueOrder) || String(a.updatedAt).localeCompare(String(b.updatedAt)));
-    const claimed = [];
-    const nowIso = new Date().toISOString();
-    for (const p of eligible) {
-      if (claimed.length >= maxSlots) break;
-      if (!canRunnerClaimProject(p, runnerId, nowMs, reclaim)) continue;
-      const updated = buildClaimedProjectUpdate(p, runnerId, hostLabel, leaseExpiresAt, nowIso);
-      overlay.upserts[p.id] = updated;
-      claimed.push(updated);
+    const leaseSec = Math.max(60, Math.min(600, Number(body.leaseSec || 300) || 300));
+    const [existingConfigs, { projects, overlay }] = await Promise.all([
+      kvReadJson(env, 'runner_configs', {}),
+      loadMergedCanvasGdrive(env)
+    ]);
+    const cloudCfg = existingConfigs?.[runnerId] || null;
+    const runnerCfg = {
+      paused: cloudCfg ? Boolean(cloudCfg.paused) : Boolean(body.paused),
+      acceptedTypes: cloudCfg ? sanitizeAcceptedTypes(cloudCfg.acceptedTypes) : sanitizeAcceptedTypes(body.acceptedTypes),
+      maxConcurrency: cloudCfg ? Number(cloudCfg.maxConcurrency || 3) : Math.max(1, Math.min(8, Number(body.maxConcurrency || 3) || 3))
+    };
+    if (runnerCfg.paused) {
+      return response({ ok: true, runnerId, claimed: [], dispatchEnvelopes: {}, reason: 'paused' });
     }
-    if (claimed.length) await kvWriteJson(env, 'canvas_overlay', overlay);
-    return response({ ok: true, runnerId, claimed });
+
+    const nowMs = Date.now();
+    const activeOwned = projects.filter(p => p.queueStatus === 'processing' && p.claimedBy === runnerId && Date.parse(p.leaseExpiresAt || '') > nowMs).length;
+    if (activeOwned >= runnerCfg.maxConcurrency) {
+      return response({ ok: true, runnerId, claimed: [], dispatchEnvelopes: {}, reason: 'full' });
+    }
+
+    const leaseExpiresAt = new Date(nowMs + leaseSec * 1000).toISOString();
+    const eligible = sortClaimCandidates(projects.filter(p => p.queueStatus === 'processing' && !p.needsApproval), runnerId);
+    const claimed = [];
+    const dispatchEnvelopes = {};
+    const nowIso = new Date().toISOString();
+    let dirty = false;
+    const remainingCap = Math.max(0, Math.min(maxSlots, runnerCfg.maxConcurrency - activeOwned));
+
+    for (const p of eligible) {
+      if (claimed.length >= remainingCap) break;
+      const elig = evaluateRunnerClaimEligibility(p, runnerId, nowMs, reclaim, runnerCfg);
+      if (!elig.ok) {
+        if (elig.paidExpired && p.runnerState !== 'lease_expired_paid') {
+          overlay.upserts[p.id] = formatGdriveCanvasItem({
+            ...p,
+            runnerState: 'lease_expired_paid',
+            lastLog: `[${p.claimedBy}] 付费步(${p.currentStep})租约已过期，等待人工确认后转交`,
+            updatedAt: nowIso
+          });
+          dirty = true;
+          await appendDispatchEventGdrive(env, {
+            projectId: p.id, eventType: 'LEASE_EXPIRED', runnerId: p.claimedBy, leaseEpoch: p.leaseEpoch,
+            stepKey: p.currentStep, envelopeSha256: p.envelopeSha256, payload: { paidProtected: true }
+          });
+        }
+        continue;
+      }
+      const updated = await stampDispatchEnvelope(buildClaimedProjectUpdate(p, runnerId, hostLabel, leaseExpiresAt, nowIso, convInfo));
+      overlay.upserts[p.id] = updated;
+      dirty = true;
+      claimed.push(updated);
+      dispatchEnvelopes[updated.id] = buildCanonicalDispatchEnvelope(updated);
+      await appendDispatchEventGdrive(env, {
+        projectId: updated.id, eventType: 'CLAIMED', runnerId, leaseEpoch: updated.leaseEpoch,
+        stepKey: updated.currentStep, envelopeSha256: updated.envelopeSha256, payload: { hostLabel }
+      });
+    }
+    if (dirty) await kvWriteJson(env, 'canvas_overlay', overlay);
+    return response({ ok: true, runnerId, claimed, dispatchEnvelopes });
   }
 
   if (route === '/report' && request.method === 'POST') {
@@ -3317,22 +4297,136 @@ async function handleRunnerGdrive(request, env, url) {
     const { projects, overlay } = await loadMergedCanvasGdrive(env);
     const current = projects.find(p => p.id === id);
     if (!current) return response({ error: 'NOT_FOUND' }, 404);
-    const updated = formatGdriveCanvasItem({
+    const reqRunnerId = typeof body.runnerId === 'string' ? body.runnerId.trim().slice(0, 80) : '';
+    if (body.leaseEpoch !== undefined && body.leaseEpoch !== null) {
+      const reqEpoch = Number(body.leaseEpoch);
+      if ((reqRunnerId && current.claimedBy && current.claimedBy !== reqRunnerId) || reqEpoch !== Number(current.leaseEpoch || 0)) {
+        return response({ error: 'LEASE_LOST', code: 'LEASE_LOST', message: '任务已被其他电脑接管或租约已失效', currentEpoch: current.leaseEpoch, claimedBy: current.claimedBy }, 409);
+      }
+    } else if (reqRunnerId && current.claimedBy && current.claimedBy !== reqRunnerId && Date.parse(current.leaseExpiresAt || '') > Date.now()) {
+      return response({ error: 'LEASE_LOST', code: 'LEASE_LOST', message: '任务已被其他电脑认领', currentEpoch: current.leaseEpoch, claimedBy: current.claimedBy }, 409);
+    }
+    if (typeof body.expectedEnvelopeSha256 === 'string' && body.expectedEnvelopeSha256 && current.envelopeSha256 && body.expectedEnvelopeSha256 !== current.envelopeSha256) {
+      return response({ error: 'ENVELOPE_CHANGED', code: 'ENVELOPE_CHANGED', message: '任务内容已更新，请重新拉取最新派单包', latestEnvelopeSha256: current.envelopeSha256 }, 409);
+    }
+
+    const mergedManifest = body.artifactManifest !== undefined
+      ? canvasMergeArtifactManifest(current.artifactManifest, body.artifactManifest)
+      : current.artifactManifest;
+    const mergedGraphicMeta = body.graphicMeta !== undefined
+      ? canvasSanitizeGraphicMeta({ ...current.graphicMeta, ...body.graphicMeta })
+      : current.graphicMeta;
+    const nextStep = typeof body.currentStep === 'string' && CANVAS_STEPS.has(body.currentStep) ? body.currentStep : current.currentStep;
+    const nextQueueStatus = typeof body.queueStatus === 'string' && CANVAS_QUEUE_STATUSES.has(body.queueStatus) ? body.queueStatus : current.queueStatus;
+    const formatted = formatGdriveCanvasItem({
       ...current,
       stage: typeof body.stage === 'string' && CANVAS_STAGES.has(body.stage) ? body.stage : current.stage,
       status: typeof body.status === 'string' && body.status.trim() ? body.status.trim().slice(0, 40) : current.status,
-      queueStatus: typeof body.queueStatus === 'string' && CANVAS_QUEUE_STATUSES.has(body.queueStatus) ? body.queueStatus : current.queueStatus,
-      currentStep: typeof body.currentStep === 'string' && CANVAS_STEPS.has(body.currentStep) ? body.currentStep : current.currentStep,
+      queueStatus: nextQueueStatus,
+      currentStep: nextStep,
       stepNote: typeof body.stepNote === 'string' ? body.stepNote.slice(0, 240) : current.stepNote,
       claimedBy: typeof body.claimedBy === 'string' ? body.claimedBy.slice(0, 80) : current.claimedBy,
+      claimedAlias: typeof body.claimedAlias === 'string' ? body.claimedAlias.slice(0, 80) : (reqRunnerId ? resolveDefaultRunnerAlias(reqRunnerId, reqRunnerId) : current.claimedAlias),
+      claimedConvId: typeof body.claimedConvId === 'string' ? body.claimedConvId.slice(0, 80) : (typeof body.convId === 'string' ? body.convId.slice(0, 80) : current.claimedConvId),
+      claimedConvTitle: typeof body.claimedConvTitle === 'string' ? body.claimedConvTitle.slice(0, 120) : (typeof body.convTitle === 'string' ? body.convTitle.slice(0, 120) : current.claimedConvTitle),
       leaseExpiresAt: typeof body.leaseExpiresAt === 'string' ? body.leaseExpiresAt.slice(0, 40) : current.leaseExpiresAt,
       runnerState: typeof body.runnerState === 'string' ? body.runnerState.slice(0, 32) : current.runnerState,
+      claimedStep: typeof body.claimedStep === 'string' ? body.claimedStep.slice(0, 40) : current.claimedStep,
       lastLog: typeof body.lastLog === 'string' ? body.lastLog.slice(0, 400) : current.lastLog,
       needsApproval: body.needsApproval !== undefined ? Boolean(body.needsApproval) : current.needsApproval,
+      artifactManifest: mergedManifest,
+      graphicMeta: mergedGraphicMeta,
       updatedAt: new Date().toISOString()
     });
+    const updated = await stampDispatchEnvelope(formatted, current);
     overlay.upserts[id] = updated;
     await kvWriteJson(env, 'canvas_overlay', overlay);
+    await appendDispatchEventGdrive(env, {
+      projectId: id,
+      eventType: nextStep === 'done' || nextQueueStatus === 'completed' ? 'COMPLETED' : (body.artifactManifest ? 'ARTIFACT_RECORDED' : 'STEP_COMPLETED'),
+      runnerId: reqRunnerId || updated.claimedBy,
+      leaseEpoch: updated.leaseEpoch,
+      stepKey: nextStep,
+      envelopeSha256: updated.envelopeSha256,
+      payload: { runnerState: updated.runnerState, lastLog: updated.lastLog }
+    });
+    return response({ ok: true, project: updated });
+  }
+
+  if (route === '/takeover' && request.method === 'POST') {
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const id = typeof body?.id === 'string' ? body.id.trim() : '';
+    if (!MEDIA_ID_RE.test(id)) return response({ error: 'INVALID_ID' }, 400);
+    const { projects, overlay } = await loadMergedCanvasGdrive(env);
+    const current = projects.find(p => p.id === id);
+    if (!current) return response({ error: 'NOT_FOUND' }, 404);
+    const expMs = Date.parse(current.leaseExpiresAt || '');
+    const activeLease = Boolean(current.claimedBy && Number.isFinite(expMs) && expMs > Date.now());
+    if (activeLease && isPaidStepForProject(current) && !body.forcePaid) {
+      return response({ error: 'PAID_STEP_ACTIVE', code: 'PAID_STEP_ACTIVE', message: `任务正由 ${current.claimedBy} 执行付费步骤(${current.currentStep})且租约未过期，确认强行抢占请传 forcePaid=true` }, 409);
+    }
+    const targetRunnerId = typeof body.targetRunnerId === 'string' ? body.targetRunnerId.trim().slice(0, 80) : '';
+    const dispatchMode = targetRunnerId ? 'pinned' : (body.dispatchMode === 'pinned' ? 'pinned' : 'auto');
+    const nextEpoch = Number(current.leaseEpoch || 0) + 1;
+    const prevOwner = current.claimedBy || '未认领';
+    const updated = await stampDispatchEnvelope(formatGdriveCanvasItem({
+      ...current,
+      dispatchMode,
+      targetRunnerId,
+      claimedBy: '',
+      claimedAlias: '',
+      claimedConvId: '',
+      claimedConvTitle: '',
+      leaseExpiresAt: '',
+      leaseEpoch: nextEpoch,
+      runnerState: 'handoff_ready',
+      claimedStep: '',
+      lastLog: targetRunnerId
+        ? `[看板调度] 已从 ${prevOwner} 转交至 ${targetRunnerId} (epoch #${nextEpoch})，保留全部历史工件`
+        : `[看板调度] 已从 ${prevOwner} 释放至集群公池 (epoch #${nextEpoch})，保留全部历史工件`,
+      updatedAt: new Date().toISOString()
+    }), current);
+    overlay.upserts[id] = updated;
+    await kvWriteJson(env, 'canvas_overlay', overlay);
+    await appendDispatchEventGdrive(env, {
+      projectId: id, eventType: 'TAKEN_OVER', runnerId: targetRunnerId || '', leaseEpoch: nextEpoch,
+      stepKey: current.currentStep, envelopeSha256: updated.envelopeSha256, payload: { from: prevOwner, to: targetRunnerId || 'auto_pool' }
+    });
+    return response({ ok: true, project: updated });
+  }
+
+  if (route === '/release' && request.method === 'POST') {
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const id = typeof body?.id === 'string' ? body.id.trim() : '';
+    if (!MEDIA_ID_RE.test(id)) return response({ error: 'INVALID_ID' }, 400);
+    const { projects, overlay } = await loadMergedCanvasGdrive(env);
+    const current = projects.find(p => p.id === id);
+    if (!current) return response({ error: 'NOT_FOUND' }, 404);
+    const nextEpoch = Number(current.leaseEpoch || 0) + 1;
+    const prevOwner = current.claimedBy || '';
+    const updated = await stampDispatchEnvelope(formatGdriveCanvasItem({
+      ...current,
+      dispatchMode: 'auto',
+      targetRunnerId: '',
+      claimedBy: '',
+      claimedAlias: '',
+      claimedConvId: '',
+      claimedConvTitle: '',
+      leaseExpiresAt: '',
+      leaseEpoch: nextEpoch,
+      runnerState: 'released',
+      claimedStep: '',
+      lastLog: `[看板调度] 已释放原租约 (${prevOwner || '空闲'}) 回公池等待任意在线 Mac 接单 (epoch #${nextEpoch})`,
+      updatedAt: new Date().toISOString()
+    }), current);
+    overlay.upserts[id] = updated;
+    await kvWriteJson(env, 'canvas_overlay', overlay);
+    await appendDispatchEventGdrive(env, {
+      projectId: id, eventType: 'RELEASED', runnerId: prevOwner, leaseEpoch: nextEpoch,
+      stepKey: current.currentStep, envelopeSha256: updated.envelopeSha256, payload: { prevOwner }
+    });
     return response({ ok: true, project: updated });
   }
 
@@ -3366,6 +4460,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 }
 
 const DEFAULT_SYSTEM_LOGS = [
+  {
+    id: 'log-20261209-21',
+    ts: '2026-12-09T21:15:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.21 · 合入三台 Mac 并行集群、视频/图文双产线、网站三机共识 Skill 与全链路无损派发',
+    detail: '1) 基于 v2026.12.09.20（内容中台更名、9:16 封面防裁切/上传门禁与 KV 写配额零成本根治）完整合入三机协同体系；2) 上线三台 Mac 集群调度、视频 10 步 + 小红书图文 6 步双产线、SHA-256 无损派发包、leaseEpoch 租约防脑裂、付费步保护与 dispatch_events 审计链；3) 网站托管三机唯一共识 Skill（/skills/three-mac-cluster/SKILL.md 与 /docs/three-mac-consensus.md）并配套 scripts/mac-runner 一键接入。'
+  },
   {
     id: 'log-20261209-20',
     ts: '2026-12-09T20:52:00+08:00',
@@ -3486,7 +4587,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.09.20',
+    version: 'v2026.12.09.21',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -3501,7 +4602,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.09.20',
+      version: 'v2026.12.09.21',
       endToEndFlow: [
         {
           step: '01 · 我发起需求',

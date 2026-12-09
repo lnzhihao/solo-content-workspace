@@ -12,10 +12,21 @@
     { key: 'done', phase: 'stage2', shortName: '预览', shortLabel: '10 预览定版', label: '10 · 已直出内容预览', desc: '已同步 Drive 20 TB + 边缘流，定版后入飞书留存表', defaultModel: 'Google Drive', defaultApi: 'POST /api/media/videos', apiShort: 'Drive 预览', billingTag: '已完成', pct: 100 }
   ];
 
+  const GRAPHIC_STEPS = [
+    { key: 'queued', phase: 'stage1', shortName: '入队', shortLabel: '01 入队去重', label: '01 · 选题入队与笔记去重', desc: '按笔记 ID 去重，按上传顺序锁定原图列表（不丢顺序）', defaultModel: '笔记去重', defaultApi: '无消耗', apiShort: '待启动', billingTag: '0 消耗', pct: 0 },
+    { key: 'deconstruct', phase: 'stage1', shortName: '拆解', shortLabel: '02 版式拆解', label: '02 · 原图版式与钩子拆解', desc: '拆解对标封面构图、字号层级与评论区承接逻辑', defaultModel: 'skill-1 拆解', defaultApi: 'local://skill-1-analyze', apiShort: '版式拆解', billingTag: '0 消耗', pct: 20 },
+    { key: 'copy', phase: 'stage1', shortName: '文案', shortLabel: '03 3版裂变文案', label: '03 · 3版裂变文案（0硬广）', desc: '博主第一人称自然口吻，标题/正文/标签严禁穿插 hiCreator 防违规', defaultModel: 'Gemini 2.5 Pro', defaultApi: 'POST generativelanguage.googleapis.com', apiShort: '3版文案', billingTag: 'Token', pct: 40 },
+    { key: 'image', phase: 'stage2', shortName: '配图', shortLabel: '04 3:4配图排版', label: '04 · 3:4 配图与像素校验', desc: '批量生成/排版裂变成品图，强制核验精确 3:4 像素比例', defaultModel: 'Gemini 2.5 Flash Image', defaultApi: 'POST generativelanguage.googleapis.com/v1beta', apiShort: '3:4 配图', billingTag: 'Ultra 额度', pct: 65 },
+    { key: 'excel', phase: 'stage2', shortName: '六列表', shortLabel: '05 评论与六列表', label: '05 · 评论区引导 + 六列 Excel', desc: '评论区自然穿插 hiCreator，生成精确六列 Excel（标签去品牌）', defaultModel: 'Excel 六列导出', defaultApi: 'local://excel-6col-builder', apiShort: '六列交付', billingTag: '0 消耗', pct: 85 },
+    { key: 'done', phase: 'stage2', shortName: '交付', shortLabel: '06 质检交付', label: '06 · 已入图包与六列表交付', desc: '3:4 图包 + 六列 Excel 同步 Google Drive，可直接下载交付', defaultModel: 'Google Drive', defaultApi: 'POST /api/canvas/projects', apiShort: 'Drive 交付', billingTag: '已完成', pct: 100 }
+  ];
+
   const MANDATORY_STEP_KEYS = STEPS.map(s => s.key);
+  const MANDATORY_GRAPHIC_STEP_KEYS = GRAPHIC_STEPS.map(s => s.key);
   const STAGE1_STEP_KEYS = ['queued', 'deconstruct', 'script'];
   const STAGE2_STEP_KEYS = ['image', 'video', 'voice', 'bgm', 'post', 'qa', 'done'];
   const STAGE1_STEP_SET = new Set(STAGE1_STEP_KEYS);
+  const GRAPHIC_STAGE1_SET = new Set(['queued', 'deconstruct', 'copy']);
   const PHASE_LABELS = {
     stage1: '① 编导定稿中',
     handoff_ready: '✓ 编导已定稿·待生成',
@@ -23,6 +34,7 @@
     completed: '已出片'
   };
   const STEP_MAP = new Map(STEPS.map((s, idx) => [s.key, { ...s, index: idx }]));
+  const GRAPHIC_STEP_MAP = new Map(GRAPHIC_STEPS.map((s, idx) => [s.key, { ...s, index: idx }]));
   const VALID_QUEUE_STATUSES = new Set(['queued', 'processing', 'waiting_review', 'paused', 'completed']);
   const QUEUE_PRIORITY = {
     processing: 0,
@@ -38,7 +50,7 @@
     paused: '已暂停',
     completed: '已出片'
   };
-  const CONSUMING_STEPS = new Set(['deconstruct', 'script', 'image', 'video', 'voice', 'bgm', 'post', 'qa']);
+  const CONSUMING_STEPS = new Set(['deconstruct', 'script', 'copy', 'image', 'video', 'voice', 'bgm', 'post', 'qa']);
 
   function clampConcurrency(value, fallback = 3) {
     if (value === null || value === undefined || String(value).trim() === '') return fallback;
@@ -47,9 +59,17 @@
     return Math.max(1, Math.min(8, Math.round(num)));
   }
 
+  function deriveTaskType(project) {
+    return project?.taskType === 'graphic' ? 'graphic' : 'video';
+  }
+
+  function getStepsForProject(project) {
+    return deriveTaskType(project) === 'graphic' ? GRAPHIC_STEPS : STEPS;
+  }
+
   function deriveQueueStatus(project) {
     if (!project) return 'queued';
-    if (project.stage === 'done' || project.status === '已出片') return 'completed';
+    if (project.stage === 'done' || project.status === '已出片' || project.status === '已交付') return 'completed';
     if (VALID_QUEUE_STATUSES.has(project.queueStatus)) return project.queueStatus;
     if (project.stage === 'queued') return 'queued';
     return 'processing';
@@ -57,7 +77,15 @@
 
   function deriveStep(project) {
     if (!project) return 'queued';
-    if (project.queueStatus === 'completed' || project.stage === 'done' || project.status === '已出片') return 'done';
+    const tt = deriveTaskType(project);
+    if (project.queueStatus === 'completed' || project.stage === 'done' || project.status === '已出片' || project.status === '已交付') return 'done';
+    if (tt === 'graphic') {
+      if (typeof project.currentStep === 'string' && GRAPHIC_STEP_MAP.has(project.currentStep)) return project.currentStep;
+      if (typeof project.stage === 'string' && GRAPHIC_STEP_MAP.has(project.stage)) return project.stage;
+      if (project.gates?.imagesApproved) return 'excel';
+      if (project.gates?.scriptApproved) return 'image';
+      return 'deconstruct';
+    }
     if (typeof project.currentStep === 'string' && STEP_MAP.has(project.currentStep)) return project.currentStep;
     if (project.stage === 'queued') return 'queued';
     if (project.stage === 'deconstruct') return 'deconstruct';
@@ -78,7 +106,14 @@
     if (!project) return 'stage1';
     const qs = deriveQueueStatus(project);
     const step = deriveStep(project);
+    const tt = deriveTaskType(project);
     if (qs === 'completed' || step === 'done') return 'completed';
+    if (tt === 'graphic') {
+      if (qs === 'waiting_review' && (step === 'copy' || (Boolean(project?.gates?.scriptApproved) && step === 'image'))) {
+        return 'handoff_ready';
+      }
+      return GRAPHIC_STAGE1_SET.has(step) ? 'stage1' : 'stage2';
+    }
     if (qs === 'waiting_review' && (step === 'script' || (Boolean(project?.gates?.scriptApproved) && step === 'image'))) {
       return 'handoff_ready';
     }
@@ -86,21 +121,23 @@
     return 'stage2';
   }
 
-  function stepMeta(step) {
+  function stepMeta(step, taskType = 'video') {
+    if (taskType === 'graphic') return GRAPHIC_STEP_MAP.get(step) || GRAPHIC_STEP_MAP.get('deconstruct');
     return STEP_MAP.get(step) || STEP_MAP.get('script');
   }
 
-  function stepIndexOf(step) {
-    return stepMeta(step).index;
+  function stepIndexOf(step, taskType = 'video') {
+    return stepMeta(step, taskType).index;
   }
 
-  function stepProgressPercent(step) {
-    return stepMeta(step).pct;
+  function stepProgressPercent(step, taskType = 'video') {
+    return stepMeta(step, taskType).pct;
   }
 
-  function nextStepOf(step) {
-    const idx = stepIndexOf(step);
-    return STEPS[Math.min(STEPS.length - 1, idx + 1)] || STEPS[STEPS.length - 1];
+  function nextStepOf(step, taskType = 'video') {
+    const list = taskType === 'graphic' ? GRAPHIC_STEPS : STEPS;
+    const idx = stepIndexOf(step, taskType);
+    return list[Math.min(list.length - 1, idx + 1)] || list[list.length - 1];
   }
 
   function extractClipModelSpec(project) {
@@ -109,8 +146,9 @@
   }
 
   function resolveStepResource(project, stepKey) {
+    const tt = deriveTaskType(project);
     const key = stepKey || deriveStep(project);
-    const meta = stepMeta(key);
+    const meta = stepMeta(key, tt);
     const activeStep = deriveStep(project);
     const qs = deriveQueueStatus(project);
     const isConsuming = qs === 'processing' && CONSUMING_STEPS.has(key);
@@ -305,12 +343,14 @@
       }
     }
     const activeItems = sortQueue(activeRaw).map(p => {
+      const tt = deriveTaskType(p);
       const step = deriveStep(p);
-      const meta = stepMeta(step);
+      const meta = stepMeta(step, tt);
       const res = resolveStepResource(p, step);
       return {
         id: p.id,
         title: p.title,
+        taskType: tt,
         step,
         stepLabel: meta.label,
         shortLabel: meta.shortLabel,
@@ -729,15 +769,75 @@
     };
   }
 
+  function summarizeClusterCapacity(runners = [], projects = [], fallbackMax = 3) {
+    const list = Array.isArray(runners) ? runners : [];
+    const onlineRunners = list.filter(r => r && r.online);
+    const activeRunners = onlineRunners.filter(r => !r.paused);
+    const clusterMax = activeRunners.reduce((sum, r) => sum + Math.max(1, Number(r.maxConcurrency || 3)), 0);
+    const activeConcurrency = (Array.isArray(projects) ? projects : []).filter(p => deriveQueueStatus(p) === 'processing').length;
+    const maxCapacity = clusterMax > 0 ? clusterMax : clampConcurrency(fallbackMax, 3);
+    return {
+      onlineCount: onlineRunners.length,
+      totalCount: list.length,
+      pausedCount: onlineRunners.filter(r => r.paused).length,
+      activeConcurrency,
+      maxConcurrency: maxCapacity,
+      isOverCapacity: activeConcurrency > maxCapacity,
+      hasOnlineCluster: onlineRunners.length > 0
+    };
+  }
+
+  function evaluateDispatchIntegrity(project = {}) {
+    const tt = deriveTaskType(project);
+    const sha = String(project.envelopeSha256 || '').trim();
+    const manifestSteps = Object.keys(project.artifactManifest?.steps || {});
+    const missing = [];
+    if (!String(project.title || '').trim()) missing.push('标题');
+    if (tt === 'graphic') {
+      const gm = project.graphicMeta || {};
+      if (!project.sourceUrl && !(Array.isArray(gm.sourceImages) && gm.sourceImages.length)) missing.push('对标链接/原图');
+    } else {
+      if (!project.sourceUrl && !project.benchmark) missing.push('对标来源');
+    }
+    return {
+      ok: missing.length === 0,
+      hasSha: Boolean(sha),
+      shortSha: sha ? sha.slice(0, 8) : '',
+      envelopeVersion: Number(project.envelopeVersion || 1),
+      manifestStepCount: manifestSteps.length,
+      missing,
+      label: sha ? `SHA ✓ ${sha.slice(0, 6)}` : (missing.length ? `待补: ${missing.join('/')}` : '待计算指纹')
+    };
+  }
+
+  function buildGraphicInstruction(project = {}) {
+    const gm = project.graphicMeta || {};
+    const imgs = Array.isArray(gm.sourceImages) ? gm.sourceImages.map((x, i) => `${i + 1}. ${x.url || x.name}`).join('\n') : '（随任务包附带）';
+    return [
+      '[图文产线 · $skill-1 无损裂变任务]',
+      `项目ID：${project.id}`,
+      `标题/选题：${project.title}`,
+      `任务指纹：${project.envelopeSha256 || '待同步'} (v${project.envelopeVersion || 1})`,
+      project.sourceUrl ? `对标小红书：${project.sourceUrl}` : '',
+      `裂变套数：${gm.variantCount || 3} 版实质不同内容`,
+      '原图顺序：\n' + imgs,
+      '制作红线：图片/标题/正文/标签严禁穿插 hiCreator 广告（防平台违规）；hiCreator 统一在评论区自然承接；成品图必须核验精确 3:4 像素；交付精确六列 Excel（标题｜正文｜标签｜评论任务兼职｜兼职大号评论1｜兼职小号评论2，标签去品牌）。'
+    ].filter(Boolean).join('\n');
+  }
+
   globalThis.ProcessingUtils = {
     STEPS,
+    GRAPHIC_STEPS,
     MANDATORY_STEP_KEYS,
+    MANDATORY_GRAPHIC_STEP_KEYS,
     STAGE1_STEP_KEYS,
     STAGE2_STEP_KEYS,
     PHASE_LABELS,
     QUEUE_STATUS_LABELS,
     CREDIT_ROUTES,
     clampConcurrency,
+    deriveTaskType,
+    getStepsForProject,
     deriveQueueStatus,
     deriveStep,
     deriveWorkflowPhase,
@@ -748,6 +848,8 @@
     resolveStepResource,
     summarizeActiveConsumption,
     summarizeUsageTotals,
+    summarizeClusterCapacity,
+    evaluateDispatchIntegrity,
     isGoogleUltraDirect,
     parseBacklogTitle,
     formatLikesCompact,
@@ -762,6 +864,7 @@
     summarizePipeline,
     buildStage1Instruction,
     buildStage2Instruction,
-    buildQueueInstruction
+    buildQueueInstruction,
+    buildGraphicInstruction
   };
 })();

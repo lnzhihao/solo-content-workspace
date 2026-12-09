@@ -6,7 +6,8 @@
   const U = globalThis.ProcessingUtils;
   const CONCURRENCY_KEY = 'pa-processing-max-concurrency';
   const ACCEL_BASE = 'http://127.0.0.1:8769';
-  const ACCEL_START_CMD = 'nohup node /Users/linzhihao/Desktop/codex/solo-content-workspace/scripts/local-media-accelerator.mjs </dev/null >/tmp/local-media-accelerator.log 2>&1 &';
+  const CONSENSUS_SYNC_CMD = 'mkdir -p ~/.gemini/config/skills/suishouji-three-mac-cluster && curl -fsSL https://work.suishouji.wang/skills/three-mac-cluster/SKILL.md -o ~/.gemini/config/skills/suishouji-three-mac-cluster/SKILL.md';
+  const MAC_RUNNER_INSTALL_CMD = 'git clone -b codex/ip-workbench-prototype https://github.com/lnzhihao/solo-content-workspace.git ~/solo-content-workspace && bash ~/solo-content-workspace/scripts/mac-runner/install.sh';
 
   let projects = [];
   let videos = [];
@@ -15,16 +16,30 @@
   let activeTab = 'queue';
   let phaseFilter = '';
   let statusFilter = '';
+  let taskTypeFilter = '';
+  let runnerFilter = '';
   let ultraOnly = false;
   let centerDateFilter = '';
   let searchQuery = '';
   let backlogDateFilter = '';
   let backlogFilter = '';
+  let backlogTypeFilter = '';
   let backlogQuery = '';
   let maxConcurrency = loadMaxConcurrency();
   let systemState = { online: false, data: null, checkedAt: 0 };
   let systemTimer = null;
-  let runnerCloudState = { loaded: false, onlineCount: 0, runners: [], counts: null };
+  let runnerTimer = null;
+  let runnerCloudState = {
+    loaded: false,
+    loading: false,
+    onlineCount: 0,
+    runners: [],
+    cluster: null,
+    counts: null,
+    countsByType: null,
+    consensusSkillUrl: '/skills/three-mac-cluster/SKILL.md',
+    consensusDocUrl: '/docs/three-mac-consensus.md'
+  };
   let benchmarkMountEl = null;
   const expandedCenterIds = new Set();
   const activeStepTabByProject = new Map();
@@ -205,10 +220,144 @@
 
   async function copyAccelCommand() {
     try {
-      await navigator.clipboard.writeText(ACCEL_START_CMD);
-      toast('已复制本地加速器启动命令');
+      await navigator.clipboard.writeText(MAC_RUNNER_INSTALL_CMD);
+      toast('已复制 3 台 Mac 通用执行器一键接入命令');
     } catch {
-      toast('复制失败，请手动运行 scripts/local-media-accelerator.mjs');
+      toast('复制失败，请手动运行 scripts/mac-runner/install.sh');
+    }
+  }
+
+  function getRunnerDisplayName(runnerId = '') {
+    const rid = String(runnerId || '').trim();
+    if (!rid) return '';
+    const found = (runnerCloudState.runners || []).find(r => r.runnerId === rid);
+    if (found?.displayName) return found.displayName;
+    const low = rid.toLowerCase();
+    if (low.includes('linzhihaodemacbook-air') || low.includes('mac-home-air') || low.includes('clone-1')) return '视频分身 1 号 · 家里 Air';
+    if (low.includes('macdemacbook-pro') || low.includes('mac-office-mbp') || low.includes('clone-2')) return '视频分身 2 号 · 本机 MBP';
+    if (low.includes('mac-home-2') || low.includes('clone-3')) return '视频分身 3 号 · 家里 Mac #2';
+    return found?.hostname || rid;
+  }
+
+  function resolveClaimedConvInfo(project = {}) {
+    const convId = String(project.claimedConvId || project.stage2ConvId || project.stage1ConvId || project.conversationId || '').trim();
+    let convTitle = String(project.claimedConvTitle || '').trim();
+    if (!convTitle && convId && Array.isArray(convState.items)) {
+      const matched = convState.items.find(it => it.id === convId || (convId.length >= 6 && String(it.id || '').startsWith(convId)));
+      if (matched?.title) convTitle = matched.title;
+    }
+    return { convId, convTitle };
+  }
+
+  async function pollRunnerCloudStatus(force = false) {
+    if (runnerCloudState.loading && !force) return;
+    runnerCloudState.loading = true;
+    try {
+      const res = await fetch('/api/runner/status', { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (data && data.ok) {
+        runnerCloudState = {
+          loaded: true,
+          loading: false,
+          onlineCount: Number(data.onlineCount || 0),
+          runners: Array.isArray(data.runners) ? data.runners : [],
+          cluster: data.cluster || null,
+          counts: data.counts || null,
+          countsByType: data.countsByType || null,
+          consensusSkillUrl: data.consensusSkillUrl || '/skills/three-mac-cluster/SKILL.md',
+          consensusDocUrl: data.consensusDocUrl || '/docs/three-mac-consensus.md'
+        };
+      } else {
+        runnerCloudState.loaded = true;
+        runnerCloudState.loading = false;
+      }
+    } catch {
+      runnerCloudState.loaded = true;
+      runnerCloudState.loading = false;
+    }
+    const activeId = document.activeElement?.id || '';
+    if (activeId !== 'pc-search-input' && activeId !== 'pb-search-input') {
+      renderAll();
+    } else {
+      const stripEl = root?.querySelector('#pc-cluster-strip-host');
+      if (stripEl) {
+        stripEl.innerHTML = renderRunnerStripHtml();
+        bindSystemActionButtons(stripEl);
+      }
+    }
+  }
+
+  function ensureRunnerPolling() {
+    if (runnerTimer) return;
+    void pollRunnerCloudStatus();
+    runnerTimer = setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      if (root?.hidden && backlogRoot?.hidden) return;
+      void pollRunnerCloudStatus();
+    }, 15000);
+  }
+
+  async function updateRunnerConfig(runnerId, patch) {
+    try {
+      const res = await fetch('/api/runner/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ runnerId, ...patch })
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) throw new Error(data?.message || '更新节点配置失败');
+      toast(`已更新 ${getRunnerDisplayName(runnerId)} 配置`);
+      await pollRunnerCloudStatus(true);
+    } catch (err) {
+      toast(err?.message || '更新节点配置失败');
+    }
+  }
+
+  async function takeoverProject(project, targetRunnerId = '', forcePaid = false) {
+    try {
+      const res = await fetch('/api/runner/takeover', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: project.id,
+          targetRunnerId,
+          dispatchMode: targetRunnerId ? 'pinned' : 'auto',
+          forcePaid
+        })
+      });
+      const data = await res.json();
+      if (res.status === 409 && data?.code === 'PAID_STEP_ACTIVE' && !forcePaid) {
+        if (confirm(`${data.message}\n\n强行接管可能导致已发起的付费生成重复扣分！确认原电脑已停止并强行转交吗？`)) {
+          return await takeoverProject(project, targetRunnerId, true);
+        }
+        return;
+      }
+      if (!res.ok || !data?.ok) throw new Error(data?.message || '转交接管失败');
+      const idx = projects.findIndex(x => x.id === project.id);
+      if (idx >= 0 && data.project) projects[idx] = data.project;
+      toast(targetRunnerId ? `已转交给 ${getRunnerDisplayName(targetRunnerId)}（保留全部历史工件）` : '已转回集群公池');
+      renderAll();
+    } catch (err) {
+      toast(err?.message || '转交接管失败');
+    }
+  }
+
+  async function releaseProjectLease(project) {
+    try {
+      const res = await fetch('/api/runner/release', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: project.id })
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) throw new Error(data?.message || '释放租约失败');
+      const idx = projects.findIndex(x => x.id === project.id);
+      if (idx >= 0 && data.project) projects[idx] = data.project;
+      toast('已释放租约回公池，等待在线分身抢单');
+      renderAll();
+    } catch (err) {
+      toast(err?.message || '释放租约失败');
     }
   }
 
@@ -443,9 +592,41 @@
   }
 
   function applyStepState(project, nextStepKey) {
+    const tt = U.deriveTaskType ? U.deriveTaskType(project) : 'video';
     const g = project.gates || (project.gates = { scriptApproved: false, imagesApproved: false, videoReady: false });
     project.currentStep = nextStepKey;
     project.stage = nextStepKey;
+    if (tt === 'graphic') {
+      project.requiredSteps = [...(U.MANDATORY_GRAPHIC_STEP_KEYS || ['queued', 'deconstruct', 'copy', 'image', 'excel', 'done'])];
+      if (nextStepKey === 'queued') {
+        g.scriptApproved = false;
+        g.imagesApproved = false;
+        g.videoReady = false;
+        project.queueStatus = 'queued';
+      } else if (nextStepKey === 'deconstruct' || nextStepKey === 'copy') {
+        g.scriptApproved = false;
+        g.imagesApproved = false;
+        g.videoReady = false;
+        if (!project.startedAt) project.startedAt = new Date().toISOString();
+        if (U.deriveQueueStatus(project) === 'queued') project.queueStatus = 'processing';
+      } else if (nextStepKey === 'image') {
+        g.scriptApproved = true;
+        g.imagesApproved = false;
+        g.videoReady = false;
+      } else if (nextStepKey === 'excel') {
+        g.scriptApproved = true;
+        g.imagesApproved = true;
+        g.videoReady = true;
+      } else if (nextStepKey === 'done') {
+        g.scriptApproved = true;
+        g.imagesApproved = true;
+        g.videoReady = true;
+        project.queueStatus = 'completed';
+        project.status = '已交付';
+        if (!project.completedAt) project.completedAt = new Date().toISOString();
+      }
+      return;
+    }
     if (Array.isArray(U.MANDATORY_STEP_KEYS) && (!Array.isArray(project.requiredSteps) || project.requiredSteps.length !== U.MANDATORY_STEP_KEYS.length)) {
       project.requiredSteps = [...U.MANDATORY_STEP_KEYS];
     }
@@ -667,6 +848,269 @@
     return { addDialog, completeDialog };
   }
 
+  async function openConsensusSkillDialog() {
+    let dlg = document.getElementById('pc-consensus-dialog');
+    if (!dlg) {
+      dlg = document.createElement('dialog');
+      dlg.id = 'pc-consensus-dialog';
+      dlg.className = 'vp-dialog';
+      dlg.style.cssText = 'width:min(880px,94vw);max-height:86vh;';
+      dlg.innerHTML = `
+        <div class="vp-dialog-head">
+          <h2>📘 三台 Mac 共识 Skill · 现行规章制度与多开对话岗前培训</h2>
+          <button type="button" class="secondary" id="pc-cs-close">关闭</button>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;padding:10px 18px;border-bottom:1px solid #e6eee8;background:#f7fbf8;align-items:center;">
+          <button type="button" class="pc-btn primary" id="pc-cs-copy-full">📋 复制共识 SKILL.md 全文</button>
+          <button type="button" class="pc-btn" id="pc-cs-copy-train">🎓 复制「多开对话岗前培训」开场词</button>
+          <button type="button" class="pc-btn" id="pc-cs-copy-sync">⚡ 复制本机一键同步命令</button>
+          <a class="pc-btn" href="/skills/three-mac-cluster/SKILL.md" download="SKILL.md">下载 SKILL.md</a>
+          <a class="pc-btn" href="/docs/three-mac-consensus.md" target="_blank" rel="noopener noreferrer">新窗口打开 ↗</a>
+        </div>
+        <pre id="pc-cs-body" style="margin:0;padding:16px 18px;max-height:62vh;overflow:auto;font-size:12.5px;line-height:1.65;white-space:pre-wrap;background:#ffffff;color:#143622;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">正在读取线上共识 Skill…</pre>
+      `;
+      document.body.append(dlg);
+      dlg.querySelector('#pc-cs-close').onclick = () => dlg.close();
+      dlg.querySelector('#pc-cs-copy-full').onclick = async () => {
+        const text = dlg.querySelector('#pc-cs-body')?.textContent || '';
+        try { await navigator.clipboard.writeText(text); toast('已复制三机共识 SKILL.md 全文'); } catch { toast('复制失败'); }
+      };
+      dlg.querySelector('#pc-cs-copy-train').onclick = async () => {
+        const promptText = [
+          '【多开对话岗前培训 · 接单前强制 5 步自检】',
+          '1. 先拉取并读取三机唯一共识 Skill：https://work.suishouji.wang/skills/three-mac-cluster/SKILL.md（本地路径 ~/.gemini/config/skills/suishouji-three-mac-cluster/SKILL.md）。',
+          '2. 明确你所在机器身份：家里 Air = 视频分身 1 号（含 home-publish），本机 MBP = 视频分身 2 号，家里 Mac #2 = 视频分身 3 号；把你的当前对话 ID（claimedConvId）与标题（claimedConvTitle）上报回看板。',
+          '3. 接单先核验 GET /api/canvas/projects/<id>/dispatch 中的 envelopeSha256、leaseEpoch 与 artifactManifest 已完成步，严禁丢字段或重跑已验收步骤。',
+          '4. 严格遵守现行规章：AI博主=深色曜石#06080F+固定男声male-qn-jingying-jingpin+无数字人+2000首BGM(-14.8 LUFS)+Google Ultra优先(LibTV必先报价)+盲审≥88；小红书图文=原图顺序不丢+3版裂变+0硬广+3:4像素+评论区hiCreator+六列Excel；飞书消息开头加 xisha ai分身。',
+          '5. 心跳/上报遇到 409 LEASE_LOST 或 ENVELOPE_CHANGED 立刻停手止损。'
+        ].join('\n');
+        try { await navigator.clipboard.writeText(promptText); toast('已复制「多开对话岗前培训」Prompt，可直接发给任意新开对话'); } catch { toast('复制失败'); }
+      };
+      dlg.querySelector('#pc-cs-copy-sync').onclick = async () => {
+        try { await navigator.clipboard.writeText(CONSENSUS_SYNC_CMD); toast('已复制共识 Skill 一键同步命令'); } catch { toast('复制失败'); }
+      };
+    }
+    dlg.showModal();
+    const bodyEl = dlg.querySelector('#pc-cs-body');
+    try {
+      const res = await fetch('/skills/three-mac-cluster/SKILL.md', { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      bodyEl.textContent = await res.text();
+    } catch (err) {
+      bodyEl.textContent = `加载共识 Skill 失败：${err?.message || '网络异常'}\n\n可尝试直接访问：${location.origin}/skills/three-mac-cluster/SKILL.md`;
+    }
+  }
+
+  function openConnectMacDialog() {
+    let dlg = document.getElementById('pc-connect-mac-dialog');
+    if (!dlg) {
+      dlg = document.createElement('dialog');
+      dlg.id = 'pc-connect-mac-dialog';
+      dlg.className = 'vp-dialog';
+      dlg.style.cssText = 'width:min(740px,92vw);';
+      dlg.innerHTML = `
+        <div class="vp-dialog-head">
+          <h2>＋ 接入新 Mac（3 机通用执行器 · 自动同步共识）</h2>
+          <button type="button" class="secondary" id="pc-cm-close">关闭</button>
+        </div>
+        <div style="padding:16px 18px;display:flex;flex-direction:column;gap:12px;font-size:13px;color:#1b3927;">
+          <p style="margin:0;line-height:1.6;">三台 Mac 运行同一份通用脚本（零硬编码路径），安装时会自动从网站同步三机共识 Skill 并注册 LaunchAgent 开机自启：</p>
+          <div style="display:grid;gap:6px;">
+            <strong>步骤 1 · 克隆/更新统一仓库并运行安装脚本（3 台 Mac 通用）：</strong>
+            <pre id="pc-cm-cmd1" style="margin:0;padding:10px 12px;border-radius:10px;background:#f4f9f6;border:1px solid #d4e4da;overflow:auto;font-size:12px;">${esc(MAC_RUNNER_INSTALL_CMD)}</pre>
+            <div><button type="button" class="pc-btn primary" id="pc-cm-copy1">📋 复制一键接入命令</button></div>
+          </div>
+          <div style="display:grid;gap:6px;">
+            <strong>步骤 2 · 只同步三机共识 Skill 到任意 Mac 的 AI 对话目录：</strong>
+            <pre id="pc-cm-cmd2" style="margin:0;padding:10px 12px;border-radius:10px;background:#f4f9f6;border:1px solid #d4e4da;overflow:auto;font-size:12px;">${esc(CONSENSUS_SYNC_CMD)}</pre>
+            <div><button type="button" class="pc-btn" id="pc-cm-copy2">📋 复制 Skill 同步命令</button></div>
+          </div>
+          <p style="margin:0;font-size:12px;color:#536b5c;">命名约定：家里 Air = <b>视频分身 1 号</b>（含 home-publish 社媒发布），当前主力 MBP = <b>视频分身 2 号</b>，家里第 2 台 Mac = <b>视频分身 3 号</b>。</p>
+        </div>
+      `;
+      document.body.append(dlg);
+      dlg.querySelector('#pc-cm-close').onclick = () => dlg.close();
+      dlg.querySelector('#pc-cm-copy1').onclick = async () => {
+        try { await navigator.clipboard.writeText(MAC_RUNNER_INSTALL_CMD); toast('已复制一键接入命令'); } catch { toast('复制失败'); }
+      };
+      dlg.querySelector('#pc-cm-copy2').onclick = async () => {
+        try { await navigator.clipboard.writeText(CONSENSUS_SYNC_CMD); toast('已复制共识 Skill 同步命令'); } catch { toast('复制失败'); }
+      };
+    }
+    dlg.showModal();
+  }
+
+  async function openDispatchTraceDialog(projectId) {
+    let dlg = document.getElementById('pc-dispatch-trace-dialog');
+    if (!dlg) {
+      dlg = document.createElement('dialog');
+      dlg.id = 'pc-dispatch-trace-dialog';
+      dlg.className = 'vp-dialog';
+      dlg.style.cssText = 'width:min(820px,94vw);max-height:86vh;';
+      dlg.innerHTML = `
+        <div class="vp-dialog-head">
+          <h2>🔍 全链路无损派发追踪与审计时间线</h2>
+          <button type="button" class="secondary" id="pc-dt-close">关闭</button>
+        </div>
+        <div id="pc-dt-body" style="padding:16px 18px;max-height:70vh;overflow:auto;display:flex;flex-direction:column;gap:12px;">正在拉取派单指纹与审计事件…</div>
+      `;
+      document.body.append(dlg);
+      dlg.querySelector('#pc-dt-close').onclick = () => dlg.close();
+    }
+    const bodyEl = dlg.querySelector('#pc-dt-body');
+    bodyEl.innerHTML = '<div style="padding:16px;color:#556b5d;">正在加载无损派单包与历史事件…</div>';
+    dlg.showModal();
+    try {
+      const res = await fetch(`/api/canvas/projects/${encodeURIComponent(projectId)}/dispatch`, { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) throw new Error(data?.message || `HTTP ${res.status}`);
+      const stepsEntries = Object.entries(data.artifactManifest?.steps || {});
+      const events = Array.isArray(data.events) ? data.events : [];
+      const proj = projects.find(x => x.id === projectId) || {};
+      const convInfo = resolveClaimedConvInfo(proj);
+      bodyEl.innerHTML = `
+        <div class="pc-loop-kv">
+          <div><span>任务类型与派发模式</span><strong>${data.taskType === 'graphic' ? '🖼️ 小红书图文' : '🎬 视频'} · ${data.dispatchMode === 'pinned' ? `📌 指定分身 (${esc(getRunnerDisplayName(data.targetRunnerId))})` : '⚡ 集群自由抢单'}</strong></div>
+          <div><span>当前认领归属</span><strong>${data.claimedBy ? `🤖 ${esc(getRunnerDisplayName(data.claimedBy))}${convInfo.convTitle ? ` · 对话「${esc(convInfo.convTitle)}」` : (convInfo.convId ? ` · 对话(${esc(convInfo.convId.slice(0, 8))})` : '')}` : '未认领'}</strong></div>
+          <div><span>无损指纹 (SHA-256)</span><strong><code>${esc((data.envelopeSha256 || '').slice(0, 16))}…</code> · v${Number(data.envelopeVersion || 1)} · epoch #${Number(data.leaseEpoch || 0)}</strong></div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;">
+          <button type="button" class="pc-btn primary" id="pc-dt-copy-json">📋 复制完整无损派单包 JSON</button>
+          <button type="button" class="pc-btn" id="pc-dt-copy-inst">🎓 复制带岗前培训接单指令</button>
+        </div>
+        <div>
+          <strong style="font-size:13px;color:#143622;">已记录阶段工件（跨机续跑依据）</strong>
+          ${stepsEntries.length ? stepsEntries.map(([sk, info]) => `
+            <div style="margin-top:6px;padding:8px 10px;border:1px solid #dce8e0;border-radius:9px;background:#f8fbf9;font-size:12px;">
+              <strong>步骤 ${esc(sk)}</strong> · ${info.verified ? '✅ 已校验' : '⏳ 待校验'} · 执行者 ${esc(getRunnerDisplayName(info.runnerId || ''))} · epoch #${Number(info.leaseEpoch || 0)}
+              ${(info.files || []).length ? `<div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:6px;">${info.files.map(f => `<span class="pc-chip">${esc(f.role)}: ${esc(f.name)}${f.sha256 ? ` (${esc(f.sha256.slice(0, 8))})` : ''}${f.cloudUrl ? ` <a href="${esc(f.cloudUrl)}" target="_blank" rel="noopener noreferrer">↗</a>` : ''}</span>`).join('')}</div>` : ''}
+            </div>
+          `).join('') : '<div style="margin-top:6px;font-size:12px;color:#667c6e;">暂无已上传阶段工件（尚未开始或等待首步落盘）</div>'}
+        </div>
+        <div>
+          <strong style="font-size:13px;color:#143622;">派发审计时间线（${events.length} 条）</strong>
+          <div style="margin-top:6px;display:grid;gap:6px;">
+            ${events.length ? events.map(ev => `
+              <div style="padding:7px 10px;border:1px solid #e3ece6;border-radius:8px;background:#fff;font-size:12px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;">
+                <span><b>${esc(ev.eventType)}</b> · step=${esc(ev.stepKey || '-')} · ${ev.runnerId ? esc(getRunnerDisplayName(ev.runnerId)) : '系统'} · epoch #${Number(ev.leaseEpoch || 0)}</span>
+                <small style="color:#62786a;">${esc(new Date(ev.createdAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }))}</small>
+              </div>
+            `).join('') : '<div style="font-size:12px;color:#667c6e;">暂无历史审计事件</div>'}
+          </div>
+        </div>
+      `;
+      bodyEl.querySelector('#pc-dt-copy-json').onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(JSON.stringify(data, null, 2));
+          toast('已复制完整无损派单包 JSON');
+        } catch { toast('复制失败'); }
+      };
+      bodyEl.querySelector('#pc-dt-copy-inst').onclick = async () => {
+        const inst = data.taskType === 'graphic' && U.buildGraphicInstruction
+          ? U.buildGraphicInstruction({ ...proj, ...data.envelope, envelopeSha256: data.envelopeSha256, envelopeVersion: data.envelopeVersion })
+          : U.buildStage1Instruction(proj);
+        const wrapped = `请先完成 https://work.suishouji.wang/skills/three-mac-cluster/SKILL.md 岗前培训 5 步自检，再按下方无损派单执行：\n\n${inst}`;
+        try {
+          await navigator.clipboard.writeText(wrapped);
+          toast('已复制带岗前培训的接单指令');
+        } catch { toast('复制失败'); }
+      };
+    } catch (err) {
+      bodyEl.innerHTML = `<div class="empty">加载失败：${esc(err?.message || '网络异常')}</div>`;
+    }
+  }
+
+  function openGraphicTaskDialog() {
+    let dlg = document.getElementById('pc-graphic-dialog');
+    if (!dlg) {
+      dlg = document.createElement('dialog');
+      dlg.id = 'pc-graphic-dialog';
+      dlg.className = 'vp-dialog';
+      dlg.style.cssText = 'width:min(680px,94vw);';
+      dlg.innerHTML = `
+        <div class="vp-dialog-head">
+          <h2>🖼️ 新建图文任务（小红书 $skill-1 裂变产线）</h2>
+          <button type="button" class="secondary" id="pc-gr-close">关闭</button>
+        </div>
+        <form id="pc-gr-form" class="vp-upload-form">
+          <label>图文选题 / 标题<input type="text" id="pc-gr-title" required maxlength="140" placeholder="例如：别再手动整理周报！这3个AI模板直接套用"></label>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;">
+            <label>裂变版数<input type="number" id="pc-gr-variants" min="1" max="10" value="3"></label>
+            <label>来源笔记 ID（去重用）<input type="text" id="pc-gr-noteid" maxlength="80" placeholder="如 6758abcd..."></label>
+            <label>生产日期<input type="date" id="pc-gr-date" value="${todayBeijingYMD()}"></label>
+          </div>
+          <label>对标小红书链接<input type="url" id="pc-gr-url" maxlength="1000" placeholder="https://www.xiaohongshu.com/explore/..."></label>
+          <label>原图链接（每行一张，严格按上传顺序保存不丢失）<textarea id="pc-gr-images" rows="3" placeholder="https://... (首图)\nhttps://... (第2页)"></textarea></label>
+          <label>派发到哪台 Mac
+            <select id="pc-gr-target"></select>
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;flex-direction:row;">
+            <input type="checkbox" id="pc-gr-autostart" checked style="width:auto;">
+            立即进入加工中心开放抢单（不勾选则先放入待加工库）
+          </label>
+          <div class="actions"><button type="submit" class="primary">确认无损入队</button></div>
+        </form>
+      `;
+      document.body.append(dlg);
+      dlg.querySelector('#pc-gr-close').onclick = () => dlg.close();
+      dlg.querySelector('#pc-gr-form').addEventListener('submit', async event => {
+        event.preventDefault();
+        const title = dlg.querySelector('#pc-gr-title').value.trim();
+        const variantCount = Math.max(1, Math.min(10, Number(dlg.querySelector('#pc-gr-variants').value || 3)));
+        const sourceNoteId = dlg.querySelector('#pc-gr-noteid').value.trim();
+        const workDate = dlg.querySelector('#pc-gr-date').value || todayBeijingYMD();
+        const sourceUrl = dlg.querySelector('#pc-gr-url').value.trim();
+        const rawImgs = dlg.querySelector('#pc-gr-images').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+        const sourceImages = rawImgs.map((url, idx) => ({ order: idx + 1, url, name: `orig-${idx + 1}` }));
+        const targetVal = dlg.querySelector('#pc-gr-target').value;
+        const autoStart = dlg.querySelector('#pc-gr-autostart').checked;
+        const step = autoStart ? 'deconstruct' : 'queued';
+        const qs = autoStart ? 'processing' : 'queued';
+        const proj = {
+          id: 'cp-gr-' + workDate.replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6),
+          title,
+          workDate,
+          groupName: '小红书图文',
+          taskType: 'graphic',
+          dispatchMode: targetVal ? 'pinned' : 'auto',
+          targetRunnerId: targetVal,
+          aspect: '3:4',
+          stage: step,
+          status: autoStart ? '进行中' : '待加工',
+          queueStatus: qs,
+          queueOrder: nextQueueOrder(),
+          currentStep: step,
+          stepNote: autoStart ? `图文 6 步已开跑 · 裂变 ${variantCount} 版 · 0硬广/3:4校验` : '待加工库排队中',
+          sourceUrl,
+          sourceCoverUrl: sourceImages[0]?.url || '',
+          sourcePlatform: '小红书',
+          skillsUsed: ['skill-1', 'herness', 'xhs-34-layout', 'excel-6col-delivery'],
+          requiredSteps: [...(U.MANDATORY_GRAPHIC_STEP_KEYS || ['queued', 'deconstruct', 'copy', 'image', 'excel', 'done'])],
+          graphicMeta: {
+            sourceNoteId,
+            sourceImages,
+            variantCount,
+            targetTopic: title,
+            ratio34Verified: false,
+            zeroAdVerified: true,
+            excelColumns: ['标题', '正文', '标签', '评论任务兼职', '兼职大号评论1', '兼职小号评论2']
+          },
+          gates: { scriptApproved: false, imagesApproved: false, videoReady: false },
+          nodes: [],
+          edges: [],
+          ...(autoStart ? { startedAt: new Date().toISOString() } : {})
+        };
+        await saveProject(proj, `图文任务已无损入队（${targetVal ? getRunnerDisplayName(targetVal) : '3 机集群自动抢单'}）：${title}`);
+        event.target.reset();
+        dlg.close();
+      });
+    }
+    const sel = dlg.querySelector('#pc-gr-target');
+    const runnerOpts = (runnerCloudState.runners || []).map(r => `<option value="${esc(r.runnerId)}">📌 指定：${esc(r.displayName || getRunnerDisplayName(r.runnerId))}</option>`).join('');
+    sel.innerHTML = `<option value="">⚡ 3 机集群自动抢单（空闲分身优先）</option>${runnerOpts}`;
+    dlg.showModal();
+  }
+
   function ensureShell() {
     if (!root) return {};
     if (!root.querySelector('.pc-mode-bar')) {
@@ -772,16 +1216,18 @@
   }
 
   function renderFlowDiagram(project) {
+    const tt = U.deriveTaskType ? U.deriveTaskType(project) : 'video';
     const qs = U.deriveQueueStatus(project);
     const curStep = U.deriveStep(project);
-    const curIdx = U.stepIndexOf(curStep);
+    const curIdx = U.stepIndexOf(curStep, tt);
     const phase = U.deriveWorkflowPhase ? U.deriveWorkflowPhase(project) : 'stage1';
     const isCompleted = qs === 'completed';
     const isProcessing = qs === 'processing';
     const isWaiting = qs === 'waiting_review';
     const isHandoffPassed = curIdx >= 3 || Boolean(project.gates?.scriptApproved) || isCompleted;
     const inspectedKey = activeStepTabByProject.get(project.id) || curStep;
-    const inspectedMeta = U.stepMeta(inspectedKey);
+    const inspectedMeta = U.stepMeta(inspectedKey, tt);
+    const stepsList = U.getStepsForProject ? U.getStepsForProject(project) : U.STEPS;
 
     const renderRingNode = (s, sIdx) => {
       const state = isCompleted || sIdx < curIdx
@@ -824,8 +1270,30 @@
       return `<span class="pc-ring-conn" data-edge-state="${edgeState}" aria-hidden="true">${dirArrow}</span>`;
     };
 
-    const topSteps = U.STEPS.slice(0, 5);
-    const bottomSteps = U.STEPS.slice(5, 10);
+    if (tt === 'graphic') {
+      return `
+        <div class="pc-flow pc-ring-stadium pc-graphic-stadium" data-step="${esc(curStep)}" data-phase="${esc(phase)}" aria-label="小红书图文 6 步裂变流水线">
+          <div class="pc-ring-row pc-ring-top">
+            ${stepsList.map((s, idx) => renderRingNode(s, idx) + (idx < stepsList.length - 1 ? renderConnector(idx, '→') : '')).join('')}
+          </div>
+          <div class="pc-ring-center-pane">
+            <div class="pc-ring-center-head">
+              <div class="pc-ring-center-title">
+                <span class="pc-ring-mandatory-tag">图文6步 · 0硬广/3:4/六列表</span>
+                <span class="pc-ring-phase-pill" data-phase="${esc(phase)}">${esc(U.PHASE_LABELS?.[phase] || '')}</span>
+                <strong>${esc(inspectedMeta.label)}</strong>
+                <span class="pc-ring-progress-text">${U.stepProgressPercent(curStep, 'graphic')}%</span>
+              </div>
+              <button type="button" class="pc-btn pc-ring-expand-btn" data-pc-toggle-wf="${esc(project.id)}">${expandedCenterIds.has(project.id) ? '收起明细' : '展开明细'}</button>
+            </div>
+            ${renderWorkflowDetailDrawer(project)}
+          </div>
+        </div>
+      `;
+    }
+
+    const topSteps = stepsList.slice(0, 5);
+    const bottomSteps = stepsList.slice(5, 10);
     const rightTurnState = isCompleted || 4 < curIdx - 1
       ? 'done'
       : (4 === curIdx && isProcessing) || (4 === curIdx - 1 && isProcessing)
@@ -1224,42 +1692,132 @@
     scope.querySelectorAll('[data-pc-copy-accel]').forEach(btn => {
       btn.onclick = () => void copyAccelCommand();
     });
+    scope.querySelectorAll('[data-pc-open-connect]').forEach(btn => {
+      btn.onclick = () => openConnectMacDialog();
+    });
+    scope.querySelectorAll('[data-pc-open-consensus]').forEach(btn => {
+      btn.onclick = () => void openConsensusSkillDialog();
+    });
     scope.querySelectorAll('[data-pc-recheck-sys]').forEach(btn => {
-      btn.onclick = () => void pollSystemMetrics();
+      btn.onclick = () => {
+        void pollSystemMetrics();
+        void pollRunnerCloudStatus(true);
+      };
+    });
+    scope.querySelectorAll('[data-pc-runner-toggle-type]').forEach(btn => {
+      btn.onclick = () => {
+        const [rid, t] = btn.dataset.pcRunnerToggleType.split('::');
+        const r = (runnerCloudState.runners || []).find(x => x.runnerId === rid);
+        if (!r) return;
+        const cur = new Set(Array.isArray(r.acceptedTypes) && r.acceptedTypes.length ? r.acceptedTypes : ['video', 'graphic']);
+        if (cur.has(t)) {
+          if (cur.size === 1) {
+            toast('至少保留一种可接单类型（视频或图文）');
+            return;
+          }
+          cur.delete(t);
+        } else {
+          cur.add(t);
+        }
+        void updateRunnerConfig(rid, { acceptedTypes: [...cur] });
+      };
+    });
+    scope.querySelectorAll('[data-pc-runner-pause]').forEach(btn => {
+      btn.onclick = () => {
+        const rid = btn.dataset.pcRunnerPause;
+        const r = (runnerCloudState.runners || []).find(x => x.runnerId === rid);
+        if (!r) return;
+        void updateRunnerConfig(rid, { paused: !r.paused });
+      };
+    });
+    scope.querySelectorAll('[data-pc-runner-conc]').forEach(btn => {
+      btn.onclick = () => {
+        const [rid, deltaStr] = btn.dataset.pcRunnerConc.split('::');
+        const r = (runnerCloudState.runners || []).find(x => x.runnerId === rid);
+        if (!r) return;
+        const next = Math.max(1, Math.min(8, Number(r.maxConcurrency || 3) + Number(deltaStr || 0)));
+        void updateRunnerConfig(rid, { maxConcurrency: next });
+      };
     });
   }
 
   async function pollSystemMetrics() {
     systemState = { online: false, data: null, checkedAt: Date.now() };
     syncSystemMounts();
+    ensureRunnerPolling();
   }
 
   function renderRunnerStripHtml() {
     const runners = runnerCloudState.runners || [];
-    const primary = runners.find(r => r.online) || runners[0];
+    const cap = U.summarizeClusterCapacity(runners, projects, maxConcurrency);
     if (!runnerCloudState.loaded) {
-      return '<div class="pc-runner-strip is-loading"><span>⚡ 正在检测云端派单与本机执行器心跳…</span></div>';
+      return '<div class="pc-runner-strip is-loading"><span>⚡ 正在检测 3 台 Mac 分身集群心跳…</span></div>';
     }
-    if (!primary || !primary.online) {
+    const headerBar = `
+      <div class="pc-cluster-head">
+        <div class="pc-cluster-title">
+          <span class="pc-runner-dot ${cap.onlineCount > 0 ? 'is-online' : 'is-offline'}"></span>
+          <strong>3 机 Mac 分身集群</strong>
+          <span class="pc-cluster-pill">${cap.onlineCount} 台在线 · 总并发 ${cap.activeConcurrency}/${cap.maxConcurrency}</span>
+          <span class="pc-runner-meta">1号=家里Air(含发布) · 2号=本机MBP · 3号=家里Mac#2</span>
+        </div>
+        <div class="pc-cluster-ops">
+          <button type="button" class="pc-btn" data-pc-open-consensus="1">📘 三机共识 Skill &amp; 岗前培训</button>
+          <button type="button" class="pc-btn" data-pc-open-connect="1">＋ 接入新 Mac</button>
+          <button type="button" class="pc-btn" data-pc-recheck-sys="1">刷新心跳</button>
+        </div>
+      </div>
+    `;
+    if (!runners.length) {
       return `
-        <div class="pc-runner-strip is-offline">
-          <div class="pc-runner-main">
-            <span class="pc-runner-dot is-offline"></span>
-            <strong>本机执行器离线</strong>
-            <span class="pc-runner-meta">云端队列照常接收派单，Mac 启动加速器后自动抢单执行（0 积分 Google Flow 优先）</span>
-          </div>
-          <button type="button" class="pc-btn" data-pc-copy-accel="1">复制启动命令</button>
+        <div class="pc-cluster-board">
+          ${headerBar}
+          <div class="pc-runner-empty">暂未检测到已注册 Mac 节点，点击右上角「＋ 接入新 Mac」复制通用安装命令即可加入集群。</div>
         </div>
       `;
     }
-    return `
-      <div class="pc-runner-strip is-online">
-        <div class="pc-runner-main">
-          <span class="pc-runner-dot is-online"></span>
-          <strong>本机执行器在线 · ${esc(primary.hostname || primary.runnerId)}</strong>
-          <span class="pc-runner-meta">并发 ${esc(String(primary.activeCount))}/${esc(String(primary.maxConcurrency))} · 心跳 ${esc(String(primary.ageSec))}s 前${primary.lastLog ? ' · ' + esc(primary.lastLog) : ''}</span>
+    const cardsHtml = runners.map(r => {
+      const types = Array.isArray(r.acceptedTypes) && r.acceptedTypes.length ? r.acceptedTypes : ['video', 'graphic'];
+      const hasVideo = types.includes('video');
+      const hasGraphic = types.includes('graphic');
+      const stateCls = r.online ? (r.paused ? 'is-paused' : 'is-online') : 'is-offline';
+      const stateText = r.online ? (r.paused ? '已暂停接单' : `在线 · ${r.ageSec}s 前`) : (r.lastSeenAt ? `离线 · ${Math.round((r.ageSec || 0) / 60)}m 前` : '待接入');
+      const activeIds = Array.isArray(r.activeIds) ? r.activeIds : [];
+      const activeCnt = Math.max(Number(r.activeCount || 0), activeIds.length);
+      const memMeta = r.sysMetrics && Number.isFinite(Number(r.sysMetrics.freeGb))
+        ? `可用内存 ${Number(r.sysMetrics.freeGb).toFixed(1)}G`
+        : '';
+      return `
+        <div class="pc-node-card ${stateCls}" data-runner-id="${esc(r.runnerId)}">
+          <div class="pc-node-top">
+            <div class="pc-node-name-row">
+              <span class="pc-runner-dot ${stateCls}"></span>
+              <strong>${esc(r.displayName || getRunnerDisplayName(r.runnerId))}</strong>
+            </div>
+            <span class="pc-node-state">${esc(stateText)}</span>
+          </div>
+          <div class="pc-node-sub">
+            <code>${esc(r.runnerId)}</code>
+            <span>负载 <b>${activeCnt}/${Number(r.maxConcurrency || 3)}</b></span>
+            ${memMeta ? `<span>${esc(memMeta)}</span>` : ''}
+          </div>
+          <div class="pc-node-controls">
+            <button type="button" class="pc-node-toggle ${hasVideo ? 'is-on' : ''}" data-pc-runner-toggle-type="${esc(r.runnerId)}::video" title="切换是否接收视频任务">🎬 视频</button>
+            <button type="button" class="pc-node-toggle ${hasGraphic ? 'is-on' : ''}" data-pc-runner-toggle-type="${esc(r.runnerId)}::graphic" title="切换是否接收图文任务">🖼️ 图文</button>
+            <button type="button" class="pc-node-toggle ${r.paused ? 'is-warn' : ''}" data-pc-runner-pause="${esc(r.runnerId)}">${r.paused ? '▶ 恢复' : '⏸ 暂停'}</button>
+            <span class="pc-conc-ctrl" aria-label="调整节点并发">
+              <button type="button" data-pc-runner-conc="${esc(r.runnerId)}::-1" title="减少并发">－</button>
+              <button type="button" data-pc-runner-conc="${esc(r.runnerId)}::1" title="增加并发">＋</button>
+            </span>
+          </div>
+          ${r.lastLog ? `<div class="pc-node-log" title="${esc(r.lastLog)}">${esc(r.lastLog)}</div>` : ''}
         </div>
-        <span class="pc-runner-caps">${(primary.capabilities || []).map(c => `<span class="pc-runner-cap">${esc(c)}</span>`).join('')}</span>
+      `;
+    }).join('');
+    return `
+      <div class="pc-cluster-board">
+        ${headerBar}
+        <div class="pc-cluster-grid">${cardsHtml}</div>
       </div>
     `;
   }
@@ -1657,10 +2215,12 @@
     const q = backlogQuery.trim().toLowerCase();
     const filtered = backlog.filter(p => {
       const qs = U.deriveQueueStatus(p);
+      const tt = U.deriveTaskType ? U.deriveTaskType(p) : 'video';
       if (backlogFilter && qs !== backlogFilter) return false;
+      if (backlogTypeFilter && tt !== backlogTypeFilter) return false;
       if (backlogDateFilter && (p.workDate || '未标日期') !== backlogDateFilter) return false;
       if (q) {
-        const hay = [p.id, p.title, p.groupName, p.sourcePlatform, p.sourceAuthor].join(' ').toLowerCase();
+        const hay = [p.id, p.title, p.groupName, p.sourcePlatform, p.sourceAuthor, p.claimedAlias, p.claimedConvTitle].join(' ').toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -1678,10 +2238,11 @@
           <div class="pc-top-controls">
             <button type="button" class="pc-btn" id="pb-refresh-btn">${loading ? '载入中…' : '刷新'}</button>
             <button type="button" class="pc-btn" id="pb-import-btn">导入</button>
-            <button type="button" class="pc-btn primary" id="pb-add-btn">+ 入库排队</button>
+            <button type="button" class="pc-btn" id="pb-add-graphic-btn">🖼️ + 图文任务</button>
+            <button type="button" class="pc-btn primary" id="pb-add-btn">+ 入库视频</button>
           </div>
         </div>
-        <div class="pb-queue-note">两段式节奏：选片入队 → 对话1「编导定稿（01-03 拆镜脚本）」完结停机 → 审核通过后开对话2「生成出片（04-10 生图出片混剪）」。支持鼠标拖拽卡片调整优先顺序，点击「启动对话1编导」开始加工。</div>
+        <div class="pb-queue-note">两段式与 3 机集群调度（视频分身 1/2/3 号）：选片入队（视频/图文）→ 对话认领并按无损指令包开始加工（支持鼠标拖拽卡片调整优先顺序、多对话隔离并行，严禁半截漏参数或付费重复扣分）。</div>
 
         ${backlogDates.length ? `
           <div class="pb-date-strip" role="group" aria-label="待加工日期总览">
@@ -1697,12 +2258,17 @@
         ` : ''}
 
         <div class="pc-filters">
+          <select id="pb-type-filter" aria-label="筛选任务类型">
+            <option value="">全部类型 (${backlog.length})</option>
+            <option value="video" ${backlogTypeFilter === 'video' ? 'selected' : ''}>🎬 视频任务 (${backlog.filter(x => (U.deriveTaskType ? U.deriveTaskType(x) : 'video') === 'video').length})</option>
+            <option value="graphic" ${backlogTypeFilter === 'graphic' ? 'selected' : ''}>🖼️ 图文任务 (${backlog.filter(x => (U.deriveTaskType ? U.deriveTaskType(x) : 'video') === 'graphic').length})</option>
+          </select>
           <select id="pb-status-filter" aria-label="筛选状态">
             <option value="">全部状态 (${backlog.length})</option>
             <option value="queued" ${backlogFilter === 'queued' ? 'selected' : ''}>排队中</option>
             <option value="paused" ${backlogFilter === 'paused' ? 'selected' : ''}>已暂停</option>
           </select>
-          <input type="search" id="pb-search-input" value="${esc(backlogQuery)}" placeholder="搜索标题、来源平台或作者…">
+          <input type="search" id="pb-search-input" value="${esc(backlogQuery)}" placeholder="搜索标题、来源平台或分身…">
         </div>
 
         <div class="pb-card-grid">
@@ -1742,13 +2308,17 @@
 
             const subMeta = [p.sourcePlatform, p.sourceAuthor].filter(Boolean).join(' · ') || [p.groupName, p.workDate].filter(Boolean).join(' · ');
             const projEst = estimateProjectCredits(p);
+            const tt = U.deriveTaskType ? U.deriveTaskType(p) : 'video';
+            const ownerTag = p.claimedBy
+              ? `🤖 ${getRunnerDisplayName(p.claimedBy)}`
+              : (p.targetRunnerId ? `📌 指定 ${getRunnerDisplayName(p.targetRunnerId)}` : '');
 
             return `
-              <article class="pb-card" draggable="true" data-project-id="${esc(p.id)}" data-qstatus="${esc(qs)}">
+              <article class="pb-card" draggable="true" data-project-id="${esc(p.id)}" data-qstatus="${esc(qs)}" data-task-type="${esc(tt)}">
                 <div class="pb-media-wrap">
                   ${coverWrap}
                   <div class="pb-overlay-top">
-                    <span class="pc-order-no">#${String(idx + 1).padStart(2, '0')}</span>
+                    <span class="pc-order-no">#${String(idx + 1).padStart(2, '0')} <span class="pc-type-badge is-${esc(tt)}">${tt === 'graphic' ? '🖼️ 图文' : '🎬 视频'}</span></span>
                     <span class="pc-status-pill" data-qstatus="${esc(qs)}">${qs === 'paused' ? '已暂停' : '排队制作中'}</span>
                   </div>
                   <div class="pb-overlay-bottom">${metricBadge}<span class="pb-drag-hint">⠿ 拖动</span></div>
@@ -1756,10 +2326,11 @@
                 <div class="pb-card-body">
                   ${titleNode}
                   ${subMeta ? `<div class="pb-card-sub">${esc(subMeta)}</div>` : ''}
-                  <div class="pc-card-est">${esc(projEst.summaryText)}</div>
+                  ${ownerTag ? `<div class="pb-card-sub">${esc(ownerTag)}</div>` : ''}
+                  <div class="pc-card-est">${esc(tt === 'graphic' ? `小红书图文 ${p.graphicMeta?.variantCount || 3} 版 · 3:4` : projEst.summaryText)}</div>
                 </div>
                 <div class="pb-card-foot">
-                  <button type="button" class="pc-btn primary pb-start-btn" data-pb-start="${esc(p.id)}">▶ 启动对话1编导</button>
+                  <button type="button" class="pc-btn primary pb-start-btn" data-pb-start="${esc(p.id)}">${tt === 'graphic' ? '▶ 启动图文制作' : '▶ 启动对话1编导'}</button>
                   <div class="pb-foot-split">
                     <button type="button" class="pc-btn" data-pc-open-canvas="${esc(p.id)}">画布</button>
                     <button type="button" class="pc-btn danger pb-del-btn" data-pc-delete="${esc(p.id)}">移出</button>
@@ -1778,6 +2349,7 @@
     backlogRoot.querySelector('#pb-goto-center').onclick = () => switchToProcessingView('queue');
     backlogRoot.querySelector('#pb-refresh-btn').onclick = () => void loadProjects(true);
     backlogRoot.querySelector('#pb-import-btn').onclick = () => void importReferencePosts();
+    backlogRoot.querySelector('#pb-add-graphic-btn')?.addEventListener('click', () => openGraphicTaskDialog());
     backlogRoot.querySelector('#pb-add-btn').onclick = () => {
       const { addDialog } = ensureDialogs();
       addDialog.querySelector('#pc-in-autostart').checked = false;
@@ -1790,6 +2362,7 @@
         renderBacklog();
       };
     });
+    backlogRoot.querySelector('#pb-type-filter')?.addEventListener('change', e => { backlogTypeFilter = e.target.value; renderBacklog(); });
     backlogRoot.querySelector('#pb-status-filter').onchange = e => { backlogFilter = e.target.value; renderBacklog(); };
     backlogRoot.querySelector('#pb-search-input').oninput = e => { backlogQuery = e.target.value; renderBacklog(); };
 
@@ -1873,6 +2446,7 @@
     'gemini-image-gen': 'Gemini 文生图',
     'minimax-male-tts': '沉稳男声配音',
     'guizang-social-card': '9:16 极简封面',
+    'xhs-viral-cover-lab': '85张爆款封面库',
     'bgm-light-music-2000': '2000首免费轻音乐库',
     'herness': 'Herness 全局红线'
   };
@@ -2146,6 +2720,48 @@
     const projEst = estimateProjectCredits(project);
 
     let paneHtml = '';
+    const tt = U.deriveTaskType ? U.deriveTaskType(project) : 'video';
+    if (tt === 'graphic') {
+      const gm = project.graphicMeta || {};
+      const imgs = Array.isArray(gm.sourceImages) ? gm.sourceImages : [];
+      if (curStepKey === 'copy') {
+        paneHtml = `
+          <div class="pc-loop-pane">
+            <div class="pc-loop-kv">
+              <div><span>裂变版数</span><strong>${Number(gm.variantCount || 3)} 版实质不同内容（第一人称口吻）</strong></div>
+              <div><span>合规红线</span><strong>图片/标题/正文/标签 0 硬广 · hiCreator 留评论区</strong></div>
+            </div>
+            <p class="pc-wf-text">${esc(project.stepNote || '正在生成 3 版差异化图文标题、正文与去品牌标签。')}</p>
+          </div>`;
+      } else if (curStepKey === 'excel') {
+        paneHtml = `
+          <div class="pc-loop-pane">
+            <div class="pc-loop-kv">
+              <div><span>精确六列 Excel</span><strong>标题｜正文｜标签｜评论任务兼职｜兼职大号评论1｜兼职小号评论2</strong></div>
+              <div><span>交付链接</span><strong>${gm.excelUrl ? `<a href="${esc(gm.excelUrl)}" target="_blank" rel="noopener noreferrer">下载六列 Excel ↗</a>` : '生成后自动写入 Google Drive'}</strong></div>
+            </div>
+          </div>`;
+      } else if (curStepKey === 'image') {
+        paneHtml = `
+          <div class="pc-loop-pane">
+            ${imgs.length ? `<div class="pc-wf-thumbs">${imgs.slice(0, 4).map(x => x.url ? `<img src="${esc(U.toProxyCoverUrl ? U.toProxyCoverUrl(x.url) : x.url)}" alt="${esc(x.name || '原图')}" loading="lazy" referrerpolicy="no-referrer">` : '').join('')}</div>` : ''}
+            <div class="pc-loop-kv">
+              <div><span>原图顺序</span><strong>${imgs.length ? `已锁定 ${imgs.length} 张原图` : '按对标笔记自动提取'}</strong></div>
+              <div><span>像素比例校验</span><strong>${gm.ratio34Verified ? '✅ 精确 3:4 已核验' : '强制核验精确 3:4 像素比例'}</strong></div>
+            </div>
+          </div>`;
+      } else {
+        paneHtml = `
+          <div class="pc-loop-pane">
+            <div class="pc-loop-kv">
+              <div><span>图文来源</span><strong>${esc(gm.sourceNoteId ? `小红书笔记 ${gm.sourceNoteId}` : (project.sourceUrl || '自主选题'))}</strong></div>
+              <div><span>裂变与交付</span><strong>${Number(gm.variantCount || 3)} 版 · $skill-1 规范 · ${gm.excelUrl ? 'Excel 已就绪' : '待出图表'}</strong></div>
+            </div>
+            ${isExpanded && imgs.length ? `<div class="pc-wf-thumbs">${imgs.slice(0, 4).map(x => x.url ? `<img src="${esc(U.toProxyCoverUrl ? U.toProxyCoverUrl(x.url) : x.url)}" alt="${esc(x.name || '原图')}" loading="lazy" referrerpolicy="no-referrer">` : '').join('')}</div>` : ''}
+          </div>`;
+      }
+      return `<div class="pc-workflow-drawer pc-loop-workbench">${paneHtml}</div>`;
+    }
     if (curStepKey === 'queued') {
       paneHtml = `
         <div class="pc-loop-pane">
@@ -2498,16 +3114,20 @@
     canvasPane.hidden = activeTab !== 'canvas';
 
     const summary = U.summarizePipeline(projects, maxConcurrency);
+    const clusterCap = U.summarizeClusterCapacity
+      ? U.summarizeClusterCapacity(runnerCloudState.runners, projects, maxConcurrency)
+      : { hasOnlineCluster: false, onlineCount: 0, activeConcurrency: summary.activeConcurrency, maxConcurrency: summary.maxConcurrency, isOverCapacity: summary.isOverCapacity };
     const consumption = U.summarizeActiveConsumption(projects);
 
     topControls.innerHTML = `
-      <span class="pc-conc-pill ${summary.isOverCapacity ? 'is-over' : ''}">
-        并发 ${summary.activeConcurrency} / ${summary.maxConcurrency}
-        <span class="pc-conc-ctrl" aria-label="调整并发上限">
+      <span class="pc-conc-pill ${clusterCap.isOverCapacity ? 'is-over' : ''}" title="${clusterCap.hasOnlineCluster ? `在线集群合计上限（在线 ${clusterCap.onlineCount} 台）` : '本机前端并发上限'}">
+        ${clusterCap.hasOnlineCluster ? '集群并发' : '并发'} ${clusterCap.activeConcurrency} / ${clusterCap.maxConcurrency}
+        <span class="pc-conc-ctrl" aria-label="调整单机并发参考上限">
           <button type="button" id="pc-conc-dec" title="减少并发">－</button>
           <button type="button" id="pc-conc-inc" title="增加并发">＋</button>
         </span>
       </span>
+      <button type="button" class="pc-btn primary" id="pc-add-graphic-btn">🖼️ + 新建图文任务</button>
       <button type="button" class="pc-btn" id="pc-bgm-library-btn">🎵 免费轻音乐库 (${bgmState.total})</button>
       <button type="button" class="pc-btn" id="pc-voice-library-btn">🎙️ 音色库 (${(globalThis.VoiceCatalog || []).length}款)</button>
       <button type="button" class="pc-btn" id="pc-goto-backlog">待加工库 (${consumption.backlogCount}) →</button>
@@ -2541,25 +3161,36 @@
     const centerList = [...active, ...completed].filter(p => !centerDateFilter || p.workDate === centerDateFilter);
     const scopedSummary = U.summarizePipeline(centerList, maxConcurrency);
     const ultraCount = centerList.filter(p => U.isGoogleUltraDirect(p)).length;
+    const videoCount = centerList.filter(p => (U.deriveTaskType ? U.deriveTaskType(p) : 'video') === 'video').length;
+    const graphicCount = centerList.filter(p => (U.deriveTaskType ? U.deriveTaskType(p) : 'video') === 'graphic').length;
     const q = searchQuery.trim().toLowerCase();
     const filtered = centerList.filter(p => {
       const qs = U.deriveQueueStatus(p);
       const phase = U.deriveWorkflowPhase(p);
+      const tt = U.deriveTaskType ? U.deriveTaskType(p) : 'video';
       if (phaseFilter && phase !== phaseFilter) return false;
       if (statusFilter && qs !== statusFilter) return false;
+      if (taskTypeFilter && tt !== taskTypeFilter) return false;
+      if (runnerFilter === '__unassigned__' && p.claimedBy) return false;
+      else if (runnerFilter && runnerFilter !== '__unassigned__' && p.claimedBy !== runnerFilter && p.targetRunnerId !== runnerFilter) return false;
       if (ultraOnly && !U.isGoogleUltraDirect(p)) return false;
       if (q) {
         const res = U.resolveStepResource(p);
-        const hay = [p.id, p.title, p.linkedVideoId, res.model, res.api].join(' ').toLowerCase();
+        const hay = [p.id, p.title, p.linkedVideoId, res.model, res.api, p.claimedBy, p.claimedAlias, p.claimedConvTitle, p.claimedConvId].join(' ').toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
 
+    const runnerFilterOpts = (runnerCloudState.runners || []).map(r => `<option value="${esc(r.runnerId)}" ${runnerFilter === r.runnerId ? 'selected' : ''}>${esc(r.displayName || getRunnerDisplayName(r.runnerId))}</option>`).join('');
+
     queuePane.innerHTML = `
+      <div id="pc-cluster-strip-host">${renderRunnerStripHtml()}</div>
       <div class="pc-status-bar">
-        <div class="pc-status-pills" role="group" aria-label="两段式节奏筛选">
-          <button type="button" class="pc-funnel-pill" aria-pressed="${phaseFilter === '' && statusFilter === '' && !ultraOnly}" data-pc-phase="">全部 (${centerList.length})</button>
+        <div class="pc-status-pills" role="group" aria-label="两段式节奏与类型筛选">
+          <button type="button" class="pc-funnel-pill" aria-pressed="${phaseFilter === '' && statusFilter === '' && !ultraOnly && taskTypeFilter === ''}" data-pc-phase="">全部 (${centerList.length})</button>
+          <button type="button" class="pc-funnel-pill" aria-pressed="${taskTypeFilter === 'video'}" data-pc-type="video">🎬 视频 (${videoCount})</button>
+          <button type="button" class="pc-funnel-pill" aria-pressed="${taskTypeFilter === 'graphic'}" data-pc-type="graphic">🖼️ 图文 (${graphicCount})</button>
           <button type="button" class="pc-funnel-pill" aria-pressed="${phaseFilter === 'stage1'}" data-pc-phase="stage1">① 编导定稿 (${scopedSummary.byPhase.stage1})</button>
           <button type="button" class="pc-funnel-pill is-handoff" aria-pressed="${phaseFilter === 'handoff_ready'}" data-pc-phase="handoff_ready">✓ 编导已定稿·待生成 (${scopedSummary.byPhase.handoffReady})</button>
           <button type="button" class="pc-funnel-pill" aria-pressed="${phaseFilter === 'stage2'}" data-pc-phase="stage2">② 生成出片 (${scopedSummary.byPhase.stage2})</button>
@@ -2567,8 +3198,13 @@
           <button type="button" class="pc-funnel-pill is-ultra" aria-pressed="${ultraOnly}" data-pc-ultra="1">✨ Google 套餐直出 (${ultraCount})</button>
         </div>
         <div class="pc-status-right">
+          <select id="pc-runner-filter" class="pc-runner-filter-select" aria-label="按接单电脑分身筛选">
+            <option value="">全部电脑 (${centerList.length})</option>
+            <option value="__unassigned__" ${runnerFilter === '__unassigned__' ? 'selected' : ''}>⏳ 待认领</option>
+            ${runnerFilterOpts}
+          </select>
           <span class="pc-review-badge" title="每晚 21:00 自动盘点两段式漏斗、停滞任务与优化项，生成复盘报告并私聊同步飞书">🕘 21:00 每日卡点复盘</span>
-          <input type="search" id="pc-search-input" class="pc-search-compact" value="${esc(searchQuery)}" placeholder="搜片号 / 标题 / Skill…">
+          <input type="search" id="pc-search-input" class="pc-search-compact" value="${esc(searchQuery)}" placeholder="搜片号 / 标题 / 分身 / 对话…">
         </div>
       </div>
 
@@ -2576,10 +3212,11 @@
         ${filtered.length ? (() => {
           const ctx = getVisualContext();
           return filtered.map((p, idx) => {
+          const tt = U.deriveTaskType ? U.deriveTaskType(p) : 'video';
           const qs = U.deriveQueueStatus(p);
           const step = U.deriveStep(p);
           const phase = U.deriveWorkflowPhase(p);
-          const nextStep = U.nextStepOf(step);
+          const nextStep = U.nextStepOf(step, tt);
           const isCompleted = qs === 'completed';
           const res = U.resolveStepResource(p, step);
           const vis = U.resolveBacklogVisual(p, ctx);
@@ -2587,6 +3224,10 @@
           const projEst = estimateProjectCredits(p);
           const skillsUsed = resolveProjectSkills(p);
           const bgm = resolveProjectBgm(p);
+          const convInfo = resolveClaimedConvInfo(p);
+          const assigneeName = p.claimedBy ? getRunnerDisplayName(p.claimedBy) : (p.targetRunnerId ? `指定：${getRunnerDisplayName(p.targetRunnerId)}` : '待集群认领');
+          const integrity = U.evaluateDispatchIntegrity ? U.evaluateDispatchIntegrity(p) : { ok: false, hasSha: false, shortSha: '', label: '未签名' };
+          const pct = U.stepProgressPercent(step, tt);
           const showDrawer = qs === 'processing' || qs === 'waiting_review' || expandedCenterIds.has(p.id) || idx < 3;
           const fallbackThumb = `
             <div class="pc-cover-poster">
@@ -2607,12 +3248,20 @@
               <div class="pc-card-main">
                 <div class="pc-card-top">
                   <div class="pc-card-title-row">
+                    <span class="pc-type-badge is-${esc(tt)}">${tt === 'graphic' ? '🖼️ 图文' : '🎬 视频'}</span>
                     <span class="pc-status-pill" data-qstatus="${esc(qs)}">${esc(U.QUEUE_STATUS_LABELS[qs] || qs)}</span>
                     <h3 class="pc-card-title">${esc(p.title)}</h3>
-                    <span class="pc-pct-pill">${U.stepProgressPercent(step)}%</span>
+                    <span class="pc-pct-pill">${pct}%</span>
+                    <span class="pc-assign-pill ${p.claimedBy ? 'is-claimed' : 'is-unclaimed'}" title="接单电脑与执笔对话">${p.claimedBy ? '🤖' : '⏳'} ${esc(assigneeName)}${convInfo.convTitle ? ` · 💬 ${esc(convInfo.convTitle)}` : (convInfo.convId ? ` · 💬 ${esc(convInfo.convId.slice(0, 8))}` : '')}</span>
+                    <span class="pc-sha-pill ${integrity.hasSha ? 'is-ok' : ''}" title="${esc(integrity.label)}">${integrity.hasSha ? `SHA ✓ ${esc(integrity.shortSha)}` : '未签名'}</span>
                   </div>
                   <div class="pc-card-actions">
-                    ${phase === 'stage1' ? `
+                    ${tt === 'graphic' ? (isCompleted ? `
+                      <button type="button" class="pc-btn primary" data-pc-trace="${esc(p.id)}">查看交付</button>
+                    ` : `
+                      ${step !== 'done' ? `<button type="button" class="pc-btn primary" data-pc-advance="${esc(p.id)}">推进 ${esc(nextStep.shortName)} →</button>` : `<button type="button" class="pc-btn primary" data-pc-advance="${esc(p.id)}">完成交付 ✓</button>`}
+                      <button type="button" class="pc-btn" data-pc-copy-stage2="${esc(p.id)}">📋 图文指令</button>
+                    `) : phase === 'stage1' ? `
                       <button type="button" class="pc-btn primary" data-pc-finish-stage1="${esc(p.id)}">✓ 编导定稿完结</button>
                       <button type="button" class="pc-btn" data-pc-copy-stage1="${esc(p.id)}">📋 对话1指令</button>
                     ` : phase === 'handoff_ready' ? `
@@ -2624,11 +3273,12 @@
                     ` : `
                       <button type="button" class="pc-btn primary" data-pc-goto-preview="${esc(p.linkedVideoId || '')}">预览 →</button>
                     `}
+                    <button type="button" class="pc-btn" data-pc-trace="${esc(p.id)}" title="查看无损派发 SHA-256 校验与流转轨迹">🔍 派发追踪</button>
                     <button type="button" class="pc-btn" data-pc-open-canvas="${esc(p.id)}">画布</button>
                     <details class="pc-more-menu">
                       <summary class="pc-btn">更多</summary>
                       <div class="pc-more-pop">
-                        <button type="button" class="pc-btn" data-pc-toggle-wf="${esc(p.id)}">${expandedCenterIds.has(p.id) ? '收起闭环明细' : '展开10步明细'}</button>
+                        <button type="button" class="pc-btn" data-pc-toggle-wf="${esc(p.id)}">${expandedCenterIds.has(p.id) ? '收起闭环明细' : (tt === 'graphic' ? '展开6步明细' : '展开10步明细')}</button>
                         <button type="button" class="pc-btn" data-pc-pick-voice="${esc(p.id)}">🎙️ 更换音色</button>
                         <button type="button" class="pc-btn" data-pc-pick-bgm="${esc(p.id)}">🎵 更换 BGM</button>
                         ${!isCompleted ? `
@@ -2664,21 +3314,35 @@
                   ${skillsUsed.map(sk => `<button type="button" class="pc-skill-pill" data-pc-goto-skill="${esc(sk)}" title="查看 Skill 调用详情">${esc(SKILL_LABEL_MAP[sk] || sk)}</button>`).join('')}
                 </div>
 
-                ${!isCompleted && (p.lastLog || p.runnerState === 'claimed') ? (() => {
+                ${!isCompleted && (p.lastLog || p.runnerState === 'claimed' || p.claimedBy) ? (() => {
                   const leaseExpMs = Date.parse(p.leaseExpiresAt || '');
                   const leaseExpired = Number.isFinite(leaseExpMs) && leaseExpMs < Date.now();
                   const isClaimedOnly = p.runnerState === 'claimed' || /已接单并落盘任务单|仅落盘/.test(String(p.lastLog || ''));
+                  const paidBlocked = step === 'image' || step === 'video';
                   const statusTitle = isClaimedOnly
-                    ? (leaseExpired ? '已认领落盘（租约已过 · 等待接管）' : '已认领落盘至本机 runner-inbox')
-                    : '执行动态';
+                    ? (leaseExpired ? (paidBlocked ? '已到付费节点 · 租约已过受防重跑保护' : '已认领落盘（租约已过 · 等待接管）') : `${getRunnerDisplayName(p.claimedBy)} · 已认领落盘`)
+                    : `${p.claimedBy ? `${getRunnerDisplayName(p.claimedBy)} · ` : ''}执行动态`;
                   const hintText = isClaimedOnly
-                    ? '本机执行器仅认领落盘任务单，不会自动调付费生图/视频；请点右上角「推进」或交由对话分身接管生成。'
+                    ? '本机执行器仅认领落盘任务单，不会自动调付费生图/视频；请交由对话分身接管或转交另一台电脑。'
                     : '';
+                  const takeoverOptions = (runnerCloudState.runners || [])
+                    .filter(r => r.runnerId !== p.claimedBy)
+                    .map(r => `<option value="${esc(r.runnerId)}">${esc(r.displayName || getRunnerDisplayName(r.runnerId))}</option>`)
+                    .join('');
                   return `
                     <div class="pc-runner-banner ${isClaimedOnly ? 'is-waiting' : ''}">
-                      <span class="pc-runner-tag">${esc(statusTitle)}</span>
-                      <span class="pc-runner-msg">${esc(p.lastLog || '等待推进')}</span>
-                      ${hintText ? `<span class="pc-runner-hint">${esc(hintText)}</span>` : ''}
+                      <div class="pc-runner-banner-main">
+                        <span class="pc-runner-tag">${esc(statusTitle)}</span>
+                        <span class="pc-runner-msg">${esc(p.lastLog || '等待推进')}</span>
+                        ${hintText ? `<span class="pc-runner-hint">${esc(hintText)}</span>` : ''}
+                      </div>
+                      <div class="pc-banner-ops">
+                        ${takeoverOptions ? `
+                          <select class="pc-takeover-select" data-pc-takeover-target="${esc(p.id)}" aria-label="选择接管电脑">${takeoverOptions}</select>
+                          <button type="button" class="pc-btn" data-pc-takeover="${esc(p.id)}">⇄ 转交接管</button>
+                        ` : ''}
+                        ${p.claimedBy ? `<button type="button" class="pc-btn" data-pc-release="${esc(p.id)}">↺ 释放回公池</button>` : ''}
+                      </div>
                     </div>
                   `;
                 })() : ''}
@@ -2714,11 +3378,26 @@
         renderCenter();
       };
     });
+    root.querySelector('#pc-add-graphic-btn')?.addEventListener('click', () => openGraphicTaskDialog());
+    root.querySelectorAll('[data-pc-type]').forEach(btn => {
+      btn.onclick = () => {
+        const nextType = btn.dataset.pcType || '';
+        taskTypeFilter = taskTypeFilter === nextType ? '' : nextType;
+        renderCenter();
+      };
+    });
+    root.querySelector('#pc-runner-filter')?.addEventListener('change', e => {
+      runnerFilter = e.target.value || '';
+      renderCenter();
+    });
     root.querySelectorAll('[data-pc-phase]').forEach(btn => {
       btn.onclick = () => {
         phaseFilter = btn.dataset.pcPhase;
         statusFilter = '';
-        if (phaseFilter === '') ultraOnly = false;
+        if (phaseFilter === '') {
+          ultraOnly = false;
+          taskTypeFilter = '';
+        }
         renderCenter();
       };
     });
@@ -2771,10 +3450,12 @@
       btn.onclick = async () => {
         const proj = projects.find(p => p.id === btn.dataset.pcCopyStage1);
         if (!proj) return;
-        const cmd = U.buildStage1Instruction(proj);
+        const cmd = (U.deriveTaskType && U.deriveTaskType(proj) === 'graphic' && U.buildGraphicInstruction)
+          ? U.buildGraphicInstruction(proj)
+          : U.buildStage1Instruction(proj);
         try {
           await navigator.clipboard.writeText(cmd);
-          toast(`已复制对话1编导指令：${proj.title}`);
+          toast(`已复制无损指令：${proj.title}`);
         } catch {
           toast('复制失败，请手动查看编导指令');
         }
@@ -2784,13 +3465,34 @@
       btn.onclick = async () => {
         const proj = projects.find(p => p.id === btn.dataset.pcCopyStage2);
         if (!proj) return;
-        const cmd = U.buildStage2Instruction(proj);
+        const tt = U.deriveTaskType ? U.deriveTaskType(proj) : 'video';
+        const cmd = (tt === 'graphic' && U.buildGraphicInstruction)
+          ? U.buildGraphicInstruction(proj)
+          : U.buildStage2Instruction(proj);
         try {
           await navigator.clipboard.writeText(cmd);
-          toast(`已复制对话2出片指令：${proj.title}`);
+          toast(`已复制${tt === 'graphic' ? '图文无损指令' : '对话2出片指令'}：${proj.title}`);
         } catch {
           toast('复制失败，请手动查看出片指令');
         }
+      };
+    });
+    root.querySelectorAll('[data-pc-trace]').forEach(btn => {
+      btn.onclick = () => void openDispatchTraceDialog(btn.dataset.pcTrace);
+    });
+    root.querySelectorAll('[data-pc-takeover]').forEach(btn => {
+      btn.onclick = () => {
+        const pid = btn.dataset.pcTakeover;
+        const proj = projects.find(p => p.id === pid);
+        const sel = root.querySelector(`[data-pc-takeover-target="${pid}"]`);
+        const targetRunner = sel?.value || '';
+        if (proj && targetRunner) void takeoverProject(proj, targetRunner);
+      };
+    });
+    root.querySelectorAll('[data-pc-release]').forEach(btn => {
+      btn.onclick = () => {
+        const proj = projects.find(p => p.id === btn.dataset.pcRelease);
+        if (proj) void releaseProjectLease(proj);
       };
     });
     root.querySelectorAll('[data-pc-ultra]').forEach(btn => {
@@ -2892,10 +3594,15 @@
       btn.onclick = async () => {
         const proj = projects.find(p => p.id === btn.dataset.pcAdvance);
         if (!proj) return;
+        const tt = U.deriveTaskType ? U.deriveTaskType(proj) : 'video';
         const cur = U.deriveStep(proj);
-        const next = U.nextStepOf(cur);
+        const next = U.nextStepOf(cur, tt);
         applyStepState(proj, next.key);
         if (next.key === 'done') {
+          if (tt === 'graphic') {
+            await saveProject(proj, `图文任务已完成交付：${proj.title}`);
+            return;
+          }
           const finalNode = (proj.nodes || []).find(n => n.kind === 'final');
           if (finalNode?.driveId || finalNode?.videoUrl) {
             await syncAndCompleteProject(proj, {});
@@ -2957,23 +3664,27 @@
       renderAll();
       void loadProjects(!loaded);
       void pollSystemMetrics();
+      void pollRunnerCloudStatus();
     });
   }
   for (const view of ['skills', 'apis']) {
     document.querySelector(`.nav[data-view="${view}"]`)?.addEventListener('click', () => {
       syncSystemMounts();
       void pollSystemMetrics();
+      void pollRunnerCloudStatus();
     });
   }
   document.addEventListener('workspace-loaded', () => {
     syncSystemMounts();
     if ((root && !root.hidden) || (backlogRoot && !backlogRoot.hidden)) {
       void loadProjects(true);
+      void pollRunnerCloudStatus(true);
     }
   });
   syncSystemMounts();
   ensureSystemPolling();
   ensureConvPolling();
+  ensureRunnerPolling();
   if ((root && !root.hidden) || (backlogRoot && !backlogRoot.hidden)) {
     void loadProjects(true);
   }

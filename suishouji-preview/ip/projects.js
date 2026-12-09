@@ -63,7 +63,7 @@
           <div>
             <h2 id="projects-heading">看板运行方案与核心代码仓库（实时数据）</h2>
             <p id="projects-count" role="status">
-              版本：${esc(catalog?.version || 'v2026.12.09.20')} · 存储架构：${esc(catalog?.storageBackend || '正在探测…')} · 更新于 ${esc(checkedTime)}
+              版本：${esc(catalog?.version || 'v2026.12.09.21')} · 存储架构：${esc(catalog?.storageBackend || '正在探测…')} · 更新于 ${esc(checkedTime)}
               ${catalog ? ` · 可复刻爆款 ${Number(counts.benchmarksExecutable || 0).toLocaleString('zh-CN')} 条 · BGM ${Number(counts.bgm || 2000).toLocaleString('zh-CN')} 首 · 成片 ${counts.videos || 0} 条` : ''}
             </p>
           </div>
@@ -133,7 +133,7 @@
           <div class="arch-blueprint" style="margin:12px 0 18px;padding:14px 16px;border-radius:14px;background:#f7fbf8;border:1px solid #d4e5da;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
               <strong style="font-size:15px;color:#144d2a;">🗺️ ${esc(blueprint.title || '个人助理看板运行架构方案')}</strong>
-              <span class="badge">${esc(blueprint.version || 'v2026.12.09.20')}</span>
+              <span class="badge">${esc(blueprint.version || 'v2026.12.09.21')}</span>
             </div>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">
               ${blueprintLayers.map(layer => `

@@ -1,0 +1,420 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+const WORKSPACE_ID = '12345678-1234-4123-8123-123456789abc';
+const BASE = 'https://work.suishouji.wang';
+
+function createMemoryKv() {
+  const store = new Map();
+  return {
+    async get(key, type) {
+      if (!store.has(key)) return null;
+      const raw = store.get(key);
+      if (type === 'json') return JSON.parse(raw);
+      return raw;
+    },
+    async put(key, value) {
+      store.set(key, String(value));
+    },
+    async delete(key) {
+      store.delete(key);
+    },
+    _dump() {
+      return store;
+    }
+  };
+}
+
+function createSqliteD1() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS canvas_projects (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      work_date TEXT NOT NULL DEFAULT '',
+      group_name TEXT NOT NULL DEFAULT '视频画布',
+      stage TEXT NOT NULL DEFAULT 'script',
+      status TEXT NOT NULL DEFAULT '进行中',
+      linked_video_id TEXT NOT NULL DEFAULT '',
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS runner_heartbeats (
+      runner_id TEXT PRIMARY KEY,
+      hostname TEXT NOT NULL DEFAULT '',
+      platform TEXT NOT NULL DEFAULT 'macos',
+      status TEXT NOT NULL DEFAULT 'online',
+      max_concurrency INTEGER NOT NULL DEFAULT 3,
+      active_count INTEGER NOT NULL DEFAULT 0,
+      active_ids_json TEXT NOT NULL DEFAULT '[]',
+      capabilities_json TEXT NOT NULL DEFAULT '[]',
+      last_log TEXT NOT NULL DEFAULT '',
+      last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS kv_overlay_store (
+      kv_key TEXT PRIMARY KEY,
+      value_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+  const mig0011 = fs.readFileSync(path.resolve('migrations/0011_multi_mac_cluster.sql'), 'utf8');
+  for (const stmt of mig0011.split(';').map(s => s.trim()).filter(Boolean)) {
+    db.exec(stmt);
+  }
+  return {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...values) {
+          args = values;
+          return this;
+        },
+        async first() {
+          return db.prepare(sql).get(...args) ?? null;
+        },
+        async all() {
+          return { results: db.prepare(sql).all(...args) };
+        },
+        async run() {
+          const info = db.prepare(sql).run(...args);
+          return { meta: { changes: Number(info?.changes || 0) } };
+        }
+      };
+    },
+    async batch(stmts) {
+      return Promise.all(stmts.map(s => s.run()));
+    }
+  };
+}
+
+function makeGdriveEnv(initialCanvas = []) {
+  return {
+    STATE_KV: createMemoryKv(),
+    DB: createSqliteD1(),
+    GDRIVE_FETCH_OVERRIDE: {
+      videos: [],
+      canvas: initialCanvas,
+      benchmarks: [],
+      conversations: [],
+      bgm: []
+    }
+  };
+}
+
+function apiReq(urlPath, method = 'GET', body = null) {
+  const headers = { 'x-workspace-id': WORKSPACE_ID };
+  if (body !== null) headers['content-type'] = 'application/json';
+  return new Request(`${BASE}${urlPath}`, {
+    method,
+    headers,
+    ...(body !== null ? { body: JSON.stringify(body) } : {})
+  });
+}
+
+function canonicalSort(value) {
+  if (Array.isArray(value)) return value.map(canonicalSort);
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const k of Object.keys(value).sort()) {
+      const v = value[k];
+      if (v !== undefined) out[k] = canonicalSort(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+function sha256Hex(obj) {
+  return crypto.createHash('sha256').update(JSON.stringify(canonicalSort(obj))).digest('hex');
+}
+
+test('Built worker serves website-hosted consensus Skill & markdown docs', async () => {
+  const { default: worker } = await import(`../build/online-worker.mjs?cluster=${Date.now()}`);
+  const env = makeGdriveEnv();
+
+  const skillRes = await worker.fetch(new Request(`${BASE}/skills/three-mac-cluster/SKILL.md`), env);
+  assert.equal(skillRes.status, 200);
+  assert.match(skillRes.headers.get('content-type') || '', /text\/markdown/);
+  const skillText = await skillRes.text();
+  assert.match(skillText, /suishouji-three-mac-cluster/);
+  assert.match(skillText, /视频分身 1 号/);
+  assert.match(skillText, /视频分身 2 号/);
+  assert.match(skillText, /视频分身 3 号/);
+
+  const docRes = await worker.fetch(new Request(`${BASE}/docs/three-mac-consensus.md`), env);
+  assert.equal(docRes.status, 200);
+  assert.equal(await docRes.text(), skillText);
+});
+
+for (const mode of ['gdrive', 'd1']) {
+  test(`[${mode}] 3-Mac atomic claim, alias defaults, conv ownership, SHA verification, lease epoch & paid-step protection`, async () => {
+    const { default: worker } = await import(`../build/online-worker.mjs?cluster_${mode}=${Date.now()}`);
+    const env = mode === 'gdrive' ? makeGdriveEnv([]) : { DB: createSqliteD1() };
+
+    // 1. Create a graphic task + a pinned video task
+    const graphicPayload = {
+      id: 'proj-graphic-001',
+      taskType: 'graphic',
+      title: '小红书｜AI 效率工具合集复刻',
+      queueStatus: 'processing',
+      currentStep: 'deconstruct',
+      sourceUrl: 'https://www.xiaohongshu.com/explore/abc123?keep=1',
+      sourceCoverUrl: 'https://cdn.example.com/cover-xhs.jpg',
+      sourcePlatform: 'xiaohongshu',
+      sourceAuthor: '对标作者A',
+      graphicMeta: {
+        sourceNoteId: 'xhs-note-abc123',
+        variantCount: 3,
+        targetTopic: 'AI 效率工具合集',
+        notes: '完整保留第1张到第3张原图并改写评论区引导 hiCreator',
+        sourceImages: ['https://cdn.example.com/1.jpg', 'https://cdn.example.com/2.jpg']
+      },
+      artifactManifest: {
+        steps: {
+          deconstruct: {
+            completedAt: '2026-12-09T10:00:00Z',
+            runnerId: 'macdeMacBook-Pro.local',
+            leaseEpoch: 1,
+            verified: true,
+            files: [{ name: 'out-1.png', role: 'source', cloudUrl: 'https://cdn.example.com/out-1.png' }]
+          }
+        }
+      },
+      nodes: [],
+      edges: []
+    };
+    const rCreate1 = await worker.fetch(apiReq('/api/canvas/projects', 'POST', graphicPayload), env);
+    assert.equal(rCreate1.status, 200);
+    const dCreate1 = await rCreate1.json();
+    assert.ok(dCreate1.project?.envelopeSha256);
+    assert.equal(dCreate1.project.taskType, 'graphic');
+    assert.equal(dCreate1.project.graphicMeta.notes, graphicPayload.graphicMeta.notes);
+    assert.equal(dCreate1.project.graphicMeta.sourceImages.length, 2);
+
+    const videoPayload = {
+      id: 'proj-video-002',
+      taskType: 'video',
+      title: '视频｜指定 1 号独占测试',
+      queueStatus: 'processing',
+      currentStep: 'deconstruct',
+      dispatchMode: 'pinned',
+      targetRunnerId: 'linzhihaodeMacBook-Air.local',
+      sourceUrl: 'https://www.douyin.com/video/999888',
+      nodes: [],
+      edges: []
+    };
+    const rCreate2 = await worker.fetch(apiReq('/api/canvas/projects', 'POST', videoPayload), env);
+    assert.equal(rCreate2.status, 200);
+
+    // 2. 视频分身 2 号 (MBP) claims -> CANNOT steal 1号's pinned video task, gets graphic task instead!
+    const claim2 = await worker.fetch(apiReq('/api/runner/claim', 'POST', {
+      runnerId: 'macdeMacBook-Pro.local',
+      hostname: 'macdeMacBook-Pro.local',
+      acceptedTypes: ['video', 'graphic'],
+      maxConcurrency: 2,
+      claimedConvId: 'conv-mbp-2222',
+      claimedConvTitle: '视频生产 2 号对话'
+    }), env);
+    assert.equal(claim2.status, 200);
+    const dClaim2 = await claim2.json();
+    assert.equal(dClaim2.claimed.length, 1);
+    const claimedGraphic = dClaim2.claimed[0];
+    assert.equal(claimedGraphic.id, 'proj-graphic-001');
+    assert.equal(claimedGraphic.claimedBy, 'macdeMacBook-Pro.local');
+    assert.equal(claimedGraphic.claimedAlias, '视频分身 2 号 · 本机 MBP');
+    assert.equal(claimedGraphic.claimedConvId, 'conv-mbp-2222');
+    assert.equal(claimedGraphic.claimedConvTitle, '视频生产 2 号对话');
+    assert.equal(claimedGraphic.leaseEpoch, 1);
+    assert.equal(sha256Hex(dClaim2.dispatchEnvelopes['proj-graphic-001']), claimedGraphic.envelopeSha256);
+
+    // 3. 视频分身 3 号 claims concurrently -> graphic is already taken, 1号 pinned video is reserved -> gets []
+    const claim3 = await worker.fetch(apiReq('/api/runner/claim', 'POST', {
+      runnerId: 'mac-home-2.local',
+      hostname: 'mac-home-2.local',
+      acceptedTypes: ['video', 'graphic'],
+      maxConcurrency: 2
+    }), env);
+    assert.equal(claim3.status, 200);
+    const dClaim3 = await claim3.json();
+    assert.equal(dClaim3.claimed.length, 0);
+
+    // 4. 视频分身 1 号 (old runner without leaseEpoch / acceptedTypes) sends heartbeat + claims pinned video task
+    await worker.fetch(apiReq('/api/runner/heartbeat', 'POST', {
+      runnerId: 'linzhihaodeMacBook-Air.local',
+      hostname: 'linzhihaodeMacBook-Air.local',
+      capabilities: ['video-factory', 'remotion', 'ffmpeg']
+    }), env);
+    const claim1 = await worker.fetch(apiReq('/api/runner/claim', 'POST', {
+      runnerId: 'linzhihaodeMacBook-Air.local',
+      hostname: 'linzhihaodeMacBook-Air.local',
+      capabilities: ['video-factory', 'remotion', 'ffmpeg']
+    }), env);
+    assert.equal(claim1.status, 200);
+    const dClaim1 = await claim1.json();
+    assert.equal(dClaim1.claimed.length, 1);
+    assert.equal(dClaim1.claimed[0].id, 'proj-video-002');
+    assert.equal(dClaim1.claimed[0].claimedAlias, '视频分身 1 号 · 家里 Air');
+
+    // 5. Runner config toggle: pause 视频分身 3 号 -> heartbeat syncs serverConfig & claim returns paused=true
+    const cfgRes = await worker.fetch(apiReq('/api/runner/config', 'POST', {
+      runnerId: 'mac-home-2.local',
+      displayName: '视频分身 3 号 · 家里 Mac #2',
+      paused: true,
+      maxConcurrency: 3,
+      acceptedTypes: ['graphic']
+    }), env);
+    assert.equal(cfgRes.status, 200);
+
+    const hb3 = await worker.fetch(apiReq('/api/runner/heartbeat', 'POST', {
+      runnerId: 'mac-home-2.local',
+      hostname: 'mac-home-2.local',
+      acceptedTypes: ['video', 'graphic']
+    }), env);
+    assert.equal(hb3.status, 200);
+    const dHb3 = await hb3.json();
+    assert.equal(dHb3.serverConfig.paused, true);
+    assert.equal(dHb3.serverConfig.maxConcurrency, 3);
+    assert.deepEqual(dHb3.serverConfig.acceptedTypes, ['graphic']);
+
+    const claim3Paused = await worker.fetch(apiReq('/api/runner/claim', 'POST', {
+      runnerId: 'mac-home-2.local',
+      acceptedTypes: ['video', 'graphic']
+    }), env);
+    const dClaim3Paused = await claim3Paused.json();
+    assert.equal(dClaim3Paused.reason, 'paused');
+    assert.equal(dClaim3Paused.claimed.length, 0);
+
+    // 6. Paid step protection on takeover: report proj-graphic-001 -> 'image' (paid step), preserve artifactManifest
+    const advRes = await worker.fetch(apiReq('/api/runner/report', 'POST', {
+      id: 'proj-graphic-001',
+      runnerId: 'macdeMacBook-Pro.local',
+      leaseEpoch: 1,
+      expectedEnvelopeSha256: claimedGraphic.envelopeSha256,
+      currentStep: 'image',
+      stage: 'image',
+      queueStatus: 'processing',
+      claimedConvId: 'conv-mbp-2222',
+      claimedConvTitle: '视频生产 2 号对话'
+    }), env);
+    assert.equal(advRes.status, 200);
+    const dAdv = await advRes.json();
+    assert.equal(dAdv.project.currentStep, 'image');
+    assert.equal(dAdv.project.artifactManifest.steps.deconstruct.files[0].name, 'out-1.png');
+
+    // Stale envelope SHA-256 is rejected with 409 ENVELOPE_CHANGED
+    const staleShaRes = await worker.fetch(apiReq('/api/runner/report', 'POST', {
+      id: 'proj-graphic-001',
+      runnerId: 'macdeMacBook-Pro.local',
+      leaseEpoch: 1,
+      currentStep: 'excel',
+      expectedEnvelopeSha256: 'deadbeef0000'
+    }), env);
+    assert.equal(staleShaRes.status, 409);
+    assert.equal((await staleShaRes.json()).error, 'ENVELOPE_CHANGED');
+
+    // Takeover during paid 'image' step without forcePaid -> 409 PAID_STEP_ACTIVE
+    const takeoverBlocked = await worker.fetch(apiReq('/api/runner/takeover', 'POST', {
+      id: 'proj-graphic-001',
+      targetRunnerId: 'linzhihaodeMacBook-Air.local'
+    }), env);
+    assert.equal(takeoverBlocked.status, 409);
+    assert.equal((await takeoverBlocked.json()).error, 'PAID_STEP_ACTIVE');
+
+    // Takeover with forcePaid=true succeeds and bumps leaseEpoch -> old runner gets 409 LEASE_LOST
+    const takeoverOk = await worker.fetch(apiReq('/api/runner/takeover', 'POST', {
+      id: 'proj-graphic-001',
+      targetRunnerId: 'linzhihaodeMacBook-Air.local',
+      forcePaid: true
+    }), env);
+    assert.equal(takeoverOk.status, 200);
+    const dTakeover = await takeoverOk.json();
+    assert.equal(dTakeover.project.leaseEpoch, 2);
+    assert.equal(dTakeover.project.targetRunnerId, 'linzhihaodeMacBook-Air.local');
+    assert.equal(dTakeover.project.claimedBy, '');
+
+    // Old runner (MBP with stale leaseEpoch=1) reports -> 409 LEASE_LOST
+    const staleLeaseWrite = await worker.fetch(apiReq('/api/runner/report', 'POST', {
+      id: 'proj-graphic-001',
+      runnerId: 'macdeMacBook-Pro.local',
+      leaseEpoch: 1,
+      currentStep: 'done'
+    }), env);
+    assert.equal(staleLeaseWrite.status, 409);
+    assert.equal((await staleLeaseWrite.json()).error, 'LEASE_LOST');
+
+    // Old runner sends heartbeat with activeIds -> receives revokedIds containing proj-graphic-001
+    const hbOld = await worker.fetch(apiReq('/api/runner/heartbeat', 'POST', {
+      runnerId: 'macdeMacBook-Pro.local',
+      activeIds: ['proj-graphic-001']
+    }), env);
+    assert.equal(hbOld.status, 200);
+    const dHbOld = await hbOld.json();
+    assert.ok(dHbOld.revokedIds.includes('proj-graphic-001'));
+
+    // Release lease back to public pool
+    const relRes = await worker.fetch(apiReq('/api/runner/release', 'POST', { id: 'proj-graphic-001' }), env);
+    assert.equal(relRes.status, 200);
+    const dRel = await relRes.json();
+    assert.equal(dRel.project.dispatchMode, 'auto');
+    assert.equal(dRel.project.leaseEpoch, 3);
+
+    // Dispatch trace endpoint returns integrity & event log
+    const traceRes = await worker.fetch(apiReq('/api/canvas/projects/proj-graphic-001/dispatch'), env);
+    assert.equal(traceRes.status, 200);
+    const dTrace = await traceRes.json();
+    assert.ok(dTrace.events.some(e => e.eventType === 'CLAIMED'));
+    assert.ok(dTrace.events.some(e => e.eventType === 'TAKEN_OVER'));
+    assert.ok(dTrace.events.some(e => e.eventType === 'RELEASED'));
+    assert.equal(dTrace.envelopeSha256, dTrace.project?.envelopeSha256 || dRel.project.envelopeSha256);
+    assert.equal(sha256Hex(dTrace.envelope), dTrace.envelopeSha256);
+
+    // Runner status reports all 3 nodes cleanly
+    const statusRes = await worker.fetch(apiReq('/api/runner/status'), env);
+    assert.equal(statusRes.status, 200);
+    const dStatus = await statusRes.json();
+    assert.ok(dStatus.runners.length >= 3);
+    assert.equal(dStatus.consensusSkillUrl, '/skills/three-mac-cluster/SKILL.md');
+  });
+}
+
+test('ProcessingUtils supports graphic 6-step pipeline, cluster capacity and lossless fingerprint check', async () => {
+  await import('../suishouji-preview/ip/processing-utils.js');
+  const U = globalThis.ProcessingUtils;
+  assert.equal(U.GRAPHIC_STEPS.length, 6);
+  assert.equal(U.deriveTaskType({ taskType: 'graphic' }), 'graphic');
+  assert.equal(U.deriveTaskType({ title: '普通AI视频' }), 'video');
+  assert.equal(U.stepProgressPercent('image', 'graphic'), 65);
+  assert.equal(U.nextStepOf('copy', 'graphic').key, 'image');
+
+  const cap = U.summarizeClusterCapacity(
+    [
+      { online: true, paused: false, maxConcurrency: 2 },
+      { online: true, paused: false, maxConcurrency: 2 },
+      { online: false, paused: false, maxConcurrency: 2 }
+    ],
+    [{ queueStatus: 'processing', currentStep: 'script' }],
+    3
+  );
+  assert.equal(cap.onlineCount, 2);
+  assert.equal(cap.maxConcurrency, 4);
+  assert.equal(cap.activeConcurrency, 1);
+
+  const check = U.evaluateDispatchIntegrity({
+    title: '测试图文任务',
+    taskType: 'graphic',
+    sourceUrl: 'https://www.xiaohongshu.com/explore/123',
+    envelopeSha256: '1234567890abcdef1234',
+    dispatchEnvelope: {
+      envelopeVersion: 1,
+      stepManifest: [{ key: 'deconstruct' }, { key: 'copy' }]
+    }
+  });
+  assert.equal(check.hasSha, true);
+  assert.equal(check.ok, true);
+  assert.equal(check.shortSha, '12345678');
+});
