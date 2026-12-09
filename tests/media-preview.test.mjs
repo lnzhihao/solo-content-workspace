@@ -305,7 +305,7 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(shell.includes("'video-preview', '内容预览'"));
   assert.ok(shell.includes("'materials', '手机操控'"));
   assert.ok(shell.includes('pa-nav-section'));
-  assert.ok(shell.includes('v2026.12.09.11'));
+  assert.ok(shell.includes('v2026.12.09.13'));
 
   const libRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/prompt-skill-library.js`), {});
   assert.equal(libRes.status, 200);
@@ -343,5 +343,7 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.equal(pcJsRes.status, 200);
   const pcJs = await pcJsRes.text();
   assert.match(pcJs, /\/api\/conversations\/progress/);
-  assert.match(pcJs, /对话进度总表/);
+  assert.match(pcJs, /\/api\/bgm\/library/);
+  assert.equal(pcJs.includes('pc-conv-trigger'), false);
+  assert.equal(pcJs.includes('fetch(`${ACCEL_BASE}/system`'), false);
 });

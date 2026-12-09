@@ -26,11 +26,26 @@
   let runnerCloudState = { loaded: false, onlineCount: 0, runners: [], counts: null };
   let benchmarkMountEl = null;
   const expandedCenterIds = new Set();
+  const activeStepTabByProject = new Map();
+  let bgmState = {
+    loaded: false,
+    loading: false,
+    total: 2000,
+    matched: 0,
+    page: 1,
+    totalPages: 1,
+    style: '',
+    q: '',
+    styles: [],
+    items: [],
+    targetProjectId: '',
+    error: ''
+  };
   let bmState = {
     loaded: false,
     loading: false,
     page: 1,
-    limit: 24,
+    limit: 20,
     total: 0,
     totalPages: 1,
     q: '',
@@ -40,13 +55,16 @@
     track: '',
     recommended: false,
     excludeDrama: true,
+    relevantOnly: true,
+    filtersExpanded: false,
     dramaExcludedCount: 0,
+    offTopicExcludedCount: 0,
     minLikes: 0,
     days: 0,
     sort: 'likes',
     categories: [],
     stats: { total: 0, executableTotal: 0, douyin: 0, xiaohongshu: 0, tenK: 0 },
-    insights: { loaded: false, recommendedCount: 0, dramaExcludedCount: 0, tracks: [], hotTags: [] },
+    insights: { loaded: false, recommendedCount: 0, dramaExcludedCount: 0, offTopicExcludedCount: 0, platformStats: { douyin: 0, xiaohongshu: 0 }, tracks: [], hotTags: [] },
     items: [],
     error: ''
   };
@@ -664,101 +682,11 @@
     `;
   }
 
-  function renderSystemCardHtml() {
-    if (!systemState.online || !systemState.data) {
-      return `
-        <div class="pc-sys-card is-offline">
-          <div class="pc-sys-head">
-            <div>
-              <strong>🖥 本机运行内存与算力</strong>
-              <span class="pc-sys-badge is-offline">本地加速器未启动</span>
-            </div>
-            <div class="pc-sys-actions">
-              <button type="button" class="pc-btn" data-pc-copy-accel="1">复制启动命令</button>
-              <button type="button" class="pc-btn" data-pc-recheck-sys="1">重新检测</button>
-            </div>
-          </div>
-          <p class="pc-sys-desc">检测 <code>127.0.0.1:8769/system</code> 离线。启动本机加速服务后，可实时查看 macOS 内存占用、Swap 与 ffmpeg/python 渲染进程，并解锁 1000x 本地视频秒开。</p>
-        </div>
-      `;
-    }
-    const d = systemState.data;
-    const pressureMap = { normal: '正常', warn: '偏高', critical: '高压' };
-    const pressureLabel = pressureMap[d.pressure] || d.pressure || '正常';
-    const pct = Math.max(0, Math.min(100, Number(d.usedPct || 0)));
-    return `
-      <div class="pc-sys-card is-online" data-pressure="${esc(d.pressure || 'normal')}">
-        <div class="pc-sys-head">
-          <div>
-            <strong>🖥 本机运行内存与算力</strong>
-            <span class="pc-sys-badge is-online">● 127.0.0.1:8769 在线</span>
-            <span class="pc-sys-pressure" data-pressure="${esc(d.pressure || 'normal')}">内存压力 · ${esc(pressureLabel)}</span>
-          </div>
-          <div class="pc-sys-metrics">
-            <span>总内存 <b>${esc(String(d.totalGb))} GB</b></span>
-            <span>已用 <b>${esc(String(d.usedGb))} GB</b>（${esc(String(pct))}%）</span>
-            <span>可用 <b>${esc(String(d.freeGb))} GB</b></span>
-            <span>Swap <b>${esc(String(d.swapUsedMb ?? 0))} MB</b></span>
-            <span>渲染进程（ffmpeg/python）<b>${esc(String(d.activeRenderProcs ?? 0))}</b></span>
-          </div>
-        </div>
-        <div class="pc-sys-meter" aria-hidden="true">
-          <div class="pc-sys-meter-fill" style="width:${pct}%"></div>
-        </div>
-        <div id="pb-benchmark-pool-mount"></div>
-      </div>
-    `;
-  }
-
-  function renderToolMemHtml(compact = false) {
-    if (!systemState.online || !systemState.data) {
-      return `
-        <span class="pc-mem-status is-offline">○ 本机加速器离线</span>
-        <button type="button" class="pc-btn pc-mem-copy" data-pc-copy-accel="1">${compact ? '复制启动命令' : '复制加速器启动命令'}</button>
-      `;
-    }
-    const d = systemState.data;
-    return `
-      <span class="pc-mem-status is-online">● 内存 ${esc(String(d.usedGb))}/${esc(String(d.totalGb))} GB（${esc(String(d.usedPct))}%）· 可用 ${esc(String(d.freeGb))} GB · Swap ${esc(String(d.swapUsedMb))} MB · 渲染 ${esc(String(d.activeRenderProcs ?? 0))}</span>
-      <button type="button" class="pc-btn pc-mem-copy" data-pc-copy-accel="1">复制命令</button>
-    `;
-  }
-
   function syncSystemMounts() {
-    const centerMount = document.getElementById('pc-sys-card-mount');
-    if (centerMount) {
-      centerMount.innerHTML = renderSystemCardHtml();
-      bindSystemActionButtons(centerMount);
-    }
-
-    const aside = document.querySelector('aside');
-    if (aside) {
-      let sideBox = aside.querySelector('.pc-sidebar-mem');
-      if (!sideBox) {
-        sideBox = document.createElement('div');
-        sideBox.className = 'pc-sidebar-mem';
-        aside.append(sideBox);
-      }
-      sideBox.innerHTML = `<div class="pc-sidebar-mem-title">本机算力 / 加速器</div><div class="pc-sidebar-mem-body">${renderToolMemHtml(true)}</div>`;
-      bindSystemActionButtons(sideBox);
-    }
-
-    for (const targetId of ['skills', 'apis']) {
-      const viewEl = document.getElementById(targetId);
-      if (!viewEl) continue;
-      let bar = viewEl.querySelector('.pc-tool-mem-bar');
-      if (!bar) {
-        bar = document.createElement('div');
-        bar.className = 'pc-tool-mem-bar';
-        viewEl.prepend(bar);
-      }
-      bar.innerHTML = `<span class="pc-tool-mem-label">🖥 本机运行内存</span><div class="pc-tool-mem-right">${renderToolMemHtml(false)}</div>`;
-      bindSystemActionButtons(bar);
-    }
+    document.querySelectorAll('.pc-sidebar-mem, .pc-tool-mem-bar').forEach(el => el.remove());
     syncConvProgressMount();
   }
 
-  const CONV_OPEN_KEY = 'suishouji_conv_progress_open_v1';
   let convState = {
     loaded: false,
     loading: false,
@@ -773,13 +701,6 @@
   let creditsPanelOpen = false;
   let convTimer = null;
   let estimateForm = { route: 'flow_fast', shotCount: 4, includeTts: true };
-  let convPanelOpen = (() => {
-    try {
-      const saved = localStorage.getItem(CONV_OPEN_KEY);
-      if (saved === '1') return true;
-    } catch { /* ignore */ }
-    return false;
-  })();
 
   function estimateProjectCredits(project = {}) {
     const snap = U.resolveGoogleCreditsSnapshot(convState.credits || {});
@@ -793,80 +714,11 @@
     });
   }
 
-  function setConvPanelOpen(next) {
-    convPanelOpen = Boolean(next);
-    try { localStorage.setItem(CONV_OPEN_KEY, convPanelOpen ? '1' : '0'); } catch { /* ignore */ }
-    syncConvProgressMount();
-  }
-
   function formatShortTime(iso) {
     if (!iso) return '未同步';
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return String(iso).slice(11, 16) || String(iso);
     return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
-  }
-
-  function renderConvSummaryText() {
-    const s = convState.summary || {};
-    if (!convState.loaded) return '读取中…';
-    if (!s.total) return '暂无活跃对话';
-    const parts = [];
-    if (s.blocked) parts.push(`${s.blocked} 待处理`);
-    if (s.running) parts.push(`${s.running} 进行中`);
-    if (s.review) parts.push(`${s.review} 待收尾`);
-    if (s.done) parts.push(`${s.done} 已完成`);
-    return parts.join(' · ') || `${s.total} 个对话`;
-  }
-
-  function renderConvProgressInner() {
-    const s = convState.summary || {};
-    const dotClass = s.blocked ? 'is-blocked' : (s.running ? 'is-running' : (s.review ? 'is-review' : 'is-done'));
-    const rowsHtml = convState.items.length
-      ? convState.items.map(item => `
-        <tr data-tone="${esc(item.tone || 'idle')}">
-          <td class="pc-conv-col-status"><span class="pc-conv-badge is-${esc(item.tone || 'idle')}">${esc(item.status || '空闲')}</span></td>
-          <td class="pc-conv-col-title"><strong>${esc(item.title || '未命名对话')}</strong>${item.pinned ? '<span class="pc-conv-pin">置顶</span>' : ''}</td>
-          <td class="pc-conv-col-progress">${esc(item.progress || '—')}</td>
-          <td class="pc-conv-col-next">${esc(item.nextStep || '无')}</td>
-        </tr>
-      `).join('')
-      : `<tr><td colspan="4" class="pc-conv-empty">${convState.error ? esc(convState.error) : '暂无同步的对话进度，等待自动上报…'}</td></tr>`;
-
-    return `
-      <div class="pc-conv-bar">
-        <button type="button" class="pc-conv-trigger ${convPanelOpen ? 'is-open' : ''}" data-pc-conv-toggle="1" aria-expanded="${convPanelOpen ? 'true' : 'false'}">
-          <span class="pc-conv-dot ${dotClass}"></span>
-          <span class="pc-conv-trigger-title">对话</span>
-          <span class="pc-conv-trigger-meta">${esc(renderConvSummaryText())}</span>
-          <span class="pc-conv-caret">${convPanelOpen ? '▴' : '▾'}</span>
-        </button>
-      </div>
-      <div class="pc-conv-panel" ${convPanelOpen ? '' : 'hidden'}>
-        <div class="pc-conv-panel-head">
-          <div class="pc-conv-panel-title">
-            <strong>全局对话进度总表</strong>
-            <span class="pc-conv-pill">☁️ 云端同步 · 更新 ${esc(formatShortTime(convState.updatedAt))}</span>
-          </div>
-          <div class="pc-conv-panel-actions">
-            <button type="button" class="pc-btn" data-pc-conv-refresh="1">${convState.loading ? '刷新中…' : '🔄 刷新'}</button>
-            <button type="button" class="pc-btn" data-pc-conv-close="1">收起</button>
-          </div>
-        </div>
-        <div class="pc-conv-table-wrap">
-          <table class="pc-conv-table">
-            <thead>
-              <tr>
-                <th>状态</th>
-                <th>对话任务</th>
-                <th>当前进度与产出</th>
-                <th>卡点 / 下一步</th>
-              </tr>
-            </thead>
-            <tbody>${rowsHtml}</tbody>
-          </table>
-        </div>
-      </div>
-    `;
   }
 
   function renderCreditsOrbInner() {
@@ -1059,36 +911,19 @@
       header.append(rightBox);
       if (storageEl) rightBox.append(storageEl);
     }
-    let widget = rightBox.querySelector('.pc-conv-widget');
-    if (!widget) {
-      widget = document.createElement('div');
-      widget.className = 'pc-conv-widget';
-      widget.id = 'pc-conv-progress-widget';
-      rightBox.prepend(widget);
-    }
-    widget.innerHTML = renderConvProgressInner();
-    widget.querySelector('[data-pc-conv-toggle]')?.addEventListener('click', () => {
-      costPanelOpen = false;
-      creditsPanelOpen = false;
-      setConvPanelOpen(!convPanelOpen);
-    });
-    widget.querySelector('[data-pc-conv-close]')?.addEventListener('click', () => setConvPanelOpen(false));
-    widget.querySelector('[data-pc-conv-refresh]')?.addEventListener('click', () => void pollConvProgress(true));
+    rightBox.querySelector('.pc-conv-widget')?.remove();
 
     let creditsWrap = rightBox.querySelector('.pc-credits-widget');
     if (!creditsWrap) {
       creditsWrap = document.createElement('div');
       creditsWrap.className = 'pc-credits-widget';
       creditsWrap.id = 'pc-credits-progress-widget';
-      widget.after(creditsWrap);
+      rightBox.prepend(creditsWrap);
     }
     creditsWrap.innerHTML = renderCreditsOrbInner();
     creditsWrap.querySelector('[data-pc-credits-toggle]')?.addEventListener('click', () => {
       creditsPanelOpen = !creditsPanelOpen;
-      if (creditsPanelOpen) {
-        costPanelOpen = false;
-        convPanelOpen = false;
-      }
+      if (creditsPanelOpen) costPanelOpen = false;
       syncConvProgressMount();
     });
     creditsWrap.querySelector('[data-pc-credits-close]')?.addEventListener('click', () => {
@@ -1112,10 +947,7 @@
     costWrap.innerHTML = renderCostOrbInner();
     costWrap.querySelector('[data-pc-cost-toggle]')?.addEventListener('click', () => {
       costPanelOpen = !costPanelOpen;
-      if (costPanelOpen) {
-        creditsPanelOpen = false;
-        convPanelOpen = false;
-      }
+      if (costPanelOpen) creditsPanelOpen = false;
       syncConvProgressMount();
     });
     costWrap.querySelector('[data-pc-cost-close]')?.addEventListener('click', () => {
@@ -1200,40 +1032,7 @@
   }
 
   async function pollSystemMetrics() {
-    try {
-      const rRes = await fetch('/api/runner/status', { cache: 'no-store' });
-      if (rRes.ok) {
-        const rData = await rRes.json();
-        if (rData && rData.ok) {
-          runnerCloudState = {
-            loaded: true,
-            onlineCount: Number(rData.onlineCount || 0),
-            runners: Array.isArray(rData.runners) ? rData.runners : [],
-            counts: rData.counts || null
-          };
-        }
-      }
-    } catch { /* ignore */ }
-    const allowLocalProbe = (() => {
-      const h = String(globalThis.location?.hostname || '');
-      if (h === 'localhost' || h === '127.0.0.1') return true;
-      try { localStorage.removeItem('pa-enable-local-accel'); } catch { /* ignore */ }
-      return false;
-    })();
-    if (!allowLocalProbe) {
-      systemState = { online: false, data: null, checkedAt: Date.now() };
-    } else try {
-      const res = await fetch(`${ACCEL_BASE}/system`, {
-        cache: 'no-store',
-        signal: AbortSignal.timeout(1500)
-      });
-      if (!res.ok) throw new Error('offline');
-      const data = await res.json();
-      if (!data || !data.ok) throw new Error('invalid');
-      systemState = { online: true, data, checkedAt: Date.now() };
-    } catch {
-      systemState = { online: false, data: null, checkedAt: Date.now() };
-    }
+    systemState = { online: false, data: null, checkedAt: Date.now() };
     syncSystemMounts();
   }
 
@@ -1270,7 +1069,11 @@
   async function loadBenchmarkInsights(force = false) {
     if (bmState.insights.loaded && !force) return;
     try {
-      const res = await fetch('/api/benchmarks/insights?excludeDrama=' + (bmState.excludeDrama ? '1' : '0'), { cache: 'no-store' });
+      const qs = new URLSearchParams({
+        excludeDrama: bmState.excludeDrama ? '1' : '0',
+        relevantOnly: bmState.relevantOnly ? '1' : '0'
+      });
+      const res = await fetch('/api/benchmarks/insights?' + qs.toString(), { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
       if (data && data.ok) {
@@ -1278,6 +1081,8 @@
           loaded: true,
           recommendedCount: Number(data.recommendedCount || 0),
           dramaExcludedCount: Number(data.dramaExcludedCount || 0),
+          offTopicExcludedCount: Number(data.offTopicExcludedCount || 0),
+          platformStats: data.platformStats || { douyin: 0, xiaohongshu: 0 },
           tracks: Array.isArray(data.tracks) ? data.tracks : [],
           hotTags: Array.isArray(data.hotTags) ? data.hotTags : []
         };
@@ -1296,7 +1101,8 @@
         page: String(bmState.page),
         limit: String(bmState.limit),
         sort: bmState.sort,
-        excludeDrama: bmState.excludeDrama ? '1' : '0'
+        excludeDrama: bmState.excludeDrama ? '1' : '0',
+        relevantOnly: bmState.relevantOnly ? '1' : '0'
       });
       if (bmState.q.trim()) qs.set('q', bmState.q.trim());
       if (bmState.platform) qs.set('platform', bmState.platform);
@@ -1313,6 +1119,7 @@
       bmState.loading = false;
       bmState.total = Number(data.total || 0);
       bmState.totalPages = Number(data.totalPages || 1);
+      bmState.offTopicExcludedCount = Number(data.offTopicExcludedCount || bmState.offTopicExcludedCount || 0);
       if (Array.isArray(data.categories)) bmState.categories = data.categories;
       bmState.stats = data.stats || bmState.stats;
       bmState.items = Array.isArray(data.items) ? data.items : [];
@@ -1350,81 +1157,140 @@
     const host = benchmarkMountEl || document.getElementById('data-benchmark-pool-mount');
     if (!host) return;
     const st = bmState.stats || {};
-    const dramaExcluded = Number(bmState.insights.dramaExcludedCount || 0);
-    const executableTotal = Number(st.executableTotal || bmState.total || st.total || 0);
+    const pStats = bmState.insights.platformStats || {};
+    const dyCount = Number(pStats.douyin || st.douyin || 0);
+    const xhsCount = Number(pStats.xiaohongshu || st.xiaohongshu || 0);
+    const executableTotal = Number(st.executableTotal || bmState.total || (dyCount + xhsCount) || 0);
+    const platSum = Math.max(1, dyCount + xhsCount);
+    const dyPct = ((dyCount / platSum) * 100).toFixed(1);
+    const xhsPct = ((xhsCount / platSum) * 100).toFixed(1);
+    const tracks = Array.isArray(bmState.insights.tracks) ? bmState.insights.tracks : [];
+    const maxTrackCount = Math.max(1, ...tracks.map(t => Number(t.count || 0)));
+    const activeFilterCount = [bmState.platform, bmState.category, bmState.days > 0, bmState.minLikes > 0, bmState.sort !== 'likes', !bmState.excludeDrama, !bmState.relevantOnly].filter(Boolean).length;
+
     host.innerHTML = `
-      <section class="pb-pool-panel" aria-label="AI爆款素材库">
-        <div class="pb-pool-head">
-          <div>
-            <h3 class="pb-pool-title">🔥 AI 爆款素材库 · 分类精选（云端池）</h3>
-            <p class="pb-pool-sub">当前可复刻 AI 素材 <b>${executableTotal.toLocaleString('zh-CN')}</b> 条（总抓取 ${Number(st.total || 0).toLocaleString('zh-CN')} 条 · 抖音 ${Number(st.douyin || 0).toLocaleString('zh-CN')} · 小红书 ${Number(st.xiaohongshu || 0).toLocaleString('zh-CN')}）</p>
+      <section class="pb-pool-panel pb-board-aligned" aria-label="抓取内容总览">
+        <div class="pb-overview-card">
+          <div class="pb-overview-top">
+            <div>
+              <h3 class="pb-overview-heading">全库素材总览</h3>
+              <p class="pb-overview-desc">聚焦海外达人 / KOL 建联、AI 工具教程与高可复刻赛道，自动隐藏短剧与无关真人实拍</p>
+            </div>
+            <div class="pb-kpi-pills">
+              <div class="pb-kpi-box is-accent">
+                <span>强相关精选</span>
+                <strong>${executableTotal.toLocaleString('zh-CN')} <small>条</small></strong>
+              </div>
+              <div class="pb-kpi-box">
+                <span>● 抖音来源</span>
+                <strong>${dyCount.toLocaleString('zh-CN')} <small>${dyPct}%</small></strong>
+              </div>
+              <div class="pb-kpi-box">
+                <span>● 小红书来源</span>
+                <strong>${xhsCount.toLocaleString('zh-CN')} <small>${xhsPct}%</small></strong>
+              </div>
+            </div>
           </div>
-          <div class="pb-pool-actions">
-            <label class="pb-drama-toggle" title="短剧/漫剧多角色剧情目前能力暂不承接，默认自动过滤">
+
+          <div class="pb-dist-grid">
+            <div class="pb-dist-col">
+              <div class="pb-dist-title">来源平台占比</div>
+              <div class="pb-plat-item">
+                <div class="pb-plat-row"><span>● 小红书</span><strong>${xhsCount.toLocaleString('zh-CN')} · ${xhsPct}%</strong></div>
+                <div class="pb-bar-track"><div class="pb-bar-fill is-xhs" style="width:${xhsPct}%"></div></div>
+              </div>
+              <div class="pb-plat-item">
+                <div class="pb-plat-row"><span>● 抖音</span><strong>${dyCount.toLocaleString('zh-CN')} · ${dyPct}%</strong></div>
+                <div class="pb-bar-track"><div class="pb-bar-fill is-dy" style="width:${dyPct}%"></div></div>
+              </div>
+            </div>
+
+            <div class="pb-dist-col">
+              <div class="pb-dist-head">
+                <span class="pb-dist-title">核心业务类目分布</span>
+                <small>点击类目快速筛选</small>
+              </div>
+              <div class="pb-cat-dist-grid">
+                ${tracks.map(t => {
+                  const pct = Math.max(6, Math.round((Number(t.count || 0) / maxTrackCount) * 100));
+                  const isActive = bmState.track === t.id;
+                  return `
+                    <button type="button" class="pb-cat-dist-item ${isActive ? 'is-active' : ''}" data-bm-track="${esc(t.id)}">
+                      <div class="pb-cat-dist-row">
+                        <span>${esc(t.name)}</span>
+                        <strong>${Number(t.count || 0).toLocaleString('zh-CN')}</strong>
+                      </div>
+                      <div class="pb-bar-track is-thin"><div class="pb-bar-fill" style="width:${pct}%"></div></div>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="pb-compact-toolbar">
+          <button type="button" class="pc-btn pb-filter-toggle ${bmState.filtersExpanded ? 'is-open' : ''}" id="pb-toggle-filters" aria-expanded="${bmState.filtersExpanded ? 'true' : 'false'}">
+            筛选${activeFilterCount ? ` (${activeFilterCount})` : ''} ${bmState.filtersExpanded ? '▴' : '▾'}
+          </button>
+          <button type="button" class="pb-pill-switch ${bmState.relevantOnly ? 'is-active' : ''}" id="pb-relevant-toggle" title="过滤无关真人实拍、娱乐与新闻">
+            强相关过滤
+          </button>
+          <button type="button" class="pb-pill-switch ${bmState.recommended ? 'is-active' : ''}" id="pb-pool-rec-btn">
+            ✨ 推荐我做${bmState.insights.recommendedCount ? ` (${bmState.insights.recommendedCount.toLocaleString('zh-CN')})` : ''}
+          </button>
+          <button type="button" class="pb-pill-switch ${bmState.platform === '抖音' ? 'is-active' : ''}" data-bm-quick-plat="抖音">抖音</button>
+          <button type="button" class="pb-pill-switch ${bmState.platform === '小红书' ? 'is-active' : ''}" data-bm-quick-plat="小红书">小红书</button>
+          <input type="search" id="pb-pool-q" class="pb-toolbar-search" value="${esc(bmState.q)}" placeholder="搜 AI 工具 / 海外达人 / 建联 / 关键词…">
+          <span class="pb-match-count">匹配 ${bmState.total.toLocaleString('zh-CN')} 条</span>
+          <button type="button" class="pc-btn primary" id="pb-pool-batch-10" ${bmState.items.length ? '' : 'disabled'}>批量入队 (10)</button>
+        </div>
+
+        <div class="pb-collapsible-filters" id="pb-collapsible-filters" ${bmState.filtersExpanded ? '' : 'hidden'}>
+          <div class="pb-pool-filters">
+            <select id="pb-pool-platform" aria-label="平台筛选">
+              <option value="">全部平台</option>
+              <option value="抖音" ${bmState.platform === '抖音' ? 'selected' : ''}>抖音</option>
+              <option value="小红书" ${bmState.platform === '小红书' ? 'selected' : ''}>小红书</option>
+            </select>
+            <select id="pb-pool-category" aria-label="原始分类筛选">
+              <option value="">全部抓取分类</option>
+              ${(bmState.categories || []).map(c => `<option value="${esc(c.name)}" ${bmState.category === c.name ? 'selected' : ''}>${esc(c.name)} (${esc(String(c.count))})</option>`).join('')}
+            </select>
+            <select id="pb-pool-days" aria-label="抓取时间">
+              <option value="0" ${bmState.days === 0 ? 'selected' : ''}>全部抓取时间</option>
+              <option value="7" ${bmState.days === 7 ? 'selected' : ''}>近 7 天</option>
+              <option value="30" ${bmState.days === 30 ? 'selected' : ''}>近 30 天</option>
+            </select>
+            <select id="pb-pool-likes" aria-label="点赞门槛">
+              <option value="0" ${bmState.minLikes === 0 ? 'selected' : ''}>全部点赞</option>
+              <option value="1000" ${bmState.minLikes === 1000 ? 'selected' : ''}>1,000+ 赞</option>
+              <option value="10000" ${bmState.minLikes === 10000 ? 'selected' : ''}>1万+ 爆款</option>
+              <option value="100000" ${bmState.minLikes === 100000 ? 'selected' : ''}>10万+ 超级爆款</option>
+            </select>
+            <select id="pb-pool-sort" aria-label="排序方式">
+              <option value="likes" ${bmState.sort === 'likes' ? 'selected' : ''}>按点赞最高</option>
+              <option value="scraped" ${bmState.sort === 'scraped' ? 'selected' : ''}>按抓取时间最新</option>
+              <option value="saves" ${bmState.sort === 'saves' ? 'selected' : ''}>按收藏最高（干货）</option>
+              <option value="recent" ${bmState.sort === 'recent' ? 'selected' : ''}>按最新发布</option>
+            </select>
+            <label class="pb-drama-toggle" title="过滤目前暂不可做的短剧/漫剧">
               <input type="checkbox" id="pb-exclude-drama" ${bmState.excludeDrama ? 'checked' : ''}>
-              <span>过滤不可做短剧/漫剧${dramaExcluded ? `（已隐藏 ${dramaExcluded} 条）` : ''}</span>
+              <span>过滤短剧/漫剧</span>
             </label>
-            <button type="button" class="pc-btn ${bmState.recommended ? 'primary' : ''}" id="pb-pool-rec-btn">✨ 推荐我做${bmState.insights.recommendedCount ? ` (${bmState.insights.recommendedCount.toLocaleString('zh-CN')})` : ''}</button>
-            <button type="button" class="pc-btn" id="pb-pool-refresh">${bmState.loading ? '载入中…' : '刷新素材池'}</button>
-            <button type="button" class="pc-btn primary" id="pb-pool-batch-10" ${bmState.items.length ? '' : 'disabled'}>批量加入待加工排队 (前10条)</button>
           </div>
+          ${bmState.insights.hotTags.length ? `
+            <div class="pb-tag-cloud" aria-label="高爆标签云">
+              <span class="pb-tag-label">🏷 高爆标签：</span>
+              ${bmState.insights.hotTags.map(t => `
+                <button type="button" class="pb-tag-pill ${bmState.q === t.tag ? 'is-active' : ''}" data-bm-tag="${esc(t.tag)}">
+                  ${esc(t.tag)} <small>${esc(String(t.tenKRate))}%万赞</small>
+                </button>
+              `).join('')}
+            </div>
+          ` : ''}
         </div>
-        ${bmState.insights.tracks.length ? `
-          <div class="pb-insights-grid" role="group" aria-label="AI赛道爆款汇总">
-            ${bmState.insights.tracks.map(t => `
-              <button type="button" class="pb-track-card ${bmState.track === t.id ? 'is-active' : ''}" data-bm-track="${esc(t.id)}">
-                <div class="pb-track-top">
-                  <strong>${esc(t.name)}</strong>
-                  <span class="pb-track-badge">${esc(t.badge)}</span>
-                </div>
-                <div class="pb-track-metrics">
-                  <span>万赞率 <b>${esc(String(t.tenKRate))}%</b></span>
-                  <span>收藏/赞 <b>${esc(String(t.saveRatio))}%</b></span>
-                  <span>${Number(t.count || 0).toLocaleString('zh-CN')} 条</span>
-                </div>
-              </button>
-            `).join('')}
-          </div>
-        ` : ''}
-        ${bmState.insights.hotTags.length ? `
-          <div class="pb-tag-cloud" aria-label="高爆标签云">
-            <span class="pb-tag-label">🏷 高爆标签：</span>
-            ${bmState.insights.hotTags.map(t => `
-              <button type="button" class="pb-tag-pill ${bmState.q === t.tag ? 'is-active' : ''}" data-bm-tag="${esc(t.tag)}" title="出现 ${t.count} 次 · 均赞 ${t.avgLikes}">
-                ${esc(t.tag)} <small>${esc(String(t.tenKRate))}%万赞</small>
-              </button>
-            `).join('')}
-          </div>
-        ` : ''}
-        <div class="pb-pool-filters">
-          <input type="search" id="pb-pool-q" value="${esc(bmState.q)}" placeholder="搜 AI 关键词 / 博主名 / 标签（如：Agent、一人公司、#AIGC）…">
-          <select id="pb-pool-platform">
-            <option value="">全部平台</option>
-            <option value="抖音" ${bmState.platform === '抖音' ? 'selected' : ''}>抖音</option>
-            <option value="小红书" ${bmState.platform === '小红书' ? 'selected' : ''}>小红书</option>
-          </select>
-          <select id="pb-pool-category">
-            <option value="">全部分类标签</option>
-            ${(bmState.categories || []).map(c => `<option value="${esc(c.name)}" ${bmState.category === c.name ? 'selected' : ''}>${esc(c.name)} (${esc(String(c.count))})</option>`).join('')}
-          </select>
-          <select id="pb-pool-days">
-            <option value="0" ${bmState.days === 0 ? 'selected' : ''}>全部抓取时间</option>
-            <option value="7" ${bmState.days === 7 ? 'selected' : ''}>近 7 天</option>
-            <option value="30" ${bmState.days === 30 ? 'selected' : ''}>近 30 天</option>
-          </select>
-          <select id="pb-pool-likes">
-            <option value="0" ${bmState.minLikes === 0 ? 'selected' : ''}>全部点赞</option>
-            <option value="1000" ${bmState.minLikes === 1000 ? 'selected' : ''}>1,000+ 赞</option>
-            <option value="10000" ${bmState.minLikes === 10000 ? 'selected' : ''}>1万+ 爆款</option>
-            <option value="100000" ${bmState.minLikes === 100000 ? 'selected' : ''}>10万+ 超级爆款</option>
-          </select>
-          <select id="pb-pool-sort">
-            <option value="likes" ${bmState.sort === 'likes' ? 'selected' : ''}>按点赞最高</option>
-            <option value="scraped" ${bmState.sort === 'scraped' ? 'selected' : ''}>按抓取时间最新</option>
-            <option value="saves" ${bmState.sort === 'saves' ? 'selected' : ''}>按收藏最高（干货）</option>
-            <option value="recent" ${bmState.sort === 'recent' ? 'selected' : ''}>按最新发布</option>
-          </select>
-        </div>
+
         ${bmState.author ? `<div style="display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:6px 12px;border-radius:8px;background:#eef7f0;border:1px solid #c6e0cd;font-size:13px;color:#14532d;"><span>当前仅看对标账号：<strong>@${esc(bmState.author)}</strong></span><button type="button" class="pc-btn" id="pb-clear-author">× 查看全部</button></div>` : ''}
         ${bmState.error ? `<div class="empty">${esc(bmState.error)}</div>` : ''}
         <div class="pb-pool-grid">
@@ -1432,6 +1298,7 @@
             const coverSrc = U.toProxyCoverUrl ? U.toProxyCoverUrl(it.coverUrl) : (it.coverUrl || '');
             const likesText = U.formatLikesCompact(it.likes) || String(it.likes || 0);
             const savesText = it.collects ? (U.formatLikesCompact(it.collects) || String(it.collects)) : '';
+            const bizCat = it.businessCategory || it.category || 'AI 工具教程与实操';
             const fallbackPoster = `
               <div class="pb-pool-poster">
                 <span class="pb-pool-poster-plat">${esc(it.platform || '抖音')}</span>
@@ -1459,7 +1326,7 @@
                 ${it.sourceUrl
                   ? `<a class="pb-pool-card-title" href="${esc(it.sourceUrl)}" target="_blank" rel="noopener noreferrer" title="${esc(it.title)}">${esc(it.title)}</a>`
                   : `<div class="pb-pool-card-title" title="${esc(it.title)}">${esc(it.title)}</div>`}
-                <div class="pb-pool-card-meta">${it.category ? `<span class="pb-cat-chip">${esc(it.category)}</span>` : ''}${it.author ? ` @${esc(it.author)}` : ''}</div>
+                <div class="pb-pool-card-meta"><span class="pb-cat-chip">${esc(bizCat)}</span>${it.author ? ` @${esc(it.author)}` : ''}</div>
               </div>
               <div class="pb-pool-card-ops">
                 <button type="button" class="pc-btn" data-bm-enqueue="${esc(it.id)}">+ 加入待加工</button>
@@ -1467,7 +1334,7 @@
               </div>
             </article>
             `;
-          }).join('') : `<div class="empty pb-empty">${bmState.loading ? '正在读取云端 AI 爆款素材库…' : '暂无匹配素材，可放宽筛选条件或运行采集脚本入库。'}</div>`}
+          }).join('') : `<div class="empty pb-empty">${bmState.loading ? '正在读取云端强相关素材…' : '暂无匹配素材，可切换类目或放宽筛选条件。'}</div>`}
         </div>
         <div class="pb-pool-pager">
           <span>第 ${bmState.page} / ${bmState.totalPages} 页 · 共 ${bmState.total.toLocaleString('zh-CN')} 条匹配</span>
@@ -1478,6 +1345,24 @@
         </div>
       </section>
     `;
+    host.querySelector('#pb-toggle-filters')?.addEventListener('click', () => {
+      bmState.filtersExpanded = !bmState.filtersExpanded;
+      renderBenchmarkPoolMount();
+    });
+    host.querySelector('#pb-relevant-toggle')?.addEventListener('click', () => {
+      bmState.relevantOnly = !bmState.relevantOnly;
+      bmState.page = 1;
+      void loadBenchmarkInsights(true);
+      void loadBenchmarkPool(true);
+    });
+    host.querySelectorAll('[data-bm-quick-plat]').forEach(btn => {
+      btn.onclick = () => {
+        const next = btn.dataset.bmQuickPlat;
+        bmState.platform = bmState.platform === next ? '' : next;
+        bmState.page = 1;
+        void loadBenchmarkPool(true);
+      };
+    });
     host.querySelector('#pb-exclude-drama')?.addEventListener('change', e => {
       bmState.excludeDrama = Boolean(e.target.checked);
       bmState.track = '';
@@ -1506,7 +1391,6 @@
         void loadBenchmarkPool(true);
       };
     });
-    host.querySelector('#pb-pool-refresh')?.addEventListener('click', () => { void loadBenchmarkInsights(true); void loadBenchmarkPool(true); });
     host.querySelector('#pb-pool-batch-10')?.addEventListener('click', () => {
       const ids = bmState.items.slice(0, 10).map(x => x.id);
       void enqueueBenchmarkIds(ids, 'queued');
@@ -1784,46 +1668,306 @@
     }
   }
 
+  const SKILL_LABEL_MAP = {
+    'video-1to1-iteration-engine': '1:1 爆款迭代引擎',
+    'remotion-best-practices': 'Remotion 60FPS 动效',
+    'google-flow-veo': 'Flow Veo 3.1 视频',
+    'gemini-image-gen': 'Gemini 文生图',
+    'minimax-male-tts': '沉稳男声配音',
+    'guizang-social-card': '9:16 极简封面',
+    'bgm-light-music-2000': '2000首免费轻音乐库',
+    'herness': 'Herness 全局红线'
+  };
+
+  function resolveProjectSkills(project = {}) {
+    if (Array.isArray(project.skillsUsed) && project.skillsUsed.length) return project.skillsUsed;
+    const hay = `${project.title || ''} ${project.activeModel || ''} ${project.groupName || ''}`.toLowerCase();
+    const list = ['video-1to1-iteration-engine'];
+    if (/remotion|60fps|代码动效|标杆/.test(hay)) list.push('remotion-best-practices');
+    else list.push('google-flow-veo');
+    list.push('gemini-image-gen', 'minimax-male-tts', 'guizang-social-card', 'bgm-light-music-2000');
+    return list;
+  }
+
+  function resolveProjectBgm(project = {}) {
+    if (project.bgmTrack && project.bgmTrack.title) return project.bgmTrack;
+    return {
+      id: 'bgm-0001',
+      title: 'April Showers (默认轻音乐)',
+      artist: 'ProleteR',
+      style: 'Lo-Fi 轻松律动',
+      durationText: '04:29',
+      audioUrl: 'https://archive.org/download/DWK123/ProleteR_-_01_-_April_Showers.mp3'
+    };
+  }
+
+  async function loadBgmLibrary(force = false) {
+    if (bgmState.loading && !force) return;
+    bgmState.loading = true;
+    renderBgmDialogBody();
+    try {
+      const qs = new URLSearchParams({ page: String(bgmState.page), limit: '24' });
+      if (bgmState.style) qs.set('style', bgmState.style);
+      if (bgmState.q.trim()) qs.set('q', bgmState.q.trim());
+      const res = await fetch('/api/bgm/library?' + qs.toString(), { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) throw new Error(data?.message || `HTTP ${res.status}`);
+      bgmState.loaded = true;
+      bgmState.total = Number(data.total || 2000);
+      bgmState.matched = Number(data.matched || 0);
+      bgmState.totalPages = Number(data.totalPages || 1);
+      bgmState.styles = Array.isArray(data.styles) ? data.styles : [];
+      bgmState.items = Array.isArray(data.items) ? data.items : [];
+      bgmState.error = '';
+    } catch (err) {
+      bgmState.error = '读取免费轻音乐库失败：' + (err?.message || '网络异常');
+    } finally {
+      bgmState.loading = false;
+      renderBgmDialogBody();
+    }
+  }
+
+  function renderBgmDialogBody() {
+    const dlg = document.getElementById('pc-bgm-library-dialog');
+    if (!dlg) return;
+    const summaryEl = dlg.querySelector('#pc-bgm-summary');
+    const styleEl = dlg.querySelector('#pc-bgm-style');
+    const listEl = dlg.querySelector('#pc-bgm-list');
+    const pagerEl = dlg.querySelector('#pc-bgm-pager');
+    const targetProj = bgmState.targetProjectId ? projects.find(p => p.id === bgmState.targetProjectId) : null;
+    if (styleEl && bgmState.styles.length && styleEl.options.length <= 1) {
+      styleEl.innerHTML = `<option value="">全部曲风 (${bgmState.total})</option>` +
+        bgmState.styles.map(s => `<option value="${esc(s.name)}" ${bgmState.style === s.name ? 'selected' : ''}>${esc(s.name)} (${s.count})</option>`).join('');
+    }
+    if (summaryEl) {
+      summaryEl.textContent = targetProj
+        ? `当前为「${targetProj.title}」选配 BGM · 共 ${bgmState.total} 首免版权轻音乐/抖音风（匹配 ${bgmState.matched} 首）`
+        : `云端免费轻音乐库：共 ${bgmState.total} 首 CC 可商用曲目（匹配 ${bgmState.matched} 首）· 严禁使用程序合成杂乱音效`;
+    }
+    if (listEl) {
+      listEl.innerHTML = bgmState.error
+        ? `<div class="empty">${esc(bgmState.error)}</div>`
+        : (bgmState.items.length ? bgmState.items.map(t => `
+          <div class="pc-bgm-item">
+            <div class="pc-bgm-item-top">
+              <strong>${esc(t.title)}</strong>
+              <span class="pc-bgm-style-tag">${esc(t.style || '轻音乐')}</span>
+            </div>
+            <div class="pc-bgm-item-meta">${esc(t.artist || 'CC 创作者')} · ${esc(t.durationText || '02:30')} · ${esc(String(t.bpm || 96))} BPM · ${esc(t.license || 'CC')}</div>
+            <div class="pc-bgm-item-ops">
+              <button type="button" class="pc-btn" data-bgm-play="${esc(t.audioUrl)}" data-bgm-title="${esc(t.title)}">▶ 试听</button>
+              ${targetProj
+                ? `<button type="button" class="pc-btn primary" data-bgm-bind="${esc(t.id)}">设为本片 BGM</button>`
+                : `<button type="button" class="pc-btn" data-bgm-copy="${esc(t.audioUrl)}">复制直链</button>`}
+            </div>
+          </div>
+        `).join('') : `<div class="empty">${bgmState.loading ? '正在加载 2,000 首免费轻音乐库…' : '暂无匹配曲目'}</div>`);
+    }
+    if (pagerEl) {
+      pagerEl.innerHTML = `
+        <span>第 ${bgmState.page} / ${bgmState.totalPages} 页</span>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="pc-btn" id="pc-bgm-prev" ${bgmState.page <= 1 ? 'disabled' : ''}>上一页</button>
+          <button type="button" class="pc-btn" id="pc-bgm-next" ${bgmState.page >= bgmState.totalPages ? 'disabled' : ''}>下一页</button>
+        </div>
+      `;
+      pagerEl.querySelector('#pc-bgm-prev')?.addEventListener('click', () => { if (bgmState.page > 1) { bgmState.page--; void loadBgmLibrary(true); } });
+      pagerEl.querySelector('#pc-bgm-next')?.addEventListener('click', () => { if (bgmState.page < bgmState.totalPages) { bgmState.page++; void loadBgmLibrary(true); } });
+    }
+  }
+
+  function openBgmLibraryDialog(targetProjectId = '') {
+    bgmState.targetProjectId = targetProjectId || '';
+    let dlg = document.getElementById('pc-bgm-library-dialog');
+    if (!dlg) {
+      dlg = document.createElement('dialog');
+      dlg.id = 'pc-bgm-library-dialog';
+      dlg.style.cssText = 'width:min(940px,94vw);max-height:86vh;border:1px solid #d1dfd5;border-radius:16px;padding:0;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.22);';
+      dlg.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid #e5eee8;background:#f8fbf9;">
+          <div>
+            <strong style="font-size:16px;">🎵 免费轻音乐 &amp; 抖音风 BGM 库（2,000 首）</strong>
+            <div style="font-size:12px;color:#476152;margin-top:2px;">统一选用真实免版权轻音乐/节奏直链，严禁程序合成杂乱音效。</div>
+          </div>
+          <button type="button" class="pc-btn" id="pc-bgm-close">关闭</button>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;padding:12px 18px;border-bottom:1px solid #eef4f0;background:#fff;align-items:center;">
+          <input type="search" id="pc-bgm-search" placeholder="搜曲名、风格、情绪（如 钢琴 / Lo-Fi / 卡点 / 电影）" style="flex:1;min-width:220px;padding:7px 10px;border:1px solid #cbd9cf;border-radius:8px;font-size:13px;">
+          <select id="pc-bgm-style" style="padding:7px 10px;border:1px solid #cbd9cf;border-radius:8px;font-size:13px;">
+            <option value="">全部曲风</option>
+          </select>
+          <button type="button" class="pc-btn" id="pc-bgm-random">🎲 换一批</button>
+          <audio id="pc-bgm-audio" controls style="height:34px;max-width:250px;"></audio>
+        </div>
+        <div id="pc-bgm-summary" style="padding:8px 18px;font-size:12px;color:#14532d;background:#f1f9f3;border-bottom:1px solid #d8ecde;"></div>
+        <div id="pc-bgm-list" style="overflow-y:auto;max-height:52vh;padding:12px 18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(265px,1fr));gap:10px;background:#fff;"></div>
+        <div id="pc-bgm-pager" style="display:flex;align-items:center;justify-content:space-between;padding:10px 18px;border-top:1px solid #e5eee8;background:#f8fbf9;font-size:12.5px;"></div>
+      `;
+      document.body.append(dlg);
+      dlg.querySelector('#pc-bgm-close').onclick = () => {
+        dlg.querySelector('#pc-bgm-audio')?.pause();
+        dlg.close();
+      };
+      let bgmTimer = null;
+      dlg.querySelector('#pc-bgm-search').oninput = e => {
+        bgmState.q = e.target.value;
+        bgmState.page = 1;
+        clearTimeout(bgmTimer);
+        bgmTimer = setTimeout(() => void loadBgmLibrary(true), 240);
+      };
+      dlg.querySelector('#pc-bgm-style').onchange = e => {
+        bgmState.style = e.target.value;
+        bgmState.page = 1;
+        void loadBgmLibrary(true);
+      };
+      dlg.querySelector('#pc-bgm-random').onclick = () => {
+        bgmState.page = Math.max(1, Math.min(bgmState.totalPages || 20, Math.floor(Math.random() * Math.min(20, bgmState.totalPages || 10)) + 1));
+        void loadBgmLibrary(true);
+      };
+      dlg.querySelector('#pc-bgm-list').addEventListener('click', async e => {
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        if (btn.dataset.bgmPlay) {
+          const audio = dlg.querySelector('#pc-bgm-audio');
+          audio.src = btn.dataset.bgmPlay;
+          try { await audio.play(); toast(`正在试听：${btn.dataset.bgmTitle || 'BGM'}`); } catch { toast('请点击播放器播放键试听'); }
+          return;
+        }
+        if (btn.dataset.bgmCopy) {
+          await navigator.clipboard?.writeText(btn.dataset.bgmCopy).catch(() => {});
+          toast('已复制 BGM 音频直链');
+          return;
+        }
+        if (btn.dataset.bgmBind) {
+          const track = bgmState.items.find(x => x.id === btn.dataset.bgmBind);
+          const proj = projects.find(p => p.id === bgmState.targetProjectId);
+          if (track && proj) {
+            proj.bgmTrack = { id: track.id, title: track.title, artist: track.artist, style: track.style, durationText: track.durationText, audioUrl: track.audioUrl };
+            const curSkills = new Set(resolveProjectSkills(proj));
+            curSkills.add('bgm-light-music-2000');
+            proj.skillsUsed = [...curSkills];
+            await saveProject(proj, `已为本片绑定 BGM：${track.title}`);
+            dlg.close();
+          }
+        }
+      });
+    }
+    renderBgmDialogBody();
+    dlg.showModal();
+    if (!bgmState.loaded) void loadBgmLibrary(true);
+  }
+
   function renderWorkflowDetailDrawer(project) {
     const nodes = Array.isArray(project.nodes) ? project.nodes : [];
-    const normKind = n => n?.kind || (n?.type === 'script' ? 'script' : n?.type === 'image' ? 'image' : n?.type === 'video' ? 'clip' : 'final');
+    const normKind = n => n?.kind || (n?.type === 'script' ? 'script' : n?.type === 'image' ? 'image' : n?.type === 'video' ? 'clip' : n?.type === 'brief' ? 'brief' : 'final');
+    const briefNode = nodes.find(n => normKind(n) === 'brief');
     const scriptNode = nodes.find(n => normKind(n) === 'script');
     const imageNodes = nodes.filter(n => normKind(n) === 'image');
     const clipNodes = nodes.filter(n => normKind(n) === 'clip');
     const finalNode = nodes.find(n => normKind(n) === 'final');
 
+    const curStepKey = activeStepTabByProject.get(project.id) || (['queued', 'paused'].includes(project.queueStatus) ? 'topic' : 'script');
+    const scriptRows = Array.isArray(project.scriptTable) ? project.scriptTable : [];
     const scriptText = scriptNode?.hookText || scriptNode?.scriptContent || scriptNode?.data?.prompt || project.stepNote || '等待拆解对标脚本与逐镜钩子';
     const imgImgs = imageNodes.map(n => {
       const rawUrl = n.imageUrl || n.data?.imageUrl || (n.driveId ? `https://drive.google.com/thumbnail?id=${n.driveId}&sz=w600` : '');
       const src = rawUrl ? (U.toProxyCoverUrl ? U.toProxyCoverUrl(rawUrl) : rawUrl) : '';
-      return { title: n.frameRole || n.title || '关键帧', src, prompt: n.prompt || n.data?.prompt || '' };
+      return { title: n.frameRole || n.title || '关键帧', src, prompt: n.prompt || n.data?.prompt || '', status: n.status || '待生成' };
     });
-    const t2iPrompt = imgImgs.map(x => x.prompt).filter(Boolean).join(' | ') || `【Gemini 文生图】按脚本第1镜生成 9:16 深色曜石高密视觉首尾帧（无数字人、无水印）`;
-    const i2vPrompt = clipNodes.map(n => n.prompt || n.data?.prompt || '').filter(Boolean).join(' | ') || `【Google Flow 图生视频】Veo 3.1 Fast 首尾帧物理推演（前0.2s稳锁首帧、末0.3s稳锁尾帧）`;
+    const t2iPrompt = imgImgs.map(x => x.prompt).filter(Boolean).join('\n') || '【Gemini 文生图】按脚本生成 9:16 深色曜石高密视觉首尾帧（无数字人、无水印）';
+    const i2vPrompt = clipNodes.map(n => n.prompt || n.data?.prompt || '').filter(Boolean).join('\n') || '【Google Flow 图生视频】Veo 3.1 Fast 首尾帧物理推演（前0.2s稳锁首帧、末0.3s稳锁尾帧）';
     const clipSpec = clipNodes[0]?.modelSpec || 'Google Flow Veo 3.1 Fast / Remotion 60FPS';
-    const voiceInfo = project.voiceSpec || '沉稳磁性男声 male-qn-jingying-jingpin · -14.8 LUFS · 盲审≥88分';
+    const voiceInfo = project.voiceSpec || '沉稳磁性男声 male-qn-jingying-jingpin · -14.8 LUFS';
+    const bgm = resolveProjectBgm(project);
+    const projEst = estimateProjectCredits(project);
+
+    const stepTabs = [
+      { key: 'topic', label: '① 选题拆镜' },
+      { key: 'script', label: '② 脚本分镜' },
+      { key: 'image', label: '③ 文生图首尾帧' },
+      { key: 'video', label: '④ 图生视频 / 60FPS' },
+      { key: 'audio', label: '⑤ 配音与 BGM 混音' },
+      { key: 'qa', label: '⑥ 质检与预览交付' }
+    ];
+
+    let paneHtml = '';
+    if (curStepKey === 'topic') {
+      paneHtml = `
+        <div class="pc-loop-pane">
+          <div class="pc-loop-kv">
+            <div><span>对标来源</span><strong>${esc(briefNode?.benchmark || `${project.sourcePlatform || '抖音'} @${project.sourceAuthor || 'AI博主'}`)}</strong></div>
+            <div><span>画面比例 / 声线</span><strong>${esc(project.aspect || '9:16')} · 沉稳男声（无数字人）</strong></div>
+            <div><span>生成前算力预估</span><strong>${esc(projEst.summaryText)}</strong></div>
+          </div>
+          <p class="pc-wf-text">${esc(briefNode?.notes || project.notes || '遵循 Google AI Ultra 零积分优先闭环：先定脚本与首尾帧提示词，再进入 Flow / Remotion 合成。')}</p>
+        </div>`;
+    } else if (curStepKey === 'script') {
+      paneHtml = `
+        <div class="pc-loop-pane">
+          <p class="pc-wf-text">${esc(scriptText)}</p>
+          ${scriptRows.length ? `
+            <div class="pc-shot-list">
+              ${scriptRows.slice(0, 6).map(s => `
+                <div class="pc-shot-row">
+                  <strong>${esc(s.shotNo || 'S01')} (${esc(s.duration || '0-3s')})</strong>
+                  <span>${esc(s.line || s.sceneDesc || '')}</span>
+                  <small>${esc(s.motionDesc || s.tuneNote || '')}</small>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+        </div>`;
+    } else if (curStepKey === 'image') {
+      paneHtml = `
+        <div class="pc-loop-pane">
+          ${imgImgs.some(x => x.src) ? `<div class="pc-wf-thumbs">${imgImgs.filter(x => x.src).slice(0, 4).map(x => `<img src="${esc(x.src)}" alt="${esc(x.title)}" loading="lazy" referrerpolicy="no-referrer">`).join('')}</div>` : ''}
+          <p class="pc-wf-text">${esc(t2iPrompt)}</p>
+        </div>`;
+    } else if (curStepKey === 'video') {
+      paneHtml = `
+        <div class="pc-loop-pane">
+          <div class="pc-loop-kv">
+            <div><span>渲染引擎</span><strong>${esc(clipSpec)}</strong></div>
+            <div><span>帧率规格</span><strong>真 60FPS · Annex-B 零漂移 · ROI 质检</strong></div>
+          </div>
+          <p class="pc-wf-text">${esc(i2vPrompt)}</p>
+        </div>`;
+    } else if (curStepKey === 'audio') {
+      paneHtml = `
+        <div class="pc-loop-pane">
+          <div class="pc-loop-kv">
+            <div><span>口播音色</span><strong>${esc(voiceInfo)}</strong></div>
+            <div><span>当前轻音乐 BGM</span><strong>🎵 ${esc(bgm.title)}（${esc(bgm.style || '轻音乐')} · ${esc(bgm.durationText || '03:00')}）</strong></div>
+          </div>
+          <div class="pc-bgm-inline-ops">
+            ${bgm.audioUrl ? `<audio controls preload="none" src="${esc(bgm.audioUrl)}" style="height:32px;max-width:260px;"></audio>` : ''}
+            <button type="button" class="pc-btn primary" data-pc-pick-bgm="${esc(project.id)}">🎵 从 2000 首免费库换曲</button>
+          </div>
+        </div>`;
+    } else {
+      paneHtml = `
+        <div class="pc-loop-pane">
+          <div class="pc-loop-kv">
+            <div><span>盲审与质检门禁</span><strong>≥88 分达标 · 0 P0 · 0 Warnings</strong></div>
+            <div><span>内容预览交付</span><strong>${esc(finalNode?.linkedVideoId || project.linkedVideoId || '待出片后直传 Drive 边缘流')}</strong></div>
+          </div>
+          <div class="pc-bgm-inline-ops">
+            ${project.linkedVideoId
+              ? `<button type="button" class="pc-btn primary" data-pc-goto-preview="${esc(project.linkedVideoId)}">打开内容预览审片 →</button>`
+              : `<button type="button" class="pc-btn" data-pc-complete="${esc(project.id)}">直出到内容预览</button>`}
+            <button type="button" class="pc-btn" data-pc-open-canvas="${esc(project.id)}">打开节点画布</button>
+          </div>
+        </div>`;
+    }
 
     return `
-      <div class="pc-workflow-drawer">
-        <div class="pc-wf-grid">
-          <div class="pc-wf-box">
-            <div class="pc-wf-head"><strong>① 拉片与脚本拆解</strong><span>${esc(scriptNode?.status || (project.gates?.scriptApproved ? '已定稿' : '待定稿'))}</span></div>
-            <p class="pc-wf-text">${esc(scriptText)}</p>
-          </div>
-          <div class="pc-wf-box">
-            <div class="pc-wf-head"><strong>② 文生图（Gemini 首尾帧）</strong><span>${imgImgs.filter(x => x.src).length}/${Math.max(1, imgImgs.length)} 帧图</span></div>
-            ${imgImgs.some(x => x.src) ? `<div class="pc-wf-thumbs">${imgImgs.filter(x => x.src).slice(0, 2).map(x => `<img src="${esc(x.src)}" alt="${esc(x.title)}" loading="lazy" referrerpolicy="no-referrer">`).join('')}</div>` : ''}
-            <p class="pc-wf-text">${esc(t2iPrompt)}</p>
-          </div>
-          <div class="pc-wf-box">
-            <div class="pc-wf-head"><strong>③ 图生视频（Flow / 60FPS）</strong><span>${esc(clipSpec)}</span></div>
-            <p class="pc-wf-text">${esc(i2vPrompt)}</p>
-          </div>
-          <div class="pc-wf-box">
-            <div class="pc-wf-head"><strong>④ 男声终混 & ⑤ 内容预览</strong><span>${esc(finalNode?.linkedVideoId || '待出片')}</span></div>
-            <p class="pc-wf-text">${esc(voiceInfo)}</p>
-          </div>
+      <div class="pc-workflow-drawer pc-loop-workbench">
+        <div class="pc-loop-tabs" role="tablist">
+          ${stepTabs.map(t => `
+            <button type="button" class="pc-loop-tab ${curStepKey === t.key ? 'is-active' : ''}" data-pc-loop-tab="${esc(project.id)}:${esc(t.key)}">${esc(t.label)}</button>
+          `).join('')}
         </div>
+        ${paneHtml}
       </div>
     `;
   }
@@ -1838,19 +1982,6 @@
 
     const summary = U.summarizePipeline(projects, maxConcurrency);
     const consumption = U.summarizeActiveConsumption(projects);
-    const usageTotals = U.summarizeUsageTotals ? U.summarizeUsageTotals(projects) : null;
-    const syncedUsage = globalThis.SyncedCatalog?.usageSummary || {};
-    const overview = U.summarizeWorkbenchOverview(projects, videos, {
-      selectedDate: centerDateFilter,
-      maxConcurrency,
-      resources: globalThis.state?.resources || [],
-      syncedUsage
-    });
-
-    const cjSpent = overview.billing.chanjingBeans;
-    const cjRem = overview.billing.chanjingRemainingBeans;
-    const eiBal = overview.billing.everyinfraBalanceUsd;
-    const liveVideosCount = overview.output.totalVideos;
 
     topControls.innerHTML = `
       <span class="pc-conc-pill ${summary.isOverCapacity ? 'is-over' : ''}">
@@ -1860,13 +1991,15 @@
           <button type="button" id="pc-conc-inc" title="增加并发">＋</button>
         </span>
       </span>
-      <button type="button" class="pc-btn primary" id="pc-voice-library-btn">🎙️ 音色库 (${(globalThis.VoiceCatalog || []).length}款)</button>
+      <button type="button" class="pc-btn" id="pc-bgm-library-btn">🎵 免费轻音乐库 (${bgmState.total})</button>
+      <button type="button" class="pc-btn" id="pc-voice-library-btn">🎙️ 音色库 (${(globalThis.VoiceCatalog || []).length}款)</button>
       <button type="button" class="pc-btn" id="pc-goto-backlog">待加工库 (${consumption.backlogCount}) →</button>
       <button type="button" class="pc-btn" id="pc-refresh-btn">${loading ? '载入中…' : '刷新'}</button>
     `;
 
     topControls.querySelector('#pc-conc-dec').onclick = () => { saveMaxConcurrency(maxConcurrency - 1); renderAll(); };
     topControls.querySelector('#pc-conc-inc').onclick = () => { saveMaxConcurrency(maxConcurrency + 1); renderAll(); };
+    topControls.querySelector('#pc-bgm-library-btn').onclick = () => openBgmLibraryDialog('');
     topControls.querySelector('#pc-voice-library-btn').onclick = () => openVoiceLibraryDialog();
     topControls.querySelector('#pc-goto-backlog').onclick = () => switchToBacklogView();
     topControls.querySelector('#pc-refresh-btn').onclick = () => void loadProjects(true);
@@ -2003,80 +2136,6 @@
     });
 
     queuePane.innerHTML = `
-      ${renderRunnerStripHtml()}
-      <details class="pc-upgrade-details">
-        <summary>标准产线流程：拉片脚本 → Gemini 文生图 → Flow / 60FPS → 男声混音 → 内容预览</summary>
-        <div class="pc-upgrade-strip" aria-label="产线标准流程">
-          <div class="pc-upgrade-flow">AI博主切沉稳男声 + 深色曜石画面（去数字人）· 60FPS 零漂移渲染 · 主舞台 ROI 质检 · 盲审 &lt;88 分强制打回 · Cloudflare 边缘流秒播</div>
-        </div>
-      </details>
-      <section class="pc-overview-board" aria-label="日期操控总览工作台">
-        <div class="pc-overview-head">
-          <div class="pc-overview-title-wrap">
-            <h2 class="pc-overview-title">日期操控总览工作台</h2>
-            <span class="pc-overview-sub">${centerDateFilter ? esc(centerDateFilter) : '全周期'}</span>
-          </div>
-          <div class="pc-date-pills" role="group" aria-label="按日期切换总览">
-            <button type="button" class="pc-date-pill" aria-pressed="${centerDateFilter === ''}" data-pc-date="">全部</button>
-            ${overview.dates.map(d => `<button type="button" class="pc-date-pill" aria-pressed="${centerDateFilter === d}" data-pc-date="${esc(d)}">${esc(d)}</button>`).join('')}
-          </div>
-        </div>
-
-        <div class="pc-kpi-grid">
-          <article class="pc-kpi-card">
-            <span class="pc-kpi-label">成片产出</span>
-            <strong class="pc-kpi-val">${overview.output.totalVideos} 条</strong>
-            <div class="pc-kpi-detail">
-              <span>已出片 ${overview.output.completedProjects}/${overview.output.totalProjects} · Ultra ${overview.output.googleUltraVideos}</span>
-            </div>
-          </article>
-
-          <article class="pc-kpi-card">
-            <span class="pc-kpi-label">排期并发</span>
-            <strong class="pc-kpi-val">${overview.schedule.activeConcurrency} / ${overview.schedule.maxConcurrency}</strong>
-            <div class="pc-kpi-detail">
-              <span>待定稿 ${overview.schedule.waitingReviewCount} · 待加工 ${overview.schedule.backlogCount}</span>
-            </div>
-          </article>
-
-          <article class="pc-kpi-card">
-            <span class="pc-kpi-label">Token 统计</span>
-            <strong class="pc-kpi-val">${esc(formatCompactTokens(overview.tokens.totalTokens))}</strong>
-            <div class="pc-kpi-detail">
-              <span>入 ${esc(formatCompactTokens(overview.tokens.projectTokensIn + overview.tokens.ledgerInputTokens))} / 出 ${esc(formatCompactTokens(overview.tokens.projectTokensOut + overview.tokens.ledgerOutputTokens))}</span>
-            </div>
-          </article>
-
-          <article class="pc-kpi-card">
-            <span class="pc-kpi-label">Google AI Ultra &amp; 算力</span>
-            <strong class="pc-kpi-val">Flow 余 ${esc(U.resolveGoogleCreditsSnapshot(convState.credits || {}).compactText)}</strong>
-            <div class="pc-kpi-detail">
-              <span>万有 $${esc(eiBal.toFixed(2))} · 蝉镜余 ${esc(String(cjRem))} 豆</span>
-            </div>
-          </article>
-        </div>
-
-        <div id="pc-sys-card-mount">${renderSystemCardHtml()}</div>
-      </section>
-
-      <section class="pc-telemetry-bar pc-telemetry-compact" aria-label="运行模型与API消耗">
-        <div class="pc-telemetry-row">
-          <span class="pc-telemetry-label">运行模型</span>
-          <div class="pc-telemetry-chips">
-            ${consumption.activeModels.length
-              ? consumption.activeModels.map(m => `<span class="pc-chip is-live"><i class="pc-dot"></i>${esc(m.name)}${m.count > 1 ? ` <em>×${m.count}</em>` : ''}</span>`).join('')
-              : '<span class="pc-chip is-idle">空闲</span>'}
-          </div>
-          <span class="pc-telemetry-label" style="margin-left:8px;">消耗中 API</span>
-          <div class="pc-telemetry-chips">
-            ${consumption.activeApis.length
-              ? consumption.activeApis.map(a => `<span class="pc-chip is-api"><i class="pc-dot"></i><code>${esc(a.api)}</code><span class="pc-bill-tag">${esc(a.billingTag)}</span>${a.count > 1 ? `<em>×${a.count}</em>` : ''}</span>`).join('')
-              : '<span class="pc-chip is-idle">无消耗</span>'}
-          </div>
-          <button type="button" class="pc-btn" id="pc-goto-apis" style="margin-left:auto;">API 账单 →</button>
-        </div>
-      </section>
-
       <div class="pc-status-bar">
         <div class="pc-status-pills" role="group" aria-label="状态筛选">
           <button type="button" class="pc-funnel-pill" aria-pressed="${statusFilter === '' && !ultraOnly}" data-pc-status="">全部 (${centerList.length})</button>
@@ -2085,7 +2144,7 @@
           <button type="button" class="pc-funnel-pill" aria-pressed="${statusFilter === 'completed'}" data-pc-status="completed">已出片 (${scopedSummary.counts.completed})</button>
           <button type="button" class="pc-funnel-pill is-ultra" aria-pressed="${ultraOnly}" data-pc-ultra="1">✨ Google 套餐直出 (${ultraCount})</button>
         </div>
-        <input type="search" id="pc-search-input" class="pc-search-compact" value="${esc(searchQuery)}" placeholder="搜片号 / 标题 / 模型 / API…">
+        <input type="search" id="pc-search-input" class="pc-search-compact" value="${esc(searchQuery)}" placeholder="搜片号 / 标题 / Skill…">
       </div>
 
       <div class="pc-queue-list">
@@ -2097,10 +2156,12 @@
           const nextStep = U.nextStepOf(step);
           const isCompleted = qs === 'completed';
           const res = U.resolveStepResource(p, step);
-          const isUltra = U.isGoogleUltraDirect(p);
           const vis = U.resolveBacklogVisual(p, ctx);
           const parsedTitle = U.parseBacklogTitle(p.title);
           const projEst = estimateProjectCredits(p);
+          const skillsUsed = resolveProjectSkills(p);
+          const bgm = resolveProjectBgm(p);
+          const showDrawer = qs === 'processing' || qs === 'waiting_review' || expandedCenterIds.has(p.id) || idx < 3;
           const fallbackThumb = `
             <div class="pc-cover-poster">
               <span class="pc-cover-poster-tag">${esc(p.sourcePlatform || p.groupName || '加工任务')}</span>
@@ -2112,7 +2173,7 @@
             ? `<img src="${esc(vis.coverUrl)}" alt="${esc(parsedTitle.cleanTitle)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none';this.nextElementSibling.hidden=false;">${fallbackThumb.replace('<div class="pc-cover-poster">', '<div class="pc-cover-poster" hidden>')}`
             : fallbackThumb;
           return `
-            <article class="pc-card pc-card-with-cover" data-project-id="${esc(p.id)}" data-qstatus="${esc(qs)}">
+            <article class="pc-card pc-card-with-cover pc-card-expanded" data-project-id="${esc(p.id)}" data-qstatus="${esc(qs)}">
               <button type="button" class="pc-card-cover" data-pc-open-canvas="${esc(p.id)}" title="打开画布 / 预览封面">
                 ${coverContent}
                 <span class="pc-cover-badge">#${String(idx + 1).padStart(2, '0')}</span>
@@ -2137,7 +2198,8 @@
                     <details class="pc-more-menu">
                       <summary class="pc-btn">更多</summary>
                       <div class="pc-more-pop">
-                        <button type="button" class="pc-btn" data-pc-toggle-wf="${esc(p.id)}">${expandedCenterIds.has(p.id) ? '收起链路' : '文生图/图生视频'}</button>
+                        <button type="button" class="pc-btn" data-pc-toggle-wf="${esc(p.id)}">${showDrawer ? '收起闭环明细' : '展开6步闭环'}</button>
+                        <button type="button" class="pc-btn" data-pc-pick-bgm="${esc(p.id)}">🎵 更换 BGM</button>
                         ${!isCompleted ? `
                           <button type="button" class="pc-btn" data-pc-qstatus="${esc(p.id)}:queued">退回待加工库</button>
                           ${p.linkedVideoId
@@ -2158,12 +2220,18 @@
                     ${esc(res.model)}
                   </span>
                   <span class="pc-chip pc-chip-est" title="单条生成前积分预估">${esc(projEst.summaryText)}</span>
+                  <button type="button" class="pc-chip pc-chip-bgm" data-pc-pick-bgm="${esc(p.id)}" title="点击更换免费轻音乐 BGM">🎵 ${esc(bgm.title)}</button>
                   ${p.linkedVideoId ? `<span class="pc-chip"><code>${esc(p.linkedVideoId)}</code></span>` : ''}
                   ${p.sourceUrl ? `<a class="pc-mini-link" href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">原作 ↗</a>` : ''}
                 </div>
 
+                <div class="pc-skills-used-row" aria-label="本片运用 Skill">
+                  <span class="pc-skills-used-lbl">运用 Skill：</span>
+                  ${skillsUsed.map(sk => `<button type="button" class="pc-skill-pill" data-pc-goto-skill="${esc(sk)}" title="查看 Skill 调用详情">${esc(SKILL_LABEL_MAP[sk] || sk)}</button>`).join('')}
+                </div>
+
                 ${renderFlowDiagram(p)}
-                ${(qs === 'processing' || expandedCenterIds.has(p.id)) ? renderWorkflowDetailDrawer(p) : ''}
+                ${showDrawer ? renderWorkflowDetailDrawer(p) : ''}
               </div>
             </article>
           `;
@@ -2215,6 +2283,22 @@
         if (expandedCenterIds.has(pid)) expandedCenterIds.delete(pid);
         else expandedCenterIds.add(pid);
         renderCenter();
+      };
+    });
+    root.querySelectorAll('[data-pc-loop-tab]').forEach(btn => {
+      btn.onclick = () => {
+        const [pid, stepKey] = btn.dataset.pcLoopTab.split(':');
+        activeStepTabByProject.set(pid, stepKey);
+        expandedCenterIds.add(pid);
+        renderCenter();
+      };
+    });
+    root.querySelectorAll('[data-pc-pick-bgm]').forEach(btn => {
+      btn.onclick = () => openBgmLibraryDialog(btn.dataset.pcPickBgm);
+    });
+    root.querySelectorAll('[data-pc-goto-skill]').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelector('aside .nav[data-view="skills"]')?.click();
       };
     });
     root.querySelectorAll('[data-pc-open-canvas]').forEach(btn => {

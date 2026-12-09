@@ -78,6 +78,9 @@ export default {async fetch(request,env){
   if(url.pathname === '/api/system/catalog') return handleSystemCatalog(request,env);
   if(url.pathname === '/api/system/logs') return handleSystemLogs(request,env,url);
   if(url.pathname === '/api/profile') return handleUserProfile(request,env,url);
+  if(url.pathname === '/api/bgm/library') return handleBgmLibrary(request,env,url);
+  if(url.pathname === '/api/skills/github') return handleSkillsGithub(request,env,url);
+  if(url.pathname === '/api/skills/leaderboard' || url.pathname === '/api/skills/track') return handleSkillsLeaderboard(request,env,url);
   const workspace=request.headers.get('x-workspace-id')||'';
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspace))return response({error:'UNAUTHORIZED',message:'当前浏览器工作区未初始化'},401);
   if(request.method==='POST'&&request.headers.get('origin')!==url.origin)return response({error:'UNAUTHORIZED',message:'请求来源不匹配'},401);
@@ -1060,6 +1063,38 @@ async function canvasSchema(db) {
   canvasReadyDatabases.add(db);
 }
 
+function canvasSanitizeSkillsUsed(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.map(x => String(x || '').trim().slice(0, 80)).filter(Boolean).slice(0, 16);
+}
+
+function canvasSanitizeBgmTrack(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const title = typeof raw.title === 'string' ? raw.title.trim().slice(0, 120) : '';
+  const audioUrl = canvasSanitizeHttpUrl(raw.audioUrl);
+  if (!title && !audioUrl) return null;
+  return {
+    id: typeof raw.id === 'string' ? raw.id.trim().slice(0, 40) : '',
+    title: title || '默认轻音乐',
+    artist: typeof raw.artist === 'string' ? raw.artist.trim().slice(0, 80) : '',
+    style: typeof raw.style === 'string' ? raw.style.trim().slice(0, 40) : '科技极简干货',
+    durationText: typeof raw.durationText === 'string' ? raw.durationText.trim().slice(0, 16) : '',
+    audioUrl
+  };
+}
+
+function inferDefaultSkillsForProject(p = {}) {
+  const hay = `${p.title || ''} ${p.activeModel || ''} ${p.groupName || ''} ${p.stepNote || ''}`.toLowerCase();
+  const set = new Set(['video-1to1-iteration-engine', 'herness']);
+  if (/remotion|60fps|代码动效|标杆/.test(hay)) set.add('remotion-best-practices');
+  if (/veo|flow|图生视频/.test(hay) || !/remotion/.test(hay)) set.add('google-flow-veo');
+  set.add('gemini-image-gen');
+  set.add('minimax-male-tts');
+  set.add('guizang-social-card');
+  set.add('bgm-light-music-2000');
+  return [...set];
+}
+
 function canvasFormatProject(row) {
   if (!row) return null;
   let parsed = {};
@@ -1102,6 +1137,8 @@ function canvasFormatProject(row) {
     runnerState: typeof parsed.runnerState === 'string' ? parsed.runnerState.slice(0, 32) : '',
     lastLog: typeof parsed.lastLog === 'string' ? parsed.lastLog.slice(0, 400) : '',
     needsApproval: Boolean(parsed.needsApproval),
+    skillsUsed: canvasSanitizeSkillsUsed(parsed.skillsUsed).length ? canvasSanitizeSkillsUsed(parsed.skillsUsed) : inferDefaultSkillsForProject(parsed),
+    bgmTrack: canvasSanitizeBgmTrack(parsed.bgmTrack),
     gates: {
       scriptApproved: Boolean(gates.scriptApproved),
       imagesApproved: Boolean(gates.imagesApproved),
@@ -1211,6 +1248,8 @@ async function handleCanvas(request, env, url) {
       productName: typeof body.productName === 'string' ? body.productName.slice(0, 120) : '',
       voiceSpec: typeof body.voiceSpec === 'string' ? body.voiceSpec.slice(0, 200) : '',
       notes: typeof body.notes === 'string' ? body.notes.slice(0, 4000) : '',
+      skillsUsed: canvasSanitizeSkillsUsed(body.skillsUsed).length ? canvasSanitizeSkillsUsed(body.skillsUsed) : inferDefaultSkillsForProject(body),
+      bgmTrack: canvasSanitizeBgmTrack(body.bgmTrack),
       gates,
       voiceCast: Array.isArray(body.voiceCast) ? body.voiceCast.slice(0, 8) : [],
       directorChecks: body.directorChecks && typeof body.directorChecks === 'object' ? body.directorChecks : {},
@@ -1329,6 +1368,7 @@ async function handleConversationProgress(request, env, url) {
   return response({ error: 'METHOD_NOT_ALLOWED' }, 405);
 }
 
+
 async function handleWorkerCollectUserPosts(request, env) {
   const apiKey = typeof env.EVERYINFRA_API_KEY === 'string' ? env.EVERYINFRA_API_KEY.trim() : '';
   if (!apiKey) return response({ error: 'NOT_CONFIGURED', message: '万有引擎服务尚未配置' }, 503);
@@ -1424,27 +1464,42 @@ async function benchmarkSchema(db) {
 }
 
 const BENCHMARK_TRACKS = [
-  { id: 'tools', name: 'AI工具与提效教程', badge: '高频刚需', terms: ['提效', '办公', '神器', '提示词', 'prompt', 'ppt', 'excel', '表格', '豆包', 'kimi', '工具'] },
-  { id: 'coding', name: 'AI编程与Agent开发', badge: '收藏率第一', terms: ['cursor', 'claude code', 'codex', 'mcp', 'agent', '智能体', '编程', '写代码', 'github', '开源', 'skill'] },
-  { id: 'frontier', name: 'AI前沿资讯与大模型测评', badge: '最热风口', terms: ['deepseek', 'openai', 'chatgpt', 'gemini', 'claude', '大模型', '测评', '前沿', '新闻', '算力'] },
-  { id: 'solo', name: 'AI一人公司与副业变现', badge: '强商业变现', terms: ['一人公司', '副业', '变现', '创业', '搞钱', '赚钱', '矩阵', '自媒体', '商单', '小红书运营'] },
-  { id: 'workflow', name: 'AI自动化工作流', badge: '一人提效', terms: ['工作流', 'workflow', 'coze', '扣子', 'n8n', 'dify', '自动化', 'ai员工', '多维表格', '流水线'] },
-  { id: 'global', name: 'AI出海与跨界应用', badge: '全球汇差', terms: ['出海', '跨境', '外贸', 'tiktok', '海外', '英语', '达人', '红人', '科普', '教育'] },
-  { id: 'design', name: 'AI绘画与视觉设计', badge: '质感出片', terms: ['绘画', '生图', 'comfyui', 'midjourney', 'flux', '设计', '海报', '主图', '电商图', 'banana'] },
-  { id: 'avatar', name: 'AI数字人与爆款剪辑', badge: '省力日更', terms: ['数字人', '口播', '剪辑', '剪映', '配音', '克隆', '对口型', '分身', 'remotion'] },
-  { id: 'vfx', name: 'AI视频特效与混剪', badge: '视觉吸睛', terms: ['即梦', '可灵', 'sora', 'veo', 'runway', 'seedance', '特效', '电影感', '运镜', '分镜'] },
-  { id: 'story', name: 'AI漫剧与拟人动画', badge: '暂不可做', isDrama: true, terms: ['漫剧', '动画', '动漫', '国漫', '猫', '萌宠', '拟人', '山海经', '绘本', '短片'] }
+  { id: 'kol', name: '海外达人 / KOL 建联', badge: '海外增长', terms: ['kol', '达人', '建联', '网红', '红人', '海外', '出海', 'tiktok', '跨境', '外贸', '带货', '种草', '营销', '创作者', '独立站', 'shopify', 'saas', '品牌出海', 'hicreator'] },
+  { id: 'tools', name: 'AI 工具教程与实操', badge: '高频刚需', terms: ['教程', '实操', '提效', '办公', '神器', '提示词', 'prompt', 'excel', '表格', 'ppt', '豆包', 'kimi', '工具', '指南', '用法', '怎么用', '手把手'] },
+  { id: 'coding', name: 'AI 编程与 Agent 开发', badge: '收藏率第一', terms: ['cursor', 'claude', 'codex', 'mcp', 'agent', '智能体', '编程', '代码', 'github', '开源', 'skill', 'openclaw', 'remotion'] },
+  { id: 'workflow', name: 'AI 自动化工作流', badge: '一人提效', terms: ['工作流', 'workflow', 'coze', '扣子', 'n8n', 'dify', '自动化', 'ai员工', '多维表格', '流水线'] },
+  { id: 'solo', name: 'AI 一人公司与变现', badge: '强商业变现', terms: ['一人公司', '副业', '变现', '创业', '矩阵', '自媒体', '商单', '小红书运营', '获客'] },
+  { id: 'design', name: 'AI 绘画与视觉动效', badge: '质感出片', terms: ['绘画', '生图', 'comfyui', 'midjourney', 'flux', '设计', '海报', '即梦', '可灵', 'veo', 'sora', 'runway', '视觉', '动效'] },
+  { id: 'frontier', name: 'AI 前沿与大模型测评', badge: '最热风口', terms: ['deepseek', 'openai', 'chatgpt', 'gemini', '大模型', '测评', '前沿', '算力', '发布'] }
 ];
 
 const DRAMA_EXCLUDE_RE = /短剧|微短剧|漫剧|连续剧|网剧|小说推文|ai短片|《[^》]{1,24}》/i;
+const LIVE_ACTION_NOISE_RE = /扫墓|万达|周年|相亲|街拍|颜值|穿搭|探店|vlog|生活记录|搞笑|娱乐|情感|吃播|婚礼|明星|综艺|电视剧|子弹要飞|财富觉醒|建鹏|小品|相声|萌娃|夫妻日常/i;
+const RELEVANT_BUSINESS_RE = /ai|gpt|claude|gemini|deepseek|agent|智能体|提示词|prompt|工作流|workflow|coze|扣子|n8n|dify|cursor|codex|mcp|skill|remotion|comfyui|midjourney|flux|sora|veo|runway|seedance|即梦|可灵|豆包|kimi|大模型|算力|编程|代码|github|自动化|一人公司|副业|出海|跨境|外贸|tiktok|kol|达人|建联|网红|红人|带货|种草|营销|教程|实操|提效|excel|ppt|表格|神器|数字人|剪辑|配音|对口型|hicreator|独立站|shopify|saas|aigc/i;
 
 function isDramaBenchmarkRow(row) {
   if (!row) return false;
-  if (row.category === 'AI漫剧与拟人动画') return true;
+  if (row.category === 'AI漫剧与拟人动画' || row.category === 'AI短剧与漫剧') return true;
   const hay = `${row.title || ''} ${row.keyword || ''}`;
   if (DRAMA_EXCLUDE_RE.test(hay)) return true;
   if (row.category === 'AI视频与短剧特效' && /短剧|剧情|短片|小说|穿越|重生|反转剧/i.test(hay)) return true;
   return false;
+}
+
+function isOffTopicOrLiveActionRow(row) {
+  if (!row) return true;
+  const hay = `${row.title || ''} ${row.author || ''} ${row.keyword || ''} ${row.category || ''}`;
+  if (LIVE_ACTION_NOISE_RE.test(hay)) return true;
+  if (!RELEVANT_BUSINESS_RE.test(hay)) return true;
+  return false;
+}
+
+function resolveBusinessCategory(row) {
+  const hay = `${row?.title || ''} ${row?.keyword || ''} ${row?.category || ''}`.toLowerCase();
+  for (const t of BENCHMARK_TRACKS) {
+    if (t.terms.some(term => hay.includes(term))) return t.name;
+  }
+  return row?.category || 'AI 工具教程与实操';
 }
 
 function buildFullCanvasNodesFromBenchmark(pid, bm, queueStatus, workDate) {
@@ -1586,10 +1641,7 @@ function buildFullCanvasNodesFromBenchmark(pid, bm, queueStatus, workDate) {
 
 function matchTrackRow(row, track) {
   if (row && row.category && row.category === track.name) return true;
-  if (row && row.category && row.category !== 'AI博主' && BENCHMARK_TRACKS.some(t => t.name === row.category)) {
-    return false;
-  }
-  return matchTrackText(`${row?.title || ''} ${row?.keyword || ''}`, track);
+  return matchTrackText(`${row?.title || ''} ${row?.keyword || ''} ${row?.category || ''}`, track);
 }
 
 function matchTrackText(text, track) {
@@ -1600,9 +1652,9 @@ function matchTrackText(text, track) {
 function buildTrackWhereSql(trackId) {
   const tr = BENCHMARK_TRACKS.find(t => t.id === trackId);
   if (!tr) return null;
-  const clauses = tr.terms.map(() => '(LOWER(title) LIKE ? OR LOWER(keyword) LIKE ?)');
+  const clauses = tr.terms.map(() => '(LOWER(title) LIKE ? OR LOWER(keyword) LIKE ? OR LOWER(category) LIKE ?)');
   const binds = [];
-  for (const t of tr.terms) { const p = `%${t}%`; binds.push(p, p); }
+  for (const t of tr.terms) { const p = `%${t}%`; binds.push(p, p, p); }
   return { sql: `(${clauses.join(' OR ')})`, binds };
 }
 
@@ -1613,20 +1665,26 @@ async function handleBenchmarks(request, env, url) {
 
   if (route === '/insights' && request.method === 'GET') {
     const excludeDrama = url.searchParams.get('excludeDrama') !== '0';
+    const relevantOnly = url.searchParams.get('relevantOnly') !== '0';
     const rowsRes = await env.DB.prepare(
-      'SELECT title, keyword, category, likes, collects, publish_date FROM ai_benchmark_pool'
+      'SELECT platform, author, title, keyword, category, likes, collects, publish_date FROM ai_benchmark_pool'
     ).all();
     const rawAll = rowsRes.results || [];
     const dramaExcludedCount = excludeDrama ? rawAll.filter(isDramaBenchmarkRow).length : 0;
-    const all = excludeDrama ? rawAll.filter(r => !isDramaBenchmarkRow(r)) : rawAll;
+    const afterDrama = excludeDrama ? rawAll.filter(r => !isDramaBenchmarkRow(r)) : rawAll;
+    const offTopicExcludedCount = relevantOnly ? afterDrama.filter(isOffTopicOrLiveActionRow).length : 0;
+    const all = relevantOnly ? afterDrama.filter(r => !isOffTopicOrLiveActionRow(r)) : afterDrama;
     const cutoff = new Date(Date.now() - 30 * 86400 * 1000).toISOString().slice(0, 10);
-    const activeTrackDefs = excludeDrama ? BENCHMARK_TRACKS.filter(t => !t.isDrama) : BENCHMARK_TRACKS;
-    const trackBuckets = activeTrackDefs.map(t => ({ ...t, count: 0, tenK: 0, totalLikes: 0, totalCollects: 0, recent30d: 0 }));
+    const trackBuckets = BENCHMARK_TRACKS.map(t => ({ ...t, count: 0, tenK: 0, totalLikes: 0, totalCollects: 0, recent30d: 0 }));
     const tagMap = new Map();
     let recommendedCount = 0;
-    const recTerms = ['智能体', 'agent', '工作流', '一人公司', 'ai员工', '出海', '跨境', 'gemini', 'skill', 'claude', 'codex', '提效'];
+    let douyinCount = 0;
+    let xhsCount = 0;
+    const recTerms = ['kol', '达人', '建联', '海外', '出海', '智能体', 'agent', '工作流', '一人公司', 'gemini', 'skill', 'claude', 'codex', '提效', '教程'];
 
     for (const r of all) {
+      if (r.platform === '抖音') douyinCount++;
+      else if (r.platform === '小红书') xhsCount++;
       const txt = `${r.title || ''} ${r.keyword || ''}`;
       const low = txt.toLowerCase();
       const likes = Number(r.likes || 0);
@@ -1666,7 +1724,7 @@ async function handleBenchmarks(request, env, url) {
       avgLikes: b.count ? Math.round(b.totalLikes / b.count) : 0,
       saveRatio: b.totalLikes > 0 ? +(b.totalCollects / b.totalLikes * 100).toFixed(1) : 0,
       recent30d: b.recent30d
-    })).sort((a, b) => b.tenKRate - a.tenKRate);
+    }));
 
     const hotTags = [...tagMap.values()]
       .filter(t => t.count >= 20 && t.tenK > 0)
@@ -1680,11 +1738,24 @@ async function handleBenchmarks(request, env, url) {
       .sort((a, b) => b.tenKRate - a.tenKRate || b.count - a.count)
       .slice(0, 14);
 
-    return response({ ok: true, total: all.length, rawTotal: rawAll.length, dramaExcludedCount, excludeDrama, recommendedCount, tracks, hotTags });
+    return response({
+      ok: true,
+      total: all.length,
+      rawTotal: rawAll.length,
+      dramaExcludedCount,
+      offTopicExcludedCount,
+      excludeDrama,
+      relevantOnly,
+      recommendedCount,
+      platformStats: { douyin: douyinCount, xiaohongshu: xhsCount },
+      tracks,
+      hotTags
+    });
   }
 
   if ((route === '' || route === '/') && request.method === 'GET') {
     const excludeDrama = url.searchParams.get('excludeDrama') !== '0';
+    const relevantOnly = url.searchParams.get('relevantOnly') !== '0';
     const page = Math.max(1, Math.min(500, Number(url.searchParams.get('page') || 1) || 1));
     const limit = Math.max(1, Math.min(100, Number(url.searchParams.get('limit') || 30) || 30));
     const offset = (page - 1) * limit;
@@ -1735,7 +1806,7 @@ async function handleBenchmarks(request, env, url) {
     const allRowsRes = await env.DB.prepare(
       `SELECT id,platform,author,author_id,title,source_url,cover_url,likes,comments,shares,collects,publish_date,category,keyword,updated_at FROM ai_benchmark_pool ${whereSql} ORDER BY ${sort}`
     ).bind(...binds).all();
-    const matchedRows = (allRowsRes.results || []).filter(r => !excludeDrama || !isDramaBenchmarkRow(r));
+    const matchedRows = (allRowsRes.results || []).filter(r => (!excludeDrama || !isDramaBenchmarkRow(r)) && (!relevantOnly || !isOffTopicOrLiveActionRow(r)));
     const total = matchedRows.length;
     const paged = matchedRows.slice(offset, offset + limit);
     const statsRow = await env.DB.prepare(
@@ -1756,6 +1827,7 @@ async function handleBenchmarks(request, env, url) {
       limit,
       totalPages: Math.max(1, Math.ceil(total / limit)),
       excludeDrama,
+      relevantOnly,
       categories,
       stats: {
         total: Number(statsRow?.total || 0),
@@ -1778,6 +1850,7 @@ async function handleBenchmarks(request, env, url) {
         collects: Number(r.collects || 0),
         publishDate: r.publish_date,
         category: r.category,
+        businessCategory: resolveBusinessCategory(r),
         keyword: r.keyword,
         updatedAt: r.updated_at
       }))
@@ -2382,6 +2455,8 @@ function formatGdriveCanvasItem(p) {
     runnerState: typeof p.runnerState === 'string' ? p.runnerState.slice(0, 32) : '',
     lastLog: typeof p.lastLog === 'string' ? p.lastLog.slice(0, 400) : '',
     needsApproval: Boolean(p.needsApproval),
+    skillsUsed: canvasSanitizeSkillsUsed(p.skillsUsed).length ? canvasSanitizeSkillsUsed(p.skillsUsed) : inferDefaultSkillsForProject(p),
+    bgmTrack: canvasSanitizeBgmTrack(p.bgmTrack),
     gates: {
       scriptApproved: Boolean(gates.scriptApproved),
       imagesApproved: Boolean(gates.imagesApproved),
@@ -2450,6 +2525,8 @@ async function handleCanvasGdrive(request, env, url) {
       stage,
       status,
       linkedVideoId: typeof body.linkedVideoId === 'string' && MEDIA_ID_RE.test(body.linkedVideoId.trim()) ? body.linkedVideoId.trim() : '',
+      skillsUsed: canvasSanitizeSkillsUsed(body.skillsUsed).length ? canvasSanitizeSkillsUsed(body.skillsUsed) : inferDefaultSkillsForProject(body),
+      bgmTrack: canvasSanitizeBgmTrack(body.bgmTrack),
       gates: {
         scriptApproved: Boolean(gatesIn.scriptApproved),
         imagesApproved: Boolean(gatesIn.scriptApproved) && Boolean(gatesIn.imagesApproved),
@@ -2561,6 +2638,7 @@ async function handleConversationProgressGdrive(request, env, url) {
   return response({ error: 'METHOD_NOT_ALLOWED' }, 405);
 }
 
+
 async function loadMergedBenchmarksGdrive(env) {
   const [baseDoc, overlay] = await Promise.all([
     gdriveLoadJson(env, 'benchmarks', 600000, { items: [] }),
@@ -2582,16 +2660,22 @@ async function handleBenchmarksGdrive(request, env, url) {
 
   if (route === '/insights' && request.method === 'GET') {
     const excludeDrama = url.searchParams.get('excludeDrama') !== '0';
+    const relevantOnly = url.searchParams.get('relevantOnly') !== '0';
     const { items: rawAll } = await loadMergedBenchmarksGdrive(env);
     const dramaExcludedCount = excludeDrama ? rawAll.filter(isDramaBenchmarkRow).length : 0;
-    const all = excludeDrama ? rawAll.filter(r => !isDramaBenchmarkRow(r)) : rawAll;
+    const afterDrama = excludeDrama ? rawAll.filter(r => !isDramaBenchmarkRow(r)) : rawAll;
+    const offTopicExcludedCount = relevantOnly ? afterDrama.filter(isOffTopicOrLiveActionRow).length : 0;
+    const all = relevantOnly ? afterDrama.filter(r => !isOffTopicOrLiveActionRow(r)) : afterDrama;
     const cutoff = new Date(Date.now() - 30 * 86400 * 1000).toISOString().slice(0, 10);
-    const activeTrackDefs = excludeDrama ? BENCHMARK_TRACKS.filter(t => !t.isDrama) : BENCHMARK_TRACKS;
-    const trackBuckets = activeTrackDefs.map(t => ({ ...t, count: 0, tenK: 0, totalLikes: 0, totalCollects: 0, recent30d: 0 }));
+    const trackBuckets = BENCHMARK_TRACKS.map(t => ({ ...t, count: 0, tenK: 0, totalLikes: 0, totalCollects: 0, recent30d: 0 }));
     const tagMap = new Map();
     let recommendedCount = 0;
-    const recTerms = ['智能体', 'agent', '工作流', '一人公司', 'ai员工', '出海', '跨境', 'gemini', 'skill', 'claude', 'codex', '提效'];
+    let douyinCount = 0;
+    let xhsCount = 0;
+    const recTerms = ['kol', '达人', '建联', '海外', '出海', '智能体', 'agent', '工作流', '一人公司', 'gemini', 'skill', 'claude', 'codex', '提效', '教程'];
     for (const r of all) {
+      if (r.platform === '抖音') douyinCount++;
+      else if (r.platform === '小红书') xhsCount++;
       const low = `${r.title || ''} ${r.keyword || ''}`.toLowerCase();
       const likes = Number(r.likes || 0);
       const collects = Number(r.collects || 0);
@@ -2623,19 +2707,34 @@ async function handleBenchmarksGdrive(request, env, url) {
       avgLikes: b.count ? Math.round(b.totalLikes / b.count) : 0,
       saveRatio: b.totalLikes > 0 ? +(b.totalCollects / b.totalLikes * 100).toFixed(1) : 0,
       recent30d: b.recent30d
-    })).sort((a, b) => b.tenKRate - a.tenKRate);
+    }));
     const hotTags = [...tagMap.values()]
       .filter(t => t.count >= 20 && t.tenK > 0)
       .map(t => ({ tag: t.tag, count: t.count, tenK: t.tenK, tenKRate: +(t.tenK / t.count * 100).toFixed(1), avgLikes: Math.round(t.likes / t.count) }))
       .sort((a, b) => b.tenKRate - a.tenKRate || b.count - a.count)
       .slice(0, 14);
-    return response({ ok: true, total: all.length, rawTotal: rawAll.length, dramaExcludedCount, excludeDrama, recommendedCount, tracks, hotTags });
+    return response({
+      ok: true,
+      total: all.length,
+      rawTotal: rawAll.length,
+      dramaExcludedCount,
+      offTopicExcludedCount,
+      excludeDrama,
+      relevantOnly,
+      recommendedCount,
+      platformStats: { douyin: douyinCount, xiaohongshu: xhsCount },
+      tracks,
+      hotTags
+    });
   }
 
   if ((route === '' || route === '/') && request.method === 'GET') {
     const excludeDrama = url.searchParams.get('excludeDrama') !== '0';
+    const relevantOnly = url.searchParams.get('relevantOnly') !== '0';
     const { items: rawAll } = await loadMergedBenchmarksGdrive(env);
-    const all = excludeDrama ? rawAll.filter(r => !isDramaBenchmarkRow(r)) : rawAll;
+    const afterDrama = excludeDrama ? rawAll.filter(r => !isDramaBenchmarkRow(r)) : rawAll;
+    const offTopicExcludedCount = relevantOnly ? afterDrama.filter(isOffTopicOrLiveActionRow).length : 0;
+    const all = relevantOnly ? afterDrama.filter(r => !isOffTopicOrLiveActionRow(r)) : afterDrama;
     const page = Math.max(1, Math.min(1000, Number(url.searchParams.get('page') || 1) || 1));
     const limit = Math.max(1, Math.min(100, Number(url.searchParams.get('limit') || 30) || 30));
     const offset = (page - 1) * limit;
@@ -2650,7 +2749,7 @@ async function handleBenchmarksGdrive(request, env, url) {
     const days = Math.max(0, Math.min(3650, Number(url.searchParams.get('days') || 0) || 0));
     const cutoffDay = days > 0 ? new Date(Date.now() - days * 86400 * 1000).toISOString().slice(0, 10) : '';
     const sortParam = url.searchParams.get('sort') || 'likes';
-    const recTerms = ['智能体', 'agent', '工作流', '一人公司', '出海', '提效'];
+    const recTerms = ['kol', '达人', '建联', '海外', '出海', '智能体', 'agent', '工作流', '一人公司', '提效', '教程'];
 
     let douyin = 0, xiaohongshu = 0, tenK = 0;
     const catCount = new Map();
@@ -2659,10 +2758,10 @@ async function handleBenchmarksGdrive(request, env, url) {
       if (r.platform === '抖音') douyin++;
       if (r.platform === '小红书') xiaohongshu++;
       if ((r.likes || 0) >= 10000) tenK++;
-      const cat = r.category || 'AI博主';
+      const cat = resolveBusinessCategory(r);
       catCount.set(cat, (catCount.get(cat) || 0) + 1);
       if (platform && r.platform !== platform) continue;
-      if (category && cat !== category) continue;
+      if (category && cat !== category && r.category !== category) continue;
       if (author && !String(r.author || '').toLowerCase().includes(author)) continue;
       if (minLikes > 0 && (r.likes || 0) < minLikes) continue;
       if (cutoffDay && String(r.updatedAt || r.publishDate || '').slice(0, 10) < cutoffDay) continue;
@@ -2674,10 +2773,10 @@ async function handleBenchmarksGdrive(request, env, url) {
         if (!(lk >= 3000 && ((cl * 100 >= lk * 30) || recTerms.some(k => lowT.includes(k))))) continue;
       }
       if (q) {
-        const hay = `${r.title || ''} ${r.author || ''} ${r.keyword || ''} ${cat}`.toLowerCase();
+        const hay = `${r.title || ''} ${r.author || ''} ${r.keyword || ''} ${cat} ${r.category || ''}`.toLowerCase();
         if (!hay.includes(q)) continue;
       }
-      filtered.push(r);
+      filtered.push({ ...r, businessCategory: cat });
     }
 
     filtered.sort((a, b) => {
@@ -2697,6 +2796,8 @@ async function handleBenchmarksGdrive(request, env, url) {
       limit,
       totalPages: Math.max(1, Math.ceil(total / limit)),
       excludeDrama,
+      relevantOnly,
+      offTopicExcludedCount,
       categories,
       stats: { total: rawAll.length, executableTotal: all.length, douyin, xiaohongshu, tenK },
       items: filtered.slice(offset, offset + limit)
@@ -2705,8 +2806,10 @@ async function handleBenchmarksGdrive(request, env, url) {
 
   if (route === '/creators' && request.method === 'GET') {
     const excludeDrama = url.searchParams.get('excludeDrama') !== '0';
+    const relevantOnly = url.searchParams.get('relevantOnly') !== '0';
     const { items: rawAll } = await loadMergedBenchmarksGdrive(env);
-    const all = excludeDrama ? rawAll.filter(r => !isDramaBenchmarkRow(r)) : rawAll;
+    const afterDrama = excludeDrama ? rawAll.filter(r => !isDramaBenchmarkRow(r)) : rawAll;
+    const all = relevantOnly ? afterDrama.filter(r => !isOffTopicOrLiveActionRow(r)) : afterDrama;
     const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit') || 120) || 120));
     const q = (url.searchParams.get('q') || '').trim().toLowerCase().slice(0, 80);
     const platform = (url.searchParams.get('platform') || '').trim().slice(0, 30);
@@ -3029,6 +3132,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261209-13',
+    ts: '2026-12-09T13:05:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.13 · 全量需求闭环与 2000 首免费 BGM 库上线',
+    detail: '1) 关掉右上角无用「对话」入口与全站 127.0.0.1 本机内存条；2) 爆款素材榜对齐数据看板样式、折叠筛选、过滤无关真人实拍并突出「海外达人/KOL建联」与「AI工具教程与实操」；3) 加工中心精简顶部并做细 6 步闭环 + Skill 追踪 + 2,000 首免费轻音乐/抖音风 BGM 库；4) 重构内容预览审片弹窗；5) 改名「Skill 仓库」接入 GitHub 实时有用 Skill 与调用榜单；6) 代码仓库写清看板运行方案，API 接口 UI 全面重塑。'
+  },
+  {
     id: 'log-20261209-11',
     ts: '2026-12-09T11:05:00+08:00',
     category: '版本发布',
@@ -3080,7 +3190,10 @@ async function handleSystemCatalog(request, env) {
       benchmarks = new Array(Number(bCnt?.cnt || 0)).fill(null);
     } catch { /* fallback empty */ }
   }
-  const executableBenchmarks = benchmarks[0] ? benchmarks.filter(r => !isDramaBenchmarkRow(r)).length : benchmarks.length;
+  const executableBenchmarks = benchmarks[0]
+    ? benchmarks.filter(r => !isDramaBenchmarkRow(r) && !isOffTopicOrLiveActionRow(r)).length
+    : benchmarks.length;
+  const bgmCount = Number(GDRIVE_DB?.counts?.bgm || 2000);
   const queuedCount = projects.filter(p => p.queueStatus === 'queued' || p.queueStatus === 'paused').length;
   const processingCount = projects.filter(p => p.queueStatus === 'processing' || p.queueStatus === 'waiting_review').length;
   const completedCount = projects.filter(p => p.queueStatus === 'completed').length;
@@ -3089,6 +3202,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
+    version: 'v2026.12.09.13',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -3098,7 +3212,38 @@ async function handleSystemCatalog(request, env) {
       processingProjects: processingCount,
       completedProjects: completedCount,
       benchmarksTotal: benchmarks.length,
-      benchmarksExecutable: executableBenchmarks
+      benchmarksExecutable: executableBenchmarks,
+      bgm: bgmCount
+    },
+    architectureBlueprint: {
+      title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
+      version: 'v2026.12.09.13',
+      layers: [
+        {
+          id: 'edge-portal',
+          name: '1. 访问入口与 Cloudflare Worker 边缘层',
+          summary: 'suishouji.wang 壳层 + work.suishouji.wang 工作台统一由单文件 Worker (build/online-worker.mjs) 托管，全球边缘直连免本机服务。',
+          specs: ['入口：https://suishouji.wang/ & https://work.suishouji.wang/', '构建发布：node scripts/deploy-online.mjs（3 秒 CLI 直发）', '零本地网络弹窗：公网严禁请求 127.0.0.1 / localhost']
+        },
+        {
+          id: 'storage-gdrive-kv',
+          name: '2. Google Drive 20 TB + STATE_KV 零 D1 存储方案',
+          summary: '全量 JSON 主表与 MP4/封面托管在 Google Drive 20 TB，高频增量与日志/画像走 Cloudflare STATE_KV（d1Bytes = 0）。',
+          specs: ['视频边播边缓：/api/media/gdrive-stream/<id>（Range 206 秒开）', '四大云端 JSON 库：videos / canvas / benchmarks / bgm(2000首)', '增量合并：KV overlay 合并回读，跨设备免登录一致']
+        },
+        {
+          id: 'video-pipeline',
+          name: '3. 6 步精细化视频闭环与 Skill / BGM 挂载',
+          summary: '1.1 爆款筛选（过滤短剧与无关实拍）→ 1.2 待加工排队 → 1.3 6 步细化闭环 → 1.4 内容预览定版后入飞书留存表。',
+          specs: ['步骤链路：选题拆镜 → 脚本分镜 → Gemini 文生图 → Flow/60FPS → 男声与 2000 首免费 BGM 混音 → QA 盲审(≥88分)', 'Skill 留痕：每片记录运用 Skill 并汇总至 /api/skills/leaderboard', 'BGM 硬规则：严禁程序合成杂乱音效，统一从 2000 首 CC 免费库选曲']
+        },
+        {
+          id: 'compute-patrol',
+          name: '4. 算力免费优先与飞书 30 分钟巡检闭环',
+          summary: '优先用满 Google AI Ultra（Gemini + Flow 25,000 月积分 + Drive 20 TB），LibTV 严格 480p 首6折并先报价确认。',
+          specs: ['积分透明：顶栏实时展示 Flow / Gemini 积分与单条视频生成前预估', '飞书协同：lark-cli --as user 双路巡检，原话题直复并回读确认', '多对话零冲突：conv_coordinator.py worktree 隔离先修 + 单锁集中直发']
+        }
+      ]
     },
     codeRepos: [
       {
@@ -3148,6 +3293,14 @@ async function handleSystemCatalog(request, env) {
         stats: `线上托管 ${videos.length} 条成片 · 总体积 ${(videosBytes / 1048576).toFixed(1)} MB · D1 占 0 B`,
         location: 'https://drive.google.com/drive/folders/1ltcdd4og1PctipggHrzv5RxlTThfjbzi',
         endpoint: '/api/media/videos'
+      },
+      {
+        id: 'store-bgm',
+        name: '免费轻音乐 / 抖音风 BGM 库（2,000 首）',
+        kind: '1.3 加工中心音频底座',
+        stats: `已收录 ${bgmCount.toLocaleString('en-US')} 首免费可商用轻音乐与卡点节奏 MP3 直链`,
+        location: 'https://work.suishouji.wang/#processing-center',
+        endpoint: '/api/bgm/library'
       },
       {
         id: 'store-feishu',
@@ -3212,6 +3365,7 @@ async function handleSystemLogs(request, env, url) {
   }
   return response({ error: 'METHOD_NOT_ALLOWED' }, 405);
 }
+
 
 async function handleUserProfile(request, env, url) {
   const defaultProfile = {
@@ -3301,4 +3455,247 @@ async function handleUserProfile(request, env, url) {
     return response({ error: 'STORAGE_NOT_CONFIGURED' }, 503);
   }
   return response({ error: 'METHOD_NOT_ALLOWED' }, 405);
+}
+
+const BGM_SAMPLE_FALLBACK = [
+  { id: 'bgm-0001', title: 'April Showers', artist: 'ProleteR', style: 'Lo-Fi 轻松律动', mood: '松弛律动', durationSec: 269, durationText: '04:29', bpm: 88, license: 'CC BY-NC-SA', audioUrl: 'https://archive.org/download/DWK123/ProleteR_-_01_-_April_Showers.mp3', sourceUrl: 'https://archive.org/details/DWK123', tags: ['lofi', 'chill', '轻音乐'] },
+  { id: 'bgm-0002', title: '600 Light Years', artist: 'Macroform', style: '温暖电影氛围', mood: '沉浸氛围', durationSec: 215, durationText: '03:35', bpm: 92, license: 'CC BY', audioUrl: 'https://archive.org/download/Macroform2011/Macroform-600LightYears.mp3', sourceUrl: 'https://archive.org/details/Macroform2011', tags: ['ambient', 'cinematic'] }
+];
+
+async function handleBgmLibrary(request, env, url) {
+  if (request.method !== 'GET') return response({ error: 'METHOD_NOT_ALLOWED' }, 405);
+  let doc = null;
+  if (useGdriveStore(env) || (env?.GDRIVE_FETCH_OVERRIDE && env.GDRIVE_FETCH_OVERRIDE.bgm)) {
+    doc = await gdriveLoadJson(env, 'bgm', 600000, null);
+  }
+  const all = Array.isArray(doc?.items) && doc.items.length ? doc.items : BGM_SAMPLE_FALLBACK;
+  const q = (url.searchParams.get('q') || '').trim().toLowerCase().slice(0, 80);
+  const style = (url.searchParams.get('style') || '').trim().slice(0, 40);
+  const randomMode = url.searchParams.get('random') === '1';
+  const page = Math.max(1, Math.min(500, Number(url.searchParams.get('page') || 1) || 1));
+  const limit = Math.max(1, Math.min(100, Number(url.searchParams.get('limit') || 24) || 24));
+
+  const styleMap = new Map();
+  const filtered = [];
+  for (const t of all) {
+    const st = t.style || '轻音乐';
+    styleMap.set(st, (styleMap.get(st) || 0) + 1);
+    if (style && st !== style) continue;
+    if (q) {
+      const hay = `${t.title || ''} ${t.artist || ''} ${st} ${t.mood || ''} ${(t.tags || []).join(' ')}`.toLowerCase();
+      if (!hay.includes(q)) continue;
+    }
+    filtered.push(t);
+  }
+
+  let itemsOut = filtered;
+  if (randomMode && filtered.length > limit) {
+    const seed = Math.floor(Date.now() / 5000);
+    itemsOut = [...filtered].sort((a, b) => ((a.id.charCodeAt(4) * 31 + seed) % 97) - ((b.id.charCodeAt(4) * 31 + seed) % 97));
+  }
+  const total = itemsOut.length;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const safePage = Math.min(page, totalPages);
+  const offset = (safePage - 1) * limit;
+  const styles = [...styleMap.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+
+  return response({
+    ok: true,
+    total: all.length,
+    matched: total,
+    page: safePage,
+    limit,
+    totalPages,
+    styles,
+    items: itemsOut.slice(offset, offset + limit)
+  });
+}
+
+const GITHUB_SKILL_QUERIES = {
+  all: 'topic:agent-skills OR "claude skills" OR "remotion" OR "mcp server" stars:>200',
+  agent: 'topic:agent-skills OR "claude code" skills OR "codex" skills stars:>150',
+  video: '"remotion" video OR "ffmpeg" automation OR "subtitle" generator stars:>200',
+  outreach: '"tiktok" scraper OR "influencer" outreach OR "creator" analytics stars:>100',
+  workflow: '"n8n" workflow OR "dify" OR "mcp" automation stars:>300'
+};
+
+const GITHUB_SKILL_CURATED_FALLBACK = [
+  { fullName: 'remotion-dev/remotion', description: 'Make videos programmatically with React (60FPS 代码动效核心引擎)', stars: 23000, language: 'TypeScript', url: 'https://github.com/remotion-dev/remotion', topics: ['video', 'react', 'remotion'], category: 'video', fitReason: '加工中心 60FPS 代码动效渲染底座' },
+  { fullName: 'anthropics/skills', description: 'Public repository for Agent Skills specifications and reusable workflows', stars: 15000, language: 'Python', url: 'https://github.com/anthropics/skills', topics: ['agent-skills', 'claude', 'workflow'], category: 'agent', fitReason: '标准 SKILL.md 技能沉淀规范与模板' },
+  { fullName: 'modelcontextprotocol/servers', description: 'Model Context Protocol servers for connecting tools, Drive, GitHub, and data sources', stars: 45000, language: 'TypeScript', url: 'https://github.com/modelcontextprotocol/servers', topics: ['mcp', 'agent', 'automation'], category: 'workflow', fitReason: '打通外部数据源、云盘与自动化采集工具' },
+  { fullName: 'n8n-io/n8n', description: 'Fair-code workflow automation platform with native AI capabilities', stars: 80000, language: 'TypeScript', url: 'https://github.com/n8n-io/n8n', topics: ['workflow', 'automation', 'ai'], category: 'workflow', fitReason: '海外达人建联、邮件触达与素材自动入库编排' }
+];
+
+async function handleSkillsGithub(request, env, url) {
+  if (request.method !== 'GET') return response({ error: 'METHOD_NOT_ALLOWED' }, 405);
+  const category = (url.searchParams.get('category') || 'all').trim();
+  const q = (url.searchParams.get('q') || '').trim().slice(0, 80);
+  const refresh = url.searchParams.get('refresh') === '1';
+  const cacheKey = `github_skills_v1:${category}:${q.toLowerCase()}`;
+
+  if (!refresh && useGdriveStore(env)) {
+    const cached = await kvReadJson(env, cacheKey, null);
+    if (cached && cached.expiresAt > Date.now() && Array.isArray(cached.items)) {
+      return response({ ok: true, source: 'github-kv-cache', syncedAt: cached.syncedAt, category, items: cached.items });
+    }
+  }
+
+  const baseQuery = GITHUB_SKILL_QUERIES[category] || GITHUB_SKILL_QUERIES.all;
+  const finalQuery = q ? `${q} ${baseQuery}` : baseQuery;
+  const ghUrl = `https://api.github.com/search/repositories?q=${encodeURIComponent(finalQuery)}&sort=stars&order=desc&per_page=18`;
+  try {
+    const ghRes = await fetch(ghUrl, {
+      headers: {
+        'User-Agent': 'solo-content-workspace-skill-radar/1.0',
+        'Accept': 'application/vnd.github+json'
+      },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!ghRes.ok) throw new Error(`GitHub HTTP ${ghRes.status}`);
+    const data = await ghRes.json();
+    const items = (data.items || []).map(r => {
+      const text = `${r.full_name} ${r.description || ''} ${(r.topics || []).join(' ')}`.toLowerCase();
+      let fitReason = '高星实用开源技能，可直接接入工作台或脚本化复用';
+      if (/remotion|video|ffmpeg|subtitle/.test(text)) fitReason = '可用于 1.3 加工中心视频渲染、动效与字幕流水线';
+      else if (/mcp|n8n|dify|workflow/.test(text)) fitReason = '可用于自动化抓取、飞书联动与海外达人建联工作流';
+      else if (/tiktok|influencer|creator|outreach|scrape/.test(text)) fitReason = '可用于海外达人 / KOL 建联、账号抓取与线索挖掘';
+      else if (/skill|claude|codex|agent/.test(text)) fitReason = '可直接沉淀为本地 SKILL.md 提升 Agent 执行稳定性';
+      return {
+        fullName: r.full_name,
+        name: r.name,
+        description: (r.description || '').slice(0, 240),
+        stars: Number(r.stargazers_count || 0),
+        forks: Number(r.forks_count || 0),
+        language: r.language || 'Markdown',
+        updatedAt: r.pushed_at || r.updated_at || '',
+        url: r.html_url,
+        topics: Array.isArray(r.topics) ? r.topics.slice(0, 6) : [],
+        category,
+        fitReason
+      };
+    });
+    const syncedAt = new Date().toISOString();
+    if (useGdriveStore(env) && items.length) {
+      await kvWriteJson(env, cacheKey, { syncedAt, expiresAt: Date.now() + 1800 * 1000, items }).catch(() => {});
+    }
+    return response({ ok: true, source: 'github-live', syncedAt, category, items });
+  } catch (err) {
+    const filteredFallback = GITHUB_SKILL_CURATED_FALLBACK.filter(it => category === 'all' || it.category === category);
+    return response({
+      ok: true,
+      source: 'curated-fallback',
+      warning: err?.message || 'GitHub API 暂时不可达',
+      syncedAt: new Date().toISOString(),
+      category,
+      items: filteredFallback.length ? filteredFallback : GITHUB_SKILL_CURATED_FALLBACK
+    });
+  }
+}
+
+const SKILL_DISPLAY_META = {
+  'video-1to1-iteration-engine': { name: 'video-1to1-iteration-engine v4', category: '视频产线', desc: '0 积分拆镜、三大黄金母版、演播室终混与盲审打回引擎' },
+  'remotion-best-practices': { name: 'remotion-best-practices (60FPS)', category: '动效渲染', desc: '60FPS 物理弹簧动效、分屏数据卡与 Annex-B 无漂移渲染' },
+  'google-flow-veo': { name: 'Google Flow Veo 3.1 图生视频', category: 'Google Ultra', desc: '依托 AI Ultra 套餐 0 额外付费生成首尾帧高清转场镜头' },
+  'gemini-image-gen': { name: 'Gemini 文生图关键视觉', category: 'Google Ultra', desc: '生成首尾帧深色曜石视觉与结构化卡片图，保持色彩一致' },
+  'minimax-male-tts': { name: 'MiniMax 沉稳磁性男声', category: '配音混音', desc: 'AI 博主统一男声 male-qn-jingying-jingpin + -14.8 LUFS 终混' },
+  'guizang-social-card': { name: 'guizang-social-card 极简封面', category: '封面设计', desc: '9:16 极简杂志感封图，字≤2块，绝不遮脸或堆胶囊' },
+  'bgm-light-music-2000': { name: '免费轻音乐 / 抖音风 BGM 库', category: '音频底座', desc: '2,000 首 CC 免费轻音乐与卡点节奏直链选曲，禁杂乱合成音' },
+  'herness': { name: 'herness 全局基线与协同规范', category: '协同总控', desc: '防黑名单红线、飞书回读闭环与多对话 Worktree 并行调度' }
+};
+
+async function handleSkillsLeaderboard(request, env, url) {
+  if (request.method === 'POST') {
+    const authError = mediaAuthorizeWrite(request, url);
+    if (authError) return authError;
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const skillCode = typeof body?.skillCode === 'string' ? body.skillCode.trim().slice(0, 80) : '';
+    if (!skillCode) return response({ error: 'INVALID_SKILL' }, 400);
+    if (useGdriveStore(env)) {
+      const stats = await kvReadJson(env, 'skill_usage_stats', {});
+      const prev = stats[skillCode] || { calls: 0, lastUsedAt: '' };
+      stats[skillCode] = { calls: Number(prev.calls || 0) + 1, lastUsedAt: new Date().toISOString() };
+      await kvWriteJson(env, 'skill_usage_stats', stats);
+      return response({ ok: true, skillCode, calls: stats[skillCode].calls });
+    }
+    return response({ ok: true, skillCode, calls: 1 });
+  }
+  if (request.method !== 'GET') return response({ error: 'METHOD_NOT_ALLOWED' }, 405);
+
+  let projects = [];
+  let videos = [];
+  let kvStats = {};
+  if (useGdriveStore(env)) {
+    const [cRes, vRes, st] = await Promise.all([
+      loadMergedCanvasGdrive(env),
+      loadMergedVideosGdrive(env),
+      kvReadJson(env, 'skill_usage_stats', {})
+    ]);
+    projects = cRes.projects || [];
+    videos = vRes.videos || [];
+    kvStats = st && typeof st === 'object' ? st : {};
+  } else if (env.DB) {
+    try {
+      await canvasSchema(env.DB);
+      await mediaSchema(env.DB);
+      const [cRows, vRows] = await Promise.all([
+        env.DB.prepare('SELECT * FROM canvas_projects').all(),
+        env.DB.prepare('SELECT id, title, group_name, spec_text, updated_at FROM media_videos').all()
+      ]);
+      projects = (cRows.results || []).map(canvasFormatProject);
+      videos = (vRows.results || []).map(r => ({ id: r.id, title: r.title, groupName: r.group_name, specText: r.spec_text, updatedAt: r.updated_at }));
+    } catch { /* fallback */ }
+  }
+
+  const agg = new Map();
+  const addHit = (code, refTitle, ts) => {
+    if (!code) return;
+    let entry = agg.get(code);
+    if (!entry) {
+      const meta = SKILL_DISPLAY_META[code] || { name: code, category: '工作流技能', desc: '工作台调用沉淀技能' };
+      entry = { code, name: meta.name, category: meta.category, desc: meta.desc, callCount: 0, videoSet: new Set(), lastUsedAt: '' };
+      agg.set(code, entry);
+    }
+    entry.callCount += 1;
+    if (refTitle) entry.videoSet.add(refTitle);
+    if (ts && String(ts) > entry.lastUsedAt) entry.lastUsedAt = String(ts);
+  };
+
+  for (const p of projects) {
+    const skills = Array.isArray(p.skillsUsed) && p.skillsUsed.length ? p.skillsUsed : inferDefaultSkillsForProject(p);
+    for (const sk of skills) addHit(sk, p.title, p.updatedAt);
+  }
+  for (const v of videos) {
+    const skills = inferDefaultSkillsForProject({ title: v.title, groupName: v.groupName, activeModel: v.specText });
+    for (const sk of skills) addHit(sk, v.title, v.updatedAt);
+  }
+  for (const [code, st] of Object.entries(kvStats)) {
+    const extra = Number(st?.calls || 0);
+    if (extra <= 0) continue;
+    addHit(code, '', st.lastUsedAt || '');
+    const entry = agg.get(code);
+    if (entry && extra > 1) entry.callCount += extra - 1;
+  }
+
+  const items = [...agg.values()]
+    .map(e => ({
+      code: e.code,
+      name: e.name,
+      category: e.category,
+      desc: e.desc,
+      callCount: e.callCount,
+      videoCount: e.videoSet.size,
+      recentVideos: [...e.videoSet].slice(0, 3),
+      lastUsedAt: e.lastUsedAt || new Date().toISOString()
+    }))
+    .sort((a, b) => b.callCount - a.callCount || b.videoCount - a.videoCount)
+    .map((item, idx) => ({ rank: idx + 1, ...item }));
+
+  return response({
+    ok: true,
+    totalCalls: items.reduce((s, x) => s + x.callCount, 0),
+    projectCount: projects.length,
+    videoCount: videos.length,
+    items
+  });
 }

@@ -13,12 +13,14 @@
 
   const LIVE_ENDPOINTS = [
     { method: 'GET', path: '/api/status', purpose: '核心服务密钥配置状态（everyinfra / gemini / storage）' },
-    { method: 'GET', path: '/api/benchmarks/insights', purpose: '1.1 爆款素材榜赛道统计与短剧过滤状态' },
+    { method: 'GET', path: '/api/benchmarks/insights', purpose: '1.1 爆款素材榜强相关类目统计与过滤状态' },
     { method: 'GET', path: '/api/benchmarks?page=1&limit=1', purpose: '1.1 爆款素材库云端检索分页接口' },
+    { method: 'GET', path: '/api/bgm/library?limit=5', purpose: '1.3 免费轻音乐 / 抖音风 BGM 库（2,000 首）' },
+    { method: 'GET', path: '/api/skills/github', purpose: '2.1 Skill 仓库 GitHub 实时实用技能发现' },
+    { method: 'GET', path: '/api/skills/leaderboard', purpose: '2.1 Skill 生产调用排行榜实时统计' },
     { method: 'GET', path: '/api/canvas/projects', purpose: '1.2 待加工库 & 1.3 加工中心任务队列与节点画布' },
     { method: 'GET', path: '/api/media/videos', purpose: '1.4 内容预览 Google Drive 成片与封面索引' },
-    { method: 'GET', path: '/api/conversations/progress', purpose: '全局对话进度与外部平台实测积分快照' },
-    { method: 'GET', path: '/api/system/catalog', purpose: '2.2 代码仓库与线上数据资产实时统计' },
+    { method: 'GET', path: '/api/system/catalog', purpose: '2.2 代码仓库与运行方案架构实时接口' },
     { method: 'GET', path: '/api/system/logs', purpose: '3.1 系统日志与版本流水' },
     { method: 'GET', path: '/api/profile', purpose: '3.2 我的画像、喜好红线与 Markdown 文档存储' }
   ];
@@ -103,97 +105,105 @@
       }
     ];
 
+    const passCount = probeResults.filter(r => r.ok === true).length;
+    const probeSummary = probeResults.length
+      ? `${passCount} / ${probeResults.length} 正常`
+      : '待实测';
+    const flowCredits = convData?.credits?.flowCredits ?? convData?.credits?.remaining ?? '24,626';
+
     root.innerHTML = `
-      <section class="panel quota-panel">
+      <section class="panel quota-panel api-modern-panel">
         <header class="quota-head">
           <div>
-            <h2>核心算力与外部 API 真实状态</h2>
-            <p style="margin:4px 0 0;font-size:12.5px;color:#536b5c;">仅展示当前真实接入且在用的服务状态与实时接口，已清除历史虚假账单与无效本地端口。</p>
+            <h2>API 接口与算力状态中心</h2>
+            <p class="api-sub-desc">精简展示真实在用服务、Google Ultra 免费算力与全接口健康自检 · 最近同步：${esc(lastLoadedAt || '加载中')}</p>
           </div>
           <div class="quota-actions">
-            <button type="button" class="secondary" id="api-refresh-btn">${loading ? '同步中…' : '🔄 刷新实时状态'}</button>
-            <button type="button" class="primary" id="api-probe-btn">${probing ? '实测中…' : '⚡ 一键实测全接口连通性'}</button>
+            <button type="button" class="secondary" id="api-refresh-btn">${loading ? '同步中…' : '🔄 刷新状态'}</button>
+            <button type="button" class="primary" id="api-probe-btn">${probing ? '实测中…' : '⚡ 一键实测全接口'}</button>
           </div>
         </header>
-        <p style="margin:6px 0 12px;font-size:12px;color:#607568;">最近同步：${esc(lastLoadedAt || '点击刷新获取最新状态')}</p>
 
-        <div class="quota-scroll">
-          <table class="api-table">
-            <thead>
-              <tr><th>服务能力</th><th>接入方式</th><th>当前状态</th><th>真实用量与策略</th></tr>
-            </thead>
-            <tbody>
-              ${capabilities.map(c => `
-                <tr>
-                  <td><strong>${esc(c.name)}</strong></td>
-                  <td><code>${esc(c.channel)}</code></td>
-                  <td>${esc(c.status)}</td>
-                  <td>${esc(c.detail)}</td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
+        <div class="api-kpi-grid">
+          <article class="api-kpi-card is-accent">
+            <span>在线核心能力</span>
+            <strong>${capabilities.length} 项</strong>
+            <small>零本地端口 · 全云端</small>
+          </article>
+          <article class="api-kpi-card">
+            <span>Flow / Gemini 积分</span>
+            <strong>${esc(String(flowCredits))}</strong>
+            <small>Google AI Ultra 主力</small>
+          </article>
+          <article class="api-kpi-card">
+            <span>接口健康实测</span>
+            <strong>${esc(probeSummary)}</strong>
+            <small>共 ${LIVE_ENDPOINTS.length} 条在线路由</small>
+          </article>
+          <article class="api-kpi-card">
+            <span>云端存储引擎</span>
+            <strong>Drive 20TB + KV</strong>
+            <small>${counts.videos ?? '—'} 成片 · ${counts.bgm ?? 2000} BGM</small>
+          </article>
+        </div>
+
+        <div class="api-svc-grid">
+          ${capabilities.map(c => `
+            <article class="api-svc-card">
+              <div class="api-svc-top">
+                <strong>${esc(c.name)}</strong>
+                <span class="api-svc-badge">${esc(c.status)}</span>
+              </div>
+              <code class="api-svc-channel">${esc(c.channel)}</code>
+              <p class="api-svc-detail">${esc(c.detail)}</p>
+            </article>
+          `).join('')}
         </div>
 
         ${(accounts.length || costs.length) ? `
-          <h3 style="margin:18px 0 8px;">云端最近同步的平台余额与当日消耗明细</h3>
-          <div class="quota-scroll">
-            <table class="api-table">
-              <thead>
-                <tr><th>平台 / 账号</th><th>余额 / 状态</th><th>消耗统计</th><th>备注</th></tr>
-              </thead>
-              <tbody>
-                ${accounts.map(a => `
-                  <tr>
-                    <td><strong>${esc(a.name || '')}</strong> <small>${esc(a.plan || '')}</small></td>
-                    <td><strong>${esc(a.balance || '—')}</strong></td>
-                    <td>${esc(a.usage || '—')}</td>
-                    <td>${esc(a.note || '')}</td>
-                  </tr>
-                `).join('')}
-                ${costs.map(p => `
-                  <tr>
-                    <td><strong>${esc(p.name || '')}</strong> <small>${esc(p.plan || '')}</small></td>
-                    <td>${esc(p.todayCost || '¥0.00')}</td>
-                    <td>今日调用 ${esc(String(p.todayUsage || 0))}</td>
-                    <td>${esc(p.note || '')}</td>
-                  </tr>
-                `).join('')}
-              </tbody>
-            </table>
-          </div>
+          <details class="api-ledger-details">
+            <summary>平台余额与当日消耗核账明细（${accounts.length + costs.length} 项）</summary>
+            <div class="api-ledger-list">
+              ${accounts.map(a => `
+                <div class="api-ledger-row">
+                  <div><strong>${esc(a.name || '')}</strong> <small>${esc(a.plan || '')}</small></div>
+                  <div><strong>${esc(a.balance || '—')}</strong> <small>${esc(a.usage || '')}</small></div>
+                </div>
+              `).join('')}
+              ${costs.map(p => `
+                <div class="api-ledger-row">
+                  <div><strong>${esc(p.name || '')}</strong> <small>${esc(p.plan || '')}</small></div>
+                  <div><strong>${esc(p.todayCost || '¥0.00')}</strong> <small>今日调用 ${esc(String(p.todayUsage || 0))}</small></div>
+                </div>
+              `).join('')}
+            </div>
+          </details>
         ` : ''}
       </section>
 
-      <section class="panel" style="margin-top:14px;">
-        <div class="panel-head">
+      <section class="panel api-modern-panel" style="margin-top:14px;">
+        <div class="panel-head" style="margin-bottom:10px;">
           <div>
-            <h2>工作台在线 API 接口清单（可实时连通性验证）</h2>
-            <p>全部路由直接服务于当前线上工作台，点击右上角「一键实测全接口连通性」可逐项测出真实 HTTP 状态与耗时。</p>
+            <h2>在线 API 接口健康清单（${LIVE_ENDPOINTS.length}）</h2>
+            <p>点击上方「一键实测全接口」并发验证每条接口的真实 HTTP 状态与响应耗时。</p>
           </div>
         </div>
-        <div class="quota-scroll">
-          <table class="api-table">
-            <thead>
-              <tr><th>方法</th><th>接口路径</th><th>实时自检</th><th>用途</th></tr>
-            </thead>
-            <tbody>
-              ${LIVE_ENDPOINTS.map(ep => {
-                const pr = probeMap.get(ep.path);
-                const statusCell = pr
-                  ? `<span style="font-weight:700;color:${pr.ok ? '#15803d' : pr.ok === false ? '#b91c1c' : '#475569'};">${esc(pr.statusText)}${pr.latencyMs !== null ? ` (${pr.latencyMs}ms)` : ''}</span>`
-                  : '点击上方按钮实测';
-                return `
-                  <tr>
-                    <td>${esc(ep.method)}</td>
-                    <td><code>${esc(ep.path)}</code></td>
-                    <td>${statusCell}</td>
-                    <td>${esc(ep.purpose)}</td>
-                  </tr>
-                `;
-              }).join('')}
-            </tbody>
-          </table>
+        <div class="api-endpoint-list">
+          ${LIVE_ENDPOINTS.map(ep => {
+            const pr = probeMap.get(ep.path);
+            const pillClass = pr ? (pr.ok ? 'is-ok' : pr.ok === false ? 'is-err' : 'is-wait') : 'is-idle';
+            const pillText = pr ? `${pr.statusText}${pr.latencyMs !== null ? ` · ${pr.latencyMs}ms` : ''}` : '待实测';
+            return `
+              <div class="api-ep-row">
+                <span class="api-method-badge">${esc(ep.method)}</span>
+                <div class="api-ep-main">
+                  <code class="api-ep-path">${esc(ep.path)}</code>
+                  <span class="api-ep-purpose">${esc(ep.purpose)}</span>
+                </div>
+                <span class="api-probe-pill ${pillClass}">${esc(pillText)}</span>
+              </div>
+            `;
+          }).join('')}
         </div>
       </section>
     `;

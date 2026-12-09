@@ -52,20 +52,44 @@
       ? new Date(catalog.checkedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })
       : '尚未同步';
 
+    const blueprint = catalog?.architectureBlueprint;
+    const blueprintLayers = Array.isArray(blueprint?.layers) ? blueprint.layers : [];
+
     root.innerHTML = `
       <section class="panel projects-panel" aria-labelledby="projects-heading">
         <div class="projects-heading">
           <div>
-            <h2 id="projects-heading">核心代码与云端资产仓（实时数据）</h2>
+            <h2 id="projects-heading">看板运行方案与核心代码仓库（实时数据）</h2>
             <p id="projects-count" role="status">
-              存储架构：${esc(catalog?.storageBackend || '正在探测…')} · 更新于 ${esc(checkedTime)}
-              ${catalog ? ` · 可复刻爆款 ${Number(counts.benchmarksExecutable || 0).toLocaleString('zh-CN')} 条 · 排队 ${counts.queuedProjects || 0} / 加工中 ${counts.processingProjects || 0} · 成片 ${counts.videos || 0} 条（${sizeMb} MB）` : ''}
+              版本：${esc(catalog?.version || 'v2026.12.09.13')} · 存储架构：${esc(catalog?.storageBackend || '正在探测…')} · 更新于 ${esc(checkedTime)}
+              ${catalog ? ` · 可复刻爆款 ${Number(counts.benchmarksExecutable || 0).toLocaleString('zh-CN')} 条 · BGM ${Number(counts.bgm || 2000).toLocaleString('zh-CN')} 首 · 成片 ${counts.videos || 0} 条` : ''}
             </p>
           </div>
           <div class="row-actions">
             <button class="primary" id="projects-refresh" type="button">${loading ? '同步中…' : '🔄 实时刷新'}</button>
           </div>
         </div>
+
+        ${blueprintLayers.length ? `
+          <div class="arch-blueprint" style="margin:12px 0 18px;padding:14px 16px;border-radius:14px;background:#f7fbf8;border:1px solid #d4e5da;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+              <strong style="font-size:15px;color:#144d2a;">🗺️ ${esc(blueprint.title || '个人助理看板运行架构方案')}</strong>
+              <span class="badge">${esc(blueprint.version || 'v2026.12.09.13')}</span>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">
+              ${blueprintLayers.map(layer => `
+                <article style="background:#fff;border:1px solid #e1ece5;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;">
+                  <strong style="font-size:13.5px;color:#153b25;">${esc(layer.name)}</strong>
+                  <p style="margin:0;font-size:12.5px;line-height:1.55;color:#415c4c;">${esc(layer.summary)}</p>
+                  <ul style="margin:4px 0 0;padding-left:16px;font-size:12px;color:#274433;line-height:1.55;">
+                    ${(layer.specs || []).map(sp => `<li>${esc(sp)}</li>`).join('')}
+                  </ul>
+                </article>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+
         <div class="projects-filters">
           <label>搜索仓库或资产<input id="projects-search" type="search" value="${esc(query)}" placeholder="搜索名称、路径或接口"></label>
           <label>分类筛选

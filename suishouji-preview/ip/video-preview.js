@@ -331,14 +331,14 @@
               <div class="vp-iter-pills vp-player-badges" id="vp-player-badges" hidden></div>
             </div>
             <div class="vp-nav-btns">
-              <button type="button" class="secondary vp-mini-btn" id="vp-prev-btn" title="快捷键 K">← 上一条 [K]</button>
-              <button type="button" class="secondary vp-mini-btn" id="vp-next-btn" title="快捷键 J">下一条 [J] →</button>
+              <button type="button" class="secondary vp-mini-btn" id="vp-prev-btn" title="上一条 [K]">← [K]</button>
+              <button type="button" class="secondary vp-mini-btn" id="vp-next-btn" title="下一条 [J]">[J] →</button>
             </div>
           </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <a id="vp-drive-open-link" class="secondary" target="_blank" rel="noopener noreferrer" hidden style="text-decoration:none;">在 Drive 打开 ↗</a>
-            <a id="vp-download-link" class="secondary" download style="text-decoration:none;">下载成片</a>
-            <button type="button" class="secondary" id="vp-player-close">关闭</button>
+          <div class="vp-dialog-head-ops">
+            <a id="vp-drive-open-link" class="secondary vp-mini-btn" target="_blank" rel="noopener noreferrer" hidden style="text-decoration:none;">Drive ↗</a>
+            <a id="vp-download-link" class="secondary vp-mini-btn" download style="text-decoration:none;">下载</a>
+            <button type="button" class="secondary vp-mini-btn" id="vp-player-close">关闭</button>
           </div>
         </div>
         <div class="vp-player-layout">
@@ -792,7 +792,8 @@
       dlEl.removeAttribute('target');
     }
     const videoDate = getVideoDate(video);
-    specEl.textContent = [video.id, videoDate, video.groupName, video.durationText, video.specText].filter(Boolean).join(' · ');
+    const shortIter = iter.badges?.[0]?.label ? ` · ${iter.badges[0].label}` : '';
+    specEl.textContent = [videoDate, video.durationText, video.status || '待审片'].filter(Boolean).join(' · ') + shortIter;
 
     const dyPackage = [video.douyinTitle, video.douyinBody, video.douyinTags].filter(Boolean).join('\n\n');
     const xhsPackage = [video.xhsTitle, video.xhsBody, video.xhsTags].filter(Boolean).join('\n\n');
@@ -868,8 +869,11 @@
           <div class="vp-id-row">
             <span class="vp-mono-pill">片号：${esc(video.id)}</span>
             <span class="vp-mono-pill">日期：${esc(videoDate)}</span>
+            ${video.groupName ? `<span class="vp-mono-pill">分组：${esc(video.groupName)}</span>` : ''}
             ${isGoogleUltraVideo(video) ? '<span class="vp-ultra-badge">✨ Google 套餐直出</span>' : ''}
           </div>
+          ${video.specText ? `<div class="vp-source-line" title="${esc(video.specText)}">规格：${esc(video.specText)}</div>` : ''}
+          <div class="vp-source-line">运用 Skill：video-1to1-iteration-engine · Google Flow / Remotion 60FPS · 免费轻音乐库</div>
           ${video.sourcePath ? `<div class="vp-source-line" title="${esc(video.sourcePath)}">源文件：${esc(video.sourcePath)}</div>` : ''}
           <div style="margin-top:8px;text-align:right;">
             <button type="button" class="secondary" id="vp-review-delete" style="color:#b91c1c;">彻底删除此条</button>
@@ -1004,7 +1008,7 @@
               <span><strong class="vp-card-no">${esc(code)}</strong>${v.groupName ? ` · ${esc(v.groupName)}` : ''}</span>
             </div>
             <h3 class="vp-card-title">${esc(v.title)}</h3>
-            ${renderIterPills((iter.badges || []).slice(0, 2))}
+            ${renderIterPills((iter.badges || []).slice(0, 1))}
           </div>
         </button>
         <div class="vp-card-foot">

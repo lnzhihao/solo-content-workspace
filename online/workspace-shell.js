@@ -30,7 +30,7 @@
       ['materials', '手机操控']
     ])}
     ${group('skills', '技能中心', [
-      ['skills', '技能与工作流'],
+      ['skills', 'Skill 仓库'],
       ['projects', '代码仓库'],
       ['apis', 'API 接口']
     ])}
@@ -38,7 +38,7 @@
       ['updates', '系统日志'],
       ['profile', '我的画像']
     ])}
-    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.09.11</small></div>`;
+    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.09.13</small></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';

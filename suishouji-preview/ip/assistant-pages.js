@@ -284,8 +284,47 @@
   }
   const catalogSkills = [...skillsByType.values()].flat();
   skills.innerHTML = `
-    <div class="data-tabs"><button class="data-tab" data-skill-pane="library">全部目录</button><button class="data-tab" data-skill-pane="research">生财方法</button></div>
-    <section class="panel" id="skill-library">
+    <div class="data-tabs">
+      <button class="data-tab" data-skill-pane="github">GitHub 热门 Skill</button>
+      <button class="data-tab" data-skill-pane="leaderboard">Skill 调用榜单</button>
+      <button class="data-tab" data-skill-pane="library">已挂载本地 Skill</button>
+      <button class="data-tab" data-skill-pane="research">生财方法</button>
+    </div>
+    <section class="panel" id="skill-github">
+      <div class="panel-head">
+        <div>
+          <h2>GitHub 实用 Skill 实时发现</h2>
+          <p>实时拉取 GitHub 上对视频制作、Agent 自动化、海外达人建联真正有用的高星 Skill 与开源工具。</p>
+        </div>
+        <button type="button" class="primary" id="skill-gh-refresh">🔄 刷新 GitHub 实时榜</button>
+      </div>
+      <div class="catalog-filters" style="margin-bottom:10px;">
+        <label>搜索 GitHub Skill<input type="search" id="skill-gh-q" placeholder="关键词（如 remotion / tiktok / outreach / claude）"></label>
+        <label>业务方向
+          <select id="skill-gh-cat">
+            <option value="all">全部实用方向</option>
+            <option value="agent">Agent &amp; Claude/Codex Skill</option>
+            <option value="video">60FPS 视频与字幕动效</option>
+            <option value="outreach">海外达人 / KOL 建联</option>
+            <option value="workflow">MCP 与自动化工作流</option>
+          </select>
+        </label>
+      </div>
+      <div id="skill-gh-status" role="status" style="font-size:12.5px;color:#546c5e;margin-bottom:10px;">正在拉取 GitHub 实时仓库…</div>
+      <div id="skill-gh-list" class="list"></div>
+    </section>
+    <section class="panel" id="skill-leaderboard" hidden>
+      <div class="panel-head">
+        <div>
+          <h2>Skill 生产调用榜单（实时统计）</h2>
+          <p>基于加工中心任务与内容预览成片，统计每个 Skill 在视频生成过程中的真实调用次数。</p>
+        </div>
+        <button type="button" class="secondary" id="skill-lb-refresh">🔄 刷新榜单</button>
+      </div>
+      <div id="skill-lb-summary" role="status" style="font-size:12.5px;color:#14532d;font-weight:600;margin-bottom:10px;">正在统计调用榜单…</div>
+      <div id="skill-lb-list" class="list"></div>
+    </section>
+    <section class="panel" id="skill-library" hidden>
       <div class="catalog-filters">
         <label>搜索目录<input type="search" id="skill-search" placeholder="名称、用途或关联技能"></label>
         <label>内容类型<select id="skill-category"><option value="">全部类型</option>${[...skillsByType.keys()].filter(type => skillsByType.get(type).length).map(name => '<option>'+esc(name)+'</option>').join('')}</select></label>
@@ -294,18 +333,139 @@
       <div class="filter-summary"><span id="skill-count" role="status"></span><button class="secondary" id="skill-reset" hidden>清除筛选</button></div>
       <div class="skill-browser"><div id="skill-results" aria-label="目录列表" role="group"></div><article id="skill-detail" tabindex="-1" aria-label="条目详情"></article></div>
     </section><div id="skill-research"></div>`;
-  const library = get('skill-library'), research = get('skill-research'), methods = get('data-scys');
+  const ghPane = get('skill-github'), lbPane = get('skill-leaderboard'), library = get('skill-library'), research = get('skill-research'), methods = get('data-scys');
+  let ghState = { loaded: false, loading: false, category: 'all', q: '', items: [], source: '', syncedAt: '', warning: '' };
+  let lbState = { loaded: false, loading: false, totalCalls: 0, projectCount: 0, videoCount: 0, items: [] };
+
+  function renderGithubSkills() {
+    const statusEl = get('skill-gh-status');
+    const listEl = get('skill-gh-list');
+    if (!statusEl || !listEl) return;
+    if (ghState.loading && !ghState.items.length) {
+      statusEl.textContent = '正在实时检索 GitHub 热门实用 Skill…';
+      listEl.innerHTML = '<div class="empty">正在连接 GitHub…</div>';
+      return;
+    }
+    const srcLabel = ghState.source === 'github-live' ? 'GitHub 实时直连' : ghState.source === 'github-kv-cache' ? 'GitHub 云端缓存' : '精选兜底列表';
+    const tsLabel = ghState.syncedAt ? new Date(ghState.syncedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '刚刚';
+    statusEl.textContent = `${srcLabel} · 共 ${ghState.items.length} 个高星实用仓 · 更新于 ${tsLabel}${ghState.warning ? `（${ghState.warning}）` : ''}`;
+    listEl.innerHTML = ghState.items.length ? ghState.items.map(item => `
+      <article class="row">
+        <div>
+          <div class="row-title">
+            <a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer" style="color:#144d2a;text-decoration:none;">${esc(item.fullName)} ↗</a>
+            <span class="badge">★ ${Number(item.stars || 0).toLocaleString('zh-CN')}</span>
+            <span class="badge">${esc(item.language || 'Code')}</span>
+          </div>
+          <small style="display:block;margin:3px 0;color:#274433;">${esc(item.description || '暂无简介')}</small>
+          <small style="display:block;color:#15803d;font-weight:600;">💡 适配工作台：${esc(item.fitReason || '工作台可用技能')}</small>
+        </div>
+        <div class="row-actions">
+          <a class="secondary" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">查看仓库 ↗</a>
+        </div>
+      </article>
+    `).join('') : '<div class="empty">暂无匹配的 GitHub Skill 仓库，可换个关键词试试</div>';
+  }
+
+  async function loadGithubSkills(force = false) {
+    if (ghState.loading && !force) return;
+    ghState.loading = true;
+    renderGithubSkills();
+    try {
+      const qs = new URLSearchParams({ category: ghState.category || 'all' });
+      if (ghState.q.trim()) qs.set('q', ghState.q.trim());
+      if (force) qs.set('refresh', '1');
+      const res = await fetch('/api/skills/github?' + qs.toString(), { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) throw new Error(data?.message || `HTTP ${res.status}`);
+      ghState.loaded = true;
+      ghState.items = Array.isArray(data.items) ? data.items : [];
+      ghState.source = data.source || '';
+      ghState.syncedAt = data.syncedAt || '';
+      ghState.warning = data.warning || '';
+    } catch (err) {
+      ghState.warning = err?.message || 'GitHub 拉取失败';
+    } finally {
+      ghState.loading = false;
+      renderGithubSkills();
+    }
+  }
+
+  function renderLeaderboardSkills() {
+    const sumEl = get('skill-lb-summary');
+    const listEl = get('skill-lb-list');
+    if (!sumEl || !listEl) return;
+    sumEl.textContent = `累计生产调用 ${Number(lbState.totalCalls || 0).toLocaleString('zh-CN')} 次 · 覆盖 ${lbState.projectCount} 个加工项目 & ${lbState.videoCount} 条成片`;
+    const maxCalls = Math.max(1, ...(lbState.items || []).map(x => Number(x.callCount || 0)));
+    listEl.innerHTML = lbState.items.length ? lbState.items.map(it => {
+      const pct = Math.max(6, Math.round((Number(it.callCount || 0) / maxCalls) * 100));
+      return `
+        <article class="row">
+          <div style="flex:1;min-width:0;">
+            <div class="row-title">
+              <span class="badge" style="background:#176334;color:#fff;">#${esc(String(it.rank))}</span>
+              ${esc(it.name)}
+              <span class="badge">${esc(it.category || '技能')}</span>
+            </div>
+            <small style="display:block;margin:3px 0;color:#4a6354;">${esc(it.desc || '')}</small>
+            <div style="height:6px;border-radius:999px;background:#e8f1eb;overflow:hidden;margin:6px 0;">
+              <div style="height:100%;width:${pct}%;background:#176334;border-radius:999px;"></div>
+            </div>
+            ${Array.isArray(it.recentVideos) && it.recentVideos.length ? `<small style="color:#5c7465;">近期使用成片：${esc(it.recentVideos.join(' / '))}</small>` : ''}
+          </div>
+          <div class="row-actions" style="flex-direction:column;align-items:flex-end;gap:2px;">
+            <strong style="font-size:16px;color:#144d2a;">${Number(it.callCount || 0)} 次</strong>
+            <small style="color:#5a7263;">${Number(it.videoCount || 0)} 条视频</small>
+          </div>
+        </article>
+      `;
+    }).join('') : `<div class="empty">${lbState.loading ? '正在统计 Skill 调用榜单…' : '暂无调用记录'}</div>`;
+  }
+
+  async function loadLeaderboardSkills(force = false) {
+    if (lbState.loading && !force) return;
+    lbState.loading = true;
+    renderLeaderboardSkills();
+    try {
+      const res = await fetch('/api/skills/leaderboard', { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) throw new Error(data?.message || `HTTP ${res.status}`);
+      lbState.loaded = true;
+      lbState.totalCalls = Number(data.totalCalls || 0);
+      lbState.projectCount = Number(data.projectCount || 0);
+      lbState.videoCount = Number(data.videoCount || 0);
+      lbState.items = Array.isArray(data.items) ? data.items : [];
+    } catch { /* ignore */ } finally {
+      lbState.loading = false;
+      renderLeaderboardSkills();
+    }
+  }
+
   function showSkills(pane) {
+    if (!['github', 'leaderboard', 'library', 'research'].includes(pane)) pane = 'github';
+    ghPane.hidden = pane !== 'github';
+    lbPane.hidden = pane !== 'leaderboard';
     library.hidden = pane !== 'library';
     research.hidden = pane !== 'research';
     for (const button of skills.querySelectorAll('[data-skill-pane]')) {
       if (button.dataset.skillPane === pane) button.setAttribute('aria-current','page');
       else button.removeAttribute('aria-current');
     }
+    if (pane === 'github' && !ghState.loaded) void loadGithubSkills();
+    if (pane === 'leaderboard') void loadLeaderboardSkills(true);
     if (pane === 'research') { research.append(methods); methods.hidden = false; }
   }
+  get('skill-gh-refresh')?.addEventListener('click', () => void loadGithubSkills(true));
+  get('skill-gh-cat')?.addEventListener('change', e => { ghState.category = e.target.value; void loadGithubSkills(true); });
+  let ghTimer = null;
+  get('skill-gh-q')?.addEventListener('input', e => {
+    ghState.q = e.target.value;
+    clearTimeout(ghTimer);
+    ghTimer = setTimeout(() => void loadGithubSkills(true), 280);
+  });
+  get('skill-lb-refresh')?.addEventListener('click', () => void loadLeaderboardSkills(true));
   for (const button of skills.querySelectorAll('[data-skill-pane]')) button.onclick = () => showSkills(button.dataset.skillPane);
-  document.querySelector('.nav[data-view="skills"]')?.addEventListener('click', () => showSkills(research.hidden ? 'library' : 'research'));
+  document.querySelector('.nav[data-view="skills"]')?.addEventListener('click', () => showSkills('github'));
   const favoriteKey='personal-assistant.favorite-skills.v1';
   let favorites;
   try {const value=JSON.parse(localStorage.getItem(favoriteKey)||'[]');favorites=new Set(Array.isArray(value)?value:[]);}catch{favorites=new Set();}
@@ -416,7 +576,7 @@
     renderSkills(); get('skill-search').focus();
   };
   document.querySelector('.nav[data-view="skills"]')?.addEventListener('click', renderSkills);
-  showSkills(window.ScysResearch?.openInitially ? 'research' : 'library');
+  showSkills(window.ScysResearch?.openInitially ? 'research' : 'github');
   renderSkills();
   get('skill-detail')?.addEventListener('click', event => {
     const link = event.target.closest('[data-related-skill]');

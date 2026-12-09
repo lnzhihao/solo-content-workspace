@@ -239,16 +239,17 @@ test('built online worker bundles animated flowchart, backlog view, and updated 
 
   const js = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/processing-center.js`), {})).text();
   assert.ok(js.includes('processing-backlog'));
-  assert.ok(js.includes('消耗中 API'));
-  assert.ok(js.includes('运行模型'));
-  assert.ok(js.includes('日期操控总览工作台'));
-  assert.ok(js.includes('本机运行内存与算力'));
+  assert.ok(js.includes('免费轻音乐库'));
+  assert.ok(js.includes('全库素材总览'));
+  assert.ok(js.includes('强相关过滤'));
   assert.ok(js.includes('开始加工'));
   assert.ok(js.includes('鼠标拖拽卡片调整优先顺序'));
   assert.ok(js.includes('Google 套餐直出'));
   assert.ok(js.includes('renderWorkflowDetailDrawer'));
-  assert.ok(js.includes('文生图（Gemini 首尾帧）'));
-  assert.ok(js.includes('图生视频（Flow / 60FPS）'));
+  assert.ok(js.includes('③ 文生图首尾帧'));
+  assert.ok(js.includes('④ 图生视频 / 60FPS'));
+  assert.ok(js.includes('⑤ 配音与 BGM 混音'));
+  assert.ok(js.includes('pc-skills-used-row'));
 
   const html = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/index.html`), {})).text();
   const dataPos = html.indexOf('data-view="data"');
@@ -576,4 +577,63 @@ test('ProcessingUtils resolves Google Flow/Gemini credits snapshot and estimates
   assert.ok(pcCode.includes('pc-est-route'));
   assert.ok(pcCode.includes('Flow / Gemini'));
   assert.ok(pcCode.includes('Gemini &amp; Google Flow 实时积分'));
+});
+
+test('relevant business filtering, BGM 2000 library, GitHub skills, leaderboard and architecture blueprint endpoints work', async () => {
+  const db = createSqliteD1();
+  const env = {
+    DB: db,
+    GDRIVE_FETCH_OVERRIDE: {
+      bgm: {
+        items: [
+          { id: 'bgm-t1', title: 'Calm Piano Light', artist: 'Test', style: '治愈轻音乐钢琴', durationText: '02:10', audioUrl: 'https://archive.org/download/test/a.mp3' },
+          { id: 'bgm-t2', title: 'Douyin Groove', artist: 'Test2', style: '抖音爆款节奏', durationText: '01:55', audioUrl: 'https://archive.org/download/test/b.mp3' }
+        ]
+      }
+    }
+  };
+  const ORIGIN = 'https://work.suishouji.wang';
+  const writeHeaders = {
+    'content-type': 'application/json',
+    'x-workspace-id': 'a0000000-0000-4000-8000-000000000001',
+    'origin': ORIGIN
+  };
+
+  await worker.fetch(new Request(`${ORIGIN}/api/benchmarks/batch`, {
+    method: 'POST',
+    headers: writeHeaders,
+    body: JSON.stringify({
+      items: [
+        { id: 'bm-kol-1', platform: '抖音', author: '出海观察', title: '海外达人 KOL 建联实操流程', likes: 42000, collects: 12000, category: 'AI出海与跨界应用' },
+        { id: 'bm-tool-1', platform: '小红书', author: '工具箱', title: 'AI 工具教程：三步搞定自动化表格', likes: 30000, collects: 9000, category: 'AI工具与提效教程' },
+        { id: 'bm-noise-1', platform: '抖音', author: '建鹏', title: '子弹要飞多久 才能变成和平的白鸽', likes: 15010000, collects: 800000, category: 'AI视频与短剧特效' }
+      ]
+    })
+  }), env);
+
+  const relRes = await (await worker.fetch(new Request(`${ORIGIN}/api/benchmarks`), env)).json();
+  assert.equal(relRes.relevantOnly, true);
+  assert.equal(relRes.items.length, 2);
+  assert.equal(relRes.items.some(x => x.id === 'bm-noise-1'), false);
+  assert.ok(relRes.items.some(x => x.businessCategory === '海外达人 / KOL 建联'));
+
+  const insRes = await (await worker.fetch(new Request(`${ORIGIN}/api/benchmarks/insights`), env)).json();
+  assert.equal(insRes.ok, true);
+  assert.ok(insRes.tracks.some(t => t.id === 'kol' && t.name === '海外达人 / KOL 建联' && t.count >= 1));
+  assert.ok(insRes.tracks.some(t => t.id === 'tools' && t.name === 'AI 工具教程与实操' && t.count >= 1));
+
+  const bgmRes = await (await worker.fetch(new Request(`${ORIGIN}/api/bgm/library?style=${encodeURIComponent('抖音爆款节奏')}`), env)).json();
+  assert.equal(bgmRes.ok, true);
+  assert.equal(bgmRes.total, 2);
+  assert.equal(bgmRes.items.length, 1);
+  assert.equal(bgmRes.items[0].id, 'bgm-t2');
+
+  const lbRes = await (await worker.fetch(new Request(`${ORIGIN}/api/skills/leaderboard`), env)).json();
+  assert.equal(lbRes.ok, true);
+  assert.ok(Array.isArray(lbRes.items));
+
+  const catRes = await (await worker.fetch(new Request(`${ORIGIN}/api/system/catalog`), env)).json();
+  assert.equal(catRes.ok, true);
+  assert.equal(catRes.version, 'v2026.12.09.13');
+  assert.ok(Array.isArray(catRes.architectureBlueprint?.layers) && catRes.architectureBlueprint.layers.length >= 4);
 });
