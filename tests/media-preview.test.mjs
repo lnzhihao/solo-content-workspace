@@ -278,7 +278,7 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(jsText.includes('pa-video-preview-swr-v1'));
   assert.ok(jsText.includes('/api/media/gdrive-stream/'));
   assert.ok(jsText.includes('/api/media/gdrive-thumb/'));
-  assert.ok(jsText.includes('云端在线直连'));
+  assert.ok(jsText.includes('云端直连'));
   assert.ok(jsText.includes('Google 套餐直出'));
   assert.ok(jsText.includes('下一条 [J]'));
   const cssRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/video-preview.css`), {});
