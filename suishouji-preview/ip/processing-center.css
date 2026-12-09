@@ -3192,3 +3192,10 @@ body:has(#data:not([hidden])) main > header #page-title {
   }
 }
 
+.pc-bgm-item.is-selected {
+  border-color: #176334 !important;
+  background: #f1f9f3 !important;
+  box-shadow: 0 0 0 1px rgba(23, 99, 52, 0.16);
+}
+
+

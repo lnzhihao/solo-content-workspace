@@ -27,6 +27,101 @@
   let benchmarkMountEl = null;
   const expandedCenterIds = new Set();
   const activeStepTabByProject = new Map();
+  const PINNED_VOICES_KEY = 'pa-pinned-voices-v1';
+  const DEFAULT_PINNED_VOICE_TRACK = {
+    id: 'male-qn-jingying-jingpin',
+    name: '精英青年音色-beta',
+    lang: '中文',
+    gender: '男声',
+    scene: '商业干货/个人IP',
+    pinned: true,
+    speed: 1.14
+  };
+  const CURATED_BGM_PRESETS = [
+    { id: 'bgm-0505', title: 'Plukx - Anyone can play guitar', artist: 'Plukx', style: '科技极简干货', mood: '清爽干货', durationText: '01:00', audioUrl: 'https://archive.org/download/IEAAP12/12Plukx-AnyoneCanPlayGuitar.mp3' },
+    { id: 'bgm-0001', title: 'April Showers', artist: 'ProleteR', style: 'Lo-Fi 轻松律动', mood: '松弛律动', durationText: '04:29', audioUrl: 'https://archive.org/download/DWK123/ProleteR_-_01_-_April_Showers.mp3' },
+    { id: 'bgm-0227', title: 'autoscopy', artist: 'Keiichi Nosaka', style: '暗黑质感卡点', mood: '暗黑高密', durationText: '04:39', audioUrl: 'https://archive.org/download/Works_for_MySpace/01_autoscopy.mp3' },
+    { id: 'bgm-0094', title: 'today i go for the gusto', artist: '3x!13', style: '抖音爆款节奏', mood: '节奏卡点', durationText: '03:56', audioUrl: 'https://archive.org/download/3x13_-_a_summer_spent_inside/3x.13_-_a_summer_spent_inside_-_cd1_02_-_gusto.mp3' },
+    { id: 'bgm-0430', title: 'Intermission Two', artist: 'Shorthand Phonetics', style: '温暖电影氛围', mood: '温暖叙事', durationText: '01:16', audioUrl: 'https://archive.org/download/ShorthandPhonetics_FanfictionFanfiction/ShorthandPhonetics_Fanfiction_11_Intermission_Two.mp3' },
+    { id: 'bgm-0624', title: 'Laws', artist: 'East Forest', style: '治愈轻音乐钢琴', mood: '治愈舒缓', durationText: '04:20', audioUrl: 'https://archive.org/download/EastForest-TheEducationOfTheIndividualSoul/0110Laws.mp3' }
+  ];
+
+  function shouldProbeLocalAccel() {
+    const h = String(globalThis.location?.hostname || '');
+    return h === 'localhost' || h === '127.0.0.1';
+  }
+
+  function loadCustomPinnedVoiceIds() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PINNED_VOICES_KEY) || '[]');
+      return Array.isArray(raw) ? raw.filter(Boolean) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function getPinnedVoices() {
+    const all = Array.isArray(globalThis.VoiceCatalog) ? globalThis.VoiceCatalog : [];
+    const basePinned = Array.isArray(globalThis.PinnedVoices) && globalThis.PinnedVoices.length
+      ? globalThis.PinnedVoices
+      : all.filter(v => v.pinned);
+    const customIds = new Set(loadCustomPinnedVoiceIds());
+    const map = new Map();
+    for (const v of basePinned) {
+      if (v?.id) map.set(v.id, { ...v, pinned: true });
+    }
+    for (const id of customIds) {
+      const found = all.find(v => v.id === id);
+      if (found && !map.has(found.id)) map.set(found.id, { ...found, pinned: true, pinnedLabel: '固定音色' });
+    }
+    return [...map.values()];
+  }
+
+  function togglePinVoice(voiceId) {
+    if (!voiceId) return false;
+    const baseIds = new Set((Array.isArray(globalThis.PinnedVoices) ? globalThis.PinnedVoices : []).map(v => v.id));
+    if (baseIds.has(voiceId)) return true;
+    const cur = new Set(loadCustomPinnedVoiceIds());
+    let nextPinned = false;
+    if (cur.has(voiceId)) {
+      cur.delete(voiceId);
+      nextPinned = false;
+    } else {
+      cur.add(voiceId);
+      nextPinned = true;
+    }
+    try { localStorage.setItem(PINNED_VOICES_KEY, JSON.stringify([...cur])); } catch { /* ignore */ }
+    return nextPinned;
+  }
+
+  function pickDefaultBgmTrack(contextText = '') {
+    const hay = String(contextText || '').toLowerCase();
+    let preferredStyle = 'Lo-Fi 轻松律动';
+    if (/暗黑|编程|agent|代码|claude|deepseek|技术|硬核|excel|看板/.test(hay)) preferredStyle = '科技极简干货';
+    else if (/爆款|变现|流量|节奏|卡点|带货/.test(hay)) preferredStyle = '抖音爆款节奏';
+    else if (/治愈|故事|日常|情感|宠物|猫/.test(hay)) preferredStyle = '治愈轻音乐钢琴';
+    const pool = (bgmState.items && bgmState.items.length) ? bgmState.items : CURATED_BGM_PRESETS;
+    const match = pool.find(t => t.style === preferredStyle && t.audioUrl) ||
+      CURATED_BGM_PRESETS.find(t => t.style === preferredStyle) ||
+      pool[0] ||
+      CURATED_BGM_PRESETS[0];
+    return {
+      id: match.id || '',
+      title: match.title,
+      artist: match.artist || '',
+      style: match.style || '轻音乐',
+      durationText: match.durationText || '',
+      audioUrl: match.audioUrl || ''
+    };
+  }
+
+  let voicePickerState = {
+    targetProjectId: '',
+    targetTitle: '',
+    currentVoiceId: '',
+    onSelect: null
+  };
+
   let bgmState = {
     loaded: false,
     loading: false,
@@ -40,6 +135,7 @@
     items: [],
     targetProjectId: '',
     targetTitle: '',
+    currentTrack: null,
     onSelect: null,
     error: ''
   };
@@ -264,6 +360,9 @@
     base.stage = initialStep;
     base.queueStatus = initialStatus;
     base.currentStep = initialStep;
+    base.voiceTrack = item.voiceTrack || DEFAULT_PINNED_VOICE_TRACK;
+    base.voiceSpec = item.voiceSpec || `MiniMax 固定男声 ${base.voiceTrack.id}（${base.voiceTrack.name}）· ${base.voiceTrack.speed || 1.14}x · -14.8 LUFS`;
+    base.bgmTrack = item.bgmTrack || pickDefaultBgmTrack(`${title} ${item.groupName || ''}`);
     if (autoStart) base.startedAt = new Date().toISOString();
     return base;
   }
@@ -423,7 +522,8 @@
         xhsTitle,
         xhsBody,
         xhsTags,
-        bgmTrack: project.bgmTrack || null
+        bgmTrack: project.bgmTrack || pickDefaultBgmTrack(project.title),
+        voiceTrack: project.voiceTrack || DEFAULT_PINNED_VOICE_TRACK
       })
     });
     const data = await res.json();
@@ -467,6 +567,10 @@
           </div>
           <label>原作链接<input type="url" id="pc-in-url" maxlength="1000" placeholder="https://..."></label>
           <label>系列分组<input type="text" id="pc-in-group" value="竞品复刻" maxlength="60"></label>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <button type="button" class="pc-btn" id="pc-in-voice-btn">🎙️ 音色：精英青年-beta ★</button>
+            <button type="button" class="pc-btn" id="pc-in-bgm-btn">🎵 音乐：自动匹配轻音乐</button>
+          </div>
           <label style="display:flex;align-items:center;gap:8px;flex-direction:row;">
             <input type="checkbox" id="pc-in-autostart" style="width:auto;">
             立即送入加工中心开跑（不勾选则放入待加工库）
@@ -475,6 +579,28 @@
         </form>
       `;
       document.body.append(addDialog);
+      let addVoiceTrack = { ...DEFAULT_PINNED_VOICE_TRACK };
+      let addBgmTrack = null;
+      addDialog.querySelector('#pc-in-voice-btn').onclick = () => {
+        openVoiceLibraryDialog({
+          title: addDialog.querySelector('#pc-in-title')?.value?.trim() || '新建加工任务',
+          currentVoice: addVoiceTrack,
+          onSelect: async voice => {
+            addVoiceTrack = voice || { ...DEFAULT_PINNED_VOICE_TRACK };
+            addDialog.querySelector('#pc-in-voice-btn').textContent = `🎙️ 音色：${addVoiceTrack.name}`;
+          }
+        });
+      };
+      addDialog.querySelector('#pc-in-bgm-btn').onclick = () => {
+        openBgmLibraryDialog({
+          title: addDialog.querySelector('#pc-in-title')?.value?.trim() || '新建加工任务',
+          currentTrack: addBgmTrack,
+          onSelect: async track => {
+            addBgmTrack = track || null;
+            addDialog.querySelector('#pc-in-bgm-btn').textContent = addBgmTrack ? `🎵 音乐：${addBgmTrack.title}` : '🎵 音乐：自动匹配轻音乐';
+          }
+        });
+      };
       addDialog.querySelector('#pc-add-close').onclick = () => addDialog.close();
       addDialog.querySelector('#pc-add-form').addEventListener('submit', async event => {
         event.preventDefault();
@@ -485,8 +611,14 @@
           sourceAuthor: addDialog.querySelector('#pc-in-author').value.trim(),
           workDate: addDialog.querySelector('#pc-in-date').value || todayBeijingYMD(),
           sourceUrl: addDialog.querySelector('#pc-in-url').value.trim(),
-          groupName: addDialog.querySelector('#pc-in-group').value.trim() || '竞品复刻'
+          groupName: addDialog.querySelector('#pc-in-group').value.trim() || '竞品复刻',
+          voiceTrack: addVoiceTrack,
+          bgmTrack: addBgmTrack
         }, { autoStart, navigateToCenter: autoStart });
+        addVoiceTrack = { ...DEFAULT_PINNED_VOICE_TRACK };
+        addBgmTrack = null;
+        addDialog.querySelector('#pc-in-voice-btn').textContent = '🎙️ 音色：精英青年-beta ★';
+        addDialog.querySelector('#pc-in-bgm-btn').textContent = '🎵 音乐：自动匹配轻音乐';
         event.target.reset();
         addDialog.close();
       });
@@ -599,9 +731,19 @@
       if (!confirm(`加工中心并发已达 ${summary.activeConcurrency}/${maxConcurrency} 条上限，确定仍要开跑吗？`)) return;
     }
     proj.queueStatus = 'processing';
+    if (!proj.bgmTrack || !proj.bgmTrack.title) {
+      proj.bgmTrack = pickDefaultBgmTrack(`${proj.title || ''} ${proj.groupName || ''}`);
+    }
+    if (!proj.voiceTrack || !proj.voiceTrack.id) {
+      proj.voiceTrack = { ...DEFAULT_PINNED_VOICE_TRACK };
+      if (!proj.voiceSpec) {
+        proj.voiceSpec = `MiniMax 固定男声 ${proj.voiceTrack.id}（${proj.voiceTrack.name}）· ${proj.voiceTrack.speed || 1.14}x · -14.8 LUFS`;
+      }
+    }
     if (U.deriveStep(proj) === 'queued') applyStepState(proj, 'script');
+    proj.stepNote = `已开跑 · 配乐「${proj.bgmTrack.title}」+ 音色「${proj.voiceTrack.name}」`;
     if (!proj.startedAt) proj.startedAt = new Date().toISOString();
-    await saveProject(proj, `已送入加工中心：${proj.title}`);
+    await saveProject(proj, `已送入加工中心（带配乐 ${proj.bgmTrack.title}）：${proj.title}`);
   }
 
   async function moveProjectOrder(pid, dir, scopeList) {
@@ -1780,12 +1922,25 @@
     const styleEl = dlg.querySelector('#pc-bgm-style');
     const listEl = dlg.querySelector('#pc-bgm-list');
     const pagerEl = dlg.querySelector('#pc-bgm-pager');
+    const styleChipsEl = dlg.querySelector('#pc-bgm-style-chips');
+    const clearBtn = dlg.querySelector('#pc-bgm-clear');
     const targetProj = bgmState.targetProjectId ? projects.find(p => p.id === bgmState.targetProjectId) : null;
     const hasBindTarget = Boolean(targetProj || typeof bgmState.onSelect === 'function');
     const targetLabel = bgmState.targetTitle || targetProj?.title || '';
+    const activeBgmId = bgmState.currentTrack?.id || targetProj?.bgmTrack?.id || '';
+    if (clearBtn) {
+      clearBtn.hidden = !(hasBindTarget && (bgmState.currentTrack || targetProj?.bgmTrack));
+    }
     if (styleEl && bgmState.styles.length && styleEl.options.length <= 1) {
       styleEl.innerHTML = `<option value="">全部曲风 (${bgmState.total})</option>` +
         bgmState.styles.map(s => `<option value="${esc(s.name)}" ${bgmState.style === s.name ? 'selected' : ''}>${esc(s.name)} (${s.count})</option>`).join('');
+    }
+    if (styleChipsEl) {
+      const quickStyles = bgmState.styles.length
+        ? bgmState.styles.map(s => s.name)
+        : ['科技极简干货', 'Lo-Fi 轻松律动', '暗黑质感卡点', '抖音爆款节奏', '温暖电影氛围', '治愈轻音乐钢琴'];
+      styleChipsEl.innerHTML = `<button type="button" class="pc-btn ${bgmState.style === '' ? 'primary' : ''}" data-bgm-quick-style="">全部</button>` +
+        quickStyles.slice(0, 6).map(st => `<button type="button" class="pc-btn ${bgmState.style === st ? 'primary' : ''}" data-bgm-quick-style="${esc(st)}">${esc(st)}</button>`).join('');
     }
     if (summaryEl) {
       summaryEl.textContent = hasBindTarget
@@ -1795,21 +1950,23 @@
     if (listEl) {
       listEl.innerHTML = bgmState.error
         ? `<div class="empty">${esc(bgmState.error)}</div>`
-        : (bgmState.items.length ? bgmState.items.map(t => `
-          <div class="pc-bgm-item">
+        : (bgmState.items.length ? bgmState.items.map(t => {
+          const isCurrent = Boolean(activeBgmId && activeBgmId === t.id);
+          return `
+          <div class="pc-bgm-item ${isCurrent ? 'is-selected' : ''}">
             <div class="pc-bgm-item-top">
-              <strong>${esc(t.title)}</strong>
+              <strong>${isCurrent ? '✓ ' : ''}${esc(t.title)}</strong>
               <span class="pc-bgm-style-tag">${esc(t.style || '轻音乐')}</span>
             </div>
             <div class="pc-bgm-item-meta">${esc(t.artist || 'CC 创作者')} · ${esc(t.durationText || '02:30')} · ${esc(String(t.bpm || 96))} BPM · ${esc(t.license || 'CC')}</div>
             <div class="pc-bgm-item-ops">
               <button type="button" class="pc-btn" data-bgm-play="${esc(t.audioUrl)}" data-bgm-title="${esc(t.title)}">▶ 试听</button>
               ${hasBindTarget
-                ? `<button type="button" class="pc-btn primary" data-bgm-bind="${esc(t.id)}">设为本片 BGM</button>`
+                ? `<button type="button" class="pc-btn primary" data-bgm-bind="${esc(t.id)}">${isCurrent ? '已选当前' : '设为本片 BGM'}</button>`
                 : `<button type="button" class="pc-btn" data-bgm-copy="${esc(t.audioUrl)}">复制直链</button>`}
             </div>
-          </div>
-        `).join('') : `<div class="empty">${bgmState.loading ? '正在加载 2,000 首免费轻音乐库…' : '暂无匹配曲目'}</div>`);
+          </div>`;
+        }).join('') : `<div class="empty">${bgmState.loading ? '正在加载 2,000 首免费轻音乐库…' : '暂无匹配曲目'}</div>`);
     }
     if (pagerEl) {
       pagerEl.innerHTML = `
@@ -1828,6 +1985,7 @@
     const opts = (targetOrOpts && typeof targetOrOpts === 'object') ? targetOrOpts : { targetProjectId: targetOrOpts };
     bgmState.targetProjectId = opts.targetProjectId || '';
     bgmState.targetTitle = opts.title || '';
+    bgmState.currentTrack = opts.currentTrack || null;
     bgmState.onSelect = typeof opts.onSelect === 'function' ? opts.onSelect : null;
     let dlg = document.getElementById('pc-bgm-library-dialog');
     if (!dlg) {
@@ -1838,11 +1996,14 @@
         <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid #e5eee8;background:#f8fbf9;">
           <div>
             <strong style="font-size:16px;">🎵 免费轻音乐 &amp; 抖音风 BGM 库（2,000 首）</strong>
-            <div style="font-size:12px;color:#476152;margin-top:2px;">统一选用真实免版权轻音乐/节奏直链，严禁程序合成杂乱音效。</div>
+            <div style="font-size:12px;color:#476152;margin-top:2px;">统一选用真实免版权轻音乐/节奏直链，加工混剪时自动按 -28 LUFS 侧链闪避合入。</div>
           </div>
-          <button type="button" class="pc-btn" id="pc-bgm-close">关闭</button>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button type="button" class="pc-btn" id="pc-bgm-clear" hidden style="color:#b91c1c;">✕ 清除音乐</button>
+            <button type="button" class="pc-btn" id="pc-bgm-close">关闭</button>
+          </div>
         </div>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;padding:12px 18px;border-bottom:1px solid #eef4f0;background:#fff;align-items:center;">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;padding:10px 18px;border-bottom:1px solid #eef4f0;background:#fff;align-items:center;">
           <input type="search" id="pc-bgm-search" placeholder="搜曲名、风格、情绪（如 钢琴 / Lo-Fi / 卡点 / 电影）" style="flex:1;min-width:220px;padding:7px 10px;border:1px solid #cbd9cf;border-radius:8px;font-size:13px;">
           <select id="pc-bgm-style" style="padding:7px 10px;border:1px solid #cbd9cf;border-radius:8px;font-size:13px;">
             <option value="">全部曲风</option>
@@ -1850,8 +2011,9 @@
           <button type="button" class="pc-btn" id="pc-bgm-random">🎲 换一批</button>
           <audio id="pc-bgm-audio" controls style="height:34px;max-width:250px;"></audio>
         </div>
+        <div id="pc-bgm-style-chips" style="display:flex;flex-wrap:wrap;gap:6px;padding:8px 18px;border-bottom:1px solid #eef4f0;background:#fcfefd;"></div>
         <div id="pc-bgm-summary" style="padding:8px 18px;font-size:12px;color:#14532d;background:#f1f9f3;border-bottom:1px solid #d8ecde;"></div>
-        <div id="pc-bgm-list" style="overflow-y:auto;max-height:52vh;padding:12px 18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(265px,1fr));gap:10px;background:#fff;"></div>
+        <div id="pc-bgm-list" style="overflow-y:auto;max-height:48vh;padding:12px 18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(265px,1fr));gap:10px;background:#fff;"></div>
         <div id="pc-bgm-pager" style="display:flex;align-items:center;justify-content:space-between;padding:10px 18px;border-top:1px solid #e5eee8;background:#f8fbf9;font-size:12.5px;"></div>
       `;
       document.body.append(dlg);
@@ -1859,6 +2021,30 @@
         dlg.querySelector('#pc-bgm-audio')?.pause();
         dlg.close();
       };
+      dlg.querySelector('#pc-bgm-clear').onclick = async () => {
+        if (typeof bgmState.onSelect === 'function') {
+          await bgmState.onSelect(null);
+          dlg.querySelector('#pc-bgm-audio')?.pause();
+          dlg.close();
+          return;
+        }
+        const proj = projects.find(p => p.id === bgmState.targetProjectId);
+        if (proj) {
+          proj.bgmTrack = null;
+          await saveProject(proj, '已清除本片 BGM');
+          dlg.querySelector('#pc-bgm-audio')?.pause();
+          dlg.close();
+        }
+      };
+      dlg.querySelector('#pc-bgm-style-chips').addEventListener('click', e => {
+        const btn = e.target.closest('button[data-bgm-quick-style]');
+        if (!btn) return;
+        bgmState.style = btn.dataset.bgmQuickStyle || '';
+        bgmState.page = 1;
+        const sel = dlg.querySelector('#pc-bgm-style');
+        if (sel) sel.value = bgmState.style;
+        void loadBgmLibrary(true);
+      });
       let bgmTimer = null;
       dlg.querySelector('#pc-bgm-search').oninput = e => {
         bgmState.q = e.target.value;
@@ -1999,14 +2185,16 @@
           ${isExpanded ? `<p class="pc-wf-text">${esc(i2vPrompt)}</p>` : ''}
         </div>`;
     } else if (curStepKey === 'voice') {
+      const vt = project.voiceTrack;
+      const vDisplay = vt?.name ? `${vt.name} (${vt.id})${vt.pinned ? ' · ★ 固定男声' : ''}` : voiceInfo;
       paneHtml = `
         <div class="pc-loop-pane">
           <div class="pc-loop-kv">
-            <div><span>口播音色</span><strong>${esc(voiceInfo)}</strong></div>
+            <div><span>口播音色</span><strong>${esc(vDisplay)}</strong></div>
             <div><span>气口裁剪</span><strong>去除冗余停顿 &amp; 禁女声/禁尖锐个人音色</strong></div>
           </div>
           <div class="pc-bgm-inline-ops">
-            <button type="button" class="pc-btn" data-pc-open-voices="1">🎙️ 打开音色库</button>
+            <button type="button" class="pc-btn primary" data-pc-pick-voice="${esc(project.id)}">🎙️ 选择 / 更换音色</button>
           </div>
         </div>`;
     } else if (curStepKey === 'bgm') {
@@ -2060,6 +2248,212 @@
     return `<div class="pc-workflow-drawer pc-loop-workbench">${paneHtml}</div>`;
   }
 
+  function openVoiceLibraryDialog(targetOrOpts = '') {
+    const opts = (targetOrOpts && typeof targetOrOpts === 'object') ? targetOrOpts : { targetProjectId: targetOrOpts };
+    voicePickerState.targetProjectId = opts.targetProjectId || '';
+    voicePickerState.targetTitle = opts.title || '';
+    voicePickerState.currentVoiceId = opts.currentVoice?.id || opts.currentVoiceId || '';
+    voicePickerState.onSelect = typeof opts.onSelect === 'function' ? opts.onSelect : null;
+
+    let dlg = document.getElementById('pc-voice-library-dialog');
+    if (!dlg) {
+      dlg = document.createElement('dialog');
+      dlg.id = 'pc-voice-library-dialog';
+      dlg.style.cssText = 'width:min(940px,94vw);max-height:86vh;border:1px solid #d1dfd5;border-radius:16px;padding:0;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.22);';
+      dlg.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid #e5eee8;background:#f8fbf9;">
+          <div>
+            <strong style="font-size:16px;">🎙️ 全量音色库（${(globalThis.VoiceCatalog || []).length} 款 · 含固定男声优选）</strong>
+            <div id="pc-vl-subtitle" style="font-size:12px;color:#476152;margin-top:2px;">已永久固化 #64 实测认可男声「精英青年音色-beta (male-qn-jingying-jingpin)」，支持固定常用音色与按题材选配。</div>
+          </div>
+          <button type="button" class="pc-btn" id="pc-vl-close">关闭</button>
+        </div>
+        <div id="pc-vl-pinned-strip" style="padding:10px 18px;border-bottom:1px solid #d8ecde;background:#f2faf4;display:flex;flex-wrap:wrap;align-items:center;gap:8px;"></div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;padding:10px 18px;border-bottom:1px solid #eef4f0;background:#fff;align-items:center;">
+          <input type="search" id="pc-vl-search" placeholder="搜索音色名、ID、场景（如 磁性 / 粤语 / 精英 / 萌宠 / English）" style="flex:1;min-width:220px;padding:7px 10px;border:1px solid #cbd9cf;border-radius:8px;font-size:13px;">
+          <select id="pc-vl-lang" style="padding:7px 10px;border:1px solid #cbd9cf;border-radius:8px;font-size:13px;">
+            <option value="">全部语种</option>
+            <option value="中文" selected>中文普通话</option>
+            <option value="粤语">粤语</option>
+            <option value="英文">英文</option>
+            <option value="多语种">海外多语种</option>
+          </select>
+          <select id="pc-vl-gender" style="padding:7px 10px;border:1px solid #cbd9cf;border-radius:8px;font-size:13px;">
+            <option value="">全部性别</option>
+            <option value="男声">男声</option>
+            <option value="女声">女声</option>
+            <option value="角色/通用">角色/通用</option>
+          </select>
+          <audio id="pc-vl-audio" controls style="height:34px;max-width:240px;"></audio>
+        </div>
+        <div id="pc-vl-summary" style="padding:7px 18px;font-size:12px;color:#14532d;background:#f8fbf9;border-bottom:1px solid #e5eee8;"></div>
+        <div id="pc-vl-list" style="overflow-y:auto;max-height:48vh;padding:10px 18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(265px,1fr));gap:10px;background:#fff;"></div>
+      `;
+      document.body.append(dlg);
+      dlg.querySelector('#pc-vl-close').onclick = () => {
+        dlg.querySelector('#pc-vl-audio')?.pause();
+        dlg.close();
+      };
+
+      const applyVoiceSelection = async (voiceObj, btn) => {
+        const pinnedSet = new Set(getPinnedVoices().map(p => p.id));
+        const payload = {
+          id: voiceObj.id,
+          name: voiceObj.name,
+          lang: voiceObj.lang || '中文',
+          gender: voiceObj.gender || '男声',
+          scene: voiceObj.scene || '商业干货/个人IP',
+          pinned: pinnedSet.has(voiceObj.id),
+          speed: voiceObj.recommendedSpeed || (voiceObj.id === 'male-qn-jingying-jingpin' ? 1.14 : 1.0)
+        };
+        if (typeof voicePickerState.onSelect === 'function') {
+          if (btn) btn.disabled = true;
+          try {
+            await voicePickerState.onSelect(payload);
+            dlg.querySelector('#pc-vl-audio')?.pause();
+            dlg.close();
+          } finally {
+            if (btn) btn.disabled = false;
+          }
+          return;
+        }
+        const proj = projects.find(p => p.id === voicePickerState.targetProjectId);
+        if (proj) {
+          proj.voiceTrack = payload;
+          proj.voiceSpec = `MiniMax ${payload.pinned ? '固定男声 ' : ''}${payload.id}（${payload.name}）· ${payload.speed}x · -14.8 LUFS`;
+          await saveProject(proj, `已为本片绑定音色：${payload.name}`);
+          dlg.querySelector('#pc-vl-audio')?.pause();
+          dlg.close();
+        }
+      };
+
+      const renderVoices = () => {
+        const all = Array.isArray(globalThis.VoiceCatalog) ? globalThis.VoiceCatalog : [];
+        const pinnedList = getPinnedVoices();
+        const pinnedIds = new Set(pinnedList.map(v => v.id));
+        const basePinnedIds = new Set((Array.isArray(globalThis.PinnedVoices) ? globalThis.PinnedVoices : []).map(v => v.id));
+        const targetProj = voicePickerState.targetProjectId ? projects.find(p => p.id === voicePickerState.targetProjectId) : null;
+        const hasBindTarget = Boolean(targetProj || typeof voicePickerState.onSelect === 'function');
+        const activeId = voicePickerState.currentVoiceId || targetProj?.voiceTrack?.id || '';
+        const targetLabel = voicePickerState.targetTitle || targetProj?.title || '';
+
+        const subtitleEl = dlg.querySelector('#pc-vl-subtitle');
+        if (subtitleEl) {
+          subtitleEl.textContent = hasBindTarget
+            ? `当前为「${targetLabel || '当前视频'}」选配音色 · 点击「★ 固定男声」一键直选或下方全量检索`
+            : '已永久固化 #64 实测认可男声「精英青年音色-beta (male-qn-jingying-jingpin)」，支持固定常用音色与按题材选配。';
+        }
+
+        const pinnedStrip = dlg.querySelector('#pc-vl-pinned-strip');
+        if (pinnedStrip) {
+          pinnedStrip.innerHTML = `<strong style="font-size:12px;color:#14532d;">★ 固定男声：</strong>` +
+            pinnedList.map(pv => {
+              const isCur = activeId === pv.id;
+              return `
+                <button type="button" class="pc-btn ${isCur ? 'primary' : ''}" data-vl-pick-pinned="${esc(pv.id)}" title="${esc(pv.pinnedLabel || pv.id)}">
+                  ${isCur ? '✓ ' : '★ '}${esc(pv.name)}${pv.id === 'male-qn-jingying-jingpin' ? ' (#64)' : ''}
+                </button>
+              `;
+            }).join('');
+        }
+
+        const q = (dlg.querySelector('#pc-vl-search').value || '').trim().toLowerCase();
+        const lang = dlg.querySelector('#pc-vl-lang').value;
+        const gender = dlg.querySelector('#pc-vl-gender').value;
+        const matched = all.filter(v =>
+          (!lang || v.lang === lang) &&
+          (!gender || v.gender === gender) &&
+          (!q || `${v.name} ${v.id} ${v.scene} ${v.desc || ''}`.toLowerCase().includes(q))
+        ).sort((a, b) => (pinnedIds.has(b.id) ? 1 : 0) - (pinnedIds.has(a.id) ? 1 : 0));
+
+        dlg.querySelector('#pc-vl-summary').textContent = `当前筛选：${matched.length} / ${all.length} 款官方系统音色（固定男声优先置顶；粤语剧情选粤语池；拟人剧多角独立绑定）`;
+        dlg.querySelector('#pc-vl-list').innerHTML = matched.slice(0, 120).map(v => {
+          const isPin = pinnedIds.has(v.id);
+          const isBasePin = basePinnedIds.has(v.id);
+          const isCur = activeId === v.id;
+          return `
+          <div style="border:1px solid ${isCur ? '#176334' : isPin ? '#86efac' : '#e2e8f0'};border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;background:${isPin ? '#f5fbf7' : '#f8fafc'};">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
+              <strong style="font-size:13px;color:#0f172a;">${isPin ? '★ ' : ''}${esc(v.name)}</strong>
+              <span style="font-size:11px;padding:2px 6px;border-radius:999px;background:#e0f2fe;color:#0369a1;white-space:nowrap;">${esc(v.lang)} · ${esc(v.gender)}</span>
+            </div>
+            <div style="font-size:11px;color:#64748b;word-break:break-all;">ID: <code>${esc(v.id)}</code></div>
+            <div style="font-size:11px;color:#047857;">适配：${esc(v.pinnedLabel || v.scene)}</div>
+            <div style="display:flex;gap:5px;margin-top:auto;flex-wrap:wrap;">
+              ${hasBindTarget ? `<button type="button" class="pc-btn primary" data-vl-bind="${esc(v.id)}" style="flex:1;padding:5px 8px;font-size:12px;">${isCur ? '✓ 已选' : '设为本片音色'}</button>` : ''}
+              <button type="button" class="pc-btn ${hasBindTarget ? '' : 'primary'}" data-vl-play="${esc(v.id)}" data-vl-lang="${esc(v.lang)}" style="padding:5px 8px;font-size:12px;">▶ 试听</button>
+              <button type="button" class="pc-btn" data-vl-pin="${esc(v.id)}" ${isBasePin ? 'disabled title="全局永久固定男声"' : ''} style="padding:5px 8px;font-size:12px;">${isPin ? '★ 固定' : '☆ 固定'}</button>
+              <button type="button" class="pc-btn" data-vl-copy="${esc(v.id)}" style="padding:5px 8px;font-size:12px;">复制</button>
+            </div>
+          </div>`;
+        }).join('') || '<div style="grid-column:1/-1;padding:24px;text-align:center;color:#64748b;">暂无匹配音色，请调整筛选条件</div>';
+      };
+
+      dlg.querySelector('#pc-vl-search').oninput = renderVoices;
+      dlg.querySelector('#pc-vl-lang').onchange = renderVoices;
+      dlg.querySelector('#pc-vl-gender').onchange = renderVoices;
+      dlg.querySelector('#pc-vl-pinned-strip').addEventListener('click', async e => {
+        const btn = e.target.closest('button[data-vl-pick-pinned]');
+        if (!btn) return;
+        const vid = btn.dataset.vlPickPinned;
+        const voiceObj = getPinnedVoices().find(v => v.id === vid);
+        if (!voiceObj) return;
+        if (typeof voicePickerState.onSelect === 'function' || voicePickerState.targetProjectId) {
+          await applyVoiceSelection(voiceObj, btn);
+        } else {
+          await navigator.clipboard?.writeText(vid).catch(() => {});
+          toast(`已复制固定男声 ID：${vid}`);
+        }
+      });
+      dlg.querySelector('#pc-vl-list').addEventListener('click', async e => {
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        if (btn.dataset.vlCopy) {
+          await navigator.clipboard?.writeText(btn.dataset.vlCopy).catch(() => {});
+          btn.textContent = '✓';
+          setTimeout(() => { btn.textContent = '复制'; }, 1200);
+          return;
+        }
+        if (btn.dataset.vlPin) {
+          const next = togglePinVoice(btn.dataset.vlPin);
+          renderVoices();
+          toast(next ? '已加入固定音色快捷栏' : '已取消固定');
+          return;
+        }
+        if (btn.dataset.vlBind) {
+          const all = Array.isArray(globalThis.VoiceCatalog) ? globalThis.VoiceCatalog : [];
+          const voiceObj = all.find(v => v.id === btn.dataset.vlBind);
+          if (voiceObj) await applyVoiceSelection(voiceObj, btn);
+          return;
+        }
+        if (btn.dataset.vlPlay) {
+          const vid = btn.dataset.vlPlay;
+          const lang = btn.dataset.vlLang || '中文';
+          if (!shouldProbeLocalAccel()) {
+            toast(`已定位「${vid}」；公网免弹窗模式不直连本机，可直接点「设为本片音色」在加工时合成`);
+            return;
+          }
+          const audioEl = dlg.querySelector('#pc-vl-audio');
+          btn.disabled = true;
+          btn.textContent = '合成中…';
+          try {
+            const url = `${ACCEL_BASE}/tts-preview?voice_id=${encodeURIComponent(vid)}&lang=${encodeURIComponent(lang)}`;
+            audioEl.src = url;
+            await audioEl.play();
+            btn.textContent = '▶ 播放中';
+          } catch {
+            btn.textContent = '需本机守护';
+          } finally {
+            setTimeout(() => { btn.disabled = false; btn.textContent = '▶ 试听'; }, 1500);
+          }
+        }
+      });
+      dlg._renderVoices = renderVoices;
+    }
+    dlg._renderVoices?.();
+    dlg.showModal();
+  }
+
   function renderCenter() {
     if (!root || root.hidden) return;
     const { queueTabBtn, canvasTabBtn, topControls, queuePane, canvasPane } = ensureShell();
@@ -2088,107 +2482,9 @@
     topControls.querySelector('#pc-conc-dec').onclick = () => { saveMaxConcurrency(maxConcurrency - 1); renderAll(); };
     topControls.querySelector('#pc-conc-inc').onclick = () => { saveMaxConcurrency(maxConcurrency + 1); renderAll(); };
     topControls.querySelector('#pc-bgm-library-btn').onclick = () => openBgmLibraryDialog('');
-    topControls.querySelector('#pc-voice-library-btn').onclick = () => openVoiceLibraryDialog();
+    topControls.querySelector('#pc-voice-library-btn').onclick = () => openVoiceLibraryDialog('');
     topControls.querySelector('#pc-goto-backlog').onclick = () => switchToBacklogView();
     topControls.querySelector('#pc-refresh-btn').onclick = () => void loadProjects(true);
-
-    function openVoiceLibraryDialog() {
-      let dlg = document.getElementById('pc-voice-library-dialog');
-      if (!dlg) {
-        dlg = document.createElement('dialog');
-        dlg.id = 'pc-voice-library-dialog';
-        dlg.style.cssText = 'width:min(920px,94vw);max-height:86vh;border:1px solid #d1d5db;border-radius:16px;padding:0;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.22);';
-        dlg.innerHTML = `
-          <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid #e5e7eb;background:#f8fafc;">
-            <div>
-              <strong style="font-size:16px;">🎙️ 全量音色库（${(globalThis.VoiceCatalog || []).length} 款 · 因地制宜选配）</strong>
-              <div style="font-size:12px;color:#475569;margin-top:2px;">已停用尖锐个人克隆音色；按视频题材/角色/语种灵活选配，点击「▶ 试听」本机按需合成并永久缓存（二次播放 0 费用）。</div>
-            </div>
-            <button type="button" class="pc-btn" id="pc-vl-close">关闭</button>
-          </div>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;padding:12px 18px;border-bottom:1px solid #f1f5f9;background:#fff;">
-            <input type="search" id="pc-vl-search" placeholder="搜索音色名、ID、场景（如 磁性 / 粤语 / 精英 / 萌宠 / English）" style="flex:1;min-width:220px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;">
-            <select id="pc-vl-lang" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;">
-              <option value="">全部语种</option>
-              <option value="中文" selected>中文普通话</option>
-              <option value="粤语">粤语</option>
-              <option value="英文">英文</option>
-              <option value="多语种">海外多语种</option>
-            </select>
-            <select id="pc-vl-gender" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;">
-              <option value="">全部性别</option>
-              <option value="男声">男声</option>
-              <option value="女声">女声</option>
-              <option value="角色/通用">角色/通用</option>
-            </select>
-            <audio id="pc-vl-audio" controls style="height:34px;max-width:260px;"></audio>
-          </div>
-          <div id="pc-vl-summary" style="padding:8px 18px;font-size:12px;color:#0f766e;background:#f0fdfa;border-bottom:1px solid #ccfbf1;"></div>
-          <div id="pc-vl-list" style="overflow-y:auto;max-height:56vh;padding:10px 18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(265px,1fr));gap:10px;background:#fff;"></div>
-        `;
-        document.body.append(dlg);
-        dlg.querySelector('#pc-vl-close').onclick = () => dlg.close();
-        const renderVoices = () => {
-          const all = Array.isArray(globalThis.VoiceCatalog) ? globalThis.VoiceCatalog : [];
-          const q = (dlg.querySelector('#pc-vl-search').value || '').trim().toLowerCase();
-          const lang = dlg.querySelector('#pc-vl-lang').value;
-          const gender = dlg.querySelector('#pc-vl-gender').value;
-          const matched = all.filter(v =>
-            (!lang || v.lang === lang) &&
-            (!gender || v.gender === gender) &&
-            (!q || `${v.name} ${v.id} ${v.scene} ${v.desc || ''}`.toLowerCase().includes(q))
-          );
-          dlg.querySelector('#pc-vl-summary').textContent = `当前筛选：${matched.length} / ${all.length} 款官方系统音色（商业干货推荐沉稳磁性男声；粤语剧情选粤语池；拟人剧多角独立绑定）`;
-          dlg.querySelector('#pc-vl-list').innerHTML = matched.slice(0, 120).map(v => `
-            <div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;background:#f8fafc;">
-              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
-                <strong style="font-size:13px;color:#0f172a;">${esc(v.name)}</strong>
-                <span style="font-size:11px;padding:2px 6px;border-radius:999px;background:#e0f2fe;color:#0369a1;white-space:nowrap;">${esc(v.lang)} · ${esc(v.gender)}</span>
-              </div>
-              <div style="font-size:11px;color:#64748b;word-break:break-all;">ID: <code>${esc(v.id)}</code></div>
-              <div style="font-size:11px;color:#047857;">适配：${esc(v.scene)}</div>
-              <div style="display:flex;gap:6px;margin-top:auto;">
-                <button type="button" class="pc-btn primary" data-vl-play="${esc(v.id)}" data-vl-lang="${esc(v.lang)}" style="flex:1;padding:5px 8px;font-size:12px;">▶ 试听</button>
-                <button type="button" class="pc-btn" data-vl-copy="${esc(v.id)}" style="padding:5px 8px;font-size:12px;">复制 ID</button>
-              </div>
-            </div>
-          `).join('') || '<div style="grid-column:1/-1;padding:24px;text-align:center;color:#64748b;">暂无匹配音色，请调整筛选条件</div>';
-        };
-        dlg.querySelector('#pc-vl-search').oninput = renderVoices;
-        dlg.querySelector('#pc-vl-lang').onchange = renderVoices;
-        dlg.querySelector('#pc-vl-gender').onchange = renderVoices;
-        dlg.querySelector('#pc-vl-list').addEventListener('click', async e => {
-          const btn = e.target.closest('button');
-          if (!btn) return;
-          if (btn.dataset.vlCopy) {
-            await navigator.clipboard?.writeText(btn.dataset.vlCopy).catch(() => {});
-            btn.textContent = '✓ 已复制';
-            setTimeout(() => { btn.textContent = '复制 ID'; }, 1200);
-            return;
-          }
-          if (btn.dataset.vlPlay) {
-            const vid = btn.dataset.vlPlay;
-            const lang = btn.dataset.vlLang || '中文';
-            const audioEl = dlg.querySelector('#pc-vl-audio');
-            btn.disabled = true;
-            btn.textContent = '合成中…';
-            try {
-              const url = `${ACCEL_BASE}/tts-preview?voice_id=${encodeURIComponent(vid)}&lang=${encodeURIComponent(lang)}`;
-              audioEl.src = url;
-              await audioEl.play();
-              btn.textContent = '▶ 播放中';
-            } catch {
-              btn.textContent = '需本机守护';
-            } finally {
-              setTimeout(() => { btn.disabled = false; btn.textContent = '▶ 试听'; }, 1500);
-            }
-          }
-        });
-        dlg._renderVoices = renderVoices;
-      }
-      dlg._renderVoices?.();
-      dlg.showModal();
-    }
 
     if (activeTab === 'canvas') {
       if (globalThis.VideoCanvas) {
@@ -2287,6 +2583,7 @@
                       <summary class="pc-btn">更多</summary>
                       <div class="pc-more-pop">
                         <button type="button" class="pc-btn" data-pc-toggle-wf="${esc(p.id)}">${expandedCenterIds.has(p.id) ? '收起闭环明细' : '展开10步明细'}</button>
+                        <button type="button" class="pc-btn" data-pc-pick-voice="${esc(p.id)}">🎙️ 更换音色</button>
                         <button type="button" class="pc-btn" data-pc-pick-bgm="${esc(p.id)}">🎵 更换 BGM</button>
                         ${!isCompleted ? `
                           <button type="button" class="pc-btn" data-pc-qstatus="${esc(p.id)}:queued">退回待加工库</button>
@@ -2408,7 +2705,10 @@
       };
     });
     root.querySelectorAll('[data-pc-open-voices]').forEach(btn => {
-      btn.onclick = () => root.querySelector('#pc-voice-library-btn')?.click();
+      btn.onclick = () => openVoiceLibraryDialog('');
+    });
+    root.querySelectorAll('[data-pc-pick-voice]').forEach(btn => {
+      btn.onclick = () => openVoiceLibraryDialog(btn.dataset.pcPickVoice);
     });
     root.querySelectorAll('[data-pc-bounce-qa]').forEach(btn => {
       btn.onclick = async () => {
@@ -2444,9 +2744,15 @@
           if (!confirm(`当前并发已达 ${summary.activeConcurrency}/${maxConcurrency} 条上限，确定仍要继续吗？`)) return;
         }
         proj.queueStatus = 'processing';
+        if (!proj.bgmTrack || !proj.bgmTrack.title) {
+          proj.bgmTrack = pickDefaultBgmTrack(`${proj.title || ''} ${proj.groupName || ''}`);
+        }
+        if (!proj.voiceTrack || !proj.voiceTrack.id) {
+          proj.voiceTrack = { ...DEFAULT_PINNED_VOICE_TRACK };
+        }
         if (U.deriveStep(proj) === 'queued') applyStepState(proj, 'deconstruct');
         if (!proj.startedAt) proj.startedAt = new Date().toISOString();
-        await saveProject(proj, `已恢复加工：${proj.title}`);
+        await saveProject(proj, `已恢复加工（配乐：${proj.bgmTrack.title}）：${proj.title}`);
       };
     });
 
@@ -2564,6 +2870,10 @@
     openProjectCanvas,
     openProjectByVideo,
     openBgmPicker: openBgmLibraryDialog,
+    openVoicePicker: openVoiceLibraryDialog,
+    getPinnedVoices,
+    togglePinVoice,
+    pickDefaultBgmTrack,
     reload: () => loadProjects(true),
     refreshSystem: () => pollSystemMetrics(),
     refreshConversations: () => pollConvProgress(true)

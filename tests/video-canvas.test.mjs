@@ -137,6 +137,7 @@ test('built worker bundles video-canvas.js, video-canvas.css, and mounts before 
   assert.ok(jsText.includes('VideoCanvas'));
   assert.ok(jsText.includes('/api/canvas/projects'));
   assert.ok(jsText.includes('vc-pick-bgm-btn'));
+  assert.ok(jsText.includes('vc-pick-voice-btn'));
 
   const cssRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/video-canvas.css`), {});
   assert.equal(cssRes.status, 200);

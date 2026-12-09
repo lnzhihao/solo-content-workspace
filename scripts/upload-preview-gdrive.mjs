@@ -177,7 +177,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
           xhsBody: rec.xhsBody || '',
           xhsTags: rec.xhsTags || '',
           notes: rec.notes || '',
-          sourcePath: rec.videoPath || ''
+          sourcePath: rec.videoPath || '',
+          bgmTrack: rec.bgmTrack || null,
+          voiceTrack: rec.voiceTrack || null
         });
         console.log(`Synced to API: ${saved.id} -> ${saved.videoUrl}`);
       }
@@ -217,7 +219,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       xhsTitle: args['xhs-title'] || '',
       xhsBody: args['xhs-body'] || '',
       xhsTags: args['xhs-tags'] || '',
-      sourcePath: args.video
+      sourcePath: args.video,
+      bgmTrack: args['bgm-json'] ? JSON.parse(args['bgm-json']) : (args['bgm-title'] ? { id: args['bgm-id'] || '', title: args['bgm-title'], style: args['bgm-style'] || '科技极简干货', audioUrl: args['bgm-url'] || '' } : undefined),
+      voiceTrack: args['voice-id'] ? { id: args['voice-id'], name: args['voice-name'] || args['voice-id'], pinned: args['voice-id'] === 'male-qn-jingying-jingpin' } : undefined
     });
     console.log(JSON.stringify(saved, null, 2));
   }

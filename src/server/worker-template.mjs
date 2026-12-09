@@ -422,7 +422,8 @@ async function mediaSchema(db) {
     ['external_cover_url', "ALTER TABLE media_videos ADD COLUMN external_cover_url TEXT NOT NULL DEFAULT ''"],
     ['external_download_url', "ALTER TABLE media_videos ADD COLUMN external_download_url TEXT NOT NULL DEFAULT ''"],
     ['file_size_bytes', 'ALTER TABLE media_videos ADD COLUMN file_size_bytes INTEGER NOT NULL DEFAULT 0'],
-    ['bgm_track_json', "ALTER TABLE media_videos ADD COLUMN bgm_track_json TEXT NOT NULL DEFAULT ''"]
+    ['bgm_track_json', "ALTER TABLE media_videos ADD COLUMN bgm_track_json TEXT NOT NULL DEFAULT ''"],
+    ['voice_track_json', "ALTER TABLE media_videos ADD COLUMN voice_track_json TEXT NOT NULL DEFAULT ''"]
   ];
   for (const [name, sql] of migrations) {
     if (!colNames.has(name)) {
@@ -482,6 +483,7 @@ function mediaFormatVideo(row) {
     notes: row.notes || '',
     sourcePath: row.source_path || '',
     bgmTrack: (() => { try { return row.bgm_track_json ? canvasSanitizeBgmTrack(JSON.parse(row.bgm_track_json)) : null; } catch { return null; } })(),
+    voiceTrack: (() => { try { return row.voice_track_json ? canvasSanitizeVoiceTrack(JSON.parse(row.voice_track_json)) : null; } catch { return null; } })(),
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
@@ -932,7 +934,7 @@ async function handleMedia(request, env, url) {
     }
 
     const id = typeof body.id === 'string' && MEDIA_ID_RE.test(body.id) ? body.id : 'vid-' + crypto.randomUUID();
-    const prevRow = await env.DB.prepare('SELECT video_file_id, cover_file_id, bgm_track_json FROM media_videos WHERE id=?').bind(id).first();
+    const prevRow = await env.DB.prepare('SELECT video_file_id, cover_file_id, bgm_track_json, voice_track_json FROM media_videos WHERE id=?').bind(id).first();
     const workDate = mediaDeriveWorkDate(body.workDate, id, null);
     const str = (v, max = 8000) => typeof v === 'string' ? v.slice(0, max) : '';
     let nextBgmJson = prevRow?.bgm_track_json || '';
@@ -940,16 +942,21 @@ async function handleMedia(request, env, url) {
       const sanitizedBgm = canvasSanitizeBgmTrack(body.bgmTrack);
       nextBgmJson = sanitizedBgm ? JSON.stringify(sanitizedBgm) : '';
     }
+    let nextVoiceJson = prevRow?.voice_track_json || '';
+    if (body.voiceTrack !== undefined) {
+      const sanitizedVoice = canvasSanitizeVoiceTrack(body.voiceTrack);
+      nextVoiceJson = sanitizedVoice ? JSON.stringify(sanitizedVoice) : '';
+    }
     await env.DB.prepare(
-      'INSERT INTO media_videos(id,title,group_name,status,video_file_id,cover_file_id,duration_text,spec_text,douyin_title,douyin_body,douyin_tags,xhs_title,xhs_body,xhs_tags,notes,source_path,work_date,storage_provider,external_video_url,external_cover_url,external_download_url,file_size_bytes,bgm_track_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
-      'ON CONFLICT(id) DO UPDATE SET title=excluded.title,group_name=excluded.group_name,status=excluded.status,video_file_id=excluded.video_file_id,cover_file_id=excluded.cover_file_id,duration_text=excluded.duration_text,spec_text=excluded.spec_text,douyin_title=excluded.douyin_title,douyin_body=excluded.douyin_body,douyin_tags=excluded.douyin_tags,xhs_title=excluded.xhs_title,xhs_body=excluded.xhs_body,xhs_tags=excluded.xhs_tags,notes=excluded.notes,source_path=excluded.source_path,work_date=excluded.work_date,storage_provider=excluded.storage_provider,external_video_url=excluded.external_video_url,external_cover_url=excluded.external_cover_url,external_download_url=excluded.external_download_url,file_size_bytes=excluded.file_size_bytes,bgm_track_json=excluded.bgm_track_json,updated_at=CURRENT_TIMESTAMP'
+      'INSERT INTO media_videos(id,title,group_name,status,video_file_id,cover_file_id,duration_text,spec_text,douyin_title,douyin_body,douyin_tags,xhs_title,xhs_body,xhs_tags,notes,source_path,work_date,storage_provider,external_video_url,external_cover_url,external_download_url,file_size_bytes,bgm_track_json,voice_track_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
+      'ON CONFLICT(id) DO UPDATE SET title=excluded.title,group_name=excluded.group_name,status=excluded.status,video_file_id=excluded.video_file_id,cover_file_id=excluded.cover_file_id,duration_text=excluded.duration_text,spec_text=excluded.spec_text,douyin_title=excluded.douyin_title,douyin_body=excluded.douyin_body,douyin_tags=excluded.douyin_tags,xhs_title=excluded.xhs_title,xhs_body=excluded.xhs_body,xhs_tags=excluded.xhs_tags,notes=excluded.notes,source_path=excluded.source_path,work_date=excluded.work_date,storage_provider=excluded.storage_provider,external_video_url=excluded.external_video_url,external_cover_url=excluded.external_cover_url,external_download_url=excluded.external_download_url,file_size_bytes=excluded.file_size_bytes,bgm_track_json=excluded.bgm_track_json,voice_track_json=excluded.voice_track_json,updated_at=CURRENT_TIMESTAMP'
     ).bind(
       id, title, groupName, status, videoFileId, coverFileId,
       str(body.durationText, 40), str(body.specText, 120),
       str(body.douyinTitle, 300), str(body.douyinBody, 4000), str(body.douyinTags, 500),
       str(body.xhsTitle, 300), str(body.xhsBody, 4000), str(body.xhsTags, 500),
       str(body.notes, 4000), str(body.sourcePath, 400), workDate,
-      storageProvider, str(externalVideoUrl, 500), str(externalCoverUrl, 500), str(externalDownloadUrl, 500), fileSizeBytes, nextBgmJson
+      storageProvider, str(externalVideoUrl, 500), str(externalCoverUrl, 500), str(externalDownloadUrl, 500), fileSizeBytes, nextBgmJson, nextVoiceJson
     ).run();
 
     if (prevRow) {
@@ -987,13 +994,18 @@ async function handleMedia(request, env, url) {
         const sanitizedBgm = canvasSanitizeBgmTrack(body.bgmTrack);
         nextBgmJson = sanitizedBgm ? JSON.stringify(sanitizedBgm) : '';
       }
+      let nextVoiceJson = existing.voice_track_json || '';
+      if (body.voiceTrack !== undefined) {
+        const sanitizedVoice = canvasSanitizeVoiceTrack(body.voiceTrack);
+        nextVoiceJson = sanitizedVoice ? JSON.stringify(sanitizedVoice) : '';
+      }
       await env.DB.prepare(
-        'UPDATE media_videos SET title=?,group_name=?,status=?,work_date=?,notes=?,douyin_title=?,douyin_body=?,douyin_tags=?,xhs_title=?,xhs_body=?,xhs_tags=?,bgm_track_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?'
+        'UPDATE media_videos SET title=?,group_name=?,status=?,work_date=?,notes=?,douyin_title=?,douyin_body=?,douyin_tags=?,xhs_title=?,xhs_body=?,xhs_tags=?,bgm_track_json=?,voice_track_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?'
       ).bind(
         nextTitle, nextGroup, nextStatus, nextWorkDate, strOr(body.notes, existing.notes),
         strOr(body.douyinTitle, existing.douyin_title, 300), strOr(body.douyinBody, existing.douyin_body), strOr(body.douyinTags, existing.douyin_tags, 500),
         strOr(body.xhsTitle, existing.xhs_title, 300), strOr(body.xhsBody, existing.xhs_body), strOr(body.xhsTags, existing.xhs_tags, 500),
-        nextBgmJson, id
+        nextBgmJson, nextVoiceJson, id
       ).run();
       const updated = await env.DB.prepare('SELECT mv.*, COALESCE(mf.size_bytes, 0) AS video_size_bytes FROM media_videos mv LEFT JOIN media_files mf ON mf.id = mv.video_file_id WHERE mv.id=?').bind(id).first();
       return response({ ok: true, video: mediaFormatVideo(updated) });
@@ -1081,6 +1093,41 @@ function canvasSanitizeSkillsUsed(raw) {
   return raw.map(x => String(x || '').trim().slice(0, 80)).filter(Boolean).slice(0, 16);
 }
 
+const DEFAULT_PINNED_VOICE_TRACK = {
+  id: 'male-qn-jingying-jingpin',
+  name: '精英青年音色-beta',
+  lang: '中文',
+  gender: '男声',
+  scene: '商业干货/个人IP',
+  pinned: true,
+  speed: 1.14
+};
+
+const DEFAULT_PROCESSING_BGM_POOL = [
+  { id: 'bgm-0505', title: 'Plukx - Anyone can play guitar', artist: 'Plukx', style: '科技极简干货', mood: '清爽干货', durationText: '01:00', audioUrl: 'https://archive.org/download/IEAAP12/12Plukx-AnyoneCanPlayGuitar.mp3' },
+  { id: 'bgm-0001', title: 'April Showers', artist: 'ProleteR', style: 'Lo-Fi 轻松律动', mood: '松弛律动', durationText: '04:29', audioUrl: 'https://archive.org/download/DWK123/ProleteR_-_01_-_April_Showers.mp3' },
+  { id: 'bgm-0227', title: 'autoscopy', artist: 'Keiichi Nosaka', style: '暗黑质感卡点', mood: '暗黑高密', durationText: '04:39', audioUrl: 'https://archive.org/download/Works_for_MySpace/01_autoscopy.mp3' },
+  { id: 'bgm-0094', title: 'today i go for the gusto', artist: '3x!13', style: '抖音爆款节奏', mood: '节奏卡点', durationText: '03:56', audioUrl: 'https://archive.org/download/3x13_-_a_summer_spent_inside/3x.13_-_a_summer_spent_inside_-_cd1_02_-_gusto.mp3' },
+  { id: 'bgm-0624', title: 'Laws', artist: 'East Forest', style: '治愈轻音乐钢琴', mood: '治愈舒缓', durationText: '04:20', audioUrl: 'https://archive.org/download/EastForest-TheEducationOfTheIndividualSoul/0110Laws.mp3' }
+];
+
+function canvasSanitizeVoiceTrack(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = typeof raw.id === 'string' ? raw.id.trim().slice(0, 80) : '';
+  const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 80) : '';
+  if (!id && !name) return null;
+  const spd = Number(raw.speed);
+  return {
+    id,
+    name: name || id || '固定男声',
+    lang: typeof raw.lang === 'string' && raw.lang.trim() ? raw.lang.trim().slice(0, 24) : '中文',
+    gender: typeof raw.gender === 'string' && raw.gender.trim() ? raw.gender.trim().slice(0, 24) : '男声',
+    scene: typeof raw.scene === 'string' ? raw.scene.trim().slice(0, 60) : '商业干货/个人IP',
+    pinned: Boolean(raw.pinned),
+    speed: Number.isFinite(spd) && spd >= 0.5 && spd <= 2.0 ? Math.round(spd * 100) / 100 : 1.0
+  };
+}
+
 function canvasSanitizeBgmTrack(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const title = typeof raw.title === 'string' ? raw.title.trim().slice(0, 120) : '';
@@ -1094,6 +1141,20 @@ function canvasSanitizeBgmTrack(raw) {
     durationText: typeof raw.durationText === 'string' ? raw.durationText.trim().slice(0, 16) : '',
     audioUrl
   };
+}
+
+function pickDefaultBgmTrack(bgmDoc, contextText = '') {
+  const hay = String(contextText || '').toLowerCase();
+  let preferredStyle = 'Lo-Fi 轻松律动';
+  if (/暗黑|编程|agent|代码|claude|deepseek|技术|硬核|excel|看板/.test(hay)) preferredStyle = '科技极简干货';
+  else if (/爆款|变现|流量|节奏|卡点|带货/.test(hay)) preferredStyle = '抖音爆款节奏';
+  else if (/治愈|故事|日常|情感|宠物|猫/.test(hay)) preferredStyle = '治愈轻音乐钢琴';
+  const items = Array.isArray(bgmDoc?.items) && bgmDoc.items.length ? bgmDoc.items : DEFAULT_PROCESSING_BGM_POOL;
+  const match = items.find(t => t.style === preferredStyle && t.audioUrl) ||
+    DEFAULT_PROCESSING_BGM_POOL.find(t => t.style === preferredStyle) ||
+    items[0] ||
+    DEFAULT_PROCESSING_BGM_POOL[0];
+  return canvasSanitizeBgmTrack(match);
 }
 
 function inferDefaultSkillsForProject(p = {}) {
@@ -1155,6 +1216,7 @@ function canvasFormatProject(row) {
       ? parsed.requiredSteps
       : [...MANDATORY_CANVAS_STEPS],
     bgmTrack: canvasSanitizeBgmTrack(parsed.bgmTrack),
+    voiceTrack: canvasSanitizeVoiceTrack(parsed.voiceTrack),
     gates: {
       scriptApproved: Boolean(gates.scriptApproved),
       imagesApproved: Boolean(gates.imagesApproved),
@@ -1266,6 +1328,7 @@ async function handleCanvas(request, env, url) {
       notes: typeof body.notes === 'string' ? body.notes.slice(0, 4000) : '',
       skillsUsed: canvasSanitizeSkillsUsed(body.skillsUsed).length ? canvasSanitizeSkillsUsed(body.skillsUsed) : inferDefaultSkillsForProject(body),
       bgmTrack: canvasSanitizeBgmTrack(body.bgmTrack),
+      voiceTrack: canvasSanitizeVoiceTrack(body.voiceTrack),
       gates,
       voiceCast: Array.isArray(body.voiceCast) ? body.voiceCast.slice(0, 8) : [],
       directorChecks: body.directorChecks && typeof body.directorChecks === 'object' ? body.directorChecks : {},
@@ -2017,6 +2080,7 @@ async function handleBenchmarks(request, env, url) {
       maxOrder += 10;
       const title = (bm.author ? `@${bm.author} · ${bm.title}` : bm.title).slice(0, 160);
       const fullCanvas = buildFullCanvasNodesFromBenchmark(pid, bm, queueStatus, workDate);
+      const defaultBgm = pickDefaultBgmTrack(null, `${title} ${bm.category || ''}`);
       const payload = {
         id: pid,
         title,
@@ -2029,7 +2093,7 @@ async function handleBenchmarks(request, env, url) {
         queueOrder: maxOrder,
         currentStep,
         stepNote: queueStatus === 'processing'
-          ? '已进入加工中心 · 文生图/图生视频就绪'
+          ? `已进入加工中心 · 已预置配乐「${defaultBgm?.title || '轻音乐'}」`
           : `排队待制作 · ♥ ${Number(bm.likes || 0).toLocaleString('en-US')}`,
         sourceUrl: bm.source_url || '',
         sourceCoverUrl: bm.cover_url || '',
@@ -2038,6 +2102,9 @@ async function handleBenchmarks(request, env, url) {
         sourceAuthor: bm.author || '',
         aspect: '9:16',
         benchmark: `${bm.platform} @${bm.author} (${bm.publish_date || '近期'})`,
+        voiceSpec: 'MiniMax 固定男声 male-qn-jingying-jingpin（精英青年音色-beta）· 1.14x · -14.8 LUFS',
+        voiceTrack: DEFAULT_PINNED_VOICE_TRACK,
+        bgmTrack: defaultBgm,
         notes: `来源：AI爆款素材库 (${bm.keyword || bm.category})\n原链接：${bm.source_url || ''}\n点赞：${bm.likes} 评论：${bm.comments} 转发：${bm.shares}`,
         gates: { scriptApproved: false, imagesApproved: false, videoReady: false },
         scriptTable: fullCanvas.scriptTable,
@@ -2295,6 +2362,7 @@ function formatGdriveVideoItem(v) {
     notes: v.notes || '',
     sourcePath: v.sourcePath || '',
     bgmTrack: canvasSanitizeBgmTrack(v.bgmTrack),
+    voiceTrack: canvasSanitizeVoiceTrack(v.voiceTrack),
     createdAt: v.createdAt || new Date().toISOString(),
     updatedAt: v.updatedAt || new Date().toISOString()
   };
@@ -2383,6 +2451,7 @@ async function handleMediaGdrive(request, env, url, route) {
       notes: str(body.notes, 4000),
       sourcePath: str(body.sourcePath, 400),
       bgmTrack: canvasSanitizeBgmTrack(body.bgmTrack !== undefined ? body.bgmTrack : prev?.bgmTrack),
+      voiceTrack: canvasSanitizeVoiceTrack(body.voiceTrack !== undefined ? body.voiceTrack : prev?.voiceTrack),
       createdAt: prev?.createdAt || nowIso,
       updatedAt: nowIso
     });
@@ -2425,11 +2494,30 @@ async function handleMediaGdrive(request, env, url, route) {
         xhsBody: strOr(body.xhsBody, existing.xhsBody),
         xhsTags: strOr(body.xhsTags, existing.xhsTags, 500),
         bgmTrack: body.bgmTrack !== undefined ? canvasSanitizeBgmTrack(body.bgmTrack) : canvasSanitizeBgmTrack(existing.bgmTrack),
+        voiceTrack: body.voiceTrack !== undefined ? canvasSanitizeVoiceTrack(body.voiceTrack) : canvasSanitizeVoiceTrack(existing.voiceTrack),
         updatedAt: new Date().toISOString().replace('T', ' ').slice(0, 19)
       });
       overlay.upserts[id] = updated;
       overlay.deletes = overlay.deletes.filter(x => x !== id);
       await kvWriteJson(env, 'media_overlay', overlay);
+      if (body.bgmTrack !== undefined || body.voiceTrack !== undefined) {
+        try {
+          const { projects: cProjs, overlay: cOverlay } = await loadMergedCanvasGdrive(env);
+          let cDirty = false;
+          for (const cp of cProjs) {
+            if (cp.linkedVideoId === id) {
+              const nextVoice = body.voiceTrack !== undefined ? updated.voiceTrack : cp.voiceTrack;
+              const nextBgm = body.bgmTrack !== undefined ? updated.bgmTrack : cp.bgmTrack;
+              const nextVoiceSpec = nextVoice
+                ? `MiniMax ${nextVoice.pinned ? '固定男声 ' : ''}${nextVoice.id}（${nextVoice.name}）· ${nextVoice.speed || 1}x`
+                : cp.voiceSpec;
+              cOverlay.upserts[cp.id] = formatGdriveCanvasItem({ ...cp, bgmTrack: nextBgm, voiceTrack: nextVoice, voiceSpec: nextVoiceSpec, updatedAt: new Date().toISOString() });
+              cDirty = true;
+            }
+          }
+          if (cDirty) await kvWriteJson(env, 'canvas_overlay', cOverlay);
+        } catch { /* non-blocking cross-sync */ }
+      }
       return response({ ok: true, video: updated });
     }
 
@@ -2484,6 +2572,7 @@ function formatGdriveCanvasItem(p) {
       ? p.requiredSteps
       : [...MANDATORY_CANVAS_STEPS],
     bgmTrack: canvasSanitizeBgmTrack(p.bgmTrack),
+    voiceTrack: canvasSanitizeVoiceTrack(p.voiceTrack),
     gates: {
       scriptApproved: Boolean(gates.scriptApproved),
       imagesApproved: Boolean(gates.imagesApproved),
@@ -2554,6 +2643,7 @@ async function handleCanvasGdrive(request, env, url) {
       linkedVideoId: typeof body.linkedVideoId === 'string' && MEDIA_ID_RE.test(body.linkedVideoId.trim()) ? body.linkedVideoId.trim() : '',
       skillsUsed: canvasSanitizeSkillsUsed(body.skillsUsed).length ? canvasSanitizeSkillsUsed(body.skillsUsed) : inferDefaultSkillsForProject(body),
       bgmTrack: canvasSanitizeBgmTrack(body.bgmTrack),
+      voiceTrack: canvasSanitizeVoiceTrack(body.voiceTrack),
       gates: {
         scriptApproved: Boolean(gatesIn.scriptApproved),
         imagesApproved: Boolean(gatesIn.scriptApproved) && Boolean(gatesIn.imagesApproved),
@@ -2956,9 +3046,10 @@ async function handleBenchmarksGdrive(request, env, url) {
     const statusLabel = queueStatus === 'processing' ? '进行中' : '待加工';
     const workDate = typeof body.workDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.workDate) ? body.workDate : mediaDeriveWorkDate('', '', null);
 
-    const [{ items: allBm }, { projects, overlay: canvasOverlay }] = await Promise.all([
+    const [{ items: allBm }, { projects, overlay: canvasOverlay }, bgmDoc] = await Promise.all([
       loadMergedBenchmarksGdrive(env),
-      loadMergedCanvasGdrive(env)
+      loadMergedCanvasGdrive(env),
+      gdriveLoadJson(env, 'bgm', 600000, null)
     ]);
     const bmMap = new Map(allBm.map(x => [x.id, x]));
     const existingUrls = new Set();
@@ -2980,15 +3071,19 @@ async function handleBenchmarksGdrive(request, env, url) {
       maxOrder += 10;
       const title = (bm.author ? `@${bm.author} · ${bm.title}` : bm.title).slice(0, 160);
       const fullCanvas = buildFullCanvasNodesFromBenchmark(pid, bm, queueStatus, workDate);
+      const defaultBgm = pickDefaultBgmTrack(bgmDoc, `${title} ${bm.category || ''}`);
       const payload = formatGdriveCanvasItem({
         id: pid, title, workDate, groupName: bm.category || 'AI对标爆款',
         stage: queueStatus === 'processing' ? 'script' : 'queued',
         status: statusLabel, linkedVideoId: '', queueStatus, queueOrder: maxOrder, currentStep,
-        stepNote: queueStatus === 'processing' ? '已进入加工中心 · 文生图/图生视频就绪' : `排队待制作 · ♥ ${Number(bm.likes || 0).toLocaleString('en-US')}`,
+        stepNote: queueStatus === 'processing' ? `已进入加工中心 · 已预置配乐「${defaultBgm?.title || '轻音乐'}」` : `排队待制作 · ♥ ${Number(bm.likes || 0).toLocaleString('en-US')}`,
         sourceUrl: bm.sourceUrl || '', sourceCoverUrl: bm.coverUrl || '',
         sourceLikes: Number(bm.likes || 0), sourcePlatform: bm.platform || '抖音', sourceAuthor: bm.author || '',
         aspect: '9:16',
         benchmark: `${bm.platform} @${bm.author} (${bm.publishDate || '近期'})`,
+        voiceSpec: 'MiniMax 固定男声 male-qn-jingying-jingpin（精英青年音色-beta）· 1.14x · -14.8 LUFS',
+        voiceTrack: DEFAULT_PINNED_VOICE_TRACK,
+        bgmTrack: defaultBgm,
         notes: `来源：AI爆款素材库 (${bm.keyword || bm.category})\n原链接：${bm.sourceUrl || ''}\n点赞：${bm.likes} 评论：${bm.comments} 转发：${bm.shares}`,
         gates: { scriptApproved: false, imagesApproved: false, videoReady: false },
         scriptTable: fullCanvas.scriptTable,
@@ -3166,6 +3261,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261209-16',
+    ts: '2026-12-09T18:35:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.16 · 固定男声固化、内容预览音色/音乐双选与加工自动配乐',
+    detail: '1) 将 #64 实测认可的 male-qn-jingying-jingpin（精英青年音色-beta）正式固化为固定男声之一，同步写入音色库置顶快捷选择与全局偏好；2) 内容预览看板审片弹窗/上传弹窗全面优化音色选择（固定男声一键切换 + 327款音色库 + 指令写入）与音乐选择（2000首库曲风快筛 + 一键匹配 + 试听/清除 + 同步画布）；3) 待加工库入队、开跑及加工中心出片强制自动预置并合入 BGM（-28 LUFS 侧链闪避至 -14.8 LUFS）。'
+  },
+  {
     id: 'log-20261209-15',
     ts: '2026-12-09T17:45:00+08:00',
     category: '版本发布',
@@ -3250,7 +3352,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.09.15',
+    version: 'v2026.12.09.16',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -3265,7 +3367,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.09.15',
+      version: 'v2026.12.09.16',
       endToEndFlow: [
         {
           step: '01 · 我发起需求',
@@ -3502,7 +3604,8 @@ async function handleUserProfile(request, env, url) {
     correction: '1.1 爆款素材榜与 1.2 待加工库已归位；加工中心直接呈现文生图/图生视频明细；移除我的产品与对话记录；代码仓库与 API 去假数据重构。',
     preferences: [
       '工作台 UI：白色/浅色白绿风格，禁黑底重工程块',
-      'AI 博主视频：沉稳男声（male-qn-jingying-jingpin）+ 深色画面 + 零数字人',
+      '固定男声：male-qn-jingying-jingpin（精英青年音色-beta，#64标杆实测认可）为主力固定男声之一，配沉稳高管/播报男声',
+      'AI 博主视频：固定沉稳男声 + 深色画面 + 零数字人 + 加工必带入 2000 首免费库 BGM',
       '算力策略：优先用满 Google AI Ultra（Gemini / Flow / Drive 20TB），LibTV 必先报价确认',
       '素材筛选：爆款榜默认隐藏暂不可做的短剧/漫剧',
       '交付顺序：先上 suishouji.wang 内容预览审片定版，定版后再入飞书留存表'

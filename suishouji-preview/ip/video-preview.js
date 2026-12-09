@@ -19,7 +19,18 @@
   let statusFilter = '';
   let ultraOnly = false;
   let noBgmOnly = false;
+  let noVoiceOnly = false;
+  const DEFAULT_PINNED_VOICE_TRACK = {
+    id: 'male-qn-jingying-jingpin',
+    name: '精英青年音色-beta',
+    lang: '中文',
+    gender: '男声',
+    scene: '商业干货/个人IP',
+    pinned: true,
+    speed: 1.14
+  };
   let uploadBgmTrack = null;
+  let uploadVoiceTrack = { ...DEFAULT_PINNED_VOICE_TRACK };
   let searchQuery = '';
   let activeVideoId = '';
   let playbackRate = 1;
@@ -54,6 +65,24 @@
 
   function hasVideoBgm(v) {
     return Boolean(v?.bgmTrack && (v.bgmTrack.title || v.bgmTrack.audioUrl));
+  }
+
+  function hasVideoVoice(v) {
+    return Boolean(v?.voiceTrack && (v.voiceTrack.id || v.voiceTrack.name));
+  }
+
+  function getPinnedVoicesList() {
+    if (typeof globalThis.ProcessingCenter?.getPinnedVoices === 'function') {
+      return globalThis.ProcessingCenter.getPinnedVoices();
+    }
+    if (Array.isArray(globalThis.PinnedVoices) && globalThis.PinnedVoices.length) {
+      return globalThis.PinnedVoices;
+    }
+    return [
+      { ...DEFAULT_PINNED_VOICE_TRACK, pinnedLabel: '固定男声 · #64标杆认可' },
+      { id: 'Chinese (Mandarin)_Reliable_Executive', name: '沉稳高管', lang: '中文', gender: '男声', scene: '商业干货/个人IP', pinned: true, speed: 1.12, pinnedLabel: '固定男声' },
+      { id: 'Chinese (Mandarin)_Male_Announcer', name: '播报男声', lang: '中文', gender: '男声', scene: '沉稳叙事/深度拆解', pinned: true, speed: 1.12, pinnedLabel: '固定男声' }
+    ];
   }
 
   function isGoogleUltraVideo(v) {
@@ -434,6 +463,13 @@
           <label>抖音文案 / 标签（可选）<textarea id="vp-in-douyin" rows="2" placeholder="标题 / 正文 / #标签"></textarea></label>
           <label>小红书去品牌文案 / 标签（可选）<textarea id="vp-in-xhs" rows="2" placeholder="标题 / 正文 / #标签（严格去品牌）"></textarea></label>
           <div class="vp-upload-bgm-row">
+            <span id="vp-upload-voice-label">🎙️ 固定音色：精英青年音色-beta (male-qn-jingying-jingpin) ★</span>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="secondary vp-mini-btn" id="vp-upload-voice-pick">🎙️ 选音色</button>
+              <button type="button" class="secondary vp-mini-btn" id="vp-upload-voice-clear">清除</button>
+            </div>
+          </div>
+          <div class="vp-upload-bgm-row">
             <span id="vp-upload-bgm-label">🎵 音乐选择：未选配（可从 2000 首免费轻音乐库选曲）</span>
             <div style="display:flex;gap:6px;">
               <button type="button" class="secondary vp-mini-btn" id="vp-upload-bgm-pick">🎵 选择音乐</button>
@@ -450,11 +486,36 @@
         </form>`;
       document.body.append(uploadDialog);
       uploadDialog.querySelector('#vp-upload-close').onclick = () => uploadDialog.close();
+      const syncUploadVoiceLabel = () => {
+        const lbl = uploadDialog.querySelector('#vp-upload-voice-label');
+        const clr = uploadDialog.querySelector('#vp-upload-voice-clear');
+        if (lbl) lbl.textContent = uploadVoiceTrack ? `🎙️ 已选音色：${uploadVoiceTrack.name} (${uploadVoiceTrack.id})${uploadVoiceTrack.pinned ? ' ★' : ''}` : '🎙️ 音色选择：未指定（可从固定男声或 327 款库选配）';
+        if (clr) clr.hidden = !uploadVoiceTrack;
+      };
       const syncUploadBgmLabel = () => {
         const lbl = uploadDialog.querySelector('#vp-upload-bgm-label');
         const clr = uploadDialog.querySelector('#vp-upload-bgm-clear');
         if (lbl) lbl.textContent = uploadBgmTrack ? `🎵 已选音乐：${uploadBgmTrack.title}（${uploadBgmTrack.style || '轻音乐'}）` : '🎵 音乐选择：未选配（可从 2000 首免费轻音乐库选曲）';
         if (clr) clr.hidden = !uploadBgmTrack;
+      };
+      uploadDialog.querySelector('#vp-upload-voice-pick').onclick = () => {
+        if (!globalThis.ProcessingCenter?.openVoicePicker) {
+          toast('音色库组件尚未就绪，请刷新页面后重试');
+          return;
+        }
+        globalThis.ProcessingCenter.openVoicePicker({
+          title: uploadDialog.querySelector('#vp-in-title')?.value?.trim() || '新上传视频',
+          currentVoice: uploadVoiceTrack,
+          onSelect: async voice => {
+            uploadVoiceTrack = voice;
+            syncUploadVoiceLabel();
+            toast(`已选配音色：${voice.name}`);
+          }
+        });
+      };
+      uploadDialog.querySelector('#vp-upload-voice-clear').onclick = () => {
+        uploadVoiceTrack = null;
+        syncUploadVoiceLabel();
       };
       uploadDialog.querySelector('#vp-upload-bgm-pick').onclick = () => {
         if (!globalThis.ProcessingCenter?.openBgmPicker) {
@@ -467,7 +528,7 @@
           onSelect: async track => {
             uploadBgmTrack = track;
             syncUploadBgmLabel();
-            toast(`已选配 BGM：${track.title}`);
+            toast(track ? `已选配 BGM：${track.title}` : '已清除音乐选择');
           }
         });
       };
@@ -525,7 +586,8 @@
                 externalCoverUrl: driveCovId ? `https://drive.google.com/thumbnail?id=${driveCovId}&sz=w800` : '',
                 douyinBody,
                 xhsBody,
-                bgmTrack: uploadBgmTrack
+                bgmTrack: uploadBgmTrack,
+                voiceTrack: uploadVoiceTrack
               })
             });
             const saveData = await saveRes.json();
@@ -534,7 +596,9 @@
             uploadDialog.close();
             event.target.reset();
             uploadBgmTrack = null;
+            uploadVoiceTrack = { ...DEFAULT_PINNED_VOICE_TRACK };
             syncUploadBgmLabel();
+            syncUploadVoiceLabel();
             progressBox.hidden = true;
             toast('Google Drive 视频已登记到内容预览');
             await loadVideos(true);
@@ -566,7 +630,8 @@
               coverFileId,
               douyinBody,
               xhsBody,
-              bgmTrack: uploadBgmTrack
+              bgmTrack: uploadBgmTrack,
+              voiceTrack: uploadVoiceTrack
             })
           });
           const saveData = await saveRes.json();
@@ -575,7 +640,9 @@
           uploadDialog.close();
           event.target.reset();
           uploadBgmTrack = null;
+          uploadVoiceTrack = { ...DEFAULT_PINNED_VOICE_TRACK };
           syncUploadBgmLabel();
+          syncUploadVoiceLabel();
           progressBox.hidden = true;
           toast('视频已上传到内容预览');
           await loadVideos(true);
@@ -671,6 +738,7 @@
       if (statusFilter && v.status !== statusFilter) return false;
       if (ultraOnly && !isGoogleUltraVideo(v)) return false;
       if (noBgmOnly && hasVideoBgm(v)) return false;
+      if (noVoiceOnly && hasVideoVoice(v)) return false;
       if (!q) return true;
       const code = getVideoCode(v.id, codeMap);
       const numOnly = code.replace(/^#/, '');
@@ -874,14 +942,29 @@
             </select>
           </label>
         </div>
-        <div class="vp-bgm-bar ${hasVideoBgm(video) ? 'has-bgm' : 'no-bgm'}" id="vp-bgm-bar">
-          <div class="vp-bgm-info">
-            <span class="vp-bgm-title" id="vp-bgm-title">${hasVideoBgm(video) ? `🎵 ${esc(video.bgmTrack.title)}${video.bgmTrack.style ? ` · ${esc(video.bgmTrack.style)}` : ''}` : '🔇 当前未选配音乐（无 BGM）'}</span>
-            ${hasVideoBgm(video) && video.bgmTrack.audioUrl ? `<audio id="vp-bgm-mini-audio" controls preload="none" src="${esc(video.bgmTrack.audioUrl)}"></audio>` : ''}
+        <div class="vp-audio-panel" id="vp-audio-panel">
+          <div class="vp-voice-bar ${hasVideoVoice(video) ? 'has-voice' : 'no-voice'}" id="vp-voice-bar">
+            <div class="vp-voice-top">
+              <span class="vp-voice-title" id="vp-voice-title">${hasVideoVoice(video) ? `🎙️ ${esc(video.voiceTrack.name)} (${esc(video.voiceTrack.id)})${video.voiceTrack.pinned ? ' ★ 固定男声' : ''}` : '🎙️ 当前未标注音色（可点下方固定男声一键绑定）'}</span>
+              <div class="vp-bgm-ops">
+                <button type="button" class="secondary vp-mini-btn" id="vp-pick-voice">🎙️ 音色库</button>
+                <button type="button" class="secondary vp-mini-btn" id="vp-append-voice-note">+ 改音色指令</button>
+                <button type="button" class="secondary vp-mini-btn" id="vp-clear-voice" ${hasVideoVoice(video) ? '' : 'hidden'}>清除</button>
+              </div>
+            </div>
+            <div class="vp-pinned-voice-chips" id="vp-pinned-voice-chips"></div>
           </div>
-          <div class="vp-bgm-ops">
-            <button type="button" class="secondary vp-mini-btn" id="vp-pick-bgm">🎵 选择音乐</button>
-            <button type="button" class="secondary vp-mini-btn" id="vp-append-bgm-note">+ 加配乐指令</button>
+          <div class="vp-bgm-bar ${hasVideoBgm(video) ? 'has-bgm' : 'no-bgm'}" id="vp-bgm-bar">
+            <div class="vp-bgm-info">
+              <span class="vp-bgm-title" id="vp-bgm-title">${hasVideoBgm(video) ? `🎵 ${esc(video.bgmTrack.title)}${video.bgmTrack.style ? ` · ${esc(video.bgmTrack.style)}` : ''}` : '🔇 当前未选配音乐（无 BGM）'}</span>
+              ${hasVideoBgm(video) && video.bgmTrack.audioUrl ? `<audio id="vp-bgm-mini-audio" controls preload="none" src="${esc(video.bgmTrack.audioUrl)}"></audio>` : ''}
+            </div>
+            <div class="vp-bgm-ops">
+              <button type="button" class="secondary vp-mini-btn" id="vp-pick-bgm">🎵 选择音乐</button>
+              <button type="button" class="secondary vp-mini-btn" id="vp-auto-bgm" title="按标题风格从 2000 首免费库智能匹配">✨ 匹配</button>
+              <button type="button" class="secondary vp-mini-btn" id="vp-append-bgm-note">+ 加配乐指令</button>
+              <button type="button" class="secondary vp-mini-btn" id="vp-clear-bgm" ${hasVideoBgm(video) ? '' : 'hidden'}>清除</button>
+            </div>
           </div>
         </div>
         <div class="vp-notes-head">
@@ -928,6 +1011,7 @@
             ${isGoogleUltraVideo(video) ? '<span class="vp-ultra-badge">✨ Google 套餐直出</span>' : ''}
           </div>
           ${video.specText ? `<div class="vp-source-line" title="${esc(video.specText)}">规格：${esc(video.specText)}</div>` : ''}
+          <div class="vp-source-line" id="vp-meta-voice-line">配音音色：${hasVideoVoice(video) ? `${esc(video.voiceTrack.name)} (${esc(video.voiceTrack.id)})${video.voiceTrack.pinned ? ' · ★ 固定男声' : ''}` : '未标注（默认推荐 fixed: male-qn-jingying-jingpin）'}</div>
           <div class="vp-source-line" id="vp-meta-bgm-line">音乐选择：${hasVideoBgm(video) ? `${esc(video.bgmTrack.title)}${video.bgmTrack.style ? `（${esc(video.bgmTrack.style)}）` : ''}` : '未选配（无音乐）'}</div>
           <div class="vp-source-line">运用 Skill：video-1to1-iteration-engine · Google Flow / Remotion 60FPS · 免费轻音乐库</div>
           ${video.sourcePath ? `<div class="vp-source-line" title="${esc(video.sourcePath)}">源文件：${esc(video.sourcePath)}</div>` : ''}
@@ -978,9 +1062,80 @@
       notesEl.setSelectionRange(notesEl.value.length, notesEl.value.length);
     };
 
+    const syncVoiceBar = targetVideo => {
+      const vBar = reviewEl.querySelector('#vp-voice-bar');
+      const vTitle = reviewEl.querySelector('#vp-voice-title');
+      const vChips = reviewEl.querySelector('#vp-pinned-voice-chips');
+      const vClear = reviewEl.querySelector('#vp-clear-voice');
+      const metaVoiceLine = reviewEl.querySelector('#vp-meta-voice-line');
+      const hasVoice = hasVideoVoice(targetVideo);
+      if (vBar) {
+        vBar.classList.toggle('has-voice', hasVoice);
+        vBar.classList.toggle('no-voice', !hasVoice);
+      }
+      if (vTitle) {
+        vTitle.textContent = hasVoice
+          ? `🎙️ ${targetVideo.voiceTrack.name} (${targetVideo.voiceTrack.id})${targetVideo.voiceTrack.pinned ? ' ★ 固定男声' : ''}`
+          : '🎙️ 当前未标注音色（可点下方固定男声一键绑定）';
+      }
+      if (vClear) vClear.hidden = !hasVoice;
+      if (vChips) {
+        const pinned = getPinnedVoicesList();
+        const curId = targetVideo?.voiceTrack?.id || '';
+        vChips.innerHTML = `<span class="vp-pinned-lbl">固定男声：</span>` +
+          pinned.map(pv => `<button type="button" class="vp-voice-chip ${curId === pv.id ? 'is-active' : ''}" data-vp-quick-voice="${esc(pv.id)}" title="${esc(pv.pinnedLabel || pv.id)}">${curId === pv.id ? '✓ ' : '★ '}${esc(pv.name)}${pv.id === 'male-qn-jingying-jingpin' ? ' (#64)' : ''}</button>`).join('');
+      }
+      if (metaVoiceLine) {
+        metaVoiceLine.textContent = `配音音色：${hasVoice ? `${targetVideo.voiceTrack.name} (${targetVideo.voiceTrack.id})${targetVideo.voiceTrack.pinned ? ' · ★ 固定男声' : ''}` : '未标注（默认推荐 fixed: male-qn-jingying-jingpin）'}`;
+      }
+    };
+
+    const persistVideoVoice = async nextVoice => {
+      const res = await fetch('/api/media/videos/' + encodeURIComponent(video.id), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ voiceTrack: nextVoice })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast(data.message || '保存音色失败');
+        return false;
+      }
+      const idx = videos.findIndex(v => v.id === video.id);
+      if (idx >= 0) videos[idx] = data.video;
+      Object.assign(video, data.video);
+      persistSwrCache();
+      syncVoiceBar(video);
+      render();
+      toast(nextVoice ? `已为本片设定音色：${nextVoice.name}` : '已清除本片音色标注');
+      return true;
+    };
+
+    const persistVideoBgm = async nextTrack => {
+      const res = await fetch('/api/media/videos/' + encodeURIComponent(video.id), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bgmTrack: nextTrack })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast(data.message || '保存 BGM 失败');
+        return false;
+      }
+      const idx = videos.findIndex(v => v.id === video.id);
+      if (idx >= 0) videos[idx] = data.video;
+      Object.assign(video, data.video);
+      persistSwrCache();
+      syncBgmBar(video);
+      render();
+      toast(nextTrack ? `已为本片选配音乐：${nextTrack.title}` : '已清除本片音乐');
+      return true;
+    };
+
     const syncBgmBar = targetVideo => {
       const bar = reviewEl.querySelector('#vp-bgm-bar');
       const metaLine = reviewEl.querySelector('#vp-meta-bgm-line');
+      const clearBtn = reviewEl.querySelector('#vp-clear-bgm');
       const hasBgm = hasVideoBgm(targetVideo);
       if (bar) {
         bar.classList.toggle('has-bgm', hasBgm);
@@ -990,9 +1145,62 @@
           infoEl.innerHTML = `<span class="vp-bgm-title" id="vp-bgm-title">${hasBgm ? `🎵 ${esc(targetVideo.bgmTrack.title)}${targetVideo.bgmTrack.style ? ` · ${esc(targetVideo.bgmTrack.style)}` : ''}` : '🔇 当前未选配音乐（无 BGM）'}</span>${hasBgm && targetVideo.bgmTrack.audioUrl ? `<audio id="vp-bgm-mini-audio" controls preload="none" src="${esc(targetVideo.bgmTrack.audioUrl)}"></audio>` : ''}`;
         }
       }
+      if (clearBtn) clearBtn.hidden = !hasBgm;
       if (metaLine) {
         metaLine.textContent = `音乐选择：${hasBgm ? `${targetVideo.bgmTrack.title}${targetVideo.bgmTrack.style ? `（${targetVideo.bgmTrack.style}）` : ''}` : '未选配（无音乐）'}`;
       }
+    };
+
+    syncVoiceBar(video);
+
+    reviewEl.querySelector('#vp-pinned-voice-chips').addEventListener('click', async event => {
+      const btn = event.target.closest('button[data-vp-quick-voice]');
+      if (!btn) return;
+      const vid = btn.dataset.vpQuickVoice;
+      const picked = getPinnedVoicesList().find(v => v.id === vid);
+      if (!picked) return;
+      btn.disabled = true;
+      try {
+        await persistVideoVoice({
+          id: picked.id,
+          name: picked.name,
+          lang: picked.lang || '中文',
+          gender: picked.gender || '男声',
+          scene: picked.scene || '商业干货/个人IP',
+          pinned: true,
+          speed: picked.recommendedSpeed || (picked.id === 'male-qn-jingying-jingpin' ? 1.14 : 1.12)
+        });
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    reviewEl.querySelector('#vp-pick-voice').onclick = () => {
+      if (!globalThis.ProcessingCenter?.openVoicePicker) {
+        toast('音色库组件尚未就绪，请刷新后重试');
+        return;
+      }
+      globalThis.ProcessingCenter.openVoicePicker({
+        title: video.title,
+        currentVoice: video.voiceTrack || null,
+        onSelect: async voice => {
+          await persistVideoVoice(voice);
+        }
+      });
+    };
+
+    reviewEl.querySelector('#vp-clear-voice').onclick = () => void persistVideoVoice(null);
+
+    reviewEl.querySelector('#vp-append-voice-note').onclick = () => {
+      const notesEl = reviewEl.querySelector('#vp-review-notes');
+      const vDesc = hasVideoVoice(video)
+        ? `${video.voiceTrack.name} (${video.voiceTrack.id})`
+        : '精英青年音色-beta (male-qn-jingying-jingpin)';
+      const line = `[00:00] 更换配音音色：MiniMax ${vDesc}，保持清晰读 Hi Creator`;
+      const cur = notesEl.value.trim();
+      notesEl.value = cur ? `${cur}\n${line}` : line;
+      notesEl.focus();
+      toast('已写入音色调整意见');
     };
 
     reviewEl.querySelector('#vp-pick-bgm').onclick = () => {
@@ -1004,26 +1212,19 @@
         title: video.title,
         currentTrack: video.bgmTrack || null,
         onSelect: async track => {
-          const res = await fetch('/api/media/videos/' + encodeURIComponent(video.id), {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ bgmTrack: track })
-          });
-          const data = await res.json();
-          if (!res.ok) {
-            toast(data.message || '保存 BGM 失败');
-            return;
-          }
-          const idx = videos.findIndex(v => v.id === video.id);
-          if (idx >= 0) videos[idx] = data.video;
-          Object.assign(video, data.video);
-          persistSwrCache();
-          syncBgmBar(video);
-          render();
-          toast(`已为本片选配音乐：${track.title}`);
+          await persistVideoBgm(track);
         }
       });
     };
+
+    reviewEl.querySelector('#vp-auto-bgm').onclick = () => {
+      const matched = globalThis.ProcessingCenter?.pickDefaultBgmTrack
+        ? globalThis.ProcessingCenter.pickDefaultBgmTrack(`${video.title || ''} ${video.groupName || ''}`)
+        : { id: 'bgm-0505', title: 'Plukx - Anyone can play guitar', artist: 'Plukx', style: '科技极简干货', durationText: '01:00', audioUrl: 'https://archive.org/download/IEAAP12/12Plukx-AnyoneCanPlayGuitar.mp3' };
+      void persistVideoBgm(matched);
+    };
+
+    reviewEl.querySelector('#vp-clear-bgm').onclick = () => void persistVideoBgm(null);
 
     reviewEl.querySelector('#vp-append-bgm-note').onclick = () => {
       const notesEl = reviewEl.querySelector('#vp-review-notes');
@@ -1191,6 +1392,7 @@
 
     const ultraCount = videos.filter(isGoogleUltraVideo).length;
     const noBgmCount = videos.filter(v => !hasVideoBgm(v)).length;
+    const noVoiceCount = videos.filter(v => !hasVideoVoice(v)).length;
     const activePrefix = groupFilter.startsWith('prefix:') ? groupFilter.slice(7) : '';
 
     galleryPane.innerHTML = `
@@ -1231,9 +1433,10 @@
 
         <div class="vp-filters">
           <div class="vp-chips" role="group" aria-label="快速筛选">
-            <button type="button" class="vp-chip" aria-pressed="${groupFilter === '' && !ultraOnly && !noBgmOnly}" data-vp-group="">全部 (${videos.length})</button>
+            <button type="button" class="vp-chip" aria-pressed="${groupFilter === '' && !ultraOnly && !noBgmOnly && !noVoiceOnly}" data-vp-group="">全部 (${videos.length})</button>
             <button type="button" class="vp-chip is-ultra" aria-pressed="${ultraOnly}" data-vp-ultra="1">Google 直出 (${ultraCount})</button>
             <button type="button" class="vp-chip is-nobgm" aria-pressed="${noBgmOnly}" data-vp-nobgm="1">无音乐 (${noBgmCount})</button>
+            <button type="button" class="vp-chip is-novoice" aria-pressed="${noVoiceOnly}" data-vp-novoice="1">缺音色 (${noVoiceCount})</button>
             ${activePrefix ? `<button type="button" class="vp-chip" aria-pressed="true" data-vp-group="">${esc(activePrefix)} (${rows.length}) ×</button>` : ''}
             <select id="vp-group-select" aria-label="按系列分组筛选">
               <option value="">全部分组 (${groups.length})</option>
@@ -1315,7 +1518,7 @@
     galleryPane.querySelectorAll('[data-vp-group]').forEach(btn => {
       btn.onclick = () => {
         groupFilter = btn.dataset.vpGroup;
-        if (groupFilter === '') { ultraOnly = false; noBgmOnly = false; }
+        if (groupFilter === '') { ultraOnly = false; noBgmOnly = false; noVoiceOnly = false; }
         render();
       };
     });
@@ -1328,6 +1531,12 @@
     galleryPane.querySelectorAll('[data-vp-nobgm]').forEach(btn => {
       btn.onclick = () => {
         noBgmOnly = !noBgmOnly;
+        render();
+      };
+    });
+    galleryPane.querySelectorAll('[data-vp-novoice]').forEach(btn => {
+      btn.onclick = () => {
+        noVoiceOnly = !noVoiceOnly;
         render();
       };
     });

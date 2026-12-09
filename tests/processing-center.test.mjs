@@ -648,9 +648,23 @@ test('relevant business filtering, BGM 2000 library, GitHub skills, leaderboard 
   assert.equal(lbRes.ok, true);
   assert.ok(Array.isArray(lbRes.items));
 
+  const enqRes = await (await worker.fetch(new Request(`${ORIGIN}/api/benchmarks/enqueue`, {
+    method: 'POST',
+    headers: writeHeaders,
+    body: JSON.stringify({ ids: ['bm-kol-1'], queueStatus: 'processing' })
+  }), env)).json();
+  assert.equal(enqRes.ok, true);
+  assert.equal(enqRes.enqueued, 1);
+
+  const canvasRes = await (await worker.fetch(new Request(`${ORIGIN}/api/canvas/projects`), env)).json();
+  const enqueuedProj = canvasRes.projects.find(p => p.id === enqRes.createdIds[0]);
+  assert.ok(enqueuedProj);
+  assert.ok(enqueuedProj.bgmTrack && enqueuedProj.bgmTrack.title, 'enqueued processing item auto-attaches BGM');
+  assert.equal(enqueuedProj.voiceTrack?.id, 'male-qn-jingying-jingpin');
+
   const catRes = await (await worker.fetch(new Request(`${ORIGIN}/api/system/catalog`), env)).json();
   assert.equal(catRes.ok, true);
-  assert.equal(catRes.version, 'v2026.12.09.15');
+  assert.equal(catRes.version, 'v2026.12.09.16');
   assert.ok(Array.isArray(catRes.architectureBlueprint?.layers) && catRes.architectureBlueprint.layers.length >= 4);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.endToEndFlow) && catRes.architectureBlueprint.endToEndFlow.length >= 6);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.storageZones) && catRes.architectureBlueprint.storageZones.length === 4);

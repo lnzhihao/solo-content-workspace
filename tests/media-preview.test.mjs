@@ -305,7 +305,7 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(shell.includes("'video-preview', '内容预览'"));
   assert.ok(shell.includes("'materials', '手机操控'"));
   assert.ok(shell.includes('pa-nav-section'));
-  assert.ok(shell.includes('v2026.12.09.15'));
+  assert.ok(shell.includes('v2026.12.09.16'));
 
   const libRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/prompt-skill-library.js`), {});
   assert.equal(libRes.status, 200);
@@ -345,14 +345,28 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.match(pcJs, /\/api\/conversations\/progress/);
   assert.match(pcJs, /\/api\/bgm\/library/);
   assert.ok(pcJs.includes('openBgmPicker'));
+  assert.ok(pcJs.includes('openVoicePicker'));
   assert.ok(pcJs.includes('未选音乐（点击选曲）'));
   assert.equal(pcJs.includes('pc-conv-trigger'), false);
   assert.equal(pcJs.includes('fetch(`${ACCEL_BASE}/system`'), false);
 
+  const voiceCatRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/voice-catalog.js`), {});
+  assert.equal(voiceCatRes.status, 200);
+  const voiceCatText = await voiceCatRes.text();
+  assert.ok(voiceCatText.includes('PinnedVoices'));
+  assert.ok(voiceCatText.includes('male-qn-jingying-jingpin'));
+  assert.ok(voiceCatText.includes('#64标杆认可'));
+
   assert.ok(jsText.includes('vp-pick-bgm'));
+  assert.ok(jsText.includes('vp-pick-voice'));
+  assert.ok(jsText.includes('vp-pinned-voice-chips'));
+  assert.ok(jsText.includes('vp-auto-bgm'));
+  assert.ok(jsText.includes('vp-clear-bgm'));
   assert.ok(jsText.includes('vp-bgm-bar'));
   assert.ok(jsText.includes('data-vp-nobgm'));
+  assert.ok(jsText.includes('data-vp-novoice'));
   assert.ok(cssText.includes('.vp-bgm-bar'));
+  assert.ok(cssText.includes('.vp-voice-bar'));
 
   const db = createSqliteD1();
   const payload = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]);
@@ -374,22 +388,37 @@ test('built online worker bundles video-preview assets and navigation', async ()
       id: 'vid-20261209-bgm1',
       title: 'BGM 选曲测试',
       videoFileId: init.fileId,
-      bgmTrack: { id: 'bgm-0001', title: 'April Showers', style: 'Lo-Fi 轻松律动', audioUrl: 'https://archive.org/download/DWK123/a.mp3' }
+      bgmTrack: { id: 'bgm-0001', title: 'April Showers', style: 'Lo-Fi 轻松律动', audioUrl: 'https://archive.org/download/DWK123/a.mp3' },
+      voiceTrack: { id: 'male-qn-jingying-jingpin', name: '精英青年音色-beta', lang: '中文', gender: '男声', pinned: true, speed: 1.14 }
     })
   }), { DB: db });
   assert.equal(createBgmRes.status, 200);
   const createdBgm = await createBgmRes.json();
   assert.equal(createdBgm.video.bgmTrack.title, 'April Showers');
+  assert.equal(createdBgm.video.voiceTrack.id, 'male-qn-jingying-jingpin');
+  assert.equal(createdBgm.video.voiceTrack.pinned, true);
 
   const patchBgmRes = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos/vid-20261209-bgm1`, {
     method: 'PATCH',
     headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
     body: JSON.stringify({
-      bgmTrack: { id: 'bgm-0002', title: '600 Light Years', style: '温暖电影氛围', audioUrl: 'https://archive.org/download/Macroform2011/b.mp3' }
+      bgmTrack: { id: 'bgm-0002', title: '600 Light Years', style: '温暖电影氛围', audioUrl: 'https://archive.org/download/Macroform2011/b.mp3' },
+      voiceTrack: { id: 'Chinese (Mandarin)_Reliable_Executive', name: '沉稳高管', lang: '中文', gender: '男声', pinned: true, speed: 1.12 }
     })
   }), { DB: db });
   assert.equal(patchBgmRes.status, 200);
   const patchedBgm = await patchBgmRes.json();
   assert.equal(patchedBgm.video.bgmTrack.id, 'bgm-0002');
   assert.equal(patchedBgm.video.bgmTrack.title, '600 Light Years');
+  assert.equal(patchedBgm.video.voiceTrack.id, 'Chinese (Mandarin)_Reliable_Executive');
+
+  const clearBgmRes = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos/vid-20261209-bgm1`, {
+    method: 'PATCH',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({ bgmTrack: null })
+  }), { DB: db });
+  assert.equal(clearBgmRes.status, 200);
+  const clearedBgm = await clearBgmRes.json();
+  assert.equal(clearedBgm.video.bgmTrack, null);
+  assert.equal(clearedBgm.video.voiceTrack.id, 'Chinese (Mandarin)_Reliable_Executive');
 });

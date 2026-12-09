@@ -19,6 +19,21 @@ import { readFile } from 'node:fs/promises';
 const BASE = (process.env.SOLO_PREVIEW_BASE || 'https://work.suishouji.wang').replace(/\/$/, '');
 const WORKSPACE_ID = process.env.SOLO_WORKSPACE_ID || 'a0000000-0000-4000-8000-000000000001';
 
+const DEFAULT_PINNED_VOICE = {
+  id: 'male-qn-jingying-jingpin',
+  name: '精英青年音色-beta',
+  lang: '中文',
+  gender: '男声',
+  scene: '商业干货/个人IP',
+  pinned: true,
+  speed: 1.14
+};
+
+const DEFAULT_BGM_FALLBACK = [
+  { id: 'bgm-0505', title: 'Plukx - Anyone can play guitar', artist: 'Plukx', style: '科技极简干货', durationText: '01:00', audioUrl: 'https://archive.org/download/IEAAP12/12Plukx-AnyoneCanPlayGuitar.mp3' },
+  { id: 'bgm-0001', title: 'April Showers', artist: 'ProleteR', style: 'Lo-Fi 轻松律动', durationText: '04:29', audioUrl: 'https://archive.org/download/DWK123/ProleteR_-_01_-_April_Showers.mp3' }
+];
+
 function parseArgs(argv) {
   const out = {};
   for (let i = 0; i < argv.length; i++) {
@@ -157,6 +172,9 @@ export async function upsertProcessingItems(items, { base = BASE, workspaceId = 
       notes: String(raw.notes || matched?.notes || (raw.localVideo ? `本机视频路径：${raw.localVideo}` : '')).slice(0, 4000),
       conversationId: String(raw.conversationId || raw.conversation || matched?.conversationId || '').slice(0, 80),
       localVideoPath: String(raw.localVideoPath || raw.localVideo || matched?.localVideoPath || '').slice(0, 400),
+      voiceTrack: raw.voiceTrack || matched?.voiceTrack || DEFAULT_PINNED_VOICE,
+      voiceSpec: String(raw.voiceSpec || matched?.voiceSpec || `MiniMax 固定男声 ${DEFAULT_PINNED_VOICE.id}（${DEFAULT_PINNED_VOICE.name}）· 1.14x · -14.8 LUFS`).slice(0, 200),
+      bgmTrack: raw.bgmTrack || matched?.bgmTrack || DEFAULT_BGM_FALLBACK[0],
       nodes: Array.isArray(raw.nodes) && raw.nodes.length ? raw.nodes : (Array.isArray(matched?.nodes) && matched.nodes.length ? matched.nodes : defaults.nodes),
       edges: Array.isArray(raw.edges) && raw.edges.length ? raw.edges : (Array.isArray(matched?.edges) && matched.edges.length ? matched.edges : defaults.edges)
     };
@@ -209,7 +227,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       conversationId: args.conversation || '',
       localVideoPath: args['local-video'] || '',
       driveId: args['drive-id'] || '',
-      workDate: args['work-date'] || undefined
+      workDate: args['work-date'] || undefined,
+      voiceTrack: args['voice-id'] ? { id: args['voice-id'], name: args['voice-name'] || args['voice-id'], pinned: args['voice-id'] === 'male-qn-jingying-jingpin' } : undefined,
+      bgmTrack: args['bgm-title'] ? { id: args['bgm-id'] || '', title: args['bgm-title'], style: args['bgm-style'] || '科技极简干货', audioUrl: args['bgm-url'] || '' } : undefined
     }];
   } else {
     console.error('Usage: node scripts/upsert-processing-item.mjs --title "..." [--url ...] [--status queued|processing|completed] OR --batch file.json');
