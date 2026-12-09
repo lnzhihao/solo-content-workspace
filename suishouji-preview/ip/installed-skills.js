@@ -80,6 +80,26 @@ globalThis.AssistantSkills = [
     "example": "为「AI 三步搞定 Excel 看板」生成 mode=cover 深色极简 9:16 封面。"
   },
   {
+    "name": "小红书 85 张爆款封面拆解样式库（xhs-viral-cover-lab）",
+    "code": "xhs-viral-cover-lab",
+    "contentType": "图片",
+    "version": "2026.12.09.20",
+    "mountStatus": "✅ 85张拆解样式库已同步",
+    "usedIn": "Skill 仓库「爆款封面样式库」· 加工中心步骤⑨封面与盲审",
+    "summary": "基于 85 张真实小红书爆款封面（76张 3:4 + 9张 9:16）沉淀的 8 套高点击封面模板（含 4 套 AI 博主深色曜石零数字人合规版 + 4 套小红书通用爆款版）、3:4/9:16 双画幅中心安全区与 6 大爆款钩子公式。",
+    "inputs": "视频核心钩子主题、目标画幅（9:16 内含 3:4 安全区）与真实界面/数据截图",
+    "outputs": "可直接套用的深色曜石/小红书高点击封面 PNG、CSS 规范与钩子标题",
+    "module": "封面样式库",
+    "sourceUrl": "https://work.suishouji.wang/skills/xhs-viral-cover-lab/SKILL.md",
+    "prompt": "先同步 https://work.suishouji.wang/skills/xhs-viral-cover-lab/SKILL.md 到 ~/.gemini/config/skills/xhs-viral-cover-lab/SKILL.md，按双画幅 3:4 中心安全区（y:240..1680px）与 A1-A4 深色曜石融合规范或 B1-B4 爆款样式生成高点击封面并用 read_file 盲审。",
+    "category": "品牌与界面设计",
+    "steps": [
+      "按账号类型路由：AI 博主选 A1–A4（深色曜石+零数字人），泛干货/图文选 B1–B4（85张实证模板）。",
+      "套用 6 大爆款钩子公式压缩主标题至 6–12 字，并锁死在 9:16 中央 3:4 安全区内。"
+    ],
+    "example": "用 A2 暗黑「从夯到拉」评级矩阵为 AI 剪辑工具横评生成 9:16 兼顾 3:4 裁切的视频封面。"
+  },
+  {
     "name": "Google AI Ultra · Gemini 文生图 & Flow 图生视频",
     "code": "google-flow-veo",
     "contentType": "视频",
@@ -239,6 +259,7 @@ globalThis.AssistantAgents = [
       { "code": "google-flow-veo", "use": "Gemini 关键帧文生图 + Google Flow 图生视频。" },
       { "code": "video-1to1-iteration-engine", "use": "60FPS 渲染、演播室终混与 ≥88 分盲审打回机制。" },
       { "code": "minimax-male-voice", "use": "使用 male-qn-jingying-jingpin 沉稳男声配音。" },
+      { "code": "xhs-viral-cover-lab", "use": "套用 85 张小红书爆款拆解样式库与高点击钩子公式提升视频封面点击率。" },
       { "code": "gdrive-media-sync", "use": "传至 Google Drive 20 TB 并开通 Cloudflare 边缘流。" }
     ],
     "tags": "文生图 图生视频 60FPS 男声 盲审",

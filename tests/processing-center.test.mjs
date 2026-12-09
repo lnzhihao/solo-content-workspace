@@ -674,7 +674,7 @@ test('relevant business filtering, BGM 2000 library, GitHub skills, leaderboard 
 
   const catRes = await (await worker.fetch(new Request(`${ORIGIN}/api/system/catalog`), env)).json();
   assert.equal(catRes.ok, true);
-  assert.equal(catRes.version, 'v2026.12.09.33');
+  assert.equal(catRes.version, 'v2026.12.09.34');
   assert.ok(Array.isArray(catRes.architectureBlueprint?.layers) && catRes.architectureBlueprint.layers.length >= 4);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.endToEndFlow) && catRes.architectureBlueprint.endToEndFlow.length >= 6);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.storageZones) && catRes.architectureBlueprint.storageZones.length === 4);
@@ -1533,8 +1533,8 @@ test('Jianying A-F Roll multi-track, 1fps token budget, beat sync engine, open v
   const studioCode = await readFile(new URL('../suishouji-preview/ip/script-layers-studio.js', import.meta.url), 'utf8');
   const indexHtml = await readFile(new URL('../online/index.html', import.meta.url), 'utf8');
   const shellJs = await readFile(new URL('../online/workspace-shell.js', import.meta.url), 'utf8');
-  assert.ok(indexHtml.includes('v2026.12.09.33') && !indexHtml.includes('v2026.12.09.11'));
-  assert.ok(shellJs.includes('v2026.12.09.33') && !shellJs.includes('v2026.12.09.11'));
+  assert.ok(indexHtml.includes('v2026.12.09.34') && !indexHtml.includes('v2026.12.09.11'));
+  assert.ok(shellJs.includes('v2026.12.09.34') && !shellJs.includes('v2026.12.09.11'));
 
   const sandbox = { globalThis: {} };
   runInNewContext(utilsCode, sandbox);

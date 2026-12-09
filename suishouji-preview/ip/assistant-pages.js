@@ -286,6 +286,7 @@
   skills.innerHTML = `
     <div class="data-tabs">
       <button class="data-tab" data-skill-pane="leaderboard">Skill 调用榜单</button>
+      <button class="data-tab" data-skill-pane="covers">爆款封面样式库</button>
       <button class="data-tab" data-skill-pane="github">GitHub 热门 Skill</button>
       <button class="data-tab" data-skill-pane="library">已挂载本地 Skill</button>
     </div>
@@ -299,6 +300,34 @@
       </div>
       <div id="skill-lb-summary" role="status" style="font-size:12.5px;color:#14532d;font-weight:600;margin-bottom:10px;">正在统计调用榜单…</div>
       <div id="skill-lb-list" class="list"></div>
+    </section>
+    <section class="panel" id="skill-covers" hidden>
+      <div class="panel-head">
+        <div>
+          <h2>爆款封面样式库（85 张小红书爆款实解沉淀）</h2>
+          <p>覆盖 76 张 3:4 + 9 张 9:16 实测拆解：AI 博主深色曜石合规版（零数字人）与小红书高点击实战版双轨复用。</p>
+        </div>
+        <div class="actions" style="margin:0;">
+          <button type="button" class="primary" id="cover-sync-copy">📋 复制三机同步 Skill 命令</button>
+          <a class="secondary" href="/skills/xhs-viral-cover-lab/SKILL.md" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">查看 SKILL.md ↗</a>
+        </div>
+      </div>
+      <div id="cover-lab-banner" class="cover-lab-banner"></div>
+      <div class="cover-toolbar">
+        <div class="cover-filter-pills" id="cover-track-filters" role="group" aria-label="样式筛选">
+          <button type="button" class="secondary" data-cover-filter="all" aria-pressed="true">全部样式 (8)</button>
+          <button type="button" class="secondary" data-cover-filter="ai-dark" aria-pressed="false">AI博主深色合规 · 零数字人 (4)</button>
+          <button type="button" class="secondary" data-cover-filter="xhs-viral" aria-pressed="false">小红书高点击实战 (4)</button>
+          <button type="button" class="secondary" data-cover-filter="hooks" aria-pressed="false">6大钩子文案公式</button>
+        </div>
+        <div class="cover-ratio-switch" role="group" aria-label="画幅预览切换">
+          <button type="button" class="secondary" data-cover-ratio="3:4" aria-pressed="true">3:4 小红书信息流</button>
+          <button type="button" class="secondary" data-cover-ratio="9:16" aria-pressed="false">9:16 含安全区框</button>
+        </div>
+      </div>
+      <div id="cover-copy-status" role="status" class="cover-copy-status"></div>
+      <div id="cover-style-grid" class="cover-style-grid"></div>
+      <div id="cover-hook-grid" class="cover-hook-grid" hidden></div>
     </section>
     <section class="panel" id="skill-github" hidden>
       <div class="panel-head">
@@ -332,9 +361,186 @@
       <div class="filter-summary"><span id="skill-count" role="status"></span><button class="secondary" id="skill-reset" hidden>清除筛选</button></div>
       <div class="skill-browser"><div id="skill-results" aria-label="目录列表" role="group"></div><article id="skill-detail" tabindex="-1" aria-label="条目详情"></article></div>
     </section>`;
-  const ghPane = get('skill-github'), lbPane = get('skill-leaderboard'), library = get('skill-library');
+  const ghPane = get('skill-github'), lbPane = get('skill-leaderboard'), coversPane = get('skill-covers'), library = get('skill-library');
   let ghState = { loaded: false, loading: false, category: 'all', q: '', items: [], source: '', syncedAt: '', warning: '' };
   let lbState = { loaded: false, loading: false, totalCalls: 0, projectCount: 0, videoCount: 0, items: [] };
+  let coverState = { filter: 'all', ratio: '3:4' };
+
+  async function copyCoverText(text, label) {
+    const statusEl = get('cover-copy-status');
+    try {
+      await navigator.clipboard.writeText(text);
+      if (statusEl) statusEl.textContent = `✅ 已复制：${label}`;
+    } catch {
+      if (statusEl) statusEl.textContent = `⚠️ 浏览器未授予剪贴板权限，请手动复制：${label}`;
+    }
+  }
+
+  function renderCoverMockup(st) {
+    const pv = st.preview || {};
+    const ratioCls = coverState.ratio === '9:16' ? 'is-916' : 'is-34';
+    let inner = '';
+    if (pv.theme === 'a1-obsidian') {
+      inner = `
+        <div class="cm-a1">
+          <div class="cm-a1-title"><span>${esc(pv.topTitleWhite || '')}</span><strong>${esc(pv.topTitleGold || '')}</strong></div>
+          <div class="cm-a1-sub">${esc(pv.subLine || '')}</div>
+          <div class="cm-a1-board">
+            <div class="cm-a1-head"><span>${esc(pv.cardHeader || '')}</span><b>●</b></div>
+            <div class="cm-a1-num">${esc(pv.cardMetric || '')}</div>
+            <div class="cm-a1-cap">${esc(pv.cardMetricLabel || '')}</div>
+            <div class="cm-a1-bars"><i></i><i></i><i></i><i></i></div>
+          </div>
+        </div>`;
+    } else if (pv.theme === 'a2-ranking') {
+      const tiers = (pv.tiers || []).map(t => `
+        <div class="cm-tier-row">
+          <span class="cm-tier-tag" style="background:${esc(t.color)};">${esc(t.rank)}</span>
+          <div class="cm-tier-items">${(t.items || []).map(x => `<span>${esc(x)}</span>`).join('')}</div>
+        </div>`).join('');
+      inner = `
+        <div class="cm-a2">
+          <div class="cm-a2-title"><span>${esc(pv.topTitleWhite || '')}</span><strong>${esc(pv.topTitleGold || '')}</strong></div>
+          <div class="cm-tier-list">${tiers}</div>
+        </div>`;
+    } else if (pv.theme === 'a3-split') {
+      inner = `
+        <div class="cm-a3">
+          <div class="cm-a3-top"><span>${esc(pv.beforeLabel || '')}</span><p>${esc(pv.beforeText || '')}</p></div>
+          <div class="cm-a3-mid"><strong>${esc(pv.midTitleGold || '')}</strong><span>${esc(pv.midTitleWhite || '')}</span></div>
+          <div class="cm-a3-bot"><span>${esc(pv.afterLabel || '')}</span><p>${esc(pv.afterText || '')}</p></div>
+        </div>`;
+    } else if (pv.theme === 'a4-cinema') {
+      inner = `
+        <div class="cm-a4">
+          <div class="cm-a4-strip"><span>${esc(pv.topTag || '')}</span></div>
+          <div class="cm-a4-strip is-focus"><div class="cm-a4-note">${esc(pv.centerCardTitle || '')}</div><small>${esc(pv.centerSub || '')}</small></div>
+          <div class="cm-a4-strip is-bot"><strong>${esc(pv.bottomGold || '')}</strong></div>
+        </div>`;
+    } else if (pv.theme === 'b1-bicolor') {
+      inner = `
+        <div class="cm-b1">
+          <div class="cm-b1-top">${esc(pv.topLine || '')}</div>
+          <div class="cm-b1-face">实拍人物表情区 (65%+)</div>
+          <div class="cm-b1-bot"><span>${esc(pv.bottomWhite || '')}</span><b>${esc(pv.bottomHighlight || '')}</b></div>
+        </div>`;
+    } else if (pv.theme === 'b2-proof') {
+      inner = `
+        <div class="cm-b2">
+          <div class="cm-b2-top">${esc(pv.topYear || '')}</div>
+          <div class="cm-b2-card"><strong>${esc(pv.proofNum || '')}</strong><span>${esc(pv.proofSub || '')}</span></div>
+          <div class="cm-b2-bot">${esc(pv.bottomTitle || '')}</div>
+        </div>`;
+    } else if (pv.theme === 'b3-whiteboard') {
+      inner = `
+        <div class="cm-b3">
+          <div class="cm-b3-sketch">${esc(pv.sketchText || '')}</div>
+          <div class="cm-b3-mid"><strong>${esc(pv.centerYellow || '')}</strong><span>${esc(pv.subBracket || '')}</span></div>
+        </div>`;
+    } else {
+      inner = `
+        <div class="cm-b4">
+          <div class="cm-b4-mega">${esc(pv.bgMegaWord || '')}</div>
+          <div class="cm-b4-subject">主体物 / 实景</div>
+          <div class="cm-b4-bar"><strong>${esc(pv.bottomZh || '')}</strong><span>${esc(pv.bottomEn || '')}</span></div>
+        </div>`;
+    }
+    return `
+      <div class="cover-mockup ${ratioCls}">
+        <div class="cover-safe-frame">${inner}</div>
+        ${coverState.ratio === '9:16' ? '<span class="cover-safe-hint">3:4 安全区</span>' : ''}
+      </div>`;
+  }
+
+  function renderCoverLab() {
+    const lab = globalThis.ViralCoverStyles;
+    const bannerEl = get('cover-lab-banner');
+    const gridEl = get('cover-style-grid');
+    const hookEl = get('cover-hook-grid');
+    if (!bannerEl || !gridEl || !hookEl) return;
+    if (!lab) {
+      gridEl.innerHTML = '<div class="empty">封面样式库数据尚未加载</div>';
+      return;
+    }
+    const m = lab.meta || {};
+    bannerEl.innerHTML = `
+      <div><strong>样本基座：${esc(String(m.sampleCount || 85))} 张真实小红书爆款封面</strong>（${esc(String(m.aspect34Count || 76))} 张 3:4 + ${esc(String(m.aspect916Count || 9))} 张 9:16）</div>
+      <div><strong>双画幅铁律：</strong>${esc(m.dualRatioNote || '')}</div>`;
+    for (const btn of coversPane.querySelectorAll('[data-cover-filter]')) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.coverFilter === coverState.filter));
+    }
+    for (const btn of coversPane.querySelectorAll('[data-cover-ratio]')) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.coverRatio === coverState.ratio));
+    }
+    const isHooks = coverState.filter === 'hooks';
+    gridEl.hidden = isHooks;
+    hookEl.hidden = !isHooks;
+    if (isHooks) {
+      const hooks = Array.isArray(lab.hookFormulas) ? lab.hookFormulas : [];
+      hookEl.innerHTML = hooks.map(h => `
+        <article class="cover-hook-card">
+          <div class="cover-hook-head"><strong>${esc(h.id)} · ${esc(h.name)}</strong><span class="badge">${esc(h.ratio)}</span></div>
+          <p class="cover-hook-pattern">公式：<code>${esc(h.pattern)}</code></p>
+          <p class="cover-hook-ref">原包案例：${esc(h.viralSample)}</p>
+          <p class="cover-hook-rewrite">视频封面改写：<strong>${esc(h.videoRewrite)}</strong></p>
+          <div class="actions"><button type="button" class="secondary" data-copy-hook="${esc(h.id)}">复制改写模板</button></div>
+        </article>`).join('');
+      return;
+    }
+    const styles = (lab.styles || []).filter(s => coverState.filter === 'all' || s.track === coverState.filter);
+    gridEl.innerHTML = styles.map(st => `
+      <article class="cover-style-card">
+        <div class="cover-style-preview">${renderCoverMockup(st)}</div>
+        <div class="cover-style-body">
+          <div class="cover-style-badges">
+            <span class="badge ${st.track === 'ai-dark' ? 'is-dark-track' : ''}">${esc(st.trackLabel)}</span>
+            <span class="badge">${esc(st.samplePct)}</span>
+          </div>
+          <h3>${esc(st.code)} · ${esc(st.name)}</h3>
+          <p class="cover-style-meta"><strong>适用场景：</strong>${esc(st.bestFor)}</p>
+          <p class="cover-style-meta"><strong>构图要点：</strong>${esc(st.layoutSpec)}</p>
+          <p class="cover-style-meta"><strong>字体与字重：</strong>${esc(st.typography)}</p>
+          <div class="cover-palette">
+            <span>色板：</span>
+            ${(st.palette || []).map(hex => `<span class="cover-swatch" title="${esc(hex)}"><i style="background:${esc(hex)}"></i>${esc(hex)}</span>`).join('')}
+          </div>
+          <p class="cover-style-refs"><strong>85张实证样本：</strong>${esc((st.sampleRefs || []).join(' · '))}</p>
+          <div class="actions">
+            <button type="button" class="primary" data-copy-cover-prompt="${esc(st.id)}">复制生图 Prompt</button>
+            <button type="button" class="secondary" data-copy-cover-css="${esc(st.id)}">复制 CSS 规格</button>
+          </div>
+        </div>
+      </article>`).join('');
+  }
+
+  coversPane?.addEventListener('click', e => {
+    const lab = globalThis.ViralCoverStyles;
+    const filterBtn = e.target.closest('[data-cover-filter]');
+    if (filterBtn) { coverState.filter = filterBtn.dataset.coverFilter; renderCoverLab(); return; }
+    const ratioBtn = e.target.closest('[data-cover-ratio]');
+    if (ratioBtn) { coverState.ratio = ratioBtn.dataset.coverRatio; renderCoverLab(); return; }
+    if (e.target.closest('#cover-sync-copy') && lab?.meta?.syncCommand) {
+      void copyCoverText(lab.meta.syncCommand, '三台 Mac 一键同步 xhs-viral-cover-lab 命令');
+      return;
+    }
+    const promptBtn = e.target.closest('[data-copy-cover-prompt]');
+    if (promptBtn && lab?.styles) {
+      const item = lab.styles.find(s => s.id === promptBtn.dataset.copyCoverPrompt);
+      if (item) void copyCoverText(item.promptTemplate, `${item.code} 生图 Prompt`);
+      return;
+    }
+    const cssBtn = e.target.closest('[data-copy-cover-css]');
+    if (cssBtn && lab?.styles) {
+      const item = lab.styles.find(s => s.id === cssBtn.dataset.copyCoverCss);
+      if (item) void copyCoverText(item.cssTokens, `${item.code} CSS 样式规格`);
+      return;
+    }
+    const hookBtn = e.target.closest('[data-copy-hook]');
+    if (hookBtn && lab?.hookFormulas) {
+      const item = lab.hookFormulas.find(h => h.id === hookBtn.dataset.copyHook);
+      if (item) void copyCoverText(`${item.pattern}\n示例：${item.videoRewrite}`, `${item.id} 钩子公式`);
+    }
+  });
 
   function renderGithubSkills() {
     const statusEl = get('skill-gh-status');
@@ -441,8 +647,9 @@
   }
 
   function showSkills(pane) {
-    if (!['leaderboard', 'github', 'library'].includes(pane)) pane = 'leaderboard';
+    if (!['leaderboard', 'covers', 'github', 'library'].includes(pane)) pane = 'leaderboard';
     lbPane.hidden = pane !== 'leaderboard';
+    if (coversPane) coversPane.hidden = pane !== 'covers';
     ghPane.hidden = pane !== 'github';
     library.hidden = pane !== 'library';
     for (const button of skills.querySelectorAll('[data-skill-pane]')) {
@@ -450,6 +657,7 @@
       else button.removeAttribute('aria-current');
     }
     if (pane === 'leaderboard') void loadLeaderboardSkills(true);
+    if (pane === 'covers') renderCoverLab();
     if (pane === 'github' && !ghState.loaded) void loadGithubSkills();
   }
   get('skill-gh-refresh')?.addEventListener('click', () => void loadGithubSkills(true));

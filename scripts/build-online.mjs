@@ -37,6 +37,9 @@ files['/connect'] = {body:await read('online/connect.html'),type:'text/html; cha
 const consensusDoc = await read('docs/three-mac-consensus-skill.md');
 files['/skills/three-mac-cluster/SKILL.md'] = {body:consensusDoc,type:'text/markdown; charset=utf-8'};
 files['/docs/three-mac-consensus.md'] = {body:consensusDoc,type:'text/markdown; charset=utf-8'};
+const coverSkillDoc = await read('docs/xhs-viral-cover-lab-skill.md');
+files['/skills/xhs-viral-cover-lab/SKILL.md'] = {body:coverSkillDoc,type:'text/markdown; charset=utf-8'};
+files['/docs/xhs-viral-cover-lab.md'] = {body:coverSkillDoc,type:'text/markdown; charset=utf-8'};
 let gdriveDbConfig = {};
 try {
   gdriveDbConfig = JSON.parse(await read('config/gdrive-db.json'));

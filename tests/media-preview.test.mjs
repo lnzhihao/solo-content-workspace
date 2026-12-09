@@ -311,7 +311,17 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(shell.includes("'video-preview', '内容预览'"));
   assert.ok(shell.includes("'materials', '手机操控'"));
   assert.ok(shell.includes('pa-nav-section'));
-  assert.ok(shell.includes('v2026.12.09.33'));
+  assert.ok(shell.includes('v2026.12.09.34'));
+
+  const coverSkillRes = await builtWorker.fetch(new Request(`${ORIGIN}/skills/xhs-viral-cover-lab/SKILL.md`), {});
+  assert.equal(coverSkillRes.status, 200);
+  const coverSkillText = await coverSkillRes.text();
+  assert.ok(coverSkillText.includes('xhs-viral-cover-lab'));
+
+  const coverStylesRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/cover-styles.js`), {});
+  assert.equal(coverStylesRes.status, 200);
+  const coverStylesText = await coverStylesRes.text();
+  assert.ok(coverStylesText.includes('ViralCoverStyles'));
 
   const libRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/prompt-skill-library.js`), {});
   assert.equal(libRes.status, 200);

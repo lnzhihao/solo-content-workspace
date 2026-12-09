@@ -408,6 +408,7 @@ const SKILL_TOOLKIT=[
 ['video-1to1-iteration-engine','v4（三足鼎立）','三足鼎立母版(16:9暖白+16:9暗黑+9:16竖屏)→0积分拆镜→5家族→4大CLI(渲染/终混/ROI质检/盲审包)→盲审(<88打回)。','读取 ~/.gemini/config/skills/video-1to1-iteration-engine/SKILL.md，按 v4 三足鼎立母版（16:9暖白/16:9暗黑/9:16竖屏）与 4 大 CLI + 6步迭代闭环执行，<88分或命中P0必打回直至>=90分。'],
 ['herness','全局统一基线','Ultra优先、省Token、conv_coordinator互斥锁、先看板后飞书两段式交付、浅色直发。','读取 ~/.gemini/config/skills/herness/SKILL.md，严格遵守浅色视觉红线、真口型与先看板后飞书规范。'],
 ['guizang-social-card','极简封面规范','瑞士网格/杂志风：单主体+文字块<=2处+零多胶囊/粗黑描边/挡脸。','读取 ~/.gemini/config/skills/guizang-social-card/SKILL.md，输出极简杂志风封面（文字块<=2处，零胶囊堆砌）。'],
+['xhs-viral-cover-lab','85张爆款封面库','基于85张小红书爆款封面提炼：A1-A4深色曜石零数字人合规版+B1-B4泛爆款+3:4/9:16双画幅安全区与6大钩子公式。','读取 ~/.gemini/config/skills/xhs-viral-cover-lab/SKILL.md，按双画幅3:4安全区与85张爆款样式生成高点击封面。'],
 ['remotion-best-practices','60FPS动效标杆','Remotion物理弹簧spring(ω=14.5,ζ=0.72)、逐字无损字幕与BT.709真60fps渲染。','读取 ~/.gemini/config/skills/remotion-best-practices/SKILL.md，按真60fps、物理弹簧与安全区字幕渲染。']
 ].map(([name,tag,summary,prompt])=>({name,tag,summary,prompt}));
 

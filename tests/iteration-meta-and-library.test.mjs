@@ -140,11 +140,12 @@ test('PromptSkillLibrary bundles complete tripartite master prompts (Nana 16:9 +
 });
 
 test('PromptSkillLibrary bundles Skill v4 toolkit and all 4 verified executable CLIs', async () => {
-  assert.equal(Lib.SKILL_TOOLKIT.length, 4);
+  assert.equal(Lib.SKILL_TOOLKIT.length, 5);
   const iterSkill = Lib.SKILL_TOOLKIT.find(s => s.name === 'video-1to1-iteration-engine');
   assert.ok(iterSkill && iterSkill.tag.includes('v4') && iterSkill.tag.includes('三足鼎立'));
   assert.ok(Lib.SKILL_TOOLKIT.some(s => s.name === 'herness'));
   assert.ok(Lib.SKILL_TOOLKIT.some(s => s.name === 'guizang-social-card'));
+  assert.ok(Lib.SKILL_TOOLKIT.some(s => s.name === 'xhs-viral-cover-lab'));
   assert.ok(Lib.SKILL_TOOLKIT.some(s => s.name === 'remotion-best-practices'));
 
   assert.equal(Lib.QA_CLI_COMMANDS.length, 4);

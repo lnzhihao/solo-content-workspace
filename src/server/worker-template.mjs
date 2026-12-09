@@ -5627,6 +5627,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261209-34',
+    ts: '2026-12-09T23:56:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.34 · 增量合入 xhs-viral-cover-lab（85 张小红书爆款封面拆解 Skill + 看板「爆款封面样式库」）',
+    detail: '1) 线上托管 /skills/xhs-viral-cover-lab/SKILL.md 与 /docs/xhs-viral-cover-lab.md（同步 2 号机交付的 85 张真实小红书爆款拆解样式库）；2) Skill 仓库新增第 4 个 Tab「爆款封面样式库」（cover-styles.js + 8 套样机卡片 + 3:4/9:16 安全区切换 + 6 大爆款钩子公式 + 一键复制 Prompt/CSS）；3) 完整保留 v2026.12.09.30–33 内容中台、Ruby 电脑、实时积分、A-F Roll 时间轴与鼓点卡点。'
+  },
+  {
     id: 'log-20261209-33',
     ts: '2026-12-09T23:35:00+08:00',
     category: '版本发布',
@@ -5837,7 +5844,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.09.33',
+    version: 'v2026.12.09.34',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -5852,7 +5859,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.09.33',
+      version: 'v2026.12.09.34',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',
