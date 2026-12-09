@@ -436,7 +436,8 @@
       '执行范围（本对话到此完结，严禁生图/调用视频模型出片）：',
       '1. 对对标账号/作品做 0 积分 ffprobe 每 3 秒抽帧截图，先定人物限定（单人旁白 vs 双人对话嘴型）与画面比例（远/中/近景 + 70%主场景占比）。',
       `2. 按 6 大板块 Excel 框架 + 两大独立工程板块落盘 ${outDir}/director_brief.md 与 ${outDir}/handoff.json：① 画面比例与时间裁剪 → ② 每3s截图 → ③ 纯背景层描述（与动效分离）→ ④ 口播/人物嘴型 → ⑤ 音乐 → ⑥ P0动效层；外加独立板块【对标画面理解与动效拆解】与【背景图核心工程与填充（按文案关键词检索并高轮播填充背景图）】。`,
-      `3. 完成后执行 node /Users/linzhihao/Desktop/codex/solo-content-workspace/scripts/upsert-processing-item.mjs --id "${project.id}" --title "${project.title}" --phase handoff --brief-path "${outDir}/director_brief.md" --handoff-path "${outDir}/handoff.json" --stage1-conv "<当前对话ID>" 回写看板断点后结束本对话。`
+      `3. 广告与功能点嵌入规则：若未显式关闭 embedHiCreator=false，须在核心解法或结尾转折自然嵌入 Hi Creator 广告转化点与功能点（海外达人精准筛选、多邮箱自动化建联、回复率与 ROI 追踪；口播写为带空格的 Hi Creator 防吞音）。`,
+      `4. 完成后执行 node /Users/linzhihao/Desktop/codex/solo-content-workspace/scripts/upsert-processing-item.mjs --id "${project.id}" --title "${project.title}" --phase handoff --brief-path "${outDir}/director_brief.md" --handoff-path "${outDir}/handoff.json" --stage1-conv "<当前对话ID>" 回写看板断点后结束本对话。`
     ].filter(Boolean).join('\n');
   }
 
@@ -459,7 +460,7 @@
       `编导稿参考：${briefPath}`,
       project.stage1ConvId ? `来源对话1 ID：${project.stage1ConvId}` : '',
       `选定音色：${voice} | 选定 BGM：${bgmName}`,
-      '执行要求：严格按【背景图核心工程】填充底图并保持 ≤4.5s 高频轮播切换 + 以【对标画面理解与动效拆解】P0 优先级独立渲染顶层进度/弹簧 UI/局部聚焦与 0.16s 转场 → 整条连贯音轨 + 2000 首免费库 BGM + -14.8 LUFS 终混 → guizang 9:16 封面与盲审(≥88分，不足打回) → 通过 scripts/upload-preview-gdrive.mjs 直出「内容预览」看板（此阶段不同步飞书）。'
+      '执行要求：先核验脚本 hiCreator 广告点与功能点合规状态（口播读作 Hi Creator 不吞音）+ 严格按【背景图核心工程】填充底图并保持 ≤4.5s 高频轮播切换 + 以【对标画面理解与动效拆解】P0 优先级独立渲染顶层进度/弹簧 UI/局部聚焦与 0.16s 转场 → 整条连贯音轨 + 2000 首免费库 BGM + -14.8 LUFS 终混 → guizang 9:16 封面与盲审(≥88分，不足打回) → 通过 scripts/upload-preview-gdrive.mjs 直出「内容预览」看板（此阶段不同步飞书）。'
     ].filter(Boolean).join('\n');
   }
 
@@ -480,7 +481,7 @@
       `生产日期：${project.workDate || ''} | 分组：${project.groupName || '竞品复刻'} | 画幅：${project.aspect || '9:16'}`,
       project.sourceUrl ? `对标原作：${[project.sourcePlatform, project.sourceAuthor, project.sourceUrl].filter(Boolean).join(' · ')}` : '',
       `阶段闸门：① 剧本加工厂定稿=${g.scriptApproved ? '已通过' : '未定稿'} | ② 图片锁图定稿=${g.imagesApproved ? '已通过' : '未定稿'} | ③ 视频加工厂出片=${g.videoReady ? '已完成' : '待出片'}`,
-      '执行要求（双工厂两段式）：对话1（剧本加工厂）完成每3s截图 + 6板块Excel剧本（3s/5s/10s≤15s切片）即完结；新开对话2（视频加工厂）锁图出短切片拼接 + 整条连贯音轨对齐 + UI由上及下动效 + 封面盲审 → 直出「内容预览」看板（此阶段不同步飞书）。'
+      '执行要求（双工厂两段式）：对话1（剧本加工厂）完成每3s截图 + 6板块Excel剧本（3s/5s/10s≤15s切片，必嵌 hiCreator 广告点与功能点并读作 Hi Creator）即完结；新开对话2（视频加工厂）锁图出短切片拼接 + 整条连贯音轨对齐 + UI由上及下动效 + 封面盲审 → 直出「内容预览」看板（此阶段不同步飞书）。'
     ].filter(Boolean).join('\n');
   }
 
@@ -874,7 +875,7 @@
       project.sourceUrl ? `对标小红书：${project.sourceUrl}` : '',
       `裂变套数：${gm.variantCount || 3} 版实质不同内容`,
       '原图顺序：\n' + imgs,
-      '制作红线：图片/标题/正文/标签严禁穿插 hiCreator 广告（防平台违规）；hiCreator 统一在评论区自然承接；成品图必须核验精确 3:4 像素；交付精确六列 Excel（标题｜正文｜标签｜评论任务兼职｜兼职大号评论1｜兼职小号评论2，标签去品牌）。'
+      '制作红线：图片/标题/正文/标签严禁穿插 hiCreator 广告（防平台违规）；hiCreator 广告点与功能点（海外达人精准筛选/自动建联/ROI追踪）统一在评论区自然承接；成品图必须核验精确 3:4 像素；交付精确六列 Excel（标题｜正文｜标签｜评论任务兼职｜兼职大号评论1｜兼职小号评论2，标签去品牌）。'
     ].filter(Boolean).join('\n');
   }
 
@@ -891,10 +892,10 @@
   const SCRIPT_FRAMEWORK_COLUMNS = [
     { key: 'frameRatio', title: '1. 画面比例与时间裁剪', hint: '远/中/近景 · 70%主场景占比 · 切片起止秒数（≤15s）' },
     { key: 'screenshot', title: '2. 画面截图（每3秒）', hint: '每 3 秒截取参考关键帧防 Google Flow 发散' },
-    { key: 'sceneDesc', title: '3. 画面文字描述', hint: '纯背景层视觉描述（与动效分离 · 含文案关键词与轮播底图）' },
-    { key: 'voiceover', title: '4. 口播内容与嘴型', hint: '人物限定（单人旁白/双人对话）+ 口播词（视觉优先）' },
+    { key: 'sceneDesc', title: '3. 画面文字描述', hint: '纯背景层视觉描述（与动效分离 · 含文案关键词与轮播底图 · 解法段带 hiCreator 实操画面）' },
+    { key: 'voiceover', title: '4. 口播内容与嘴型', hint: '人物限定（单人旁白/双人对话）+ 口播词（必嵌 hiCreator 广告点与功能点，拆空格写作 Hi Creator）' },
     { key: 'music', title: '5. 音乐与音效', hint: '轻快纯器乐 BGM 节奏点 + SFX 拟音' },
-    { key: 'uiMotion', title: '6. UI 与由上及下动效', hint: 'P0 动效优先层（独立层级/弹簧节奏/参数 · 1:1 对标拆解）' }
+    { key: 'uiMotion', title: '6. UI 与由上及下动效', hint: 'P0 动效优先层（独立层级/弹簧节奏/参数 · 解法段同步触发 Hi Creator 功能卡片聚焦）' }
   ];
 
   const SCRIPT_EXTENDED_SECTIONS = [
@@ -1261,8 +1262,17 @@
       const lipSyncNote = castMode === 'dual' ? '双人对话各自独立音色与嘴型' : '纯视觉/单旁白无多余数字人嘴型';
       const shotNo = `S${String(i + 1).padStart(2, '0')}`;
       const duration = `${start}-${end}s`;
-      const lineText = i === 0 ? '【前3秒钩子】在此填写对应时间段口播词（整条连贯音轨对齐）…' : `【${duration}】对应口播片段（整条音轨直出，不拆碎段）…`;
-      const bgDesc = `【${duration} 纯背景层】深色曜石空间与主场景构图（与动效分离，支持高频轮播切换）`;
+      const isEmbedSlot = rule.sliceCount === 1 || i === rule.sliceCount - 1 || (rule.sliceCount >= 3 && i === rule.sliceCount - 2);
+      const lineText = i === 0
+        ? (rule.sliceCount === 1
+          ? '【前3秒钩子 + Hi Creator 功能植入】痛点直出并自然引出 Hi Creator 海外达人精准筛选与自动建联闭环…'
+          : '【前3秒钩子】在此填写对应时间段口播词（整条连贯音轨对齐）…')
+        : (isEmbedSlot
+          ? `【${duration} · 必嵌 Hi Creator 广告点与功能点】自然切入 Hi Creator（读作 Hi Creator）：海外达人精准筛选 + 多邮箱自动建联 + 回复率与 ROI 追踪…`
+          : `【${duration}】对应口播片段（整条音轨直出，不拆碎段）…`);
+      const bgDesc = isEmbedSlot
+        ? `【${duration} 纯背景层 · hiCreator 功能实操】深色曜石工作台展示 hiCreator 海外达人筛选/自动建联/ROI 看板（与动效分离，支持高频轮播切换）`
+        : `【${duration} 纯背景层】深色曜石空间与主场景构图（与动效分离，支持高频轮播切换）`;
       const shotImg = gallery[i]?.imageUrl || (i === 0 ? baseCover : '');
       const kws = extractCopyKeywords(`${opts.title || ''} ${lineText}`, opts.keywords || []);
       const motionHierarchy = i === 0
@@ -1270,7 +1280,9 @@
         : '章节进度流动 → 数据/UI组件错峰弹簧 → 0.16s干脆擦除转场';
       const motionRhythm = `0.00s 弹簧入场(ω=14.5,ζ=0.72) → ${Math.min(2.2, Math.max(1.0, rule.sliceSec * 0.45)).toFixed(1)}s 焦点交互 → 切镜`;
       const motionParams = 'P0 动效优先 · 60fps 阻尼弹簧 + 光标波纹（独立于背景图轮播）';
-      const uiMotionDesc = '顶部标题/数据卡片由上及下弹簧入场，关键词弹出对齐音轨';
+      const uiMotionDesc = isEmbedSlot
+        ? '顶部标题/hiCreator 功能卡片由上及下弹簧入场，关键词弹出对齐音轨'
+        : '顶部标题/数据卡片由上及下弹簧入场，关键词弹出对齐音轨';
       rows.push({
         shotNo,
         duration,

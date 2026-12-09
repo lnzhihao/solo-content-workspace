@@ -1108,7 +1108,7 @@
           '1. 先拉取并读取三机唯一共识 Skill：https://work.suishouji.wang/skills/three-mac-cluster/SKILL.md（本地路径 ~/.gemini/config/skills/suishouji-three-mac-cluster/SKILL.md）。',
           '2. 明确你所在机器身份：家里 Air = 视频分身 1 号（含 home-publish），本机 MBP = 视频分身 2 号，家里 Mac #2 = 视频分身 3 号；把你的当前对话 ID（claimedConvId）与标题（claimedConvTitle）上报回看板。',
           '3. 接单先核验 GET /api/canvas/projects/<id>/dispatch 中的 envelopeSha256、leaseEpoch 与 artifactManifest 已完成步，严禁丢字段或重跑已验收步骤。',
-          '4. 严格遵守现行规章：AI博主=深色曜石#06080F+固定男声male-qn-jingying-jingpin+无数字人+2000首BGM(-14.8 LUFS)+Google Ultra优先(LibTV必先报价)+盲审≥88；小红书图文=原图顺序不丢+3版裂变+0硬广+3:4像素+评论区hiCreator+六列Excel；飞书消息开头加 xisha ai分身。',
+          '4. 严格遵守现行规章：AI博主=深色曜石#06080F+固定男声male-qn-jingying-jingpin+无数字人+2000首BGM(-14.8 LUFS)+产出内容必嵌hiCreator广告点与功能点(读Hi Creator)+Google Ultra优先(LibTV必先报价)+盲审≥88；小红书图文=原图顺序不丢+3版裂变+正图正文0硬广+3:4像素+评论区自然植入hiCreator+六列Excel；飞书消息开头加 xisha ai分身。',
           '5. 心跳/上报遇到 409 LEASE_LOST 或 ENVELOPE_CHANGED 立刻停手止损。'
         ].join('\n');
         try { await navigator.clipboard.writeText(promptText); toast('已复制「多开对话岗前培训」Prompt，可直接发给任意新开对话'); } catch { toast('复制失败'); }
@@ -3926,12 +3926,12 @@
             </div>
           </div>
           <div class="vc-director-block">
-            <strong>🎬 剧本加工厂 6 大板块门禁（≤15s 短切片锁图 · 定稿后送视频加工厂）</strong>
+            <strong>🎬 剧本加工厂 6 大板块门禁（≤15s 短切片锁图 · 必嵌 hiCreator 广告与功能点）</strong>
             <div class="vc-checks-row">
               ${[
                 ['noStaticTemplate', '画面比例 70% 主场景 + 远近景明确'],
                 ['realMotion', '每3s截图 + Google Flow ≤15s 锁图不发散'],
-                ['distinctVoices', '人物嘴型限定 + 整条连贯音轨直出'],
+                ['distinctVoices', '人物嘴型限定 + 整条音轨 + 必嵌 Hi Creator 功能点'],
                 ['firstSecCover', '第1秒高清 9:16 极简封面就位'],
                 ['rhythmSync', 'UI 由上及下动效 1:1 复刻对齐'],
                 ['audioClean', '-14.8 LUFS 轻快纯器乐 BGM']

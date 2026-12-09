@@ -29,6 +29,8 @@ const DEFAULT_PINNED_VOICE = {
   speed: 1.14
 };
 
+const HICREATOR_SCRIPT_RULE = '脚本规则：所有产出的内容必嵌 hiCreator 广告点与功能点（海外达人精准筛选 / 多邮箱自动建联 / 回复率与 ROI 追踪），口播写作 Hi Creator。';
+
 const DEFAULT_BGM_FALLBACK = [
   { id: 'bgm-0505', title: 'Plukx - Anyone can play guitar', artist: 'Plukx', style: '科技极简干货', durationText: '01:00', audioUrl: 'https://archive.org/download/IEAAP12/12Plukx-AnyoneCanPlayGuitar.mp3' },
   { id: 'bgm-0001', title: 'April Showers', artist: 'ProleteR', style: 'Lo-Fi 轻松律动', durationText: '04:29', audioUrl: 'https://archive.org/download/DWK123/ProleteR_-_01_-_April_Showers.mp3' }
@@ -206,7 +208,7 @@ export async function upsertProcessingItems(items, { base = BASE, workspaceId = 
       sourcePlatform: String(raw.sourcePlatform || raw.platform || matched?.sourcePlatform || '').slice(0, 40),
       sourceAuthor: String(raw.sourceAuthor || raw.author || matched?.sourceAuthor || '').slice(0, 100),
       benchmark: String(raw.benchmark || matched?.benchmark || '').slice(0, 500),
-      notes: String(raw.notes || matched?.notes || (raw.localVideo ? `本机视频路径：${raw.localVideo}` : '')).slice(0, 4000),
+      notes: String(raw.notes || matched?.notes || (raw.localVideo ? `本机视频路径：${raw.localVideo} | ${HICREATOR_SCRIPT_RULE}` : HICREATOR_SCRIPT_RULE)).slice(0, 4000),
       conversationId: String(raw.conversationId || raw.conversation || matched?.conversationId || '').slice(0, 80),
       directorBriefPath: String(raw.directorBriefPath || matched?.directorBriefPath || '').slice(0, 400),
       handoffJsonPath: String(raw.handoffJsonPath || matched?.handoffJsonPath || '').slice(0, 400),

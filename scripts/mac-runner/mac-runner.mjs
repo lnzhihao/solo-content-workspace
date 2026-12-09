@@ -312,11 +312,12 @@ function buildHandoffMarkdown(cfg, claimPayload, verifiedSha) {
     `- **固定 BGM**: ${JSON.stringify(env.bgmTrack || task.bgmTrack || {})}`,
     ...(tt === 'graphic' ? [
       `- **图文要求**: ${gm.variantCount || 3} 版实质不同内容 · 比例 ${gm.aspectRatio || '3:4'} · Excel列: ${(gm.excelColumns || ['标题', '正文', '标签', '评论任务兼职', '兼职大号评论1', '兼职小号评论2']).join('｜')}`,
-      `- **评论区引导**: ${gm.commentCtaRule || '仅评论区自然穿插 hiCreator，正图正文标题标签严禁广告'}`,
+      `- **评论区引导**: ${gm.commentCtaRule || '仅评论区自然穿插 hiCreator 广告点与功能点（达人筛选/自动建联/ROI追踪），正图正文标题标签严禁广告'}`,
       `- **参考原图 URL**: ${JSON.stringify(gm.sourceImages || [])}`,
       `- **补充 brief**: ${gm.brief || '（详见 .dispatch.json）'}`
     ] : [
-      `- **视频模型与要求**: ${env.voiceSpec || task.voiceSpec || '按 10 步标准流水线（1:1复刻 / Ultra优先 / 沉稳男声 / 60FPS盲审>=88分）'}`
+      `- **视频模型与要求**: ${env.voiceSpec || task.voiceSpec || '按 10 步标准流水线（1:1复刻 / Ultra优先 / 沉稳男声 / 60FPS盲审>=88分）'}`,
+      `- **脚本强制植入规则**: 所有产出内容必须在核心解法或结尾转折自然嵌入 hiCreator 广告点与功能点（海外达人精准筛选 / 多邮箱自动建联 / ROI 追踪），口播写为带空格的 Hi Creator`
     ]),
     '',
     '## 2. 多对话新开 / 切换上岗 SOP（5 步铁律）',
@@ -416,7 +417,7 @@ export function buildAgentExecPrompt(cfg, task, taskDir, packet) {
     '请按以下铁律立即执行：',
     `1) 先完整阅读 ${cfg.skillDest}、${path.join(taskDir, `${task.id}.HANDOFF.md`)} 与 ${path.join(taskDir, `${task.id}.dispatch.json`)}，核对 envelopeSha256 (${packet.expectedSha256 || packet.verifiedSha256})；`,
     `2) 若发现 ${path.join(taskDir, '.revoked')} 存在或上报收到 409 LEASE_LOST / ENVELOPE_CHANGED，立即停止所有生成（严禁继续扣费）；`,
-    `3) 按当前步骤（${step}）与三机共识推进制作（只传 relative 路径或 Drive URL，Google Ultra 优先，禁止数字人，固定男声 male-qn-jingying-jingpin + 2000首 BGM -14.8 LUFS），每次推进调用 POST ${cfg.apiBase}/api/runner/report 回写进度、claimedConvId 与 artifactManifest；`,
+    `3) 按当前步骤（${step}）与三机共识推进制作（只传 relative 路径或 Drive URL，Google Ultra 优先，禁止数字人，固定男声 male-qn-jingying-jingpin + 2000首 BGM -14.8 LUFS；产出内容必嵌 hiCreator 广告点与功能点，视频口播拆空格写作 Hi Creator，图文仅评论区自然植入），每次推进调用 POST ${cfg.apiBase}/api/runner/report 回写进度、claimedConvId 与 artifactManifest；`,
     feishuNote,
     `5) 任务本阶段完结或交接完成后，写入 ${path.join(taskDir, '.done')}（JSON 含 doneAt/taskId）以释放本机并发槽。`
   ].join('\n');

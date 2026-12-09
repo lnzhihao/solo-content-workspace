@@ -1021,6 +1021,12 @@ test('ProcessingUtils adaptive slice rules, 6-part Excel CSV export, and canvas 
   assert.equal(saveRes.project.sliceSpec.sliceSec, 5);
   assert.equal(saveRes.project.audioTrackMode, 'continuous_full_track');
   assert.equal(saveRes.project.scriptTable.length, 6);
+
+  assert.ok(U.SCRIPT_FRAMEWORK_COLUMNS.some(c => /hiCreator/i.test(c.hint)));
+  assert.ok(rows30.some(r => /Hi Creator/i.test(r.line) && /筛选|建联|ROI/.test(r.line)));
+  assert.ok(/hiCreator/i.test(U.buildStage1Instruction({ id: 'cp-hc-1', title: '测试' })));
+  assert.ok(/hiCreator/i.test(U.buildStage2Instruction({ id: 'cp-hc-1', title: '测试' })));
+  assert.ok(/hiCreator/i.test(U.buildQueueInstruction({ id: 'cp-hc-1', title: '测试' }, 1)));
 });
 
 test('ProcessingUtils & ScriptLayersStudio separate background/motion layers, boost dual priorities, extract copywriting keywords, and auto-fill carousel', async () => {
