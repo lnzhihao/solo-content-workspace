@@ -27,15 +27,22 @@
     { method: 'GET', path: '/api/profile', purpose: '3.2 我的画像、喜好红线与 Markdown 文档存储' }
   ];
 
+  const PROBE_CONCURRENCY = 3;
+  const PROBE_TIMEOUT_MS = 15000;
+  function apiHeaders() {
+    return { 'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001' };
+  }
+
   async function loadLiveApiData() {
     if (loading) return;
     loading = true;
     render();
     try {
+      const headers = apiHeaders();
       const [stRes, crRes, catRes] = await Promise.allSettled([
-        fetch('/api/status', { cache: 'no-store' }),
-        fetch('/api/credits/live', { cache: 'no-store' }),
-        fetch('/api/system/catalog', { cache: 'no-store' })
+        fetch('/api/status', { cache: 'no-store', headers }),
+        fetch('/api/credits/live', { cache: 'no-store', headers }),
+        fetch('/api/system/catalog', { cache: 'no-store', headers })
       ]);
       if (stRes.status === 'fulfilled' && stRes.value.ok) statusData = await stRes.value.json();
       if (crRes.status === 'fulfilled' && crRes.value.ok) creditsData = await crRes.value.json();
@@ -52,17 +59,29 @@
     probing = true;
     probeResults = LIVE_ENDPOINTS.map(ep => ({ ...ep, statusText: '检测中…', latencyMs: null, ok: null }));
     render();
-    await Promise.all(LIVE_ENDPOINTS.map(async (ep, idx) => {
-      const t0 = performance.now();
-      try {
-        const res = await fetch(ep.path, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
-        const ms = Math.round(performance.now() - t0);
-        probeResults[idx] = { ...ep, statusText: `HTTP ${res.status}`, latencyMs: ms, ok: res.ok };
-      } catch (err) {
-        const ms = Math.round(performance.now() - t0);
-        probeResults[idx] = { ...ep, statusText: err?.name === 'TimeoutError' ? '超时' : '失败', latencyMs: ms, ok: false };
+    const headers = apiHeaders();
+    let cursor = 0;
+    async function worker() {
+      while (cursor < LIVE_ENDPOINTS.length) {
+        const idx = cursor++;
+        const ep = LIVE_ENDPOINTS[idx];
+        const t0 = performance.now();
+        try {
+          const res = await fetch(ep.path, {
+            cache: 'no-store',
+            headers,
+            signal: AbortSignal.timeout(PROBE_TIMEOUT_MS)
+          });
+          const ms = Math.round(performance.now() - t0);
+          probeResults[idx] = { ...ep, statusText: `HTTP ${res.status}`, latencyMs: ms, ok: res.ok };
+        } catch (err) {
+          const ms = Math.round(performance.now() - t0);
+          probeResults[idx] = { ...ep, statusText: err?.name === 'TimeoutError' ? '超时' : '失败', latencyMs: ms, ok: false };
+        }
+        render();
       }
-    }));
+    }
+    await Promise.all(Array.from({ length: Math.min(PROBE_CONCURRENCY, LIVE_ENDPOINTS.length) }, () => worker()));
     probing = false;
     render();
   }
