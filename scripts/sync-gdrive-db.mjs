@@ -277,35 +277,44 @@ async function collectLocalCanvasProjects() {
 }
 
 async function collectBenchmarks() {
-  const jsonlPath = '/Users/linzhihao/Desktop/视频/ai-benchmarks-5000.jsonl';
-  if (!existsSync(jsonlPath)) return [];
-  const raw = await fs.readFile(jsonlPath, 'utf8');
+  const jsonlPaths = [
+    '/Users/linzhihao/Desktop/视频/ai-benchmarks-5000.jsonl',
+    '/Users/linzhihao/Desktop/视频/benchmarks-30k/merged_new_4tracks.jsonl'
+  ];
   const map = new Map();
   const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
-  for (const line of raw.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    try {
-      const r = JSON.parse(trimmed);
-      if (!r?.id || !r?.title) continue;
-      map.set(r.id, {
-        id: String(r.id).slice(0, 80),
-        platform: String(r.platform || '抖音').slice(0, 24),
-        author: String(r.author || '').slice(0, 100),
-        authorId: String(r.authorId || '').slice(0, 120),
-        title: String(r.title || '').slice(0, 220),
-        sourceUrl: String(r.sourceUrl || '').slice(0, 500),
-        coverUrl: String(r.coverUrl || '').slice(0, 1000),
-        likes: Math.max(0, Number(r.likes || 0) || 0),
-        comments: Math.max(0, Number(r.comments || 0) || 0),
-        shares: Math.max(0, Number(r.shares || 0) || 0),
-        collects: Math.max(0, Number(r.collects || 0) || 0),
-        publishDate: String(r.publishDate || '').slice(0, 20),
-        category: String(r.category || 'AI博主').slice(0, 40),
-        keyword: String(r.keyword || '').slice(0, 40),
-        updatedAt: r.updatedAt || nowIso
-      });
-    } catch {}
+  for (const jsonlPath of jsonlPaths) {
+    if (!existsSync(jsonlPath)) continue;
+    const raw = await fs.readFile(jsonlPath, 'utf8');
+    for (const line of raw.split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        const r = JSON.parse(trimmed);
+        if (!r?.id || !r?.title) continue;
+        const rec = {
+          id: String(r.id).slice(0, 80),
+          platform: String(r.platform || '抖音').slice(0, 24),
+          author: String(r.author || '').slice(0, 100),
+          authorId: String(r.authorId || '').slice(0, 120),
+          title: String(r.title || '').slice(0, 220),
+          sourceUrl: String(r.sourceUrl || '').slice(0, 500),
+          coverUrl: String(r.coverUrl || '').slice(0, 1000),
+          likes: Math.max(0, Number(r.likes || 0) || 0),
+          comments: Math.max(0, Number(r.comments || 0) || 0),
+          shares: Math.max(0, Number(r.shares || 0) || 0),
+          collects: Math.max(0, Number(r.collects || 0) || 0),
+          publishDate: String(r.publishDate || '').slice(0, 20),
+          category: String(r.category || 'AI博主').slice(0, 40),
+          keyword: String(r.keyword || '').slice(0, 40),
+          ...(r.views > 0 ? { views: Number(r.views) } : {}),
+          ...(typeof r.isVideo === 'boolean' ? { isVideo: r.isVideo } : {}),
+          ...(r.replicationDifficulty ? { replicationDifficulty: String(r.replicationDifficulty).slice(0, 24) } : {}),
+          updatedAt: r.updatedAt || nowIso
+        };
+        map.set(rec.id, rec);
+      } catch {}
+    }
   }
   return [...map.values()];
 }
@@ -320,6 +329,7 @@ async function collectConversations() {
 
 async function main() {
   const pullLive = process.argv.includes('--pull-live');
+  const benchmarksOnly = process.argv.includes('--benchmarks-only');
   await fs.mkdir(OUT_DIR, { recursive: true });
   await fs.mkdir(dirname(CONFIG_PATH), { recursive: true });
 
@@ -328,9 +338,30 @@ async function main() {
     try { cfg = JSON.parse(await fs.readFile(CONFIG_PATH, 'utf8')); } catch {}
   }
 
+  const benchmarks = await collectBenchmarks();
+  if (benchmarksOnly) {
+    const folderId = await ensureDbFolder(cfg.folderId);
+    const localPath = resolve(OUT_DIR, 'db_ai_benchmarks.json');
+    await fs.writeFile(localPath, JSON.stringify({ updatedAt: new Date().toISOString(), items: benchmarks }));
+    const st = await fs.stat(localPath);
+    console.log(`Prepared db_ai_benchmarks.json: ${(st.size / 1024).toFixed(1)} KB (${benchmarks.length} items)`);
+    const fileId = await upsertDriveFile(folderId, 'db_ai_benchmarks.json', localPath, cfg.files?.benchmarks);
+    const nextCfg = {
+      ...cfg,
+      folderId,
+      folderName: DB_FOLDER_NAME,
+      updatedAt: new Date().toISOString(),
+      files: { ...(cfg.files || {}), benchmarks: fileId },
+      counts: { ...(cfg.counts || {}), benchmarks: benchmarks.length }
+    };
+    await fs.writeFile(CONFIG_PATH, JSON.stringify(nextCfg, null, 2));
+    console.log('Saved Google Drive DB config (benchmarks-only) ->', CONFIG_PATH);
+    console.log(JSON.stringify(nextCfg, null, 2));
+    return;
+  }
+
   let videos = await collectLocalVideos();
   let projects = await collectLocalCanvasProjects();
-  const benchmarks = await collectBenchmarks();
   let conversations = await collectConversations();
 
   if (pullLive) {

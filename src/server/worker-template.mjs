@@ -4320,14 +4320,15 @@ async function kvD1DeleteOverlay(db, fullKey) {
 
 async function kvReadJson(env, key, fallback) {
   const fullKey = 'v2db:' + key;
-  const [kvVal, d1Res] = await Promise.all([
-    env?.STATE_KV
-      ? env.STATE_KV.get(fullKey, 'json').catch(() => null)
-      : Promise.resolve(null),
-    env?.DB ? kvD1ReadOverlay(env.DB, fullKey) : Promise.resolve({ found: false, value: null })
-  ]);
-  if (d1Res.found) return d1Res.value;
-  return kvVal ?? fallback;
+  if (env?.DB) {
+    const d1Res = await kvD1ReadOverlay(env.DB, fullKey);
+    if (d1Res.found) return d1Res.value;
+  }
+  if (env?.STATE_KV) {
+    const kvVal = await env.STATE_KV.get(fullKey, 'json').catch(() => null);
+    if (kvVal !== null && kvVal !== undefined) return kvVal;
+  }
+  return fallback;
 }
 
 async function kvWriteJson(env, key, value) {
@@ -4791,12 +4792,54 @@ function formatGdriveCanvasItem(p) {
   };
 }
 
-async function loadMergedCanvasGdrive(env) {
+const _canvasItemFormatCache = new Map();
+
+function formatGdriveCanvasItemCached(p) {
+  if (!p || !p.id) return formatGdriveCanvasItem(p);
+  const key = `${p.id}|${p.updatedAt || ''}|${p.leaseEpoch || 0}|${p.runnerState || ''}|${p.claimedBy || ''}|${p.targetRunnerId || ''}|${p.dispatchMode || ''}|${p.status || ''}|${p.queueStatus || ''}|${p.stage || ''}|${p.currentStep || ''}|${p.sourceCoverUrl ? 1 : 0}`;
+  const hit = _canvasItemFormatCache.get(key);
+  if (hit) return hit;
+  const formatted = formatGdriveCanvasItem(p);
+  if (_canvasItemFormatCache.size >= 500) _canvasItemFormatCache.clear();
+  _canvasItemFormatCache.set(key, formatted);
+  return formatted;
+}
+
+function formatGdriveCanvasLightweight(p = {}) {
+  const workDate = typeof p.workDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.workDate)
+    ? p.workDate
+    : mediaDeriveWorkDate(p.title || '', p.id || '', null);
+  return {
+    ...p,
+    workDate,
+    taskType: p.taskType === 'graphic' ? 'graphic' : 'video',
+    dispatchMode: p.dispatchMode === 'pinned' ? 'pinned' : 'auto',
+    targetRunnerId: typeof p.targetRunnerId === 'string' ? p.targetRunnerId : '',
+    leaseEpoch: Number.isSafeInteger(Number(p.leaseEpoch)) ? Math.max(0, Number(p.leaseEpoch)) : 0,
+    needsApproval: Boolean(p.needsApproval),
+    queueStatus: p.queueStatus || (p.stage === 'done' || p.status === '已出片' ? 'completed' : 'queued'),
+    stage: p.stage || 'queued',
+    currentStep: p.currentStep || p.stage || 'queued',
+    updatedAt: p.updatedAt || ''
+  };
+}
+
+async function loadMergedCanvasGdrive(env, options = {}) {
+  const lightweight = Boolean(options?.lightweight);
   const [baseDoc, overlay] = await Promise.all([
     gdriveLoadJson(env, 'canvas', 45000, { projects: [] }),
     kvReadJson(env, 'canvas_overlay', { upserts: {}, deletes: [] })
   ]);
-  const rawProjects = mergeOverlayList(baseDoc?.projects || [], overlay).map(formatGdriveCanvasItem);
+  const mergedRaw = mergeOverlayList(baseDoc?.projects || [], overlay);
+  if (lightweight) {
+    const projects = mergedRaw.map(formatGdriveCanvasLightweight).sort((a, b) =>
+      String(b.workDate).localeCompare(String(a.workDate)) ||
+      String(b.updatedAt).localeCompare(String(a.updatedAt)) ||
+      String(b.id).localeCompare(String(a.id))
+    );
+    return { projects, overlay: { upserts: { ...(overlay?.upserts || {}) }, deletes: Array.isArray(overlay?.deletes) ? [...overlay.deletes] : [] } };
+  }
+  const rawProjects = mergedRaw.map(formatGdriveCanvasItemCached);
   let mediaById = null;
   if (rawProjects.some(p => !p.sourceCoverUrl && (p.linkedVideoId || matchKnownCanvasCoverRule(p)?.linkedVideoId))) {
     const { videos } = await loadMergedVideosGdrive(env);
@@ -5469,7 +5512,7 @@ async function handleRunnerGdrive(request, env, url) {
     const [kvRunners, kvConfigs, { projects }] = await Promise.all([
       kvReadJson(env, 'runner_heartbeats', {}),
       kvReadJson(env, 'runner_configs', {}),
-      loadMergedCanvasGdrive(env)
+      loadMergedCanvasGdrive(env, { lightweight: true })
     ]);
     const combined = { ...(kvRunners || {}) };
     for (const [k, v] of _runnerMemHeartbeats.entries()) {
@@ -5553,7 +5596,7 @@ async function handleRunnerGdrive(request, env, url) {
     if (!runnerId) return response({ error: 'INVALID_RUNNER', message: '缺少 runnerId' }, 400);
     const [existingConfigs, { projects, overlay }] = await Promise.all([
       kvReadJson(env, 'runner_configs', {}),
-      loadMergedCanvasGdrive(env)
+      loadMergedCanvasGdrive(env, { lightweight: true })
     ]);
     const cloudCfg = existingConfigs?.[runnerId] || null;
     const hostname = typeof body.hostname === 'string' ? body.hostname.trim().slice(0, 80) : runnerId;
@@ -5648,7 +5691,7 @@ async function handleRunnerGdrive(request, env, url) {
     const leaseSec = Math.max(60, Math.min(600, Number(body.leaseSec || 300) || 300));
     const [existingConfigs, { projects, overlay }] = await Promise.all([
       kvReadJson(env, 'runner_configs', {}),
-      loadMergedCanvasGdrive(env)
+      loadMergedCanvasGdrive(env, { lightweight: true })
     ]);
     const cloudCfg = existingConfigs?.[runnerId] || null;
     const runnerCfg = {
@@ -5693,7 +5736,8 @@ async function handleRunnerGdrive(request, env, url) {
         }
         continue;
       }
-      const updated = await stampDispatchEnvelope(buildClaimedProjectUpdate(p, runnerId, hostLabel, leaseExpiresAt, nowIso, convInfo));
+      const formattedP = formatGdriveCanvasItem(p);
+      const updated = await stampDispatchEnvelope(buildClaimedProjectUpdate(formattedP, runnerId, hostLabel, leaseExpiresAt, nowIso, convInfo));
       overlay.upserts[p.id] = updated;
       dirty = true;
       claimed.push(updated);
