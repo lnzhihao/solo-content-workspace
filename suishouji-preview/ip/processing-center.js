@@ -4024,38 +4024,45 @@
               ? `<img src="${esc(vis.coverUrl)}" alt="${esc(parsedTitle.cleanTitle)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none';this.nextElementSibling.hidden=false;">${fallbackThumb.replace('<div class="pc-cover-poster">', '<div class="pc-cover-poster" hidden>')}`
               : fallbackThumb;
 
+            const isSfExpanded = expandedScriptIds.has(p.id);
             let actionsHtml = '';
+            let extraActionsHtml = '';
             if (phase === 'handoff_ready') {
               actionsHtml = `
-                <button type="button" class="pc-btn primary" data-pc-start-stage2="${esc(p.id)}">▶ 放入视频加工厂</button>
-                <button type="button" class="pc-btn pc-btn-viewer" data-sf-view-script="${esc(p.id)}">📖 查看剧本</button>
-                <button type="button" class="pc-btn" data-sf-open-editor="${esc(p.id)}">📝 6板块表格</button>
-                ${tt !== 'graphic' ? `<button type="button" class="pc-btn" data-pc-export-csv="${esc(p.id)}">📥 导出Excel</button>` : ''}
-                <button type="button" class="pc-btn" data-pc-copy-stage2="${esc(p.id)}">📋 对话2指令</button>
+                <button type="button" class="pc-btn primary" data-pc-start-stage2="${esc(p.id)}">送视频加工 →</button>
+                <button type="button" class="pc-btn" data-sf-open-editor="${esc(p.id)}">6板块表格</button>
+              `;
+              extraActionsHtml = `
+                <button type="button" class="pc-btn pc-btn-viewer" data-sf-view-script="${esc(p.id)}">查看剧本</button>
+                ${tt !== 'graphic' ? `<button type="button" class="pc-btn" data-pc-export-csv="${esc(p.id)}">导出 Excel</button>` : ''}
+                <button type="button" class="pc-btn" data-pc-copy-stage2="${esc(p.id)}">对话2指令</button>
               `;
             } else if (tt === 'graphic') {
               actionsHtml = `
-                <button type="button" class="pc-btn primary" data-sf-approve-and-ship="${esc(p.id)}">✓ 文案定稿并放入出图</button>
-                <button type="button" class="pc-btn pc-btn-viewer" data-sf-view-script="${esc(p.id)}">📖 查看剧本</button>
-                ${step === 'deconstruct' ? `<button type="button" class="pc-btn" data-sf-advance="${esc(p.id)}">推进裂变文案 →</button>` : ''}
-                <button type="button" class="pc-btn" data-pc-copy-stage1="${esc(p.id)}">📋 图文指令</button>
+                <button type="button" class="pc-btn primary" data-sf-approve-and-ship="${esc(p.id)}">定稿送出图 →</button>
+                ${step === 'deconstruct' ? `<button type="button" class="pc-btn" data-sf-advance="${esc(p.id)}">裂变文案 →</button>` : `<button type="button" class="pc-btn" data-sf-view-script="${esc(p.id)}">查看剧本</button>`}
+              `;
+              extraActionsHtml = `
+                ${step === 'deconstruct' ? `<button type="button" class="pc-btn pc-btn-viewer" data-sf-view-script="${esc(p.id)}">查看剧本</button>` : ''}
+                <button type="button" class="pc-btn" data-pc-copy-stage1="${esc(p.id)}">图文指令</button>
               `;
             } else {
               actionsHtml = `
                 ${step === 'deconstruct'
-                  ? `<button type="button" class="pc-btn primary" data-sf-advance="${esc(p.id)}">推进 6板块剧本 →</button>
-                     <button type="button" class="pc-btn" data-pc-finish-stage1="${esc(p.id)}">✓ 剧本定稿</button>`
-                  : `<button type="button" class="pc-btn primary" data-sf-approve-and-ship="${esc(p.id)}">▶ 定稿并放入视频加工</button>
-                     <button type="button" class="pc-btn" data-pc-finish-stage1="${esc(p.id)}">✓ 仅标定稿</button>`}
-                <button type="button" class="pc-btn pc-btn-viewer" data-sf-view-script="${esc(p.id)}">📖 查看剧本</button>
-                <button type="button" class="pc-btn" data-sf-open-editor="${esc(p.id)}">📝 编辑6板块</button>
-                <button type="button" class="pc-btn" data-pc-export-csv="${esc(p.id)}">📥 导出Excel</button>
-                <button type="button" class="pc-btn" data-pc-copy-stage1="${esc(p.id)}">📋 对话1指令</button>
+                  ? `<button type="button" class="pc-btn primary" data-sf-advance="${esc(p.id)}">推进剧本 →</button>`
+                  : `<button type="button" class="pc-btn primary" data-sf-approve-and-ship="${esc(p.id)}">定稿送视频 →</button>`}
+                <button type="button" class="pc-btn" data-sf-open-editor="${esc(p.id)}">编辑6板块</button>
+              `;
+              extraActionsHtml = `
+                <button type="button" class="pc-btn" data-pc-finish-stage1="${esc(p.id)}">${step === 'deconstruct' ? '标记定稿' : '仅标定稿'}</button>
+                <button type="button" class="pc-btn pc-btn-viewer" data-sf-view-script="${esc(p.id)}">查看剧本</button>
+                <button type="button" class="pc-btn" data-pc-export-csv="${esc(p.id)}">导出 Excel</button>
+                <button type="button" class="pc-btn" data-pc-copy-stage1="${esc(p.id)}">对话1指令</button>
               `;
             }
 
             return `
-              <article class="pc-card pc-card-with-cover pc-card-expanded" data-project-id="${esc(p.id)}" data-qstatus="${esc(qs)}">
+              <article class="pc-card pc-card-with-cover ${isSfExpanded ? 'pc-card-expanded' : ''}" data-project-id="${esc(p.id)}" data-qstatus="${esc(qs)}">
                 <button type="button" class="pc-card-cover" data-sf-open-editor="${esc(p.id)}" title="打开 6 板块 Excel 剧本工作台">
                   ${coverContent}
                   <span class="pc-cover-badge">#${String(idx + 1).padStart(2, '0')}</span>
@@ -4063,20 +4070,21 @@
                 <div class="pc-card-main">
                   <div class="pc-card-top">
                     <div class="pc-card-title-row">
-                      <span class="pc-type-badge is-${esc(tt)}">${tt === 'graphic' ? '🖼️ 图文' : '🎬 视频'}</span>
+                      <span class="pc-type-badge is-${esc(tt)}">${tt === 'graphic' ? '图文' : '视频'}</span>
                       <span class="pc-status-pill" data-qstatus="${phase === 'handoff_ready' ? 'waiting_review' : 'processing'}">${esc(statusText)}</span>
                       <h3 class="pc-card-title">${esc(p.title)}</h3>
-                      <span class="pc-assign-pill ${p.claimedBy ? 'is-claimed' : 'is-unclaimed'}" title="接单电脑与执笔对话">${p.claimedBy ? '🤖' : '⏳'} ${esc(assigneeName)}${convInfo.convTitle ? ` · 💬 ${esc(convInfo.convTitle)}` : (convInfo.convId ? ` · 💬 ${esc(convInfo.convId.slice(0, 8))}` : '')}</span>
-                      <span class="pc-sha-pill ${integrity.hasSha ? 'is-ok' : ''}" title="${esc(integrity.label)}">${integrity.hasSha ? `SHA ✓ ${esc(integrity.shortSha)}` : '未签名'}</span>
+                      <span class="pc-assign-pill ${p.claimedBy ? 'is-claimed' : 'is-unclaimed'}" title="接单电脑与执笔对话">${esc(assigneeName)}${convInfo.convTitle ? ` · ${esc(convInfo.convTitle)}` : (convInfo.convId ? ` · ${esc(convInfo.convId.slice(0, 8))}` : '')}</span>
+                      <span class="pc-sha-pill ${integrity.hasSha ? 'is-ok' : ''}" title="${esc(integrity.label)}">${integrity.hasSha ? `SHA ${esc(integrity.shortSha)}` : '未签名'}</span>
                     </div>
                     <div class="pc-card-actions">
                       ${actionsHtml}
                       <details class="pc-more-menu">
                         <summary class="pc-btn">更多</summary>
                         <div class="pc-more-pop">
-                          <button type="button" class="pc-btn" data-sf-toggle-wf="${esc(p.id)}">${expandedScriptIds.has(p.id) ? '收起剧本明细' : '展开剧本明细'}</button>
-                          <button type="button" class="pc-btn" data-pc-trace="${esc(p.id)}">🔍 派发追踪</button>
-                          <button type="button" class="pc-btn" data-sf-back-backlog="${esc(p.id)}">↩ 退回待加工库</button>
+                          <button type="button" class="pc-btn" data-sf-toggle-wf="${esc(p.id)}">${isSfExpanded ? '收起明细' : '展开明细'}</button>
+                          ${extraActionsHtml}
+                          <button type="button" class="pc-btn" data-pc-trace="${esc(p.id)}">派发追踪</button>
+                          <button type="button" class="pc-btn" data-sf-back-backlog="${esc(p.id)}">退回待加工</button>
                           <button type="button" class="pc-btn danger" data-pc-delete="${esc(p.id)}">移除</button>
                         </div>
                       </details>
@@ -4089,9 +4097,10 @@
                     ${(tt !== 'graphic' || projEst.mode === 'actual') ? `<span class="pc-chip pc-chip-est ${projEst.mode === 'actual' ? 'is-actual' : ''}" title="${esc(projEst.detail)}">${esc(projEst.shortBadge)}</span>` : ''}
                     ${renderEmbedHcPill(p)}
                     ${p.sourceUrl ? `<a class="pc-mini-link" href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">原作 ↗</a>` : ''}
+                    <button type="button" class="pc-chip pc-chip-expand" data-sf-toggle-wf="${esc(p.id)}">${isSfExpanded ? '收起明细 ▴' : '展开明细 ▾'}</button>
                   </div>
 
-                  ${renderScriptFlowDiagram(p)}
+                  ${isSfExpanded ? renderScriptFlowDiagram(p) : ''}
                 </div>
               </article>
             `;
