@@ -1,43 +1,41 @@
-/* The same numbered groups are used by the host and both standalone menus. */
+/* 极简白底侧边栏（宿主壳与独立工作台共用） */
 :is(#content-workspace-navigation, nav:has(> .pa-nav-section)) {
   counter-reset: nav-group;
   align-content: start;
-  row-gap: 8px;
+  row-gap: 12px;
 }
 .pa-nav-section {
   min-width: 0;
   counter-increment: nav-group;
   counter-reset: nav-item;
-  padding: 4px;
-  border: 1px solid #dce5df;
-  border-radius: 13px;
-  background: #fff;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.pa-nav-section + .pa-nav-section {
+  padding-top: 8px;
+  border-top: 1px solid #eef2ef;
 }
 .pa-nav-section > .pa-nav-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   margin: 0;
-  padding: 4px 7px;
-  color: #35483d;
-  font: 700 14px/1.5 system-ui, sans-serif;
+  padding: 4px 10px;
+  color: #8a9990;
+  font: 600 11px/1.4 system-ui, sans-serif;
+  letter-spacing: 0.04em;
 }
 .pa-nav-title::before {
-  content: counter(nav-group) / "";
-  display: grid;
-  flex: 0 0 22px;
-  height: 22px;
-  place-items: center;
-  border-radius: 6px;
-  color: #51665a;
-  background: #edf2ef;
-  font: 650 12px/1 system-ui, sans-serif;
+  display: none;
+  content: none;
 }
 .pa-nav-section:has(:is([aria-current="page"],.active)) > .pa-nav-title::before {
-  color: #176334;
-  background: #deeee2;
+  display: none;
+  content: none;
 }
-.pa-nav-items { display: grid; gap: 1px; }
+.pa-nav-items { display: grid; gap: 2px; }
 :is(#content-workspace-navigation, nav) .pa-nav-items > button {
   counter-increment: nav-item;
   display: flex;
@@ -45,26 +43,22 @@
   gap: 8px;
   width: 100%;
   min-height: 34px;
-  padding: 6px 8px;
-  border: 1px solid transparent;
+  padding: 7px 10px;
+  border: 0;
   border-radius: 8px;
-  color: #46594d;
+  color: #425449;
   background: transparent;
-  font: 500 14px/1.4 system-ui, sans-serif;
+  font: 500 13.5px/1.4 system-ui, sans-serif;
   text-align: left;
 }
 .pa-nav-items > button::before {
-  content: counter(nav-group) "." counter(nav-item) / "";
-  flex: 0 0 23px;
-  color: #66786c;
-  font: 500 11px/1 system-ui, sans-serif;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
+  display: none;
+  content: none;
 }
 :is(#content-workspace-navigation, nav) .pa-nav-title > button {
   flex: 1;
-  min-height: 30px;
-  padding: 3px 0;
+  min-height: 28px;
+  padding: 2px 0;
   border: 0;
   color: inherit;
   background: transparent;
@@ -74,13 +68,12 @@
 }
 :is(#content-workspace-navigation, nav) .pa-nav-items > button:hover { background: #f3f7f4; }
 :is(#content-workspace-navigation, nav) .pa-nav-items > button:is([aria-current="page"],.active) {
-  border-color: #bddbc6;
-  color: #165f32;
-  background: #e9f5ed;
+  color: #176334;
+  background: #edf6ef;
   box-shadow: none;
   font-weight: 700;
 }
-.pa-nav-items > button:is([aria-current="page"],.active)::before { color: #276b40; }
+.pa-nav-items > button:is([aria-current="page"],.active)::before { display: none; content: none; }
 :is(#content-workspace-navigation, nav) .pa-nav-title > button:is(:hover,[aria-current="page"],.active) {
   color: #165f32;
   text-decoration: underline;
@@ -130,8 +123,8 @@ aside:has(> nav .pa-nav-section) { overflow-y: auto; }
 #shell, #content-workspace-navigation button, .pa-nav-section > .pa-nav-title {
   font-family: ui-rounded, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
 }
-#content-workspace-navigation .pa-nav-title { padding-block:6px; }
-#content-workspace-navigation .pa-nav-section { border-radius:15px; }
+#content-workspace-navigation .pa-nav-title { padding-block: 4px; }
+#content-workspace-navigation .pa-nav-section { border-radius: 0; }
 #shell.pa-home #home :is(.capture,.card) { border-radius:18px; }
 
 #shell #content-workspace-navigation .pa-nav-footer {
@@ -161,5 +154,6 @@ aside:has(> nav .pa-nav-section) { overflow-y: auto; }
   counter-increment: none;
 }
 .pa-nav-section.pa-nav-flat .pa-nav-items > button::before {
-  content: counter(nav-item, decimal-leading-zero) / "";
+  display: none;
+  content: none;
 }

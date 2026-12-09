@@ -319,6 +319,7 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(libText.includes('build_qa_pack.py'));
 
   assert.ok(jsText.includes('vp-open-knowledge'));
+  assert.ok(jsText.includes('vp-group-select'));
   assert.ok(jsText.includes('vp-knowledge-dialog'));
   assert.ok(jsText.includes('vp-iter-summary-bar'));
   assert.ok(jsText.includes('data-vp-copy-master'));
@@ -326,6 +327,12 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(cssText.includes('.vp-iter-pill'));
   assert.ok(cssText.includes('.vp-knowledge-dialog'));
   assert.ok(cssText.includes('.vp-prompt-details'));
+
+  const sidebarCssRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/sidebar.css`), {});
+  assert.equal(sidebarCssRes.status, 200);
+  const sidebarCss = await sidebarCssRes.text();
+  assert.match(sidebarCss, /\.pa-nav-title::before\s*\{\s*display:\s*none;/);
+  assert.match(sidebarCss, /\.pa-nav-section\s*\{[^}]*border:\s*0;/);
 
   const badStream = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/gdrive-stream/bad`), {});
   assert.equal(badStream.status, 400);

@@ -772,14 +772,26 @@
   let costPanelOpen = false;
   let creditsPanelOpen = false;
   let convTimer = null;
+  let estimateForm = { route: 'flow_fast', shotCount: 4, includeTts: true };
   let convPanelOpen = (() => {
     try {
       const saved = localStorage.getItem(CONV_OPEN_KEY);
-      if (saved === '0') return false;
       if (saved === '1') return true;
     } catch { /* ignore */ }
-    return typeof window !== 'undefined' && window.innerWidth >= 1080;
+    return false;
   })();
+
+  function estimateProjectCredits(project = {}) {
+    const snap = U.resolveGoogleCreditsSnapshot(convState.credits || {});
+    const modelStr = String(project.activeModel || project.groupName || project.title || '');
+    const isRemotion = /remotion|代码动效|60fps/i.test(modelStr) && !/veo|flow/i.test(modelStr);
+    const clipCount = Array.isArray(project.nodes) ? project.nodes.filter(n => n?.kind === 'clip' || n?.type === 'video').length : 0;
+    return U.estimateVideoCredits({
+      route: isRemotion ? 'remotion_code' : 'flow_fast',
+      shotCount: clipCount > 0 ? clipCount : 4,
+      remainingFlowCredits: snap.remaining
+    });
+  }
 
   function setConvPanelOpen(next) {
     convPanelOpen = Boolean(next);
@@ -824,7 +836,7 @@
       <div class="pc-conv-bar">
         <button type="button" class="pc-conv-trigger ${convPanelOpen ? 'is-open' : ''}" data-pc-conv-toggle="1" aria-expanded="${convPanelOpen ? 'true' : 'false'}">
           <span class="pc-conv-dot ${dotClass}"></span>
-          <span class="pc-conv-trigger-title">📋 对话进度总表</span>
+          <span class="pc-conv-trigger-title">对话</span>
           <span class="pc-conv-trigger-meta">${esc(renderConvSummaryText())}</span>
           <span class="pc-conv-caret">${convPanelOpen ? '▴' : '▾'}</span>
         </button>
@@ -858,16 +870,20 @@
   }
 
   function renderCreditsOrbInner() {
-    const cr = convState.credits || {
-      headline: '$98.88',
-      sublabel: '当前积分',
-      ultraCredits: '25,000',
-      updatedAt: convState.updatedAt || '',
-      accounts: []
-    };
-    const headline = cr.headline || '$98.88';
-    const sublabel = cr.sublabel || '当前积分';
-    const rows = Array.isArray(cr.accounts) && cr.accounts.length
+    const cr = convState.credits || {};
+    const snap = U.resolveGoogleCreditsSnapshot(cr);
+    const actRows = snap.activity.length
+      ? snap.activity.slice(0, 10).map(a => `
+        <tr>
+          <td>${esc(a.time || '—')}</td>
+          <td>${esc(a.source || 'Google Flow')}</td>
+          <td class="pc-credits-val is-live"><strong>${esc(a.delta || '0')}</strong></td>
+          <td>${esc(a.detail || '生成扣分')}</td>
+        </tr>
+      `).join('')
+      : `<tr><td colspan="4" class="pc-conv-empty">暂无近期 Google Flow 扣分流水</td></tr>`;
+
+    const otherRows = Array.isArray(cr.accounts) && cr.accounts.length
       ? cr.accounts.map(a => `
         <tr>
           <td><strong>${esc(a.name || '')}</strong><div class="pc-cost-sub">${esc(a.plan || '')}</div></td>
@@ -876,42 +892,97 @@
           <td><span class="pc-cost-tag ${a.isUltra ? 'is-ultra' : ''}">${esc(a.note || '')}</span></td>
         </tr>
       `).join('')
-      : `<tr><td colspan="4" class="pc-conv-empty">正在同步各平台积分与余额…</td></tr>`;
+      : '';
+
+    const kSuffix = snap.monthlyQuota >= 1000 ? `${Math.round(snap.monthlyQuota / 1000)}k` : String(snap.monthlyQuota);
+    const tipText = `账号 ${snap.account}｜Flow 剩余 ${snap.quotaText}${snap.refreshDate ? `｜重置: ${snap.refreshDate}` : ''}`;
 
     return `
-      <button type="button" class="pc-credits-orb ${creditsPanelOpen ? 'is-open' : ''}" id="pc-credits-orb" data-pc-credits-toggle="1" title="点击查看当前可用积分与各平台余额">
-        <span class="pc-credits-orb-lbl">${esc(sublabel)}</span>
-        <strong class="pc-credits-orb-val">${esc(headline)}</strong>
+      <button type="button" class="pc-credits-orb ${creditsPanelOpen ? 'is-open' : ''}" id="pc-credits-orb" data-pc-credits-toggle="1" title="${esc(tipText)}">
+        <span class="pc-credits-orb-lbl">Flow / Gemini</span>
+        <strong class="pc-credits-orb-val">${esc(snap.compactText)}<small>/${esc(kSuffix)}</small></strong>
       </button>
       <div class="pc-cost-panel pc-credits-panel" ${creditsPanelOpen ? '' : 'hidden'}>
         <div class="pc-conv-panel-head">
           <div class="pc-conv-panel-title">
-            <strong>💎 当前积分与余额总览</strong>
-            <span class="pc-conv-pill">同步于 ${esc(formatShortTime(cr.updatedAt || convState.updatedAt))}</span>
+            <strong>Gemini &amp; Google Flow 实时积分</strong>
+            <span class="pc-conv-pill">${esc(snap.account)} · 同步 ${esc(formatShortTime(snap.syncedAt))}</span>
           </div>
           <div class="pc-conv-panel-actions">
-            <button type="button" class="pc-btn" data-pc-conv-refresh="1">🔄 刷新</button>
-            <button type="button" class="pc-btn" data-pc-goto-apis="1">核账页 →</button>
+            <a class="pc-btn" href="${esc(snap.activityUrl)}" target="_blank" rel="noopener noreferrer">官方流水 ↗</a>
+            <button type="button" class="pc-btn" data-pc-conv-refresh="1">刷新</button>
             <button type="button" class="pc-btn" data-pc-credits-close="1">关闭</button>
           </div>
         </div>
         <div class="pc-cost-kpi-row">
-          <div class="pc-cost-kpi"><span>万有引擎实测余额</span><strong>${esc(cr.everyinfraUsd || headline)}</strong></div>
-          <div class="pc-cost-kpi"><span>Google AI Ultra 月度池</span><strong>${esc(cr.ultraCredits || '25,000')} 积分 + 20 TB</strong></div>
+          <div class="pc-cost-kpi">
+            <span>Google Flow 剩余积分</span>
+            <strong>${esc(snap.quotaText)}</strong>
+            <small class="pc-cost-sub">本月已用 ${snap.used} · 每日赠额 ${snap.dailyRemaining}/${snap.dailyQuota}${snap.refreshDate ? ` · 重置 ${esc(snap.refreshDate)}` : ''}</small>
+          </div>
+          <div class="pc-cost-kpi">
+            <span>Gemini（Google AI Ultra）</span>
+            <strong>套餐含额（0 额外）</strong>
+            <small class="pc-cost-sub">生图/脚本优先走 Ultra · Drive 20 TB</small>
+          </div>
         </div>
         <div class="pc-conv-table-wrap">
           <table class="pc-conv-table">
             <thead>
-              <tr><th>平台 / 账号</th><th>当前积分 / 余额</th><th>近期消耗</th><th>状态说明</th></tr>
+              <tr><th>时间</th><th>来源</th><th>变动</th><th>说明</th></tr>
             </thead>
-            <tbody>${rows}</tbody>
+            <tbody>${actRows}</tbody>
           </table>
         </div>
+        ${otherRows ? `
+          <details class="pc-sub-details">
+            <summary>其他平台余额与核账</summary>
+            <div class="pc-conv-table-wrap">
+              <table class="pc-conv-table">
+                <thead>
+                  <tr><th>平台</th><th>余额</th><th>近期消耗</th><th>说明</th></tr>
+                </thead>
+                <tbody>${otherRows}</tbody>
+              </table>
+            </div>
+          </details>
+        ` : ''}
       </div>
     `;
   }
 
+  function renderEstimateResultHtml(est) {
+    return `
+      <div class="pc-est-grid">
+        <div class="pc-est-item">
+          <span>预计消耗 Flow 积分</span>
+          <strong class="${est.requiresQuoteConfirmation ? 'is-warn' : ''}">${est.requiresQuoteConfirmation ? '先报报价确认' : `${est.flowCredits} 分`}</strong>
+        </div>
+        <div class="pc-est-item">
+          <span>Gemini 生图 / 配音</span>
+          <strong>0 分 · TTS ¥${est.ttsRmb.toFixed(2)}</strong>
+        </div>
+        <div class="pc-est-item">
+          <span>生成后剩余 Flow</span>
+          <strong>${est.remainingFlowCredits.toLocaleString('en-US')} → ${est.remainingAfter.toLocaleString('en-US')}</strong>
+        </div>
+        <div class="pc-est-item">
+          <span>当前余量可再做</span>
+          <strong>${est.affordableVideos !== null ? `约 ${est.affordableVideos} 条` : '不扣 Flow 积分'}</strong>
+        </div>
+      </div>
+      ${est.requiresQuoteConfirmation ? '<div class="pc-est-warn">LibTV 必须严格按 480p + 最便宜首个 6 折模型先报价确认，严禁未经确认扣分。</div>' : ''}
+    `;
+  }
+
   function renderCostOrbInner() {
+    const snap = U.resolveGoogleCreditsSnapshot(convState.credits || {});
+    const est = U.estimateVideoCredits({
+      route: estimateForm.route,
+      shotCount: estimateForm.shotCount,
+      includeTts: estimateForm.includeTts,
+      remainingFlowCredits: snap.remaining
+    });
     const c = convState.apiCosts || {
       date: new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10),
       totalRmb: 0,
@@ -929,36 +1000,50 @@
           <td><span class="pc-cost-tag ${p.isIncluded ? 'is-ultra' : ''}">${esc(p.note || '')}</span></td>
         </tr>
       `).join('')
-      : `<tr><td colspan="4" class="pc-conv-empty">等待同步今日 API 消耗明细…</td></tr>`;
+      : `<tr><td colspan="4" class="pc-conv-empty">暂无今日额外 API 消耗</td></tr>`;
 
     return `
-      <button type="button" class="pc-cost-orb ${costPanelOpen ? 'is-open' : ''}" id="pc-cost-orb" data-pc-cost-toggle="1" title="点击查看今日各 API 接口消耗与成本">
-        <span class="pc-cost-orb-lbl">今日消耗</span>
-        <strong class="pc-cost-orb-val">${esc(rmbShort)}</strong>
+      <button type="button" class="pc-cost-orb ${costPanelOpen ? 'is-open' : ''}" id="pc-cost-orb" data-pc-cost-toggle="1" title="生成前单条视频积分预估（今日额外 ${rmbShort}）">
+        <span class="pc-cost-orb-lbl">单条预估</span>
+        <strong class="pc-cost-orb-val">${est.requiresQuoteConfirmation ? '待报价' : `~${est.flowCredits} 分`}</strong>
       </button>
       <div class="pc-cost-panel" ${costPanelOpen ? '' : 'hidden'}>
         <div class="pc-conv-panel-head">
           <div class="pc-conv-panel-title">
-            <strong>💰 今日 API 消耗总览</strong>
-            <span class="pc-conv-pill">${esc(c.date || '今日')} · 套餐抵扣 ${esc(String(c.ultraSavedCalls || 0))} 次</span>
+            <strong>生成前单条视频积分预估</strong>
+            <span class="pc-conv-pill">当前余量 ${esc(snap.compactText)} 分</span>
           </div>
           <div class="pc-conv-panel-actions">
-            <button type="button" class="pc-btn" data-pc-conv-refresh="1">🔄 刷新</button>
+            <button type="button" class="pc-btn" data-pc-goto-apis="1">核账页</button>
             <button type="button" class="pc-btn" data-pc-cost-close="1">关闭</button>
           </div>
         </div>
-        <div class="pc-cost-kpi-row">
-          <div class="pc-cost-kpi"><span>今日额外按量花费</span><strong>¥${rmbNum.toFixed(2)}</strong></div>
-          <div class="pc-cost-kpi"><span>Google AI Ultra 套餐直出</span><strong>${esc(String(c.ultraSavedCalls || 0))} 次（¥0 额外）</strong></div>
+        <div class="pc-est-form">
+          <label>生成路线
+            <select id="pc-est-route">
+              ${Object.values(U.CREDIT_ROUTES).map(r => `<option value="${esc(r.key)}" ${estimateForm.route === r.key ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}
+            </select>
+          </label>
+          <label>镜头数
+            <input type="number" id="pc-est-shots" min="1" max="20" value="${estimateForm.shotCount}">
+          </label>
+          <label class="pc-est-check">
+            <input type="checkbox" id="pc-est-tts" ${estimateForm.includeTts ? 'checked' : ''}>
+            含男声配音 (¥0.30)
+          </label>
         </div>
-        <div class="pc-conv-table-wrap">
-          <table class="pc-conv-table">
-            <thead>
-              <tr><th>接口 / 服务</th><th>今日调用</th><th>今日费用</th><th>说明</th></tr>
-            </thead>
-            <tbody>${rows}</tbody>
-          </table>
-        </div>
+        <div id="pc-est-result" class="pc-est-result">${renderEstimateResultHtml(est)}</div>
+        <details class="pc-sub-details">
+          <summary>今日实际消耗明细（额外 ${rmbShort} · Ultra 抵扣 ${esc(String(c.ultraSavedCalls || 0))} 次）</summary>
+          <div class="pc-conv-table-wrap">
+            <table class="pc-conv-table">
+              <thead>
+                <tr><th>接口 / 服务</th><th>今日调用</th><th>今日费用</th><th>说明</th></tr>
+              </thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>
+        </details>
       </div>
     `;
   }
@@ -1036,6 +1121,36 @@
     costWrap.querySelector('[data-pc-cost-close]')?.addEventListener('click', () => {
       costPanelOpen = false;
       syncConvProgressMount();
+    });
+    costWrap.querySelector('[data-pc-goto-apis]')?.addEventListener('click', () => {
+      costPanelOpen = false;
+      syncConvProgressMount();
+      document.querySelector('aside .nav[data-view="apis"]')?.click();
+    });
+    const refreshEstimateOnly = () => {
+      const snap = U.resolveGoogleCreditsSnapshot(convState.credits || {});
+      const est = U.estimateVideoCredits({
+        route: estimateForm.route,
+        shotCount: estimateForm.shotCount,
+        includeTts: estimateForm.includeTts,
+        remainingFlowCredits: snap.remaining
+      });
+      const resBox = costWrap.querySelector('#pc-est-result');
+      if (resBox) resBox.innerHTML = renderEstimateResultHtml(est);
+      const orbVal = costWrap.querySelector('.pc-cost-orb-val');
+      if (orbVal) orbVal.textContent = est.requiresQuoteConfirmation ? '待报价' : `~${est.flowCredits} 分`;
+    };
+    costWrap.querySelector('#pc-est-route')?.addEventListener('change', e => {
+      estimateForm.route = e.target.value;
+      refreshEstimateOnly();
+    });
+    costWrap.querySelector('#pc-est-shots')?.addEventListener('input', e => {
+      estimateForm.shotCount = Math.min(20, Math.max(1, Number(e.target.value) || 4));
+      refreshEstimateOnly();
+    });
+    costWrap.querySelector('#pc-est-tts')?.addEventListener('change', e => {
+      estimateForm.includeTts = Boolean(e.target.checked);
+      refreshEstimateOnly();
     });
     costWrap.querySelector('[data-pc-conv-refresh]')?.addEventListener('click', () => void pollConvProgress(true));
   }
@@ -1473,18 +1588,18 @@
       <div class="pc-shell">
         <div class="pc-mode-bar">
           <div class="pb-head-left">
-            <h2 class="pb-title">待加工库（${backlog.length} 条排队待制作）</h2>
-            <span class="pc-conc-pill ${summary.isOverCapacity ? 'is-over' : ''}">加工中心并发 ${summary.activeConcurrency} / ${summary.maxConcurrency}</span>
-            <button type="button" class="pc-btn" id="pb-goto-benchmarks">← 去爆款素材榜选片</button>
-            <button type="button" class="pc-btn" id="pb-goto-center">进入加工中心 →</button>
+            <h2 class="pb-title">待加工库（${backlog.length}）</h2>
+            <span class="pc-conc-pill ${summary.isOverCapacity ? 'is-over' : ''}">并发 ${summary.activeConcurrency}/${summary.maxConcurrency}</span>
+            <button type="button" class="pc-btn" id="pb-goto-benchmarks">爆款榜选片</button>
+            <button type="button" class="pc-btn" id="pb-goto-center">加工中心 →</button>
           </div>
           <div class="pc-top-controls">
             <button type="button" class="pc-btn" id="pb-refresh-btn">${loading ? '载入中…' : '刷新'}</button>
-            <button type="button" class="pc-btn" id="pb-import-btn">导入作品资料</button>
-            <button type="button" class="pc-btn primary" id="pb-add-btn">+ 手动入库排队</button>
+            <button type="button" class="pc-btn" id="pb-import-btn">导入</button>
+            <button type="button" class="pc-btn primary" id="pb-add-btn">+ 入库排队</button>
           </div>
         </div>
-        <div class="pb-queue-note">从「1.1 爆款素材榜」点击「+ 加入待加工」选中的任务会集中在这里按序排队等待制作；支持鼠标拖拽卡片调整优先顺序，或点击「开始加工」立即送入加工中心。</div>
+        <div class="pb-queue-note">从爆款素材榜加入的任务在此排队；支持鼠标拖拽卡片调整优先顺序，点击「开始加工」送入加工中心。</div>
 
         ${backlogDates.length ? `
           <div class="pb-date-strip" role="group" aria-label="待加工日期总览">
@@ -1544,6 +1659,7 @@
               : `<h3 class="pb-card-title">${esc(parsed.cleanTitle)}</h3>`;
 
             const subMeta = [p.sourcePlatform, p.sourceAuthor].filter(Boolean).join(' · ') || [p.groupName, p.workDate].filter(Boolean).join(' · ');
+            const projEst = estimateProjectCredits(p);
 
             return `
               <article class="pb-card" draggable="true" data-project-id="${esc(p.id)}" data-qstatus="${esc(qs)}">
@@ -1553,17 +1669,18 @@
                     <span class="pc-order-no">#${String(idx + 1).padStart(2, '0')}</span>
                     <span class="pc-status-pill" data-qstatus="${esc(qs)}">${qs === 'paused' ? '已暂停' : '排队制作中'}</span>
                   </div>
-                  <div class="pb-overlay-bottom">${metricBadge}<span class="pb-drag-hint">⠿ 拖动调序</span></div>
+                  <div class="pb-overlay-bottom">${metricBadge}<span class="pb-drag-hint">⠿ 拖动</span></div>
                 </div>
                 <div class="pb-card-body">
                   ${titleNode}
                   ${subMeta ? `<div class="pb-card-sub">${esc(subMeta)}</div>` : ''}
+                  <div class="pc-card-est">${esc(projEst.summaryText)}</div>
                 </div>
                 <div class="pb-card-foot">
                   <button type="button" class="pc-btn primary pb-start-btn" data-pb-start="${esc(p.id)}">▶ 立即开始加工</button>
                   <div class="pb-foot-split">
-                    <button type="button" class="pc-btn" data-pc-open-canvas="${esc(p.id)}">查看流程</button>
-                    <button type="button" class="pc-btn danger pb-del-btn" data-pc-delete="${esc(p.id)}">移出队列</button>
+                    <button type="button" class="pc-btn" data-pc-open-canvas="${esc(p.id)}">画布</button>
+                    <button type="button" class="pc-btn danger pb-del-btn" data-pc-delete="${esc(p.id)}">移出</button>
                   </div>
                 </div>
               </article>
@@ -1887,65 +2004,54 @@
 
     queuePane.innerHTML = `
       ${renderRunnerStripHtml()}
-      <section class="pc-upgrade-strip" aria-label="昨晚至今产线升级与标准流程">
-        <div class="pc-upgrade-row">
-          <span class="pc-upgrade-badge">✨ 昨晚至今产线核心升级</span>
-          <span class="pc-upgrade-item">✅ AI博主切「沉稳磁性男声 + 深色曜石画面（去数字人）」</span>
-          <span class="pc-upgrade-item">✅ 60FPS Annex-B 零漂移渲染</span>
-          <span class="pc-upgrade-item">✅ 主舞台 ROI 空洞质检 + 演播室终混 (-14.8 LUFS)</span>
-          <span class="pc-upgrade-item">✅ 盲审 &lt;88 分强制打回 + Cloudflare 边缘流秒播</span>
+      <details class="pc-upgrade-details">
+        <summary>标准产线流程：拉片脚本 → Gemini 文生图 → Flow / 60FPS → 男声混音 → 内容预览</summary>
+        <div class="pc-upgrade-strip" aria-label="产线标准流程">
+          <div class="pc-upgrade-flow">AI博主切沉稳男声 + 深色曜石画面（去数字人）· 60FPS 零漂移渲染 · 主舞台 ROI 质检 · 盲审 &lt;88 分强制打回 · Cloudflare 边缘流秒播</div>
         </div>
-        <div class="pc-upgrade-flow">
-          <b>标准制作链路：</b>① 0积分拉片脚本 → ② Gemini 文生图（首尾关键帧） → ③ Google Flow 图生视频 / 60FPS 动效 → ④ 男声配音 + 混音 + QA 质检 → ⑤ 内容预览定版
-        </div>
-      </section>
+      </details>
       <section class="pc-overview-board" aria-label="日期操控总览工作台">
         <div class="pc-overview-head">
           <div class="pc-overview-title-wrap">
-            <h2 class="pc-overview-title">📅 日期操控总览工作台</h2>
-            <span class="pc-overview-sub">${centerDateFilter ? `当前日期：${esc(centerDateFilter)}` : '全周期实时总览'}</span>
+            <h2 class="pc-overview-title">日期操控总览工作台</h2>
+            <span class="pc-overview-sub">${centerDateFilter ? esc(centerDateFilter) : '全周期'}</span>
           </div>
           <div class="pc-date-pills" role="group" aria-label="按日期切换总览">
-            <button type="button" class="pc-date-pill" aria-pressed="${centerDateFilter === ''}" data-pc-date="">全部日期</button>
+            <button type="button" class="pc-date-pill" aria-pressed="${centerDateFilter === ''}" data-pc-date="">全部</button>
             ${overview.dates.map(d => `<button type="button" class="pc-date-pill" aria-pressed="${centerDateFilter === d}" data-pc-date="${esc(d)}">${esc(d)}</button>`).join('')}
           </div>
         </div>
 
         <div class="pc-kpi-grid">
           <article class="pc-kpi-card">
-            <span class="pc-kpi-label">① 成片产出</span>
-            <strong class="pc-kpi-val">${overview.output.totalVideos} 条成片</strong>
+            <span class="pc-kpi-label">成片产出</span>
+            <strong class="pc-kpi-val">${overview.output.totalVideos} 条</strong>
             <div class="pc-kpi-detail">
-              <span>已出片 ${overview.output.completedProjects} / 任务 ${overview.output.totalProjects}</span>
-              <span class="pc-kpi-ultra">✨ Google 套餐直出 ${overview.output.googleUltraVideos} 条（画布 ${overview.output.googleUltraProjects}）</span>
+              <span>已出片 ${overview.output.completedProjects}/${overview.output.totalProjects} · Ultra ${overview.output.googleUltraVideos}</span>
             </div>
           </article>
 
           <article class="pc-kpi-card">
-            <span class="pc-kpi-label">② 排期与并发控制</span>
-            <strong class="pc-kpi-val">${overview.schedule.activeConcurrency} / ${overview.schedule.maxConcurrency} 并发</strong>
+            <span class="pc-kpi-label">排期并发</span>
+            <strong class="pc-kpi-val">${overview.schedule.activeConcurrency} / ${overview.schedule.maxConcurrency}</strong>
             <div class="pc-kpi-detail">
-              <span>空闲槽位 ${overview.schedule.availableSlots} · 待定稿 ${overview.schedule.waitingReviewCount}</span>
-              <span>待加工排队 ${overview.schedule.backlogCount}（排队 ${overview.schedule.queuedCount} / 暂停 ${overview.schedule.pausedCount}）</span>
+              <span>待定稿 ${overview.schedule.waitingReviewCount} · 待加工 ${overview.schedule.backlogCount}</span>
             </div>
           </article>
 
           <article class="pc-kpi-card">
-            <span class="pc-kpi-label">③ Token 消耗统计</span>
+            <span class="pc-kpi-label">Token 统计</span>
             <strong class="pc-kpi-val">${esc(formatCompactTokens(overview.tokens.totalTokens))}</strong>
             <div class="pc-kpi-detail">
-              <span>项目 usageMetrics：入 ${esc(formatCompactTokens(overview.tokens.projectTokensIn))} / 出 ${esc(formatCompactTokens(overview.tokens.projectTokensOut))}</span>
-              <span>API 核账：input ${esc(formatCompactTokens(overview.tokens.ledgerInputTokens))} / output ${esc(formatCompactTokens(overview.tokens.ledgerOutputTokens))}</span>
-              ${overview.tokens.antigravity7dTokens ? `<span>Antigravity 7d：${esc(formatCompactTokens(overview.tokens.antigravity7dTokens))}</span>` : ''}
+              <span>入 ${esc(formatCompactTokens(overview.tokens.projectTokensIn + overview.tokens.ledgerInputTokens))} / 出 ${esc(formatCompactTokens(overview.tokens.projectTokensOut + overview.tokens.ledgerOutputTokens))}</span>
             </div>
           </article>
 
           <article class="pc-kpi-card">
-            <span class="pc-kpi-label">④ API 与 Google AI Ultra 消耗明细</span>
-            <strong class="pc-kpi-val">蝉镜 ${esc(String(cjSpent))} 豆 · 万有 $${esc(eiBal.toFixed(2))}</strong>
+            <span class="pc-kpi-label">Google AI Ultra &amp; 算力</span>
+            <strong class="pc-kpi-val">Flow 余 ${esc(U.resolveGoogleCreditsSnapshot(convState.credits || {}).compactText)}</strong>
             <div class="pc-kpi-detail">
-              <span>蝉镜余 ${esc(String(cjRem))} 豆 · MiniMax ${esc(formatCompactTokens(overview.tokens.minimaxChars))} 字</span>
-              <span>Google AI Ultra（$99.99/月）：Gemini 1:1 生图 + Flow Veo 3.1/Omni 1.2 直出 ${overview.billing.ultraDirectVideos} 条</span>
+              <span>万有 $${esc(eiBal.toFixed(2))} · 蝉镜余 ${esc(String(cjRem))} 豆</span>
             </div>
           </article>
         </div>
@@ -1953,7 +2059,7 @@
         <div id="pc-sys-card-mount">${renderSystemCardHtml()}</div>
       </section>
 
-      <section class="pc-telemetry-bar" aria-label="运行模型与API消耗">
+      <section class="pc-telemetry-bar pc-telemetry-compact" aria-label="运行模型与API消耗">
         <div class="pc-telemetry-row">
           <span class="pc-telemetry-label">运行模型</span>
           <div class="pc-telemetry-chips">
@@ -1961,24 +2067,13 @@
               ? consumption.activeModels.map(m => `<span class="pc-chip is-live"><i class="pc-dot"></i>${esc(m.name)}${m.count > 1 ? ` <em>×${m.count}</em>` : ''}</span>`).join('')
               : '<span class="pc-chip is-idle">空闲</span>'}
           </div>
-        </div>
-        <div class="pc-telemetry-row">
-          <span class="pc-telemetry-label">消耗中 API</span>
+          <span class="pc-telemetry-label" style="margin-left:8px;">消耗中 API</span>
           <div class="pc-telemetry-chips">
             ${consumption.activeApis.length
               ? consumption.activeApis.map(a => `<span class="pc-chip is-api"><i class="pc-dot"></i><code>${esc(a.api)}</code><span class="pc-bill-tag">${esc(a.billingTag)}</span>${a.count > 1 ? `<em>×${a.count}</em>` : ''}</span>`).join('')
               : '<span class="pc-chip is-idle">无消耗</span>'}
           </div>
-        </div>
-        <div class="pc-telemetry-row">
-          <span class="pc-telemetry-label">产线累计消耗</span>
-          <div class="pc-telemetry-chips">
-            <span class="pc-chip">蝉镜 ${esc(String(cjSpent))} 豆（余 ${esc(String(cjRem))} 豆）</span>
-            <span class="pc-chip">万有引擎余 $${esc(eiBal.toFixed(2))}</span>
-            <span class="pc-chip">Google Ultra 含额（Flow/Drive 20TB）</span>
-            <span class="pc-chip">成片 ${esc(String(liveVideosCount))} 条 · D1 媒体 0 B</span>
-            <button type="button" class="pc-btn" id="pc-goto-apis">查看完整 API 账单 →</button>
-          </div>
+          <button type="button" class="pc-btn" id="pc-goto-apis" style="margin-left:auto;">API 账单 →</button>
         </div>
       </section>
 
@@ -2005,6 +2100,7 @@
           const isUltra = U.isGoogleUltraDirect(p);
           const vis = U.resolveBacklogVisual(p, ctx);
           const parsedTitle = U.parseBacklogTitle(p.title);
+          const projEst = estimateProjectCredits(p);
           const fallbackThumb = `
             <div class="pc-cover-poster">
               <span class="pc-cover-poster-tag">${esc(p.sourcePlatform || p.groupName || '加工任务')}</span>
@@ -2025,7 +2121,6 @@
                 <div class="pc-card-top">
                   <div class="pc-card-title-row">
                     <span class="pc-status-pill" data-qstatus="${esc(qs)}">${esc(U.QUEUE_STATUS_LABELS[qs] || qs)}</span>
-                    ${isUltra ? '<span class="pc-ultra-badge">✨ Google 套餐直出</span>' : ''}
                     <h3 class="pc-card-title">${esc(p.title)}</h3>
                     <span class="pc-pct-pill">${U.stepProgressPercent(step)}%</span>
                   </div>
@@ -2035,31 +2130,35 @@
                       ${qs === 'processing'
                         ? `<button type="button" class="pc-btn warn" data-pc-qstatus="${esc(p.id)}:waiting_review">待定稿</button>`
                         : `<button type="button" class="pc-btn primary" data-pc-start="${esc(p.id)}">▶ 恢复加工</button>`}
-                      <button type="button" class="pc-btn" data-pc-qstatus="${esc(p.id)}:queued">退回待加工库</button>
-                      ${p.linkedVideoId
-                        ? `<button type="button" class="pc-btn" data-pc-goto-preview="${esc(p.linkedVideoId)}">预览 →</button>`
-                        : `<button type="button" class="pc-btn" data-pc-complete="${esc(p.id)}">直出预览</button>`}
                     ` : `
-                      <button type="button" class="pc-btn primary" data-pc-goto-preview="${esc(p.linkedVideoId || '')}">内容预览 →</button>
-                      <button type="button" class="pc-btn" data-pc-reopen="${esc(p.id)}">重做</button>
+                      <button type="button" class="pc-btn primary" data-pc-goto-preview="${esc(p.linkedVideoId || '')}">预览 →</button>
                     `}
-                    <button type="button" class="pc-btn" data-pc-toggle-wf="${esc(p.id)}">${expandedCenterIds.has(p.id) ? '收起文生图/图生视频' : '文生图/图生视频明细'}</button>
-                    <button type="button" class="pc-btn" data-pc-open-canvas="${esc(p.id)}">节点画布</button>
-                    <button type="button" class="pc-btn danger" data-pc-delete="${esc(p.id)}">移除</button>
+                    <button type="button" class="pc-btn" data-pc-open-canvas="${esc(p.id)}">画布</button>
+                    <details class="pc-more-menu">
+                      <summary class="pc-btn">更多</summary>
+                      <div class="pc-more-pop">
+                        <button type="button" class="pc-btn" data-pc-toggle-wf="${esc(p.id)}">${expandedCenterIds.has(p.id) ? '收起链路' : '文生图/图生视频'}</button>
+                        ${!isCompleted ? `
+                          <button type="button" class="pc-btn" data-pc-qstatus="${esc(p.id)}:queued">退回待加工库</button>
+                          ${p.linkedVideoId
+                            ? `<button type="button" class="pc-btn" data-pc-goto-preview="${esc(p.linkedVideoId)}">预览 →</button>`
+                            : `<button type="button" class="pc-btn" data-pc-complete="${esc(p.id)}">直出预览</button>`}
+                        ` : `
+                          <button type="button" class="pc-btn" data-pc-reopen="${esc(p.id)}">重做</button>
+                        `}
+                        <button type="button" class="pc-btn danger" data-pc-delete="${esc(p.id)}">移除</button>
+                      </div>
+                    </details>
                   </div>
                 </div>
 
                 <div class="pc-resource-row">
                   <span class="pc-chip ${res.isConsuming ? 'is-live' : ''}">
                     ${res.isConsuming ? '<i class="pc-dot"></i>' : ''}
-                    <span class="pc-chip-k">模型</span>${esc(res.model)}
+                    ${esc(res.model)}
                   </span>
-                  <span class="pc-chip ${res.isConsuming ? 'is-api' : ''}">
-                    ${res.isConsuming ? '<i class="pc-dot"></i>' : ''}
-                    <span class="pc-chip-k">API</span><code>${esc(res.api)}</code>
-                    <span class="pc-bill-tag">${esc(res.billingTag)}</span>
-                  </span>
-                  ${p.linkedVideoId ? `<span class="pc-chip"><span class="pc-chip-k">片号</span><code>${esc(p.linkedVideoId)}</code></span>` : ''}
+                  <span class="pc-chip pc-chip-est" title="单条生成前积分预估">${esc(projEst.summaryText)}</span>
+                  ${p.linkedVideoId ? `<span class="pc-chip"><code>${esc(p.linkedVideoId)}</code></span>` : ''}
                   ${p.sourceUrl ? `<a class="pc-mini-link" href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">原作 ↗</a>` : ''}
                 </div>
 

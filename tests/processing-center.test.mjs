@@ -524,3 +524,56 @@ test('benchmarks & creators support category/likes/scraped-time filtering and fr
   const cdSrc = await readFile(new URL('../suishouji-preview/ip/content-desk.js', import.meta.url), 'utf8');
   assert.ok(cdSrc.includes('if (log)'));
 });
+
+test('ProcessingUtils resolves Google Flow/Gemini credits snapshot and estimates per-video credits', async () => {
+  const utilsCode = await readFile(new URL('../suishouji-preview/ip/processing-utils.js', import.meta.url), 'utf8');
+  const sandbox = { globalThis: {} };
+  runInNewContext(utilsCode, sandbox);
+  const U = sandbox.globalThis.ProcessingUtils;
+
+  const snapLive = U.resolveGoogleCreditsSnapshot({
+    googleMeta: {
+      account: 'lnzhihao01@gmail.com',
+      remaining: 24626,
+      monthlyQuota: 25000,
+      dailyRemaining: 0,
+      dailyQuota: 50,
+      refreshDate: 'Jan 8 at 8:25 PM'
+    },
+    googleActivity: [{ time: '2026-12-09 00:58:24', delta: '-10' }]
+  });
+  assert.equal(snapLive.remaining, 24626);
+  assert.equal(snapLive.used, 374);
+  assert.equal(snapLive.compactText, '24,626');
+  assert.equal(snapLive.quotaText, '24,626 / 25,000');
+  assert.equal(snapLive.activity.length, 1);
+
+  const snapFallback = U.resolveGoogleCreditsSnapshot({ ultraCredits: '剩余 18,500 / 25,000' });
+  assert.equal(snapFallback.remaining, 18500);
+  assert.equal(snapFallback.monthlyQuota, 25000);
+
+  const estRemotion = U.estimateVideoCredits({ route: 'remotion_code', shotCount: 5, remainingFlowCredits: 24626 });
+  assert.equal(estRemotion.flowCredits, 0);
+  assert.equal(estRemotion.remainingAfter, 24626);
+  assert.equal(estRemotion.affordableVideos, null);
+  assert.equal(estRemotion.requiresQuoteConfirmation, false);
+
+  const estFast = U.estimateVideoCredits({ route: 'flow_fast', shotCount: 4, remainingFlowCredits: 24626 });
+  assert.equal(estFast.flowCredits, 40);
+  assert.equal(estFast.remainingAfter, 24586);
+  assert.equal(estFast.affordableVideos, 615);
+
+  const estQuality = U.estimateVideoCredits({ route: 'flow_quality', shotCount: 3, remainingFlowCredits: 24626 });
+  assert.equal(estQuality.flowCredits, 72);
+
+  const estCinema = U.estimateVideoCredits({ route: 'flow_cinema', shotCount: 2, remainingFlowCredits: 24626 });
+  assert.equal(estCinema.flowCredits, 200);
+
+  const estLibtv = U.estimateVideoCredits({ route: 'libtv_480p', shotCount: 4, remainingFlowCredits: 24626 });
+  assert.equal(estLibtv.requiresQuoteConfirmation, true);
+
+  const pcCode = await readFile(new URL('../suishouji-preview/ip/processing-center.js', import.meta.url), 'utf8');
+  assert.ok(pcCode.includes('pc-est-route'));
+  assert.ok(pcCode.includes('Flow / Gemini'));
+  assert.ok(pcCode.includes('Gemini &amp; Google Flow 实时积分'));
+});

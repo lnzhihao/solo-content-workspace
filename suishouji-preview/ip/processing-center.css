@@ -1456,7 +1456,7 @@
 }
 
 
-/* 右上角固定圆形：当前积分/余额 与 今日 API 消耗徽章与详情浮窗 */
+/* 右上角扁平极简胶囊：Flow/Gemini 实时积分 与 生成前单条预估 */
 .pc-credits-widget,
 .pc-cost-widget {
   position: relative;
@@ -1464,42 +1464,45 @@
 }
 
 .pc-credits-orb {
-  min-width: 66px;
-  height: 58px;
-  padding: 0 11px;
-  border-radius: 999px;
-  border: 2px solid #059669;
-  background: radial-gradient(circle at 30% 25%, #ecfdf5, #d1fae5 65%, #a7f3d0 100%);
-  color: #064e3b;
-  display: flex;
-  flex-direction: column;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid #cce2d3;
+  background: #f4fbf6;
+  color: #164e2e;
+  display: inline-flex;
+  flex-direction: row;
   align-items: center;
-  justify-content: center;
-  gap: 1px;
+  gap: 7px;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(5, 150, 105, 0.22);
-  transition: transform 0.16s ease, box-shadow 0.16s ease;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
 .pc-credits-orb:hover,
 .pc-credits-orb.is-open {
-  transform: scale(1.05);
-  box-shadow: 0 6px 18px rgba(5, 150, 105, 0.34);
+  background: #e9f6ed;
+  border-color: #84c29a;
 }
 
 .pc-credits-orb-lbl {
-  font-size: 9.5px;
-  font-weight: 700;
-  line-height: 1.1;
-  color: #047857;
+  font-size: 11px;
+  font-weight: 600;
+  color: #487059;
 }
 
 .pc-credits-orb-val {
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 1.15;
-  color: #022c22;
+  font-size: 13px;
+  font-weight: 700;
+  color: #134a2a;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pc-credits-orb-val small {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: #5b7b67;
+  margin-left: 1px;
 }
 
 .pc-credits-val.is-live {
@@ -1507,41 +1510,185 @@
 }
 
 .pc-cost-orb {
-  width: 58px;
-  height: 58px;
-  border-radius: 50%;
-  border: 2px solid #d4a72c;
-  background: radial-gradient(circle at 30% 25%, #fffbeb, #fef3c7 65%, #fde68a 100%);
-  color: #78350f;
-  display: flex;
-  flex-direction: column;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid #e4d9b5;
+  background: #fffdf5;
+  color: #6b470c;
+  display: inline-flex;
+  flex-direction: row;
   align-items: center;
-  justify-content: center;
-  gap: 1px;
-  padding: 0;
+  gap: 7px;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(180, 130, 20, 0.22);
-  transition: transform 0.16s ease, box-shadow 0.16s ease;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
 .pc-cost-orb:hover,
 .pc-cost-orb.is-open {
-  transform: scale(1.06);
-  box-shadow: 0 6px 18px rgba(180, 130, 20, 0.34);
+  background: #fef8e3;
+  border-color: #d4b457;
 }
 
 .pc-cost-orb-lbl {
-  font-size: 9.5px;
-  font-weight: 700;
-  line-height: 1.1;
-  color: #92400e;
+  font-size: 11px;
+  font-weight: 600;
+  color: #85601a;
 }
 
 .pc-cost-orb-val {
+  font-size: 13px;
+  font-weight: 700;
+  color: #593a06;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pc-est-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) 88px auto;
+  gap: 8px;
+  align-items: end;
+  padding: 12px 14px;
+  border-bottom: 1px solid #f1ead3;
+  background: #fffdf8;
+}
+.pc-est-form label {
+  margin: 0;
+  font-size: 11.5px;
+  color: #5c5340;
+}
+.pc-est-form select,
+.pc-est-form input[type="number"] {
+  margin-top: 4px;
+  padding: 6px 8px;
+  font-size: 12.5px;
+  border-radius: 8px;
+  border: 1px solid #dfd3af;
+  background: #fff;
+  color: #1f2937;
+}
+.pc-est-check {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 5px;
+  padding-bottom: 7px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pc-est-check input {
+  width: auto !important;
+  margin: 0 !important;
+}
+.pc-est-result {
+  padding: 12px 14px;
+  background: #fff;
+}
+.pc-est-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.pc-est-item {
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid #eaecef;
+  background: #f8fafc;
+}
+.pc-est-item span {
+  display: block;
+  font-size: 11px;
+  color: #64748b;
+}
+.pc-est-item strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 14px;
+  color: #0f3d21;
+}
+.pc-est-item strong.is-warn {
+  color: #b91c1c;
+}
+.pc-est-warn {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.pc-sub-details {
+  border-top: 1px solid #edf1ee;
+  background: #fafcfb;
+}
+.pc-sub-details summary {
+  padding: 9px 14px;
   font-size: 12px;
-  font-weight: 800;
-  line-height: 1.15;
-  color: #451a03;
+  font-weight: 600;
+  color: #496052;
+  cursor: pointer;
+}
+.pc-upgrade-details {
+  margin-bottom: 10px;
+  border-radius: 10px;
+  border: 1px solid #e1ebe4;
+  background: #f9fcfa;
+}
+.pc-upgrade-details summary {
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #355240;
+  cursor: pointer;
+}
+.pc-upgrade-details .pc-upgrade-strip {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid #e7efe9;
+  border-radius: 0 0 10px 10px;
+}
+.pc-telemetry-compact {
+  padding: 8px 12px;
+}
+.pc-more-menu {
+  position: relative;
+  display: inline-block;
+}
+.pc-more-menu summary {
+  list-style: none;
+  cursor: pointer;
+}
+.pc-more-menu summary::-webkit-details-marker { display: none; }
+.pc-more-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 132px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid #d5e2d9;
+  background: #fff;
+  box-shadow: 0 10px 24px rgba(15, 35, 22, 0.14);
+}
+.pc-more-pop .pc-btn {
+  width: 100%;
+  text-align: left;
+}
+.pc-card-est,
+.pc-chip-est {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #176334;
+  background: #edf7f0;
+  border-radius: 6px;
+  padding: 2px 7px;
+  width: fit-content;
 }
 
 .pc-cost-panel {

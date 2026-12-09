@@ -1,18 +1,48 @@
+.vp-clean-panel {
+  border: 0;
+  padding: 4px 0 0;
+  background: transparent;
+}
 .vp-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.vp-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.vp-ghost-btn {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: #f3f7f4;
+  color: #355040;
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.vp-ghost-btn:hover {
+  background: #e6f0e9;
+  color: #176334;
+}
+.vp-upload-cta {
+  padding: 6px 12px !important;
+  font-size: 12.5px !important;
+  border-radius: 8px !important;
 }
 .vp-summary {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  font-size: 13px;
-  color: #4b5e52;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #6b7d72;
 }
 .vp-storage-pill {
   display: inline-flex;
@@ -36,15 +66,27 @@
 .vp-chips {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
-.vp-chip {
-  padding: 6px 12px;
-  border-radius: 999px;
+.vp-chips select {
+  margin: 0;
+  width: auto;
+  max-width: 240px;
+  padding: 5px 10px;
+  font-size: 12.5px;
+  border-radius: 8px;
   border: 1px solid #d4e2d8;
   background: #fff;
+  color: #244030;
+}
+.vp-chip {
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid #e1e9e3;
+  background: #fff;
   color: #355040;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
 }
@@ -208,18 +250,17 @@
 .vp-date-strip {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 14px;
+  gap: 6px;
+  margin-bottom: 10px;
 }
 .vp-date-pill {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 8px 13px;
-  border-radius: 12px;
-  border: 1px solid #d4e2d8;
-  background: #f8fbf9;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid #e1e9e3;
+  background: #fff;
   color: #244030;
   font-size: 12px;
   cursor: pointer;
@@ -227,23 +268,23 @@
   transition: border-color .15s ease, background .15s ease;
 }
 .vp-date-pill strong {
-  font-size: 13px;
-  font-weight: 700;
+  font-size: 12.5px;
+  font-weight: 650;
 }
-.vp-date-pill small {
-  font-size: 11px;
-  color: #5b6e62;
+.vp-date-pill span {
+  font-size: 11.5px;
+  color: #6b7d72;
 }
 .vp-date-pill[aria-pressed="true"] {
   background: #176334;
   border-color: #176334;
   color: #fff;
 }
-.vp-date-pill[aria-pressed="true"] small {
-  color: #d9efe1;
+.vp-date-pill[aria-pressed="true"] span {
+  color: #dcfce7;
 }
 .vp-date-section {
-  margin-top: 18px;
+  margin-top: 16px;
 }
 .vp-date-head {
   display: flex;
@@ -251,11 +292,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 14px;
-  margin-bottom: 12px;
-  border-radius: 12px;
-  background: #f2f7f4;
-  border: 1px solid #dce6df;
+  padding: 6px 2px 8px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid #e7eee9;
+  background: transparent;
 }
 .vp-date-head-main {
   display: flex;

@@ -996,16 +996,15 @@
             <span class="vp-index-badge">${esc(code)}</span>
             <span class="vp-status-badge" data-status="${esc(v.status)}">${esc(v.status)}</span>
             ${isRetired ? '<span class="vp-retired-stamp">已淘汰</span>' : ''}
-            ${!isRetired && isUltra ? '<span class="vp-ultra-badge vp-thumb-ultra">✨ Google 套餐直出</span>' : ''}
             ${v.durationText ? `<span class="vp-duration-badge">${esc(v.durationText)}</span>` : ''}
             <span class="vp-play-badge" aria-hidden="true">▶</span>
           </div>
           <div class="vp-card-body">
             <div class="vp-card-meta">
-              <span><strong class="vp-card-no">${esc(code)}</strong> · ${esc(v.groupName || '成片')}</span>
+              <span><strong class="vp-card-no">${esc(code)}</strong>${v.groupName ? ` · ${esc(v.groupName)}` : ''}</span>
             </div>
             <h3 class="vp-card-title">${esc(v.title)}</h3>
-            ${renderIterPills(iter.badges)}
+            ${renderIterPills((iter.badges || []).slice(0, 2))}
           </div>
         </button>
         <div class="vp-card-foot">
@@ -1071,46 +1070,39 @@
         ? `R2 存储 · 已存 ${formatMB(storageInfo.totalBytes)}`
         : `D1 媒体库 · 已用 ${formatMB(storageInfo.totalBytes)} / ${formatMB(storageInfo.storageLimitBytes)}`;
 
-    const accelBadge = `<span class="vp-accel-pill is-online">☁️ 云端在线直连 · 跨设备免登录可看</span>`;
-
     const ultraCount = videos.filter(isGoogleUltraVideo).length;
     const activePrefix = groupFilter.startsWith('prefix:') ? groupFilter.slice(7) : '';
 
     galleryPane.innerHTML = `
-      <div class="panel">
+      <div class="panel vp-clean-panel">
         <div class="vp-toolbar">
           <div>
-            <h2 style="margin:0 0 4px;">成片内容预览库</h2>
-            <div class="vp-summary">
-              <span>共 ${videos.length} 条成片 · ${allDates.length} 个生产日</span>
-              <span class="vp-storage-pill">${esc(storageLabel)}</span>
-              ${accelBadge}
+            <h2 style="margin:0 0 2px;font-size:17px;">成片内容预览库</h2>
+            <div class="vp-summary" title="${esc(storageLabel)}">
+              <span>共 ${videos.length} 条 · ${allDates.length} 天 · 云端直连</span>
             </div>
           </div>
-          <div class="actions" style="margin:0;">
-            <button type="button" class="secondary" id="vp-goto-processing">← 返回加工中心</button>
-            <button type="button" class="secondary vp-knowledge-btn" id="vp-open-knowledge">✨ 提示词与Skill沉淀</button>
-            <button type="button" class="secondary" id="vp-refresh-btn">${loading ? '载入中…' : '刷新列表'}</button>
-            <button type="button" class="primary" id="vp-upload-open">+ 上传新视频</button>
+          <div class="vp-toolbar-actions">
+            <button type="button" class="vp-ghost-btn" id="vp-goto-processing">加工中心</button>
+            <button type="button" class="vp-ghost-btn" id="vp-open-knowledge">提示词库</button>
+            <button type="button" class="vp-ghost-btn" id="vp-refresh-btn">${loading ? '载入中…' : '刷新'}</button>
+            <button type="button" class="primary vp-upload-cta" id="vp-upload-open">+ 上传视频</button>
           </div>
         </div>
 
         ${allDates.length ? `
           <div class="vp-date-strip" role="group" aria-label="按生产日期统计工作量">
             <button type="button" class="vp-date-pill" aria-pressed="${dateFilter === ''}" data-vp-date="">
-              <strong>全部日期</strong>
-              <span>${videos.length} 条 · ${formatMB(videos.reduce((s, v) => s + Number(v.videoSizeBytes || 0), 0))}</span>
+              <strong>全部</strong>
+              <span>${videos.length}条</span>
             </button>
             ${allDates.map(d => {
               const stat = summarizeDay(byDateAll.get(d));
-              const dur = formatTotalDuration(stat.totalSec);
-              const metaParts = [`${stat.count} 条`, dur, stat.totalBytes ? formatMB(stat.totalBytes) : ''].filter(Boolean).join(' · ');
-              const statusParts = STATUS_OPTIONS.filter(s => stat.byStatus[s] > 0).map(s => `${s} ${stat.byStatus[s]}`).join(' / ');
+              const shortDate = /^\d{4}-\d{2}-\d{2}$/.test(d) ? d.slice(5) : formatDateHeading(d);
               return `
-                <button type="button" class="vp-date-pill" aria-pressed="${dateFilter === d}" data-vp-date="${esc(d)}">
-                  <strong>${esc(formatDateHeading(d))}</strong>
-                  <span>${esc(metaParts)}</span>
-                  ${statusParts ? `<small>${esc(statusParts)}</small>` : ''}
+                <button type="button" class="vp-date-pill" aria-pressed="${dateFilter === d}" data-vp-date="${esc(d)}" title="${esc(formatDateHeading(d))} · ${stat.count} 条${stat.totalBytes ? ' · ' + formatMB(stat.totalBytes) : ''}">
+                  <strong>${esc(shortDate)}</strong>
+                  <span>${stat.count}条</span>
                 </button>
               `;
             }).join('')}
@@ -1118,21 +1110,24 @@
         ` : ''}
 
         <div class="vp-filters">
-          <div class="vp-chips" role="group" aria-label="按系列分组筛选">
+          <div class="vp-chips" role="group" aria-label="快速筛选">
             <button type="button" class="vp-chip" aria-pressed="${groupFilter === '' && !ultraOnly}" data-vp-group="">全部 (${videos.length})</button>
-            <button type="button" class="vp-chip is-ultra" aria-pressed="${ultraOnly}" data-vp-ultra="1">✨ Google 套餐直出 (${ultraCount})</button>
+            <button type="button" class="vp-chip is-ultra" aria-pressed="${ultraOnly}" data-vp-ultra="1">Google 直出 (${ultraCount})</button>
             ${activePrefix ? `<button type="button" class="vp-chip" aria-pressed="true" data-vp-group="">${esc(activePrefix)} (${rows.length}) ×</button>` : ''}
-            ${groups.map(g => {
-              const count = videos.filter(v => v.groupName === g).length;
-              return `<button type="button" class="vp-chip" aria-pressed="${groupFilter === g}" data-vp-group="${esc(g)}">${esc(g)} (${count})</button>`;
-            }).join('')}
+            <select id="vp-group-select" aria-label="按系列分组筛选">
+              <option value="">全部分组 (${groups.length})</option>
+              ${groups.map(g => {
+                const count = videos.filter(v => v.groupName === g).length;
+                return `<option value="${esc(g)}" ${groupFilter === g ? 'selected' : ''}>${esc(g)} (${count})</option>`;
+              }).join('')}
+            </select>
           </div>
           <div class="vp-search-group">
             <select id="vp-status-filter" aria-label="按审片状态筛选">
               <option value="">全部状态</option>
               ${STATUS_OPTIONS.map(s => `<option value="${esc(s)}" ${statusFilter === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
             </select>
-            <input type="search" id="vp-search-input" value="${esc(searchQuery)}" placeholder="搜索标号(#01)、片号、标题、日期或文案…">
+            <input type="search" id="vp-search-input" value="${esc(searchQuery)}" placeholder="搜标号或标题…">
           </div>
         </div>
 
@@ -1141,15 +1136,13 @@
           const stat = summarizeDay(list);
           const dur = formatTotalDuration(stat.totalSec);
           const isCollapsed = collapsedDates.has(d);
+          const metaParts = [`${stat.count} 条`, dur, stat.totalBytes ? formatMB(stat.totalBytes) : ''].filter(Boolean).join(' · ');
           return `
             <section class="vp-date-section">
               <div class="vp-date-head">
                 <div class="vp-date-head-main">
                   <h3>${esc(formatDateHeading(d))}</h3>
-                  <span class="vp-day-badge">当日产出 ${stat.count} 条</span>
-                  ${dur ? `<span class="vp-day-meta">总时长 ${esc(dur)}</span>` : ''}
-                  ${stat.totalBytes ? `<span class="vp-day-meta">${formatMB(stat.totalBytes)}</span>` : ''}
-                  ${STATUS_OPTIONS.filter(s => stat.byStatus[s] > 0).map(s => `<span class="vp-day-status" data-status="${esc(s)}">${esc(s)} ${stat.byStatus[s]}</span>`).join('')}
+                  <span class="vp-day-meta">${esc(metaParts)}</span>
                 </div>
                 <button type="button" class="secondary vp-mini-btn" data-vp-toggle-date="${esc(d)}">${isCollapsed ? '展开' : '收起'}</button>
               </div>
@@ -1158,7 +1151,7 @@
               </div>
             </section>
           `;
-        }).join('') : `<div class="empty">${loaded ? '暂无符合条件的成片，点击右上角「+ 上传新视频」或用上传脚本推送。' : '正在加载内容预览列表…'}</div>`}
+        }).join('') : `<div class="empty">${loaded ? '暂无符合条件的成片，点击右上角「+ 上传视频」或用上传脚本推送。' : '正在加载内容预览列表…'}</div>`}
       </div>
     `;
 
@@ -1211,6 +1204,14 @@
         render();
       };
     });
+    const groupSelect = galleryPane.querySelector('#vp-group-select');
+    if (groupSelect) {
+      groupSelect.onchange = event => {
+        groupFilter = event.target.value;
+        ultraOnly = false;
+        render();
+      };
+    }
     galleryPane.querySelector('#vp-status-filter').onchange = event => { statusFilter = event.target.value; render(); };
     galleryPane.querySelector('#vp-search-input').oninput = event => {
       searchQuery = event.target.value;

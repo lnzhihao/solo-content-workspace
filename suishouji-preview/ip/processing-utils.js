@@ -621,9 +621,102 @@
     };
   }
 
+  const CREDIT_ROUTES = {
+    remotion_code: { key: 'remotion_code', label: 'Remotion 60FPS 代码动效（AI博主）', flowPerShot: 0, geminiPerShot: 0, ttsRmbPerVideo: 0.30, requiresQuoteConfirmation: false },
+    flow_fast: { key: 'flow_fast', label: 'Google Flow Veo 3.1 Lite/Fast（标准 1:1）', flowPerShot: 10, geminiPerShot: 0, ttsRmbPerVideo: 0.30, requiresQuoteConfirmation: false },
+    flow_quality: { key: 'flow_quality', label: 'Google Flow 高清精修（24分/镜）', flowPerShot: 24, geminiPerShot: 0, ttsRmbPerVideo: 0.30, requiresQuoteConfirmation: false },
+    flow_cinema: { key: 'flow_cinema', label: 'Google Flow 电影级（100分/镜）', flowPerShot: 100, geminiPerShot: 0, ttsRmbPerVideo: 0.30, requiresQuoteConfirmation: false },
+    libtv_480p: { key: 'libtv_480p', label: 'LibTV 480p 6折备用（需先报价确认）', flowPerShot: 0, geminiPerShot: 0, ttsRmbPerVideo: 0.30, requiresQuoteConfirmation: true }
+  };
+
+  function resolveGoogleCreditsSnapshot(credits = {}) {
+    const meta = credits && typeof credits.googleMeta === 'object' && credits.googleMeta ? credits.googleMeta : null;
+    let remaining = Number(meta?.remaining);
+    let monthlyQuota = Number(meta?.monthlyQuota);
+
+    if (!Number.isFinite(remaining) || !Number.isFinite(monthlyQuota)) {
+      const rawUltra = String(credits?.ultraCredits || '');
+      const nums = (rawUltra.match(/[\d,]+/g) || []).map(x => Number(x.replace(/,/g, ''))).filter(Number.isFinite);
+      if (nums.length >= 2) {
+        remaining = Number.isFinite(remaining) ? remaining : nums[0];
+        monthlyQuota = Number.isFinite(monthlyQuota) ? monthlyQuota : nums[1];
+      } else if (nums.length === 1) {
+        remaining = Number.isFinite(remaining) ? remaining : nums[0];
+        monthlyQuota = Number.isFinite(monthlyQuota) ? monthlyQuota : 25000;
+      } else {
+        remaining = Number.isFinite(remaining) ? remaining : 25000;
+        monthlyQuota = Number.isFinite(monthlyQuota) ? monthlyQuota : 25000;
+      }
+    }
+
+    remaining = Math.max(0, Math.round(remaining));
+    monthlyQuota = Math.max(remaining, Math.round(monthlyQuota || 25000));
+    const used = Math.max(0, monthlyQuota - remaining);
+    const dailyRemaining = Number.isFinite(Number(meta?.dailyRemaining)) ? Math.max(0, Number(meta.dailyRemaining)) : 0;
+    const dailyQuota = Number.isFinite(Number(meta?.dailyQuota)) ? Math.max(0, Number(meta.dailyQuota)) : 50;
+
+    return {
+      account: String(meta?.account || 'lnzhihao01@gmail.com'),
+      remaining,
+      monthlyQuota,
+      used,
+      dailyRemaining,
+      dailyQuota,
+      aiCredits: Number(meta?.aiCredits || 0),
+      refreshDate: String(meta?.refreshDate || ''),
+      syncedAt: String(meta?.syncedAt || credits?.updatedAt || ''),
+      activityUrl: String(meta?.activityUrl || 'https://one.google.com/ai/activity'),
+      activity: Array.isArray(credits?.googleActivity) ? credits.googleActivity : [],
+      compactText: remaining.toLocaleString('en-US'),
+      quotaText: `${remaining.toLocaleString('en-US')} / ${monthlyQuota.toLocaleString('en-US')}`
+    };
+  }
+
+  function estimateVideoCredits(options = {}) {
+    const routeKey = CREDIT_ROUTES[options.route] ? options.route : 'flow_fast';
+    const spec = CREDIT_ROUTES[routeKey];
+    const rawShots = Number(options.shotCount);
+    const shotCount = Number.isFinite(rawShots) ? Math.min(20, Math.max(1, Math.round(rawShots))) : 4;
+    const rawDur = Number(options.durationSec);
+    const durationSec = Number.isFinite(rawDur) && rawDur > 0 ? Math.round(rawDur) : shotCount * 8;
+    const includeTts = options.includeTts !== false;
+    const remainingFlowCredits = Math.max(0, Math.round(Number(options.remainingFlowCredits ?? 25000) || 0));
+
+    const flowCredits = spec.flowPerShot * shotCount;
+    const geminiCredits = spec.geminiPerShot * shotCount;
+    const ttsRmb = includeTts ? spec.ttsRmbPerVideo : 0;
+    const remainingAfter = Math.max(0, remainingFlowCredits - flowCredits);
+    const affordableVideos = flowCredits > 0 ? Math.floor(remainingFlowCredits / flowCredits) : null;
+
+    let summaryText = '';
+    if (spec.requiresQuoteConfirmation) {
+      summaryText = 'LibTV 需先确认报价（禁直接扣分）';
+    } else if (flowCredits === 0) {
+      summaryText = `0 Flow 积分（Ultra 套餐 · TTS 约 ¥${ttsRmb.toFixed(2)}）`;
+    } else {
+      summaryText = `约 ${flowCredits} Flow 积分（可做 ${affordableVideos} 条）`;
+    }
+
+    return {
+      route: spec.key,
+      routeLabel: spec.label,
+      shotCount,
+      durationSec,
+      flowCredits,
+      geminiCredits,
+      ttsRmb,
+      remainingFlowCredits,
+      remainingAfter,
+      affordableVideos,
+      requiresQuoteConfirmation: spec.requiresQuoteConfirmation,
+      summaryText
+    };
+  }
+
   globalThis.ProcessingUtils = {
     STEPS,
     QUEUE_STATUS_LABELS,
+    CREDIT_ROUTES,
     clampConcurrency,
     deriveQueueStatus,
     deriveStep,
@@ -639,6 +732,8 @@
     formatLikesCompact,
     toProxyCoverUrl,
     resolveBacklogVisual,
+    resolveGoogleCreditsSnapshot,
+    estimateVideoCredits,
     summarizeApiLedgerTokens,
     summarizeWorkbenchOverview,
     partitionProjects,
