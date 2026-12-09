@@ -228,10 +228,27 @@
     }
     const videosById = new Map((videos || []).map(v => [v.id, v]));
     const frameIds = globalThis.MaterialFrameIds instanceof Set ? globalThis.MaterialFrameIds : new Set();
+    const userSentByUrl = new Map();
+    const userSentItems = typeof globalThis.UserSentBenchmarks === 'function' ? globalThis.UserSentBenchmarks() : [];
+    for (const item of Array.isArray(userSentItems) ? userSentItems : []) {
+      const raw = String(item?.url || item?.sourceUrl || '').trim();
+      if (!raw) continue;
+      userSentByUrl.set(raw, item);
+      userSentByUrl.set(raw.split('?')[0].replace(/\/+$/, ''), item);
+    }
+    const benchmarksByUrl = new Map();
+    for (const item of Array.isArray(bmState?.items) ? bmState.items : []) {
+      const raw = String(item?.sourceUrl || item?.url || '').trim();
+      if (!raw) continue;
+      benchmarksByUrl.set(raw, item);
+      benchmarksByUrl.set(raw.split('?')[0].replace(/\/+$/, ''), item);
+    }
     return {
       ...cachedSampleIndex,
       videosById,
-      frameIds
+      frameIds,
+      userSentByUrl,
+      benchmarksByUrl
     };
   }
 
@@ -702,7 +719,14 @@
     const targetFactory = ['backlog', 'script', 'video'].includes(opts.targetFactory)
       ? opts.targetFactory
       : (opts.autoStart ? 'script' : 'backlog');
-    const cleanUrl = String(item.sourceUrl || '').trim();
+    const visCtx = getVisualContext();
+    const resolvedVis = U.resolveBacklogVisual ? U.resolveBacklogVisual(item, visCtx) : { rawCoverUrl: item.sourceCoverUrl || '' };
+    const enrichedItem = {
+      ...item,
+      sourceCoverUrl: item.sourceCoverUrl || resolvedVis.rawCoverUrl || '',
+      sourceLikes: Number.isSafeInteger(item.sourceLikes) && item.sourceLikes >= 0 ? item.sourceLikes : resolvedVis.sourceLikes
+    };
+    const cleanUrl = String(enrichedItem.sourceUrl || '').trim();
     const normClean = cleanUrl.split('?')[0].replace(/\/+$/, '');
     if (normClean) {
       const duplicate = projects.find(p => {
@@ -710,6 +734,11 @@
         return pNorm && pNorm === normClean && U.deriveQueueStatus(p) !== 'completed';
       });
       if (duplicate) {
+        let backfilledCover = false;
+        if (!duplicate.sourceCoverUrl && enrichedItem.sourceCoverUrl) {
+          duplicate.sourceCoverUrl = enrichedItem.sourceCoverUrl;
+          backfilledCover = true;
+        }
         const dupLoc = describeProjectFactory(duplicate);
         if (dupLoc === 'backlog' && (targetFactory === 'script' || targetFactory === 'video')) {
           const upgraded = targetFactory === 'video'
@@ -718,12 +747,15 @@
           if (opts.navigateToCenter) switchToProcessingView('queue');
           return { duplicate: false, upgraded: true, project: upgraded };
         }
+        if (backfilledCover) {
+          await saveProject(duplicate).catch(() => {});
+        }
         toast(`该素材已在「${FACTORY_LABELS[dupLoc] || '待加工库'}」（${duplicate.title}）`);
         if (opts.navigateToCenter) switchToProcessingView('queue');
         return { duplicate: true, project: duplicate };
       }
     }
-    const project = buildTemplateForCapture(item, { targetFactory });
+    const project = buildTemplateForCapture(enrichedItem, { targetFactory });
     const saved = await saveProject(project);
     const { backlog } = U.partitionFactories(projects);
     const pos = Math.max(1, backlog.findIndex(p => p.id === saved.id) + 1);
@@ -954,6 +986,7 @@
             <label>生产日期<input type="date" id="pc-in-date" value="${todayBeijingYMD()}"></label>
           </div>
           <label>原作链接<input type="url" id="pc-in-url" maxlength="1000" placeholder="https://..."></label>
+          <label>封面图链接（可选，留空自动匹配）<input type="url" id="pc-in-cover" maxlength="1000" placeholder="https://... 或 /ip/frames/..."></label>
           <label>系列分组<input type="text" id="pc-in-group" value="竞品复刻" maxlength="60"></label>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
             <button type="button" class="pc-btn" id="pc-in-voice-btn">🎙️ 音色：精英青年-beta ★</button>
@@ -1019,6 +1052,7 @@
           sourceAuthor: addDialog.querySelector('#pc-in-author').value.trim(),
           workDate: addDialog.querySelector('#pc-in-date').value || todayBeijingYMD(),
           sourceUrl: addDialog.querySelector('#pc-in-url').value.trim(),
+          sourceCoverUrl: addDialog.querySelector('#pc-in-cover')?.value.trim() || '',
           groupName: addDialog.querySelector('#pc-in-group').value.trim() || '竞品复刻',
           embedHiCreator,
           voiceTrack: addVoiceTrack,

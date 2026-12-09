@@ -810,6 +810,9 @@ const COVER_PROXY_HOST_SUFFIXES = [
   'bytedance.com',
   'ibytedapm.com',
   'xhscdn.com',
+  'xhscdn.net',
+  'rednotecdn.com',
+  'xiaohongshu.com',
   'drive.google.com',
   'googleusercontent.com',
   'twimg.com',
@@ -4009,6 +4012,56 @@ async function loadDispatchEventsGdrive(env, projectId) {
   }
 }
 
+const KNOWN_CANVAS_COVER_RULES = [
+  { matchIds: ['cp-20261209-aczc', 'cp-20261209-cats-lipsync'], urlTokens: ['uRIXQ1efrpU'], coverUrl: '/ip/frames/feishulaomao01.webp', linkedVideoId: 'vid-20261209-03' },
+  { matchIds: ['cp-20261209-iq0z', 'cp-20261209-bigao-1to1-master'], urlTokens: ['7716212854219083362', '7716733857524993306'], coverUrl: '/ip/frames/feishubigao02.webp', linkedVideoId: 'vid-20261208-62' },
+  { matchIds: [], urlTokens: ['KBaZLmAl1Z4'], coverUrl: '/ip/frames/feishuxinlengleng03.webp', linkedVideoId: '' },
+  { matchIds: [], urlTokens: ['DyajGy4Syys'], coverUrl: '/ip/frames/feishujinxu04.webp', linkedVideoId: '' },
+  { matchIds: [], urlTokens: ['TeiQ6kuq-6s'], coverUrl: '/ip/frames/feishuskills05.webp', linkedVideoId: '' },
+  { matchIds: [], urlTokens: ['JVH698m2Dms'], coverUrl: '/ip/frames/feishuworkflow06.webp', linkedVideoId: '' },
+  { matchIds: ['taolu-anime-20261209'], urlTokens: ['gQIUkn7c0wM'], coverUrl: '/ip/frames/feishutaolu07.webp', linkedVideoId: '' },
+  { matchIds: ['remake-omt-187c8631970fdce5-v2'], urlTokens: [], coverUrl: '', linkedVideoId: 'vid-20261209-ruby-kol-doraemon' },
+  { matchIds: ['cp-20261209-slice-compare-30s'], urlTokens: [], coverUrl: '', linkedVideoId: 'vid-20261209-slice-test-10s' },
+  { matchIds: ['cp-20261209-cu33bxgaknm'], urlTokens: ['cu33bxGaknM'], coverUrl: '', linkedVideoId: 'vid-20261209-childhood-flow' },
+  { matchIds: ['cp-20261209-dsphere-1to1'], urlTokens: ['7708950192862612787'], coverUrl: '', linkedVideoId: 'vid-20261209-dsphere-v3' }
+];
+
+function matchKnownCanvasCoverRule(p = {}) {
+  const pid = String(p.id || '').trim();
+  const rawUrl = String(p.sourceUrl || p.benchmark || '').trim();
+  for (const r of KNOWN_CANVAS_COVER_RULES) {
+    if (pid && r.matchIds.includes(pid)) return r;
+    if (rawUrl && r.urlTokens.some(tok => rawUrl.includes(tok))) return r;
+  }
+  return null;
+}
+
+function resolveCanvasFallbackCover(p = {}, mediaById = null, bmByUrl = null) {
+  const direct = canvasSanitizeCoverUrl(p.sourceCoverUrl || p.coverUrl);
+  if (direct) return direct;
+  const rule = matchKnownCanvasCoverRule(p);
+  const lid = String(p.linkedVideoId || rule?.linkedVideoId || '').trim();
+  if (lid && mediaById && mediaById.has(lid)) {
+    const vid = mediaById.get(lid);
+    const vCov = canvasSanitizeCoverUrl(vid?.coverUrl || (vid?.coverDriveId ? `https://drive.google.com/thumbnail?id=${vid.coverDriveId}&sz=w800` : ''));
+    if (vCov) return vCov;
+  }
+  if (bmByUrl && p.sourceUrl) {
+    const raw = String(p.sourceUrl || '').trim();
+    const norm = raw.split('?')[0].replace(/\/+$/, '');
+    const bm = bmByUrl.get(raw) || bmByUrl.get(norm);
+    const bCov = canvasSanitizeCoverUrl(bm?.coverUrl || bm?.sourceCoverUrl);
+    if (bCov) return bCov;
+  }
+  for (const n of p.nodes || []) {
+    const nCov = canvasSanitizeCoverUrl(n?.coverUrl || n?.imageUrl);
+    if (nCov) return nCov;
+  }
+  const gCov = canvasSanitizeCoverUrl(p.graphicMeta?.sourceImages?.[0]?.url);
+  if (gCov) return gCov;
+  return canvasSanitizeCoverUrl(rule?.coverUrl || '');
+}
+
 function formatGdriveCanvasItem(p) {
   const taskType = canvasNormalizeTaskType(p.taskType);
   const dispatchMode = canvasNormalizeDispatchMode(p.dispatchMode);
@@ -4101,7 +4154,17 @@ async function loadMergedCanvasGdrive(env) {
     gdriveLoadJson(env, 'canvas', 45000, { projects: [] }),
     kvReadJson(env, 'canvas_overlay', { upserts: {}, deletes: [] })
   ]);
-  const projects = mergeOverlayList(baseDoc?.projects || [], overlay).map(formatGdriveCanvasItem).sort((a, b) =>
+  const rawProjects = mergeOverlayList(baseDoc?.projects || [], overlay).map(formatGdriveCanvasItem);
+  let mediaById = null;
+  if (rawProjects.some(p => !p.sourceCoverUrl && (p.linkedVideoId || matchKnownCanvasCoverRule(p)?.linkedVideoId))) {
+    const { videos } = await loadMergedVideosGdrive(env);
+    mediaById = new Map(videos.map(v => [v.id, v]));
+  }
+  const projects = rawProjects.map(p => {
+    if (p.sourceCoverUrl) return p;
+    const fallbackCover = resolveCanvasFallbackCover(p, mediaById, null);
+    return fallbackCover ? { ...p, sourceCoverUrl: fallbackCover } : p;
+  }).sort((a, b) =>
     String(b.workDate).localeCompare(String(a.workDate)) ||
     String(b.updatedAt).localeCompare(String(a.updatedAt)) ||
     String(b.id).localeCompare(String(a.id))
@@ -4184,6 +4247,44 @@ async function handleCanvasGdrive(request, env, url) {
       : (prev?.feishuOrigin || null);
     const leaseEpoch = prev ? prev.leaseEpoch : (Number.isSafeInteger(body.leaseEpoch) ? body.leaseEpoch : 0);
 
+    const resolvedLinkedVideoId = body.linkedVideoId !== undefined
+      ? (typeof body.linkedVideoId === 'string' && MEDIA_ID_RE.test(body.linkedVideoId.trim()) ? body.linkedVideoId.trim() : '')
+      : (prev?.linkedVideoId || '');
+    let resolvedSourceCoverUrl = canvasSanitizeCoverUrl(body.sourceCoverUrl || body.coverUrl) || prev?.sourceCoverUrl || '';
+    if (!resolvedSourceCoverUrl) {
+      let mediaById = null;
+      let bmByUrl = null;
+      const rule = matchKnownCanvasCoverRule({ id, sourceUrl: body.sourceUrl || prev?.sourceUrl, benchmark: body.benchmark || prev?.benchmark });
+      if (resolvedLinkedVideoId || rule?.linkedVideoId) {
+        const { videos } = await loadMergedVideosGdrive(env);
+        mediaById = new Map(videos.map(v => [v.id, v]));
+      }
+      resolvedSourceCoverUrl = resolveCanvasFallbackCover({
+        ...body,
+        id,
+        sourceUrl: body.sourceUrl || prev?.sourceUrl || '',
+        linkedVideoId: resolvedLinkedVideoId,
+        graphicMeta
+      }, mediaById, null);
+      if (!resolvedSourceCoverUrl && (body.sourceUrl || prev?.sourceUrl)) {
+        const { items: bmItems } = await loadMergedBenchmarksGdrive(env);
+        bmByUrl = new Map();
+        for (const bm of bmItems) {
+          const u = String(bm?.sourceUrl || '').trim();
+          if (!u) continue;
+          bmByUrl.set(u, bm);
+          bmByUrl.set(u.split('?')[0].replace(/\/+$/, ''), bm);
+        }
+        resolvedSourceCoverUrl = resolveCanvasFallbackCover({
+          ...body,
+          id,
+          sourceUrl: body.sourceUrl || prev?.sourceUrl || '',
+          linkedVideoId: resolvedLinkedVideoId,
+          graphicMeta
+        }, mediaById, bmByUrl);
+      }
+    }
+
     const formatted = formatGdriveCanvasItem({
       ...body,
       id,
@@ -4200,7 +4301,8 @@ async function handleCanvasGdrive(request, env, url) {
       aspect: typeof body.aspect === 'string' ? body.aspect.slice(0, 20) : (taskType === 'graphic' ? '3:4' : '9:16'),
       stage,
       status,
-      linkedVideoId: typeof body.linkedVideoId === 'string' && MEDIA_ID_RE.test(body.linkedVideoId.trim()) ? body.linkedVideoId.trim() : '',
+      linkedVideoId: resolvedLinkedVideoId,
+      sourceCoverUrl: resolvedSourceCoverUrl,
       directorBriefPath: typeof body.directorBriefPath === 'string' ? body.directorBriefPath.slice(0, 400) : '',
       handoffJsonPath: typeof body.handoffJsonPath === 'string' ? body.handoffJsonPath.slice(0, 400) : '',
       stage1ConvId: typeof body.stage1ConvId === 'string' ? body.stage1ConvId.slice(0, 80) : '',

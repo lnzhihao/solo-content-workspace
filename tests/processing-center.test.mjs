@@ -1401,3 +1401,121 @@ test('hiCreator embed toggle, reconstruct confirm dialog, complete script packag
   assert.ok(pcSrc.includes('data-sf-view-script'));
   assert.ok(pcSrc.includes('openScriptViewer: openScriptPlanViewerDialog'));
 });
+
+test('missing material covers are resolved across ProcessingUtils, cover-proxy allowlist, and GDrive canvas API', async () => {
+  const utilsCode = await readFile(new URL('../suishouji-preview/ip/processing-utils.js', import.meta.url), 'utf8');
+  const sandbox = { globalThis: {} };
+  runInNewContext(utilsCode, sandbox);
+  const U = sandbox.globalThis.ProcessingUtils;
+
+  // 1. Known user-sent & Taolu URL/ID fallback in resolveBacklogVisual
+  const aczcVis = U.resolveBacklogVisual({ id: 'cp-20261209-aczc', sourceUrl: 'https://v.douyin.com/uRIXQ1efrpU/' }, {});
+  assert.equal(aczcVis.coverUrl, '/ip/frames/feishulaomao01.webp');
+
+  const iq0zVis = U.resolveBacklogVisual({ id: 'cp-20261209-iq0z', sourceUrl: 'https://www.douyin.com/video/7716212854219083362' }, {});
+  assert.equal(iq0zVis.coverUrl, '/ip/frames/feishubigao02.webp');
+
+  const taoluVis = U.resolveBacklogVisual({ id: 'taolu-anime-20261209', sourceUrl: 'https://v.douyin.com/gQIUkn7c0wM/' }, {});
+  assert.equal(taoluVis.coverUrl, '/ip/frames/feishutaolu07.webp');
+
+  const bmVis = U.resolveBacklogVisual(
+    { id: 'cp-from-bm', sourceUrl: 'https://www.douyin.com/video/12345' },
+    { benchmarksByUrl: new Map([['https://www.douyin.com/video/12345', { coverUrl: 'https://p3-sign.douyinpic.com/cover.jpg' }]]) }
+  );
+  assert.ok(bmVis.coverUrl.includes('/api/media/cover-proxy?url='));
+
+  // 2. Built worker bundles feishutaolu07.webp, allows rednotecdn.com proxy, and enriches + preserves canvas sourceCoverUrl
+  const builtWorker = (await import(`../build/online-worker.mjs?cov=${Date.now()}`)).default;
+  const frameIndexRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/frame-index.js`));
+  assert.equal(frameIndexRes.status, 200);
+  const frameIndexText = await frameIndexRes.text();
+  assert.ok(frameIndexText.includes('feishutaolu07'));
+
+  const frameImgRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/frames/feishutaolu07.webp`));
+  assert.equal(frameImgRes.status, 200);
+
+  // rednotecdn.com is allowed in cover-proxy (HEAD request returns 200 or 302 wsrv fallback, never 403)
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(null, { status: 200, headers: { 'content-type': 'image/webp' } });
+  try {
+    const rednoteProxyRes = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/cover-proxy?url=${encodeURIComponent('https://sns-i14-ae.rednotecdn.com/spectrum/test.webp')}`, { method: 'HEAD' }));
+    assert.equal(rednoteProxyRes.status, 200);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  const kvStore = new Map();
+  const env = {
+    DB: createSqliteD1(),
+    STATE_KV: {
+      async get(k, type) {
+        if (!kvStore.has(k)) return null;
+        const raw = kvStore.get(k);
+        return type === 'json' ? JSON.parse(raw) : raw;
+      },
+      async put(k, v) {
+        kvStore.set(k, typeof v === 'string' ? v : JSON.stringify(v));
+      }
+    },
+    GDRIVE_FETCH_OVERRIDE: {
+      videos: {
+        videos: [
+          {
+            id: 'vid-20261209-ruby-kol-doraemon',
+            title: '海外达人运营',
+            videoUrl: 'https://drive.google.com/file/d/1234567890abcdefg/preview',
+            coverUrl: 'https://drive.google.com/thumbnail?id=1kynMnJ8lzNPMkDRpkOfqG4wdtoiuODK-&sz=w800'
+          }
+        ]
+      },
+      canvas: {
+        projects: [
+          { id: 'cp-20261209-aczc', title: '双猫', sourceUrl: 'https://v.douyin.com/uRIXQ1efrpU/', sourceCoverUrl: '', nodes: [], edges: [] },
+          { id: 'cp-20261209-iq0z', title: '比高', sourceUrl: 'https://www.douyin.com/video/7716212854219083362', sourceCoverUrl: '', nodes: [], edges: [] },
+          { id: 'taolu-anime-20261209', title: '套路', sourceUrl: 'https://v.douyin.com/gQIUkn7c0wM/', sourceCoverUrl: '', nodes: [], edges: [] },
+          { id: 'remake-omt-187c8631970fdce5-v2', title: '大雄', sourceUrl: '', sourceCoverUrl: '', nodes: [], edges: [] }
+        ]
+      },
+      benchmarks: { items: [] },
+      conversations: { items: [] }
+    }
+  };
+
+  const listJson = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/canvas/projects`), env)).json();
+  assert.equal(listJson.projects.find(p => p.id === 'cp-20261209-aczc').sourceCoverUrl, '/ip/frames/feishulaomao01.webp');
+  assert.equal(listJson.projects.find(p => p.id === 'cp-20261209-iq0z').sourceCoverUrl, '/ip/frames/feishubigao02.webp');
+  assert.equal(listJson.projects.find(p => p.id === 'taolu-anime-20261209').sourceCoverUrl, '/ip/frames/feishutaolu07.webp');
+  assert.equal(
+    listJson.projects.find(p => p.id === 'remake-omt-187c8631970fdce5-v2').sourceCoverUrl,
+    'https://drive.google.com/thumbnail?id=1kynMnJ8lzNPMkDRpkOfqG4wdtoiuODK-&sz=w800'
+  );
+
+  // POST update without sourceCoverUrl preserves previously stored cover
+  const headers = { 'content-type': 'application/json', origin: ORIGIN, 'x-workspace-id': WORKSPACE_ID };
+  await builtWorker.fetch(new Request(`${ORIGIN}/api/canvas/projects`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      id: 'cp-preserve-cover-1',
+      title: '保留封面测试',
+      sourceCoverUrl: 'https://drive.google.com/thumbnail?id=1AbCdEfGhIjKlMnOpQr&sz=w800',
+      linkedVideoId: 'vid-20261209-ruby-kol-doraemon',
+      nodes: [],
+      edges: []
+    })
+  }), env);
+
+  const updRes = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/canvas/projects`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      id: 'cp-preserve-cover-1',
+      title: '保留封面测试-更新阶段',
+      stage: 'video',
+      nodes: [],
+      edges: []
+    })
+  }), env)).json();
+  assert.equal(updRes.project.sourceCoverUrl, 'https://drive.google.com/thumbnail?id=1AbCdEfGhIjKlMnOpQr&sz=w800');
+  assert.equal(updRes.project.linkedVideoId, 'vid-20261209-ruby-kol-doraemon');
+});

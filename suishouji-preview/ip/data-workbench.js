@@ -163,6 +163,7 @@
   function saveUserSentItems(list) {
     try { localStorage.setItem(USER_SENT_KEY, JSON.stringify(list)); } catch { /* ignore */ }
   }
+  globalThis.UserSentBenchmarks = loadUserSentItems;
 
   function openUserSentPreview(item) {
     if (globalThis.ProcessingCenter?.openBenchmarkPreview) {

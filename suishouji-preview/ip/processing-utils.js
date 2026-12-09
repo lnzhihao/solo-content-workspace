@@ -583,6 +583,96 @@
     return m ? (m[1] || m[2] || m[3] || '') : '';
   }
 
+  const KNOWN_VISUAL_RULES = [
+    {
+      matchIds: ['cp-20261209-aczc', 'cp-20261209-cats-lipsync'],
+      urlTokens: ['uRIXQ1efrpU'],
+      coverUrl: '/ip/frames/feishulaomao01.webp',
+      linkedVideoId: 'vid-20261209-03',
+      likes: 86000
+    },
+    {
+      matchIds: ['cp-20261209-iq0z', 'cp-20261209-bigao-1to1-master'],
+      urlTokens: ['7716212854219083362', '7716733857524993306'],
+      coverUrl: '/ip/frames/feishubigao02.webp',
+      linkedVideoId: 'vid-20261208-62',
+      likes: 112000
+    },
+    {
+      matchIds: [],
+      urlTokens: ['KBaZLmAl1Z4'],
+      coverUrl: '/ip/frames/feishuxinlengleng03.webp',
+      linkedVideoId: '',
+      likes: 169000
+    },
+    {
+      matchIds: [],
+      urlTokens: ['DyajGy4Syys'],
+      coverUrl: '/ip/frames/feishujinxu04.webp',
+      linkedVideoId: '',
+      likes: 334000
+    },
+    {
+      matchIds: [],
+      urlTokens: ['TeiQ6kuq-6s'],
+      coverUrl: '/ip/frames/feishuskills05.webp',
+      linkedVideoId: '',
+      likes: 5587
+    },
+    {
+      matchIds: [],
+      urlTokens: ['JVH698m2Dms'],
+      coverUrl: '/ip/frames/feishuworkflow06.webp',
+      linkedVideoId: '',
+      likes: 17100
+    },
+    {
+      matchIds: ['taolu-anime-20261209'],
+      urlTokens: ['gQIUkn7c0wM'],
+      coverUrl: '/ip/frames/feishutaolu07.webp',
+      linkedVideoId: '',
+      likes: null
+    },
+    {
+      matchIds: ['remake-omt-187c8631970fdce5-v2'],
+      urlTokens: [],
+      coverUrl: '',
+      linkedVideoId: 'vid-20261209-ruby-kol-doraemon',
+      likes: null
+    },
+    {
+      matchIds: ['cp-20261209-slice-compare-30s'],
+      urlTokens: [],
+      coverUrl: '',
+      linkedVideoId: 'vid-20261209-slice-test-10s',
+      likes: null
+    },
+    {
+      matchIds: ['cp-20261209-cu33bxgaknm'],
+      urlTokens: ['cu33bxGaknM'],
+      coverUrl: '',
+      linkedVideoId: 'vid-20261209-childhood-flow',
+      likes: null
+    },
+    {
+      matchIds: ['cp-20261209-dsphere-1to1'],
+      urlTokens: ['7708950192862612787'],
+      coverUrl: '',
+      linkedVideoId: 'vid-20261209-dsphere-v3',
+      likes: null
+    }
+  ];
+
+  function resolveKnownVisualRule(project = {}) {
+    const pid = String(project.id || '').trim();
+    const rawUrl = String(project.sourceUrl || project.benchmark || '').trim();
+    for (const rule of KNOWN_VISUAL_RULES) {
+      if (pid && rule.matchIds.includes(pid)) return rule;
+      if (rawUrl && rule.urlTokens.some(tok => rawUrl.includes(tok))) return rule;
+    }
+    return null;
+  }
+
   function toProxyCoverUrl(rawUrl) {
     const u = String(rawUrl || '').trim();
     if (!u) return '';
@@ -601,16 +691,23 @@
   function resolveBacklogVisual(project = {}, ctx = {}) {
     const videosById = typeof ctx.videosById?.get === 'function' ? ctx.videosById : new Map();
     const samplesByUrl = typeof ctx.samplesByUrl?.get === 'function' ? ctx.samplesByUrl : new Map();
+    const userSentByUrl = typeof ctx.userSentByUrl?.get === 'function' ? ctx.userSentByUrl : new Map();
+    const benchmarksByUrl = typeof ctx.benchmarksByUrl?.get === 'function' ? ctx.benchmarksByUrl : new Map();
     const sampleList = Array.isArray(ctx.sampleList) ? ctx.sampleList : [];
     const frameIds = typeof ctx.frameIds?.has === 'function' ? ctx.frameIds : new Set();
 
-    const cleanUrl = normalizeSampleUrl(project.sourceUrl);
-    let matchedSample = cleanUrl ? (samplesByUrl.get(String(project.sourceUrl || '').trim()) || samplesByUrl.get(cleanUrl) || null) : null;
+    const rawUrl = String(project.sourceUrl || '').trim();
+    const cleanUrl = normalizeSampleUrl(rawUrl);
+    let matchedSample = cleanUrl ? (samplesByUrl.get(rawUrl) || samplesByUrl.get(cleanUrl) || null) : null;
     if (!matchedSample && cleanUrl && sampleList.length) {
       matchedSample = sampleList.find(s => s?.id && cleanUrl.includes(String(s.id))) || null;
     }
+    const matchedUserSent = cleanUrl ? (userSentByUrl.get(rawUrl) || userSentByUrl.get(cleanUrl) || null) : null;
+    const matchedBenchmark = cleanUrl ? (benchmarksByUrl.get(rawUrl) || benchmarksByUrl.get(cleanUrl) || null) : null;
+    const knownRule = resolveKnownVisualRule(project);
 
-    const linkedVideo = project.linkedVideoId ? videosById.get(project.linkedVideoId) : null;
+    const linkedVidId = project.linkedVideoId || matchedUserSent?.linkedVideoId || knownRule?.linkedVideoId || '';
+    const linkedVideo = linkedVidId ? videosById.get(linkedVidId) : null;
     let nodeCover = '';
     for (const n of project.nodes || []) {
       if (n && (n.kind === 'final' || n.kind === 'image') && (n.coverUrl || n.imageUrl)) {
@@ -618,16 +715,36 @@
         break;
       }
     }
+    const graphicCover = String(project.graphicMeta?.sourceImages?.[0]?.url || '').trim();
     const sampleCover = matchedSample && frameIds.has(matchedSample.id)
       ? `/ip/frames/${encodeURIComponent(matchedSample.id)}.webp`
       : '';
     const linkedVideoThumb = linkedVideo?.coverUrl || (extractDriveFileId(linkedVideo?.videoUrl) ? `/api/media/gdrive-thumb/${encodeURIComponent(extractDriveFileId(linkedVideo.videoUrl))}` : '');
+    const userSentCover = matchedUserSent?.coverUrl || '';
+    const benchmarkCover = matchedBenchmark?.coverUrl || matchedBenchmark?.sourceCoverUrl || '';
+    const knownCover = knownRule?.coverUrl || '';
 
-    const rawCoverUrl = String(project.sourceCoverUrl || linkedVideoThumb || sampleCover || nodeCover || '').trim();
+    const rawCoverUrl = String(
+      project.sourceCoverUrl ||
+      linkedVideoThumb ||
+      benchmarkCover ||
+      userSentCover ||
+      sampleCover ||
+      nodeCover ||
+      graphicCover ||
+      knownCover ||
+      ''
+    ).trim();
     const coverUrl = toProxyCoverUrl(rawCoverUrl);
     const sourceLikes = Number.isSafeInteger(project.sourceLikes) && project.sourceLikes >= 0
       ? project.sourceLikes
-      : (Number.isSafeInteger(matchedSample?.likes) && matchedSample.likes >= 0 ? matchedSample.likes : null);
+      : (Number.isSafeInteger(matchedSample?.likes) && matchedSample.likes >= 0
+        ? matchedSample.likes
+        : (Number.isSafeInteger(matchedUserSent?.likes) && matchedUserSent.likes >= 0
+          ? matchedUserSent.likes
+          : (Number.isSafeInteger(matchedBenchmark?.likes) && matchedBenchmark.likes >= 0
+            ? matchedBenchmark.likes
+            : (knownRule?.likes ?? null))));
 
     return { coverUrl, rawCoverUrl, sourceLikes, matchedSample };
   }
