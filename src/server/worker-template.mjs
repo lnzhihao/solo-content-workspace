@@ -3281,6 +3281,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261209-17',
+    ts: '2026-12-09T18:40:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.17 · 两段式编导定稿与生成出片看板节奏（01-03 → 交接断点 → 04-10）',
+    detail: '1) 加工中心 10 步圆环升级为两段式编导定稿（01 入队→02 0积分拉片→03 脚本定稿）与生成出片（04 生图→10 预览定版），并在 03→04 间增加「编导完结｜1→2」显式交接闸门与指令复制；2) 新增 directorBriefPath、handoffJsonPath、stage1ConvId、stage2ConvId、directorApprovedAt 持久化字段与 21:00 每日复盘节奏标识；3) 保留 v2026.12.09.16 固定男声固化与自动 BGM 预置逻辑。'
+  },
+  {
     id: 'log-20261209-16',
     ts: '2026-12-09T18:35:00+08:00',
     category: '版本发布',
@@ -3372,7 +3379,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.09.16',
+    version: 'v2026.12.09.17',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -3387,7 +3394,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.09.16',
+      version: 'v2026.12.09.17',
       endToEndFlow: [
         {
           step: '01 · 我发起需求',
