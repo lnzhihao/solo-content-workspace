@@ -610,4 +610,42 @@ test('media videos API normalizes requester (xisha default, preserve ruby/pp), e
   const patched = (await patchRes.json()).video;
   assert.equal(patched.requester, 'ruby');
   assert.equal(patched.estimatedCredits, 12);
+
+  // Verify GDrive UTC->Beijing (+8h) conversion, already-Beijing legacy guard, and notes false-positive isolation
+  const kvStore = new Map();
+  const gdEnv = {
+    GDRIVE_DB_FOLDER_ID: '1fakeFolderId1234567890',
+    GDRIVE_FETCH_OVERRIDE: {
+      videos: {
+        videos: [
+          {
+            id: 'vid-20261209-utc-check',
+            title: '比高 1:1 暗黑科技 [v6] Remotion版',
+            notes: '盲审建议：后续可考虑补充 Google Flow 3D 素材',
+            externalVideoUrl: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/preview',
+            createdAt: '2026-12-09 12:39:15',
+            updatedAt: '2026-12-09 12:39:15'
+          },
+          {
+            id: 'vid-20261209-local-legacy',
+            title: '本地北京时间遗留记录',
+            externalVideoUrl: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/preview',
+            createdAt: '2026-12-09 19:39:00',
+            updatedAt: '2026-12-09 12:27:03'
+          }
+        ]
+      }
+    },
+    STATE_KV: {
+      async get(k, type) { return kvStore.has(k) ? (type === 'json' ? JSON.parse(kvStore.get(k)) : kvStore.get(k)) : null; },
+      async put(k, v) { kvStore.set(k, typeof v === 'string' ? v : JSON.stringify(v)); }
+    }
+  };
+  kvStore.set('v2db:media_overlay', JSON.stringify({ upserts: {}, deletes: [] }));
+  const gdList = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos`), gdEnv)).json();
+  const utcVid = gdList.videos.find(v => v.id === 'vid-20261209-utc-check');
+  const localVid = gdList.videos.find(v => v.id === 'vid-20261209-local-legacy');
+  assert.equal(utcVid.productionTime, '2026-12-09 20:39');
+  assert.equal(utcVid.estimatedCredits, 0);
+  assert.equal(localVid.productionTime, '2026-12-09 19:39');
 });

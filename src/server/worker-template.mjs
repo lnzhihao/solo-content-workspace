@@ -446,7 +446,7 @@ function mediaEstimateCredits(video = {}) {
       estimatedCreditsNote: rawNote || (val === 0 ? '0 Flow 积分（Ultra 套餐 · TTS约¥0.30）' : `约 ${val} Flow 积分`)
     };
   }
-  const text = [video.groupName ?? video.group_name, video.title, video.specText ?? video.spec_text, video.notes].filter(Boolean).join(' ');
+  const text = [video.groupName ?? video.group_name, video.title, video.specText ?? video.spec_text].filter(Boolean).join(' ');
   if (/google\s*flow\s*3d资产|\+\s*google\s*flow\s*3d/i.test(text) || video.id === 'vid-20261208-62') {
     return { estimatedCredits: 10, estimatedCreditsNote: '约 10 Flow 积分（1个 Flow 3D 镜头 + Remotion）' };
   }
@@ -477,9 +477,14 @@ function mediaFormatProductionTime(video = {}) {
     if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(raw)) {
       const normalized = raw.length === 16 ? raw + ':00' : raw;
       const utcMs = Date.parse(normalized.replace(' ', 'T') + 'Z');
+      const rawUpdated = String(video.updatedAt ?? video.updated_at ?? '').trim();
+      const updatedIso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(rawUpdated)
+        ? (rawUpdated.length === 16 ? rawUpdated + ':00' : rawUpdated).replace(' ', 'T') + 'Z'
+        : rawUpdated;
+      const updatedMs = rawUpdated ? Date.parse(updatedIso) : NaN;
       if (Number.isFinite(utcMs)) {
-        // Some legacy writers stored Beijing local time without timezone; guard against shifting into the future.
-        if (utcMs + 8 * 3600 * 1000 > Date.now() + 300_000) {
+        // Legacy writers occasionally stored Beijing local time without timezone; detect if UTC interpretation exceeds updatedAt by >1h or is in the future.
+        if (utcMs > Date.now() + 300_000 || (Number.isFinite(updatedMs) && utcMs > updatedMs + 3600_000)) {
           return raw.slice(0, 16);
         }
         return new Date(utcMs + 8 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ');

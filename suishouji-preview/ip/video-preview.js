@@ -244,7 +244,7 @@
         : (val === 0 ? '0 Flow 积分（Ultra 套餐 · TTS约¥0.30）' : `约 ${val} Flow 积分`);
       return { credits: val, label: `${val} 积分`, note };
     }
-    const text = [v?.groupName, v?.title, v?.specText, v?.notes].filter(Boolean).join(' ');
+    const text = [v?.groupName, v?.title, v?.specText].filter(Boolean).join(' ');
     if (/google\s*flow\s*3d资产|\+\s*google\s*flow\s*3d/i.test(text) || v?.id === 'vid-20261208-62') {
       return { credits: 10, label: '10 积分', note: '约 10 Flow 积分（1个 Flow 3D 镜头 + Remotion）' };
     }
@@ -267,8 +267,13 @@
       if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(raw)) {
         const normalized = raw.length === 16 ? raw + ':00' : raw;
         const utcMs = Date.parse(normalized.replace(' ', 'T') + 'Z');
+        const rawUpdated = String(v?.updatedAt || '').trim();
+        const updatedIso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(rawUpdated)
+          ? (rawUpdated.length === 16 ? rawUpdated + ':00' : rawUpdated).replace(' ', 'T') + 'Z'
+          : rawUpdated;
+        const updatedMs = rawUpdated ? Date.parse(updatedIso) : NaN;
         if (Number.isFinite(utcMs)) {
-          const full = (utcMs + 8 * 3600 * 1000 > Date.now() + 300000)
+          const full = (utcMs > Date.now() + 300000 || (Number.isFinite(updatedMs) && utcMs > updatedMs + 3600000))
             ? raw.slice(0, 16)
             : new Date(utcMs + 8 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ');
           return { full, short: full.slice(5, 16) };
