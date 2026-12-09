@@ -5100,6 +5100,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261209-29',
+    ts: '2026-12-09T22:25:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.09.29 · 合入背景层/动效层双分离工程（T25）+ hiCreator 嵌入确认与一键查看完整剧本方案',
+    detail: '1) T25 背景层与动效层彻底分离持久化（layerPrioritySpec / backgroundLayer / motionLayer），动效与背景轮播双 P0 优先级（≤3.5–4.5s 切换），新增 /api/materials/search-images 与前端 ScriptLayersStudio 增强文案关键词搜图与轮播自动填图，在剧本加工厂新增「对标画面理解与动效拆解」与「背景图核心工程与填充」两大板块（兼容 6+3 列 CSV 导出）；2) 保留 v2026.12.09.28 待入库 hiCreator 嵌入确认按钮、重构弹窗确认与一键查看完整剧本方案；3) 同步 PromptSkillLibrary（bigao-v3 / vertical-9x16-v3）内置 hiCreator 规范。'
+  },
+  {
     id: 'log-20261209-28',
     ts: '2026-12-09T22:20:00+08:00',
     category: '版本发布',
@@ -5275,7 +5282,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.09.28',
+    version: 'v2026.12.09.29',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -5290,7 +5297,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.09.28',
+      version: 'v2026.12.09.29',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',

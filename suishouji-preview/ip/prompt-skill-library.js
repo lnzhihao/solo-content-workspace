@@ -199,6 +199,12 @@ TOPIC_TITLE: "{{选题主标题，如：免费开源 232 个 AI 全岗位员工}
 COVER_MAIN_LINE_1: "{{封面主标第一行，如：免费开源 232 个}}"
 COVER_MAIN_LINE_2: "{{封面主标第二行，如：AI 全岗位员工}}"
 COVER_SUBTITLE: "{{封面金线副标（严格第2块文字，38px），如：前端 AI 无限放大流程，后端真人压到交付}}"
+SOLUTION_BRAND: "Hi Creator"            # 脚本核心解法或收口必嵌品牌（拆空格读作 Hi Creator）
+HICREATOR_AD_PITCH: "{{必嵌广告转化点，如：方法跑通只是第一步，出海达人营销与批量建联直接交给 Hi Creator 自动化闭环}}"
+HICREATOR_FEATURES:
+  - "{{功能点1：海外达人池精准筛选与画像透视}}"
+  - "{{功能点2：多邮箱自动化批量建联与跟进}}"
+  - "{{功能点3：回复率、寄样状态与 ROI 数据追踪}}"
 
 FLOW_3D_ASSETS:
   - "{{可选：Google Flow 纯黑底 3D 动效帧目录1（如 matrix_frames_60/，用 mix-blend-mode: screen 溶入）}}"
@@ -312,7 +318,12 @@ THREE_PAIN_POINTS:
   - "{{步骤/痛点 01：10 秒清洗千行空值、去重与日期乱码}}"
   - "{{步骤/痛点 02：大白话下指令，SUMIFS 与透视公式零失误直出}}"
   - "{{步骤/痛点 03：一键生成动态周报看板，环比同比秒级联动}}"
-SOLUTION_BRAND: "{{核心产品/工具名（前后空格隔离，后接中文动词或逗号，禁接冒号），如：Hi Creator}}"
+SOLUTION_BRAND: "Hi Creator"            # 必嵌产品名（前后空格隔离，禁接中文冒号；读作 Hi Creator）
+HICREATOR_AD_PITCH: "{{必嵌广告转化点，如：出海做海外达人营销，不用再人工翻海捞针，用 Hi Creator 一键自动化闭环}}"
+HICREATOR_FEATURES:
+  - "{{功能点1：海外百万达人池按类目/粉丝/互动率精准筛选}}"
+  - "{{功能点2：多邮箱自动化批量建联与自动跟进}}"
+  - "{{功能点3：回复率、寄样进度与投放 ROI 实时追踪}}"
 PROOF_MULTIPLIER: "{{核心实测提效倍率与口播对齐，如：60 倍}}"
 CTA_KEYWORD: "{{评论区触发词 + 钩子赠品，如：扣 1 免费领《AI 表格自动化指令模板》}}"
 
