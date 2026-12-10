@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>控制台 · 随手记视频引擎</title>
+  <link rel="stylesheet" href="/ip/commercial-console.css">
+</head>
+<body>
+  <div class="ei-shell" id="ei-shell">
+    <aside class="ei-sidebar" aria-label="控制台导航">
+      <div class="ei-brand-row">
+        <a class="ei-brand" href="/app">
+          <span class="ei-brand-logo" aria-hidden="true">⚡</span>
+          <span>随手记引擎</span>
+        </a>
+        <a class="ei-collapse-btn" href="/pricing" title="查看公开定价">定价</a>
+      </div>
+
+      <div class="ei-balance-bar">
+        <div>
+          <div class="ei-balance-label">余额</div>
+          <div class="ei-balance-value" id="sb-balance">$0.00</div>
+        </div>
+        <button type="button" class="ei-btn-black" id="sb-topup-btn">充值</button>
+      </div>
+
+      <nav class="ei-nav" aria-label="主导航">
+        <button type="button" class="ei-nav-item active" data-tab="overview">
+          <span class="ei-ico">⊞</span><span>概览</span>
+        </button>
+        <button type="button" class="ei-nav-item" data-tab="market">
+          <span class="ei-ico">▤</span><span>Skill 与 MCP 市场</span>
+        </button>
+        <button type="button" class="ei-nav-item" data-tab="connect">
+          <span class="ei-ico">◎</span><span>接入</span>
+        </button>
+        <button type="button" class="ei-nav-item" data-tab="usage">
+          <span class="ei-ico">↗</span><span>用量</span>
+        </button>
+        <button type="button" class="ei-nav-item" data-tab="billing">
+          <span class="ei-ico">▤</span><span>账单</span>
+        </button>
+        <button type="button" class="ei-nav-item" data-tab="messages">
+          <span class="ei-ico">⌂</span><span>消息</span>
+          <span class="ei-nav-count" id="sb-msg-count">2</span>
+        </button>
+        <a class="ei-nav-item" href="/docs">
+          <span class="ei-ico">☷</span><span>文档 ↗</span>
+        </a>
+        <button type="button" class="ei-nav-item" data-tab="admin" id="nav-admin-btn" hidden>
+          <span class="ei-ico">★</span><span>运营总览</span>
+        </button>
+      </nav>
+
+      <div class="ei-sidebar-foot">
+        <button type="button" class="ei-nav-item" data-tab="enterprise">
+          <span class="ei-ico">🏢</span><span>企业合作</span>
+        </button>
+        <button type="button" class="ei-nav-item" data-tab="referral">
+          <span class="ei-ico">👥</span><span>推荐计划</span>
+        </button>
+        <button type="button" class="ei-nav-item" data-tab="settings">
+          <span class="ei-ico">⚙</span><span>设置</span>
+        </button>
+        <button type="button" class="ei-nav-item" data-tab="support">
+          <span class="ei-ico">🎧</span><span>支持</span>
+        </button>
+        <a class="ei-nav-item" href="/#video-preview" title="打开内部创作工作台">
+          <span class="ei-ico">▶</span><span>内容工作台 ↗</span>
+        </a>
+
+        <div class="ei-user-menu-wrap">
+          <button type="button" class="ei-user-pill" id="sb-user-btn">
+            <span class="ei-user-avatar">👤</span>
+            <span class="ei-user-email" id="sb-user-email">未登录 · 点击登录</span>
+            <span>⌄</span>
+          </button>
+          <div class="ei-user-dropdown" id="sb-user-dropdown" hidden>
+            <a href="/login?switch=1">切换 / 注册账号</a>
+            <button type="button" id="btn-logout">退出登录</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="ei-main" id="ei-main">
+      <header class="ei-topbar">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <button type="button" class="ei-mobile-menu" id="mobile-nav-toggle">☰</button>
+          <h1 class="ei-page-title" id="page-title">概览</h1>
+        </div>
+        <div class="ei-topbar-actions">
+          <a class="ei-btn-outline" href="/status">服务状态</a>
+          <a class="ei-btn-outline" href="/pricing">价格方案</a>
+          <button type="button" class="ei-btn-black" id="top-auth-cta" hidden>登录 / 注册送 $1</button>
+        </div>
+      </header>
+
+      <div id="checkout-banner" class="ei-banner" hidden></div>
+
+      <!-- TAB: 概览 -->
+      <section class="ei-view" data-view="overview">
+        <div class="ei-card ei-status-bar">
+          <div class="ei-status-left">
+            <span class="ei-dot"></span>
+            <strong>需要处理</strong>
+            <span class="ei-muted" id="ov-status-note">系统运行正常 · 调用失败 0 扣费</span>
+          </div>
+          <div class="ei-status-right">
+            <span>异步任务与已购项目</span>
+            <strong id="ov-quota-summary">6 / 6</strong>
+          </div>
+        </div>
+
+        <div class="ei-card ei-hero-card">
+          <div class="ei-hero-left">
+            <span class="ei-kicker">AI 工具</span>
+            <h2>把一键视频引擎接进你的 AI</h2>
+            <p class="ei-muted">已接 Antigravity、通用 MCP，失败 0 扣费</p>
+            <div class="ei-hero-actions">
+              <button type="button" class="ei-btn-black" id="hero-connect-codex">接入 Codex</button>
+              <button type="button" class="ei-btn-outline" id="hero-connect-all">全部 10 家</button>
+            </div>
+          </div>
+          <div class="ei-client-grid" id="ov-client-grid"></div>
+        </div>
+
+        <div class="ei-card ei-discount-card">
+          <div class="ei-discount-head">
+            <div class="ei-discount-title">
+              <h2>月度充值折扣</h2>
+              <span class="ei-help-badge" title="按自然月累计 Stripe 充值金额自动升级当月费率">?</span>
+            </div>
+            <div class="ei-discount-meta">
+              <span>本月累计 <strong id="ov-monthly-total">$0</strong></span>
+              <button type="button" class="ei-btn-black" id="ov-topup-btn">充值</button>
+            </div>
+          </div>
+
+          <div class="ei-tier-steps" id="ov-tier-steps">
+            <button type="button" class="ei-tier-box ei-tier-90" data-pack="tier_90">
+              <span class="ei-tier-pill" id="tier-90-pill">再充 $500</span>
+              <div class="ei-tier-rate">9 折</div>
+              <div class="ei-tier-amt">$500</div>
+            </button>
+            <button type="button" class="ei-tier-box ei-tier-80" data-pack="tier_80">
+              <span class="ei-tier-pill-soft" id="tier-80-pill">累计满 $1,000 解锁</span>
+              <div class="ei-tier-rate muted">8 折</div>
+              <div class="ei-tier-amt">$1,000</div>
+            </button>
+            <button type="button" class="ei-tier-box ei-tier-70" data-pack="tier_70">
+              <span class="ei-tier-pill-soft" id="tier-70-pill">累计满 $2,000 解锁</span>
+              <div class="ei-tier-rate muted">7 折</div>
+              <div class="ei-tier-amt">$2,000</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="ei-bottom-grid">
+          <div class="ei-card ei-promo-card">
+            <div class="ei-promo-gold">
+              <span class="ei-promo-tag">限时推荐 · 新客礼遇</span>
+              <h3>一键视频工厂 Skill + MCP 商业版</h3>
+              <p>含 1:1 爆款拆解、男声母带与 94 分量化盲审；支持在线试跑 Playground 与 Stripe 自动税票。</p>
+              <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                <button type="button" class="ei-btn-black" id="ov-open-playground">立即在线试跑 →</button>
+                <button type="button" class="ei-btn-outline" id="ov-open-market">浏览全部 Skill</button>
+              </div>
+            </div>
+          </div>
+          <div class="ei-card ei-changelog-card">
+            <div class="ei-card-head">
+              <h3>功能更新</h3>
+              <button type="button" class="ei-link-btn" data-jump-tab="messages">全部公告 · 未读 2 条</button>
+            </div>
+            <div class="ei-changelog-list" id="ov-changelog-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: Skill 与 MCP 市场 -->
+      <section class="ei-view" data-view="market" hidden>
+        <div class="ei-card">
+          <div class="ei-card-head">
+            <div>
+              <h2>可售 Skill 与 MCP 工具目录</h2>
+              <p class="ei-muted">按您的本月阶梯折扣自动折算，任何上游报错均触发「失败 0 扣费」。</p>
+            </div>
+            <button type="button" class="ei-btn-outline" id="mkt-copy-endpoint">复制 MCP 端点</button>
+          </div>
+          <div class="ei-market-grid" id="market-grid"></div>
+        </div>
+      </section>
+
+      <!-- TAB: 接入 -->
+      <section class="ei-view" data-view="connect" hidden>
+        <div class="ei-card">
+          <div class="ei-card-head">
+            <div>
+              <h2>API 密钥管理 (Bearer Token)</h2>
+              <p class="ei-muted">所有密钥采用 SHA-256 哈希保存，创建时仅明文展示一次。</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input id="new-key-name" type="text" class="ei-input-sm" placeholder="密钥备注名（如 Codex）">
+              <button type="button" class="ei-btn-black" id="create-key-btn">新建 API Key</button>
+            </div>
+          </div>
+          <div id="new-key-banner" class="ei-banner ok" hidden></div>
+          <div class="ei-table-wrap">
+            <table class="ei-table">
+              <thead><tr><th>名称</th><th>密钥前缀</th><th>状态</th><th>最近使用</th><th>操作</th></tr></thead>
+              <tbody id="keys-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="ei-card">
+          <div class="ei-card-head">
+            <div>
+              <h2>10 家 AI 客户端接入配置</h2>
+              <p class="ei-muted">选择您使用的 AI 工具，一键复制预填充好 endpoint 的配置。</p>
+            </div>
+          </div>
+          <div class="ei-client-pills" id="connect-client-tabs"></div>
+          <pre class="ei-code-box" id="connect-snippet-box"></pre>
+          <div style="margin-top:12px;display:flex;gap:10px;">
+            <button type="button" class="ei-btn-black" id="copy-snippet-btn">复制接入命令 / JSON</button>
+            <a class="ei-btn-outline" href="/docs">查看完整接入文档 ↗</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: 用量 -->
+      <section class="ei-view" data-view="usage" hidden>
+        <div class="ei-card">
+          <div class="ei-card-head">
+            <div>
+              <h2>算力调用明细与扣费流水</h2>
+              <p class="ei-muted">仅成功执行的 MCP 与 Playground 调用会扣费；失败记录实扣 $0.00。</p>
+            </div>
+            <button type="button" class="ei-btn-outline" id="usage-refresh-btn">刷新记录</button>
+          </div>
+          <div class="ei-table-wrap">
+            <table class="ei-table">
+              <thead><tr><th>时间</th><th>工具 / Skill</th><th>标准价</th><th>折扣</th><th>实扣金额</th><th>状态</th></tr></thead>
+              <tbody id="usage-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: 账单 -->
+      <section class="ei-view" data-view="billing" hidden>
+        <div class="ei-card">
+          <div class="ei-card-head">
+            <div>
+              <h2>充值套餐与 Pro 月度订阅</h2>
+              <p class="ei-muted">由 Stripe Checkout 托管支付，支持优惠码（Promo Code）、自动税额计算（Stripe Tax）与正式发票 PDF。</p>
+            </div>
+            <button type="button" class="ei-btn-outline" id="open-portal-btn">Stripe 账单与付款方式管理 ↗</button>
+          </div>
+          <div id="stripe-config-notice" class="ei-banner warn" hidden></div>
+          <div class="ei-packs-grid" id="billing-packs-grid"></div>
+        </div>
+
+        <div class="ei-card">
+          <div class="ei-card-head">
+            <h3>充值订单与 Stripe 发票</h3>
+            <span class="ei-muted">所有历史账单均可直接查看在线收据或下载 PDF</span>
+          </div>
+          <div class="ei-table-wrap">
+            <table class="ei-table">
+              <thead><tr><th>订单号</th><th>套餐</th><th>金额 / 税额</th><th>到账额度</th><th>状态</th><th>发票凭证</th></tr></thead>
+              <tbody id="orders-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: 消息 -->
+      <section class="ei-view" data-view="messages" hidden>
+        <div class="ei-card">
+          <h2>系统公告与通知</h2>
+          <div class="ei-changelog-list" id="messages-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB: 推荐计划 -->
+      <section class="ei-view" data-view="referral" hidden>
+        <div class="ei-card">
+          <h2>推荐好友返佣计划</h2>
+          <p class="ei-muted">邀请创作者通过您的专属链接注册，好友完成首笔 Stripe 充值后，系统自动向双方账户各发放 <strong>$2.00</strong> 算力额度。</p>
+          <div class="ei-ref-box">
+            <input type="text" id="ref-link-input" readonly value="登录后生成专属邀请链接">
+            <button type="button" class="ei-btn-black" id="copy-ref-btn">复制邀请链接</button>
+          </div>
+          <div class="ei-kpi-row" style="margin-top:16px;">
+            <div class="ei-kpi"><span>已邀请人数</span><strong id="ref-count">0</strong></div>
+            <div class="ei-kpi"><span>累计获得返佣</span><strong id="ref-earned">$0.00</strong></div>
+            <div class="ei-kpi"><span>单人奖励额度</span><strong>$2.00</strong></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: 设置 -->
+      <section class="ei-view" data-view="settings" hidden>
+        <div class="ei-card">
+          <h2>账号资料与低余额预警</h2>
+          <form id="profile-form" class="ei-form-grid">
+            <label><span>显示名称</span><input type="text" id="set-name" placeholder="昵称"></label>
+            <label><span>低余额提醒阈值（美分，500 = $5.00）</span><input type="number" id="set-alert-cents" min="0" max="100000" value="500"></label>
+            <div><button type="submit" class="ei-btn-black">保存设置</button></div>
+          </form>
+        </div>
+        <div class="ei-card">
+          <h2>安全与密码</h2>
+          <form id="password-form" class="ei-form-grid">
+            <label><span>当前密码</span><input type="password" id="set-old-pwd" required></label>
+            <label><span>新密码（至少 8 位）</span><input type="password" id="set-new-pwd" minlength="8" required></label>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <button type="submit" class="ei-btn-black">修改密码</button>
+              <button type="button" class="ei-btn-outline" id="logout-all-btn">所有设备下线</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- TAB: 企业合作 & 支持 -->
+      <section class="ei-view" data-view="enterprise" hidden>
+        <div class="ei-card">
+          <h2>企业合作与私有部署</h2>
+          <p class="ei-muted">面向 MCN 机构、电商投流团队与内容工厂提供私有知识库定制、多机算力集群部署与 B2B 对公合约开票。</p>
+          <div class="ei-kpi-row">
+            <div class="ei-kpi"><span>月充 $2,000+</span><strong>全站 7 折 + 专属通道</strong></div>
+            <div class="ei-kpi"><span>多账号协作</span><strong>独立 API Key 审计</strong></div>
+            <div class="ei-kpi"><span>商务联系</span><strong>lnzhihao01@gmail.com</strong></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="ei-view" data-view="support" hidden>
+        <div class="ei-card">
+          <h2>帮助与支持</h2>
+          <p class="ei-muted">接入排查、发票重开或退款申请请附带订单号联系 lnzhihao01@gmail.com。</p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
+            <a class="ei-btn-outline" href="/docs">开发者文档 ↗</a>
+            <a class="ei-btn-outline" href="/status">系统健康状态 ↗</a>
+            <a class="ei-btn-outline" href="/legal/terms">服务条款</a>
+            <a class="ei-btn-outline" href="/legal/privacy">隐私政策</a>
+            <a class="ei-btn-outline" href="/legal/refund">退款与零扣费规则</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: 管理员运营总览 -->
+      <section class="ei-view" data-view="admin" hidden>
+        <div class="ei-card">
+          <h2>运营总览 (Admin)</h2>
+          <div class="ei-kpi-row" id="admin-kpis"></div>
+        </div>
+        <div class="ei-card">
+          <h3>人工授信 / B2B 对公加额</h3>
+          <form id="admin-grant-form" class="ei-form-grid">
+            <label><span>用户邮箱</span><input type="email" id="grant-email" required placeholder="customer@example.com"></label>
+            <label><span>加额美分（例如 1000 = $10.00）</span><input type="number" id="grant-cents" required min="1" value="1000"></label>
+            <label><span>备注原因</span><input type="text" id="grant-reason" value="对公合约到账授信"></label>
+            <div><button type="submit" class="ei-btn-black">立即加额</button></div>
+          </form>
+        </div>
+        <div class="ei-card">
+          <h3>最近订单与 Stripe Webhook 记录</h3>
+          <div class="ei-table-wrap">
+            <table class="ei-table">
+              <thead><tr><th>订单号</th><th>用户</th><th>档位</th><th>金额</th><th>状态</th><th>时间</th></tr></thead>
+              <tbody id="admin-orders-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 在线试跑 Playground 弹窗 -->
+  <div class="ei-modal" id="playground-modal" hidden>
+    <div class="ei-modal-card">
+      <div class="ei-card-head">
+        <h3 id="pg-title">在线试跑 Skill / MCP Playground</h3>
+        <button type="button" class="ei-btn-outline" id="pg-close">关闭</button>
+      </div>
+      <div class="ei-form-grid">
+        <label>
+          <span>选择技能 / 工具</span>
+          <select id="pg-skill-select"></select>
+        </label>
+        <label>
+          <span>请求参数 (JSON)</span>
+          <textarea id="pg-args-input" rows="5"></textarea>
+        </label>
+        <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;">
+          <span class="ei-muted" id="pg-price-hint">按当前账户折扣实时计费，失败 0 扣费</span>
+          <button type="button" class="ei-btn-black" id="pg-run-btn">立即执行并查看结果</button>
+        </div>
+      </div>
+      <pre class="ei-code-box" id="pg-output-box" style="margin-top:12px;">等待执行...</pre>
+    </div>
+  </div>
+
+  <script src="/ip/commercial-console.js"></script>
+</body>
+</html>

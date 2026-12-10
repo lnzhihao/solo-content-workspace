@@ -1,0 +1,529 @@
+(() => {
+  const TAB_TITLES = {
+    overview: '概览',
+    market: 'Skill 与 MCP 市场',
+    connect: '接入',
+    usage: '用量',
+    billing: '账单',
+    messages: '消息',
+    referral: '推荐计划',
+    settings: '设置',
+    enterprise: '企业合作',
+    support: '支持',
+    admin: '运营总览'
+  };
+
+  const state = {
+    tab: 'overview',
+    user: null,
+    overview: null,
+    catalog: { skills: [], clients: [], packs: [] },
+    keys: [],
+    selectedClient: 'codex',
+    pendingCheckout: false
+  };
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const usd = cents => '$' + (Math.max(0, Number(cents) || 0) / 100).toFixed(2);
+
+  function showBanner(text, tone = 'ok') {
+    const el = document.getElementById('checkout-banner');
+    if (!el) return;
+    if (!text) { el.hidden = true; el.textContent = ''; return; }
+    el.className = `ei-banner ${tone}`;
+    el.textContent = text;
+    el.hidden = false;
+  }
+
+  async function api(path, opts = {}) {
+    const res = await fetch(path, {
+      credentials: 'include',
+      headers: { 'content-type': 'application/json', ...(opts.headers || {}) },
+      ...opts
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+  }
+
+  function switchTab(next) {
+    const target = TAB_TITLES[next] ? next : 'overview';
+    state.tab = target;
+    document.getElementById('page-title').textContent = TAB_TITLES[target];
+    document.querySelectorAll('.ei-view').forEach(sec => {
+      sec.hidden = sec.dataset.view !== target;
+    });
+    document.querySelectorAll('.ei-nav-item[data-tab]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.tab === target);
+    });
+    document.getElementById('ei-shell')?.classList.remove('nav-open');
+    if (location.hash.slice(1) !== target) {
+      history.replaceState(null, '', '#' + target);
+    }
+    if (target === 'admin' && state.user?.role === 'admin') loadAdminOverview();
+  }
+
+  function activeApiKeyHint() {
+    const stored = (() => { try { return sessionStorage.getItem('ssj_last_key') || ''; } catch { return ''; } })();
+    if (stored) return stored;
+    return state.keys?.[0]?.key_prefix || 'sk_ssj_YOUR_API_KEY';
+  }
+
+  function renderSnippet(clientId) {
+    const keyHint = activeApiKeyHint();
+    const endpoint = location.origin + '/mcp/video';
+    if (clientId === 'codex') {
+      return `# Codex CLI 一键接入随手记一键视频商业 MCP\ncodex mcp add suishouji-video --url ${endpoint} --bearer-token-env SSJ_API_KEY\n\n# 设置您的 API Key:\nexport SSJ_API_KEY="${keyHint}"`;
+    }
+    if (clientId === 'claude_code') {
+      return `claude mcp add --transport http suishouji-video ${endpoint} \\\n  --header "Authorization: Bearer ${keyHint}"`;
+    }
+    if (clientId === 'chatgpt') {
+      return `在 ChatGPT Developer Mode -> Connectors 中填写:\nURL: ${endpoint}\nAuth Header: Authorization: Bearer ${keyHint}`;
+    }
+    if (clientId === 'http_mcp') {
+      return `curl -X POST ${endpoint} \\\n  -H "Content-Type: application/json" \\\n  -H "Authorization: Bearer ${keyHint}" \\\n  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'`;
+    }
+    return JSON.stringify({
+      mcpServers: {
+        'suishouji-video': {
+          url: endpoint,
+          headers: { Authorization: `Bearer ${keyHint}` }
+        }
+      }
+    }, null, 2);
+  }
+
+  function renderOverview() {
+    const u = state.user;
+    const ov = state.overview;
+    const balEl = document.getElementById('sb-balance');
+    const emailEl = document.getElementById('sb-user-email');
+    const authCta = document.getElementById('top-auth-cta');
+    const adminBtn = document.getElementById('nav-admin-btn');
+
+    if (u) {
+      balEl.textContent = usd(u.balanceCents);
+      emailEl.textContent = u.email;
+      authCta.hidden = true;
+      adminBtn.hidden = u.role !== 'admin';
+      const lowAlert = Number(u.lowBalanceAlertCents || 500);
+      document.getElementById('ov-status-note').textContent = u.balanceCents < lowAlert
+        ? `当前余额低于预警阈值 ${usd(lowAlert)}，建议及时充值以免 MCP 调用中断`
+        : `当前费率：${u.discount?.label || '标准价'} · 调用失败 0 扣费`;
+      document.getElementById('ov-monthly-total').textContent = `$${Math.round((u.monthlyTopupCents || 0) / 100).toLocaleString()}`;
+
+      const rem = u.discount?.remainingCents ?? 50000;
+      const tier90Pill = document.getElementById('tier-90-pill');
+      const m = u.monthlyTopupCents || 0;
+      tier90Pill.textContent = m >= 50000 ? '已解锁 9 折' : `再充 $${Math.ceil((50000 - m) / 100)}`;
+      document.getElementById('tier-80-pill').textContent = m >= 100000 ? '已解锁 8 折' : `再充 $${Math.ceil((100000 - m) / 100)}`;
+      document.getElementById('tier-70-pill').textContent = m >= 200000 ? '已解锁 7 折' : `再充 $${Math.ceil((200000 - m) / 100)}`;
+      document.querySelector('.ei-tier-90')?.classList.toggle('unlocked', m >= 50000);
+      document.querySelector('.ei-tier-80')?.classList.toggle('unlocked', m >= 100000);
+      document.querySelector('.ei-tier-70')?.classList.toggle('unlocked', m >= 200000);
+
+      if (ov?.referral) {
+        document.getElementById('ref-link-input').value = ov.referral.url;
+        document.getElementById('ref-count').textContent = String(ov.referral.invitedCount || 0);
+        document.getElementById('ref-earned').textContent = usd(ov.referral.earnedCents || 0);
+      }
+      document.getElementById('set-name').value = u.name || '';
+      document.getElementById('set-alert-cents').value = String(u.lowBalanceAlertCents ?? 500);
+    } else {
+      balEl.textContent = '$0.00';
+      emailEl.textContent = '未登录 · 点击登录';
+      authCta.hidden = false;
+      adminBtn.hidden = true;
+    }
+
+    const featured = (state.catalog.clients || []).filter(c => c.featured);
+    document.getElementById('ov-client-grid').innerHTML = featured.map(c => `
+      <button type="button" class="ei-client-tile" data-pick-client="${esc(c.id)}">
+        <span class="ei-client-badge-ico">${esc(c.name.slice(0, 2))}</span>
+        <span>${esc(c.name)}</span>
+      </button>
+    `).join('');
+
+    const logs = ov?.changelog || [
+      { title: '商业控制台上线：邮箱注册即送 $1.00 + Stripe 自动发票与税单', date: '2026-12-10' },
+      { title: '1:1 爆款视频 Skill + MCP 全面支持「失败 0 扣费」自动保障', date: '2026-12-10' }
+    ];
+    const logHtml = logs.map(item => `
+      <div class="ei-changelog-item">
+        <strong>${esc(item.title)}</strong>
+        <span>${esc(item.date)}${item.detail ? ' · ' + esc(item.detail) : ''}</span>
+      </div>
+    `).join('');
+    document.getElementById('ov-changelog-list').innerHTML = logHtml;
+    document.getElementById('messages-list').innerHTML = logHtml;
+  }
+
+  function renderMarket() {
+    const rate = state.user?.discount?.rate || 1.0;
+    const grid = document.getElementById('market-grid');
+    const select = document.getElementById('pg-skill-select');
+    const skills = state.catalog.skills || [];
+    grid.innerHTML = skills.map(s => {
+      const discounted = Math.max(1, Math.round(s.unitCostCents * rate));
+      return `
+        <article class="ei-tile-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="ei-tag">${esc(s.kind)} · ${esc(s.category)}</span>
+            <span class="ei-badge-ok">失败 0 扣费</span>
+          </div>
+          <h3 style="margin:2px 0;">${esc(s.name)}</h3>
+          <p class="ei-muted" style="margin:0;">${esc(s.summary)}</p>
+          <div style="margin-top:auto;display:flex;justify-content:space-between;align-items:center;padding-top:8px;">
+            <div>
+              <span class="ei-price-big">${usd(discounted)}</span>
+              <span class="ei-muted">${esc(s.unitLabel)}</span>
+            </div>
+            <button type="button" class="ei-btn-black" data-run-skill="${esc(s.code)}">在线试跑 →</button>
+          </div>
+        </article>
+      `;
+    }).join('');
+    select.innerHTML = skills.map(s => `<option value="${esc(s.code)}">${esc(s.name)} (${usd(s.unitCostCents)})</option>`).join('');
+  }
+
+  function renderConnect() {
+    const tbody = document.getElementById('keys-tbody');
+    if (!state.user) {
+      tbody.innerHTML = '<tr><td colspan="5" class="ei-muted">请先 <a href="/login">登录或注册</a> 以管理 API Keys。</td></tr>';
+    } else if (!state.keys.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="ei-muted">暂无密钥，点击右上角「新建 API Key」。</td></tr>';
+    } else {
+      tbody.innerHTML = state.keys.map(k => `
+        <tr>
+          <td>${esc(k.name)}</td>
+          <td><code>${esc(k.key_prefix)}</code></td>
+          <td>${k.status === 'active' ? '<span class="ei-badge-ok">启用中</span>' : '<span class="ei-badge-err">已吊销</span>'}</td>
+          <td>${esc(k.last_used_at || '尚未使用')}</td>
+          <td>${k.status === 'active' ? `<button type="button" class="ei-btn-outline" data-revoke-key="${esc(k.id)}">吊销</button>` : '-'}</td>
+        </tr>
+      `).join('');
+    }
+
+    const tabsEl = document.getElementById('connect-client-tabs');
+    tabsEl.innerHTML = (state.catalog.clients || []).map(c => `
+      <button type="button" class="ei-pill-btn ${state.selectedClient === c.id ? 'active' : ''}" data-client-tab="${esc(c.id)}">${esc(c.name)}</button>
+    `).join('');
+    document.getElementById('connect-snippet-box').textContent = renderSnippet(state.selectedClient);
+  }
+
+  function renderBillingAndUsage() {
+    const ov = state.overview;
+    const notice = document.getElementById('stripe-config-notice');
+    if (ov && !ov.stripeConfigured) {
+      notice.hidden = false;
+      notice.textContent = '提示：当前测试环境尚未绑定 STRIPE_SECRET_KEY，点击充值将提示配置说明；绑定后立即跳转 Stripe 官方收银台并自动生成税单与 PDF 发票。';
+    } else {
+      notice.hidden = true;
+    }
+
+    const packs = ov?.packs || state.catalog.packs || [];
+    document.getElementById('billing-packs-grid').innerHTML = packs.map(p => `
+      <article class="ei-tile-card">
+        <span class="ei-tag">${esc(p.badge)}</span>
+        <h3 style="margin:2px 0;">${esc(p.name)}</h3>
+        <div class="ei-price-big">${usd(p.amountCents)} <span class="ei-muted">${p.mode === 'subscription' ? '/ 月' : '一次性充值'}</span></div>
+        <p class="ei-muted" style="margin:0;">${esc(p.summary)}</p>
+        <ul class="ei-features">${(p.features || []).map(f => `<li>${esc(f)}</li>`).join('')}</ul>
+        <button type="button" class="ei-btn-black" style="margin-top:auto;" data-checkout-pack="${esc(p.id)}">Stripe 结算 ${usd(p.amountCents)} →</button>
+      </article>
+    `).join('');
+
+    const orders = ov?.orders || [];
+    document.getElementById('orders-tbody').innerHTML = orders.length ? orders.map(o => {
+      const badge = o.status === 'paid' ? '<span class="ei-badge-ok">已支付</span>'
+        : (o.status === 'refunded' ? '<span class="ei-badge-warn">已退款</span>'
+        : (o.status === 'failed' ? '<span class="ei-badge-err">支付失败</span>' : '<span class="ei-badge-warn">待支付</span>'));
+      const invLinks = [
+        o.hosted_invoice_url ? `<a href="${esc(o.hosted_invoice_url)}" target="_blank" rel="noopener">在线发票 ↗</a>` : '',
+        o.invoice_pdf_url ? `<a href="${esc(o.invoice_pdf_url)}" target="_blank" rel="noopener">PDF ↗</a>` : ''
+      ].filter(Boolean).join(' · ') || '-';
+      return `<tr>
+        <td><code>${esc(o.id)}</code></td>
+        <td>${esc(o.pack_id)}</td>
+        <td>${usd(o.amount_cents)}${o.tax_cents ? ` + 税 ${usd(o.tax_cents)}` : ''}</td>
+        <td>${usd(o.credit_cents)}</td>
+        <td>${badge}</td>
+        <td>${invLinks}</td>
+      </tr>`;
+    }).join('') : '<tr><td colspan="6" class="ei-muted">暂无订单记录</td></tr>';
+
+    const usage = ov?.usageLogs || [];
+    document.getElementById('usage-tbody').innerHTML = usage.length ? usage.map(u => `
+      <tr>
+        <td>${esc(u.created_at)}</td>
+        <td>${esc(u.tool_name)}</td>
+        <td>${usd(u.list_cost_cents)}</td>
+        <td>${Math.round(Number(u.discount_rate || 1) * 100)}%</td>
+        <td><strong>${usd(u.charged_cents)}</strong></td>
+        <td>${u.status === 'succeeded' ? '<span class="ei-badge-ok">成功</span>' : `<span class="ei-badge-warn">失败 · 0 扣费</span>`}</td>
+      </tr>
+    `).join('') : '<tr><td colspan="6" class="ei-muted">暂无调用记录，前往「Skill 与 MCP 市场」可在线试跑。</td></tr>';
+  }
+
+  async function startCheckout(packId) {
+    if (!state.user) {
+      location.href = '/login';
+      return;
+    }
+    if (state.pendingCheckout) return;
+    state.pendingCheckout = true;
+    try {
+      const clientRequestKey = `web_${state.user.id}_${packId}_${Math.floor(Date.now() / 15000)}`;
+      const { ok, data } = await api('/api/billing/checkout', {
+        method: 'POST',
+        body: JSON.stringify({ packId, clientRequestKey })
+      });
+      if (!ok || !data?.url) {
+        showBanner(data?.message || '无法发起 Stripe 结算', 'warn');
+        switchTab('billing');
+        return;
+      }
+      location.href = data.url;
+    } finally {
+      state.pendingCheckout = false;
+    }
+  }
+
+  async function loadAdminOverview() {
+    const { ok, data } = await api('/api/admin/overview');
+    if (!ok) return;
+    const m = data.metrics || {};
+    document.getElementById('admin-kpis').innerHTML = `
+      <div class="ei-kpi"><span>注册用户数</span><strong>${m.usersCount || 0}</strong></div>
+      <div class="ei-kpi"><span>已收款订单 / GMV</span><strong>${m.paidOrders || 0} / ${usd(m.gmvCents || 0)}</strong></div>
+      <div class="ei-kpi"><span>账户总沉淀余额</span><strong>${usd(m.totalWalletCents || 0)}</strong></div>
+      <div class="ei-kpi"><span>成功调用 / 消费额</span><strong>${m.totalCalls || 0} / ${usd(m.usageRevenueCents || 0)}</strong></div>
+    `;
+    document.getElementById('admin-orders-tbody').innerHTML = (data.recentOrders || []).map(o => `
+      <tr>
+        <td><code>${esc(o.id)}</code></td>
+        <td>${esc(o.email)}</td>
+        <td>${esc(o.pack_id)}</td>
+        <td>${usd(o.amount_cents)}</td>
+        <td>${esc(o.status)}</td>
+        <td>${esc(o.created_at)}</td>
+      </tr>
+    `).join('') || '<tr><td colspan="6" class="ei-muted">暂无记录</td></tr>';
+  }
+
+  async function refreshAll() {
+    const [catRes, meRes] = await Promise.all([
+      api('/api/market/catalog'),
+      api('/api/auth/me')
+    ]);
+    if (catRes.ok) state.catalog = catRes.data;
+    state.user = meRes.data?.authenticated ? meRes.data.user : null;
+
+    if (state.user) {
+      const [ovRes, keyRes] = await Promise.all([api('/api/billing/overview'), api('/api/keys')]);
+      if (ovRes.ok) {
+        state.overview = ovRes.data;
+        state.user = ovRes.data.user || state.user;
+      }
+      if (keyRes.ok) state.keys = keyRes.data.keys || [];
+    } else {
+      state.overview = null;
+      state.keys = [];
+    }
+
+    renderOverview();
+    renderMarket();
+    renderConnect();
+    renderBillingAndUsage();
+  }
+
+  function openPlayground(skillCode) {
+    const modal = document.getElementById('playground-modal');
+    const select = document.getElementById('pg-skill-select');
+    const argsBox = document.getElementById('pg-args-input');
+    const target = skillCode || (state.catalog.skills[0]?.code || 'video_1to1_remake');
+    select.value = target;
+    const found = (state.catalog.skills || []).find(s => s.code === target);
+    argsBox.value = JSON.stringify(found?.defaultArgs || {}, null, 2);
+    document.getElementById('pg-output-box').textContent = '准备就绪，点击「立即执行并查看结果」。';
+    modal.hidden = false;
+  }
+
+  function bindEvents() {
+    document.querySelectorAll('.ei-nav-item[data-tab]').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+    document.getElementById('mobile-nav-toggle').addEventListener('click', () => {
+      document.getElementById('ei-shell').classList.toggle('nav-open');
+    });
+    document.getElementById('top-auth-cta').addEventListener('click', () => { location.href = '/login'; });
+    document.getElementById('sb-topup-btn').addEventListener('click', () => switchTab('billing'));
+    document.getElementById('ov-topup-btn').addEventListener('click', () => switchTab('billing'));
+    document.getElementById('hero-connect-codex').addEventListener('click', () => {
+      state.selectedClient = 'codex';
+      renderConnect();
+      switchTab('connect');
+    });
+    document.getElementById('hero-connect-all').addEventListener('click', () => switchTab('connect'));
+    document.getElementById('ov-open-market').addEventListener('click', () => switchTab('market'));
+    document.getElementById('ov-open-playground').addEventListener('click', () => openPlayground());
+    document.querySelectorAll('[data-jump-tab]').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.jumpTab)));
+
+    document.getElementById('sb-user-btn').addEventListener('click', () => {
+      if (!state.user) { location.href = '/login'; return; }
+      const dd = document.getElementById('sb-user-dropdown');
+      dd.hidden = !dd.hidden;
+    });
+    document.getElementById('btn-logout').addEventListener('click', async () => {
+      await api('/api/auth/logout', { method: 'POST', body: '{}' });
+      location.href = '/login?switch=1';
+    });
+
+    document.body.addEventListener('click', async e => {
+      const clientPick = e.target.closest('[data-pick-client]')?.dataset.pickClient;
+      if (clientPick) {
+        state.selectedClient = clientPick;
+        renderConnect();
+        switchTab('connect');
+        return;
+      }
+      const clientTab = e.target.closest('[data-client-tab]')?.dataset.clientTab;
+      if (clientTab) {
+        state.selectedClient = clientTab;
+        renderConnect();
+        return;
+      }
+      const packId = e.target.closest('[data-pack]')?.dataset.pack || e.target.closest('[data-checkout-pack]')?.dataset.checkoutPack;
+      if (packId) {
+        await startCheckout(packId);
+        return;
+      }
+      const runSkill = e.target.closest('[data-run-skill]')?.dataset.runSkill;
+      if (runSkill) {
+        openPlayground(runSkill);
+        return;
+      }
+      const revokeId = e.target.closest('[data-revoke-key]')?.dataset.revokeKey;
+      if (revokeId) {
+        const res = await api('/api/keys/' + encodeURIComponent(revokeId), { method: 'DELETE' });
+        if (res.ok) await refreshAll();
+      }
+    });
+
+    document.getElementById('create-key-btn').addEventListener('click', async () => {
+      if (!state.user) { location.href = '/login'; return; }
+      const name = document.getElementById('new-key-name').value.trim() || '新建 API Key';
+      const { ok, data } = await api('/api/keys', { method: 'POST', body: JSON.stringify({ name }) });
+      if (ok && data?.key?.plainKey) {
+        try { sessionStorage.setItem('ssj_last_key', data.key.plainKey); } catch {}
+        const b = document.getElementById('new-key-banner');
+        b.hidden = false;
+        b.textContent = `已创建密钥（请妥善保存，仅展示一次）：${data.key.plainKey}`;
+        await refreshAll();
+      }
+    });
+
+    document.getElementById('copy-snippet-btn').addEventListener('click', async () => {
+      const txt = document.getElementById('connect-snippet-box').textContent;
+      try { await navigator.clipboard.writeText(txt); showBanner('已复制 MCP 接入配置到剪贴板', 'ok'); } catch {}
+    });
+
+    document.getElementById('mkt-copy-endpoint').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(location.origin + '/mcp/video'); showBanner('已复制 MCP 端点地址', 'ok'); } catch {}
+    });
+
+    document.getElementById('open-portal-btn').addEventListener('click', async () => {
+      if (!state.user) { location.href = '/login'; return; }
+      const { ok, data } = await api('/api/billing/portal', { method: 'POST', body: '{}' });
+      if (ok && data?.url) location.href = data.url;
+      else showBanner(data?.message || 'Stripe 客户门户暂不可用', 'warn');
+    });
+
+    document.getElementById('copy-ref-btn').addEventListener('click', async () => {
+      const val = document.getElementById('ref-link-input').value;
+      try { await navigator.clipboard.writeText(val); showBanner('已复制推荐链接', 'ok'); } catch {}
+    });
+
+    document.getElementById('usage-refresh-btn').addEventListener('click', refreshAll);
+
+    document.getElementById('profile-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const { ok, data } = await api('/api/auth/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: document.getElementById('set-name').value.trim(),
+          lowBalanceAlertCents: Number(document.getElementById('set-alert-cents').value || 500)
+        })
+      });
+      showBanner(ok ? '账号设置已保存' : (data?.message || '保存失败'), ok ? 'ok' : 'err');
+      if (ok) await refreshAll();
+    });
+
+    document.getElementById('password-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const { ok, data } = await api('/api/auth/password', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword: document.getElementById('set-old-pwd').value,
+          newPassword: document.getElementById('set-new-pwd').value
+        })
+      });
+      showBanner(ok ? (data.message || '密码已更新') : (data?.message || '修改失败'), ok ? 'ok' : 'err');
+    });
+
+    document.getElementById('logout-all-btn').addEventListener('click', async () => {
+      await api('/api/auth/logout-all', { method: 'POST', body: '{}' });
+      location.href = '/login';
+    });
+
+    document.getElementById('admin-grant-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const { ok, data } = await api('/api/admin/grant-credit', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: document.getElementById('grant-email').value.trim(),
+          amountCents: Number(document.getElementById('grant-cents').value || 0),
+          reason: document.getElementById('grant-reason').value.trim()
+        })
+      });
+      showBanner(ok ? `已为 ${data.email} 加额 ${usd(data.grantedCents)}` : (data?.message || '加额失败'), ok ? 'ok' : 'err');
+      if (ok) await loadAdminOverview();
+    });
+
+    document.getElementById('pg-close').addEventListener('click', () => {
+      document.getElementById('playground-modal').hidden = true;
+    });
+    document.getElementById('pg-skill-select').addEventListener('change', e => {
+      const found = (state.catalog.skills || []).find(s => s.code === e.target.value);
+      document.getElementById('pg-args-input').value = JSON.stringify(found?.defaultArgs || {}, null, 2);
+    });
+    document.getElementById('pg-run-btn').addEventListener('click', async () => {
+      if (!state.user) { location.href = '/login'; return; }
+      const skillCode = document.getElementById('pg-skill-select').value;
+      let parsed = {};
+      try { parsed = JSON.parse(document.getElementById('pg-args-input').value || '{}'); } catch {
+        document.getElementById('pg-output-box').textContent = '参数 JSON 格式有误，请检查。';
+        return;
+      }
+      const outBox = document.getElementById('pg-output-box');
+      outBox.textContent = '正在执行...';
+      const { ok, data } = await api('/api/playground/run', {
+        method: 'POST',
+        body: JSON.stringify({ skillCode, args: parsed })
+      });
+      outBox.textContent = JSON.stringify(data, null, 2);
+      if (ok) await refreshAll();
+    });
+  }
+
+  bindEvents();
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('checkout') === 'success') {
+    showBanner(`支付已提交（订单 ${qs.get('order') || ''}），Stripe Webhook 确认到账后余额与电子发票将在数秒内自动刷新。`, 'ok');
+  } else if (qs.get('checkout') === 'cancel') {
+    showBanner('您已取消本次 Stripe 支付，可随时重新发起充值。', 'warn');
+  }
+  const initialTab = location.hash.slice(1) || 'overview';
+  switchTab(initialTab);
+  refreshAll();
+})();

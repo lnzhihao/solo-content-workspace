@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>MCP 与 Skill 接入文档 · 随手记视频引擎</title>
+  <style>
+    :root { --bg: #F7F7F5; --surface: #FFFFFF; --border: #EAEAE6; --text: #111111; --muted: #6B7280; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif; }
+    .wrap { max-width: 920px; margin: 0 auto; padding: 20px 24px 60px; display: grid; gap: 16px; }
+    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+    .brand { font-weight: 750; font-size: 16px; color: var(--text); text-decoration: none; }
+    nav { display: flex; gap: 14px; font-size: 13px; }
+    nav a { color: var(--muted); text-decoration: none; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px 22px; }
+    pre { background: #F4F5F2; border: 1px solid var(--border); border-radius: 12px; padding: 14px; overflow-x: auto; font-size: 12.5px; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="/app">⚡ 随手记视频引擎</a>
+      <nav>
+        <a href="/app">返回控制台</a>
+        <a href="/pricing">价格方案</a>
+        <a href="/status">服务状态</a>
+        <a href="/login">登录 / 注册</a>
+      </nav>
+    </header>
+
+    <div class="card">
+      <h1 style="margin-top:0;">商业视频 MCP 快速接入指南</h1>
+      <p style="color:var(--muted);">遵循标准 Streamable HTTP JSON-RPC 2.0 协议，兼容 Antigravity、Codex、Claude Code、Cursor、ChatGPT Developer Mode 与任意 MCP 客户端。</p>
+      <h3>1. 端点与认证</h3>
+      <ul>
+        <li>MCP 端点：<code>https://suishouji.wang/mcp/video</code></li>
+        <li>认证头：<code>Authorization: Bearer sk_ssj_...</code>（登录后在 <a href="/app#connect">控制台 → 接入</a> 签发）</li>
+        <li>限流配额：单密钥每分钟 60 次请求，超限返回 HTTP <code>429</code> 与 <code>Retry-After</code></li>
+        <li>失败保护：任何参数校验或上游渲染报错均触发<strong>失败 0 扣费</strong></li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">2. Codex / Claude Code 一键配置</h3>
+      <pre># Claude Code
+claude mcp add --transport http suishouji-video https://suishouji.wang/mcp/video \
+  --header "Authorization: Bearer sk_ssj_YOUR_API_KEY"
+
+# 通用 MCP JSON 配置 (Antigravity / Cursor / Windsurf / Cline)
+{
+  "mcpServers": {
+    "suishouji-video": {
+      "url": "https://suishouji.wang/mcp/video",
+      "headers": {
+        "Authorization": "Bearer sk_ssj_YOUR_API_KEY"
+      }
+    }
+  }
+}</pre>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">3. Curl 测试调用示例</h3>
+      <pre>curl -X POST https://suishouji.wang/mcp/video \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk_ssj_YOUR_API_KEY" \
+  -d '{
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "tools/call",
+    "params": {
+      "name": "video_script_factory",
+      "arguments": { "topic": "3分钟生成爆款口播" }
+    }
+  }'</pre>
+    </div>
+  </div>
+</body>
+</html>

@@ -42,6 +42,17 @@ const handoffGuideDoc = await read('docs/computer-handoff-mcp.md');
 files['/docs/computer-handoff-mcp.md'] = {body:handoffGuideDoc,type:'text/markdown; charset=utf-8'};
 files['/skills/computer-handoff/SKILL.md'] = {body:handoffGuideDoc,type:'text/markdown; charset=utf-8'};
 files['/connect'] = {body:await read('online/connect.html'),type:'text/html; charset=utf-8'};
+files['/console.html'] = {body:await read('online/console.html'),type:'text/html; charset=utf-8'};
+files['/login.html'] = {body:await read('online/login.html'),type:'text/html; charset=utf-8'};
+files['/pricing.html'] = {body:await read('online/pricing.html'),type:'text/html; charset=utf-8'};
+files['/docs.html'] = {body:await read('online/docs.html'),type:'text/html; charset=utf-8'};
+files['/status.html'] = {body:await read('online/status.html'),type:'text/html; charset=utf-8'};
+files['/legal.html'] = {body:await read('online/legal.html'),type:'text/html; charset=utf-8'};
+files['/robots.txt'] = {body:await read('online/robots.txt'),type:'text/plain; charset=utf-8'};
+files['/sitemap.xml'] = {body:await read('online/sitemap.xml'),type:'application/xml; charset=utf-8'};
+files['/llms.txt'] = {body:await read('online/llms.txt'),type:'text/plain; charset=utf-8'};
+files['/ip/commercial-console.css'] = {body:await read('suishouji-preview/ip/commercial-console.css'),type:'text/css; charset=utf-8'};
+files['/ip/commercial-console.js'] = {body:await read('suishouji-preview/ip/commercial-console.js'),type:'text/javascript; charset=utf-8'};
 const consensusDoc = await read('docs/three-mac-consensus-skill.md');
 files['/skills/three-mac-cluster/SKILL.md'] = {body:consensusDoc,type:'text/markdown; charset=utf-8'};
 files['/docs/three-mac-consensus.md'] = {body:consensusDoc,type:'text/markdown; charset=utf-8'};
@@ -60,7 +71,8 @@ try {
 } catch {
   gdriveDbConfig = {};
 }
-const worker = protocol + handoffProtocolCode + (await read('src/server/worker-template.mjs'))
+const commercialBillingCode = await read('src/server/commercial-billing.mjs');
+const worker = protocol + handoffProtocolCode + commercialBillingCode + (await read('src/server/worker-template.mjs'))
   .replace('__ASSET_MAP__', () => JSON.stringify(files))
   .replace('/*__GDRIVE_DB_CONFIG__*/{}', () => JSON.stringify(gdriveDbConfig));
 await mkdir(new URL('../build/',import.meta.url),{recursive:true});

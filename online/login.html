@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>登录与注册 · 随手记视频引擎</title>
+  <style>
+    :root {
+      --bg: #F7F7F5;
+      --surface: #FFFFFF;
+      --border: #EAEAE6;
+      --text: #111111;
+      --muted: #6B7280;
+      --black: #111111;
+      --ok-bg: #ECFDF5;
+      --ok-fg: #065F46;
+      --err-bg: #FEF2F2;
+      --err-fg: #991B1B;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      background: var(--bg);
+      color: var(--text);
+      font: 14px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+    }
+    header {
+      max-width: 1080px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 20px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text);
+      text-decoration: none;
+    }
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: #111111;
+      color: #FFFFFF;
+      display: grid;
+      place-items: center;
+      font-size: 14px;
+      font-weight: 800;
+    }
+    .top-links {
+      display: flex;
+      gap: 16px;
+      font-size: 13px;
+    }
+    .top-links a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+    .top-links a:hover { color: var(--text); }
+    main {
+      display: grid;
+      place-items: center;
+      padding: 20px;
+    }
+    .auth-card {
+      width: min(440px, 100%);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px;
+      box-shadow: 0 8px 30px rgba(17, 17, 17, 0.04);
+      display: grid;
+      gap: 18px;
+    }
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: #F3F4F1;
+      border-radius: 12px;
+      padding: 4px;
+      gap: 4px;
+    }
+    .tabs button {
+      border: 0;
+      background: transparent;
+      border-radius: 9px;
+      padding: 9px 12px;
+      font: inherit;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .tabs button.active {
+      background: #FFFFFF;
+      color: var(--text);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+    }
+    .head h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .head p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .trial-pill {
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: #FBF9EF;
+      border: 1px solid #EFE4B8;
+      font-size: 13px;
+      color: #695211;
+    }
+    form {
+      display: grid;
+      gap: 14px;
+    }
+    label {
+      display: grid;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    input {
+      width: 100%;
+      padding: 11px 13px;
+      border-radius: 11px;
+      border: 1px solid #DCDCD6;
+      background: #FFFFFF;
+      font: inherit;
+      color: var(--text);
+      outline: none;
+    }
+    input:focus { border-color: #111111; }
+    .submit-btn {
+      margin-top: 4px;
+      height: 44px;
+      border: 0;
+      border-radius: 999px;
+      background: #111111;
+      color: #FFFFFF;
+      font: inherit;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    .submit-btn:disabled { opacity: 0.6; cursor: wait; }
+    .msg {
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      display: none;
+    }
+    .msg.ok { display: block; background: var(--ok-bg); color: var(--ok-fg); }
+    .msg.err { display: block; background: var(--err-bg); color: var(--err-fg); }
+    .key-reveal {
+      padding: 14px;
+      border-radius: 12px;
+      background: #F4F5F2;
+      border: 1px solid var(--border);
+      display: none;
+      gap: 8px;
+    }
+    .key-reveal.show { display: grid; }
+    .key-reveal code {
+      display: block;
+      padding: 9px 10px;
+      border-radius: 8px;
+      background: #FFFFFF;
+      border: 1px solid #E2E2DC;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      word-break: break-all;
+    }
+    footer {
+      text-align: center;
+      padding: 18px 20px 26px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    footer a { color: var(--muted); margin: 0 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/app">
+      <span class="brand-mark">⚡</span>
+      <span>随手记视频引擎</span>
+    </a>
+    <nav class="top-links">
+      <a href="/pricing">价格方案</a>
+      <a href="/docs">接入文档</a>
+      <a href="/status">服务状态</a>
+      <a href="/app">控制台</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="auth-card" aria-label="账号认证">
+      <div class="tabs" role="tablist">
+        <button type="button" id="tab-login" class="active" role="tab" aria-selected="true">登录</button>
+        <button type="button" id="tab-register" role="tab" aria-selected="false">注册新账号</button>
+      </div>
+
+      <div class="head">
+        <h1 id="auth-title">登录你的工作台</h1>
+        <p id="auth-subtitle">使用邮箱与密码进入控制台、管理 API Key 与 Stripe 账单</p>
+      </div>
+
+      <div class="trial-pill">
+        注册即送 <strong>$1.00</strong> 体验额度 · 调用失败 0 扣费 · Stripe 自动税务与 PDF 发票
+      </div>
+
+      <form id="auth-form">
+        <label>
+          <span>邮箱地址</span>
+          <input id="email" type="email" autocomplete="email" required placeholder="name@company.com">
+        </label>
+        <label id="name-wrap" hidden>
+          <span>昵称 / 团队名（可选）</span>
+          <input id="name" type="text" autocomplete="name" placeholder="例如：创意工作室">
+        </label>
+        <label>
+          <span>密码（至少 8 位）</span>
+          <input id="password" type="password" autocomplete="current-password" minlength="8" required placeholder="输入至少 8 位密码">
+        </label>
+        <label id="ref-wrap" hidden>
+          <span>邀请码（可选 · 首次充值双方各得 $2.00）</span>
+          <input id="ref-code" type="text" placeholder="例如：SSJ1A2B3C">
+        </label>
+        <div id="msg-box" class="msg" role="status"></div>
+        <button id="submit-btn" class="submit-btn" type="submit">登录控制台</button>
+      </form>
+
+      <div id="key-reveal" class="key-reveal">
+        <div style="font-weight:700;">注册成功！已为您签发初始 API Key（仅展示一次）：</div>
+        <code id="created-key"></code>
+        <button id="enter-console-btn" class="submit-btn" type="button">复制密钥并进入控制台 →</button>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>随手记一键视频引擎 · suishouji.wang</span>
+    <a href="/legal/terms">服务条款</a>
+    <a href="/legal/privacy">隐私政策</a>
+    <a href="/legal/refund">退款与失败零扣费说明</a>
+  </footer>
+
+  <script>
+    (() => {
+      const qs = new URLSearchParams(location.search);
+      const refFromUrl = qs.get('ref') || '';
+      let mode = qs.get('mode') === 'register' || refFromUrl ? 'register' : 'login';
+
+      const tabLogin = document.getElementById('tab-login');
+      const tabReg = document.getElementById('tab-register');
+      const title = document.getElementById('auth-title');
+      const subtitle = document.getElementById('auth-subtitle');
+      const nameWrap = document.getElementById('name-wrap');
+      const refWrap = document.getElementById('ref-wrap');
+      const refInput = document.getElementById('ref-code');
+      const pwdInput = document.getElementById('password');
+      const btn = document.getElementById('submit-btn');
+      const msgBox = document.getElementById('msg-box');
+      const form = document.getElementById('auth-form');
+      const keyReveal = document.getElementById('key-reveal');
+      const createdKey = document.getElementById('created-key');
+      const enterBtn = document.getElementById('enter-console-btn');
+
+      if (refFromUrl) refInput.value = refFromUrl;
+
+      function syncMode(next) {
+        mode = next;
+        const isReg = mode === 'register';
+        tabLogin.classList.toggle('active', !isReg);
+        tabReg.classList.toggle('active', isReg);
+        tabLogin.setAttribute('aria-selected', String(!isReg));
+        tabReg.setAttribute('aria-selected', String(isReg));
+        nameWrap.hidden = !isReg;
+        refWrap.hidden = !isReg;
+        pwdInput.autocomplete = isReg ? 'new-password' : 'current-password';
+        title.textContent = isReg ? '创建你的账号' : '登录你的工作台';
+        subtitle.textContent = isReg
+          ? '立即领取 $1.00 体验金并自动签发 MCP 接入密钥'
+          : '使用邮箱与密码进入控制台、管理 API Key 与 Stripe 账单';
+        btn.textContent = isReg ? '创建账号并领取 $1.00' : '登录控制台';
+        msgBox.className = 'msg';
+        msgBox.textContent = '';
+      }
+
+      tabLogin.addEventListener('click', () => syncMode('login'));
+      tabReg.addEventListener('click', () => syncMode('register'));
+      syncMode(mode);
+
+      fetch('/api/auth/me', { credentials: 'include' })
+        .then(r => r.json())
+        .then(d => {
+          if (d?.authenticated && !qs.get('switch')) {
+            location.replace('/app');
+          }
+        })
+        .catch(() => {});
+
+      form.addEventListener('submit', async e => {
+        e.preventDefault();
+        msgBox.className = 'msg';
+        btn.disabled = true;
+        try {
+          const endpoint = mode === 'register' ? '/api/auth/register' : '/api/auth/login';
+          const payload = {
+            email: document.getElementById('email').value.trim(),
+            password: pwdInput.value
+          };
+          if (mode === 'register') {
+            payload.name = document.getElementById('name').value.trim();
+            payload.ref = refInput.value.trim();
+          }
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            msgBox.className = 'msg err';
+            msgBox.textContent = data?.message || '操作失败，请检查输入信息';
+            return;
+          }
+          if (data?.initialApiKey?.plainKey) {
+            try { sessionStorage.setItem('ssj_last_key', data.initialApiKey.plainKey); } catch {}
+            createdKey.textContent = data.initialApiKey.plainKey;
+            keyReveal.classList.add('show');
+            form.hidden = true;
+            enterBtn.onclick = async () => {
+              try { await navigator.clipboard.writeText(data.initialApiKey.plainKey); } catch {}
+              location.href = '/app';
+            };
+            return;
+          }
+          location.href = '/app';
+        } catch {
+          msgBox.className = 'msg err';
+          msgBox.textContent = '网络请求失败，请稍后重试';
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

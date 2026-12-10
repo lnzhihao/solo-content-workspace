@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>价格方案与计费规则 · 随手记视频引擎</title>
+  <style>
+    :root { --bg: #F7F7F5; --surface: #FFFFFF; --border: #EAEAE6; --text: #111111; --muted: #6B7280; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 20px 24px 60px; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 24px; }
+    .brand { font-size: 16px; font-weight: 750; color: var(--text); text-decoration: none; }
+    nav { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+    nav a { color: var(--muted); text-decoration: none; font-size: 13px; }
+    nav a.cta { background: #111111; color: #FFFFFF; padding: 8px 14px; border-radius: 999px; font-weight: 600; }
+    h1 { font-size: clamp(26px, 3vw, 36px); margin: 8px 0 8px; letter-spacing: -0.02em; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; margin-top: 22px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+    .tag { width: fit-content; padding: 3px 10px; border-radius: 999px; background: #F3F4F1; font-size: 12px; font-weight: 600; }
+    .price { font-size: 28px; font-weight: 800; }
+    ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; display: grid; gap: 4px; }
+    .btn { margin-top: auto; display: inline-flex; justify-content: center; padding: 10px 14px; border-radius: 10px; background: #111111; color: #FFFFFF; text-decoration: none; font-weight: 600; }
+    footer { margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12.5px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+    footer a { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="/app">⚡ 随手记视频引擎</a>
+      <nav>
+        <a href="/app">控制台</a>
+        <a href="/docs">接入文档</a>
+        <a href="/status">服务状态</a>
+        <a href="/login">登录</a>
+        <a class="cta" href="/login?mode=register">免费注册送 $1.00</a>
+      </nav>
+    </header>
+
+    <h1>透明定价，失败 0 扣费</h1>
+    <p style="color:var(--muted);max-width:720px;">通过 Stripe Checkout 安全结算，自动计算各地区合规税额（Stripe Tax）并生成正式收据与 PDF 发票。按自然月累计充值自动解锁 9 折 / 8 折 / 7 折全站费率。</p>
+
+    <div id="packs-grid" class="grid"></div>
+
+    <h2 style="margin-top:38px;">单次 Skill 与 MCP 调用参考价（标准价）</h2>
+    <div id="skills-grid" class="grid"></div>
+
+    <footer>
+      <span>随手记一键视频引擎 · suishouji.wang</span>
+      <div>
+        <a href="/legal/terms">服务条款</a> ·
+        <a href="/legal/privacy">隐私政策</a> ·
+        <a href="/legal/refund">退款与零扣费规则</a>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    fetch('/api/market/catalog').then(r => r.json()).then(d => {
+      document.getElementById('packs-grid').innerHTML = (d.packs || []).map(p => `
+        <article class="card">
+          <span class="tag">${p.badge}</span>
+          <h3 style="margin:0;">${p.name}</h3>
+          <div class="price">$${(p.amountCents / 100).toFixed(0)} <span style="font-size:13px;font-weight:500;color:var(--muted);">${p.mode === 'subscription' ? '/ 月' : '一次性充值'}</span></div>
+          <p style="margin:0;color:var(--muted);font-size:13px;">${p.summary}</p>
+          <ul>${(p.features || []).map(f => `<li>${f}</li>`).join('')}</ul>
+          <a class="btn" href="/app#billing">立即购买 →</a>
+        </article>
+      `).join('');
+      document.getElementById('skills-grid').innerHTML = (d.skills || []).map(s => `
+        <article class="card">
+          <span class="tag">${s.kind} · 失败 0 扣费</span>
+          <h3 style="margin:0;">${s.name}</h3>
+          <div class="price">$${(s.unitCostCents / 100).toFixed(2)} <span style="font-size:13px;font-weight:500;color:var(--muted);">${s.unitLabel}</span></div>
+          <p style="margin:0;color:var(--muted);font-size:13px;">${s.summary}</p>
+          <a class="btn" href="/app#market">进入控制台试跑 →</a>
+        </article>
+      `).join('');
+    });
+  </script>
+</body>
+</html>
