@@ -7786,6 +7786,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261210-16',
+    ts: '2026-12-10T20:00:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.10.16 · 上下文 BGM 与鼓点画布动效升级 + 可选 hiCreator 原文 1:1 模式 + 简化 3 步流程与状态恢复',
+    detail: '1) 升级 make_video.mjs 与 scene_engine.html 上下文 BGM 自动选曲与鼓点触发画布动效；2) 新增可选 hiCreator 原文 1:1 复刻模式；3) 简化加工中心 3 步流程并强化刷新后状态恢复。'
+  },
+  {
     id: 'log-20261210-15',
     ts: '2026-12-10T19:00:00+08:00',
     category: '版本发布',
@@ -8115,7 +8122,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.10.15',
+    version: 'v2026.12.10.16',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -8130,7 +8137,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.10.15',
+      version: 'v2026.12.10.16',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',
