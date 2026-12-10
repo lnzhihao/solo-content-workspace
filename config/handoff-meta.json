@@ -1,0 +1,10 @@
+{
+  "feishuDocUrl": "https://superlinear.feishu.cn/docx/OnMTdg7mRoH863xTUWLcix3YnFh",
+  "feishuDocToken": "OnMTdg7mRoH863xTUWLcix3YnFh",
+  "gitlabDashboardRepo": "git@gitlab.deeplink.media:web/redbook-data-dashboard-temp.git",
+  "gitlabRedbookRepo": "git@gitlab.deeplink.media:web/redbook-temp.git",
+  "githubWorkspaceRepo": "https://github.com/lnzhihao/solo-content-workspace",
+  "feishuGroupId": "oc_1b6969995615888e1d5d965c45af4774",
+  "gdrivePreviewFolderId": "1ltcdd4og1PctipggHrzv5RxlTThfjbzi",
+  "concurrencyLimit": 3
+}

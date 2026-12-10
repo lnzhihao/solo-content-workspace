@@ -29,6 +29,20 @@
     <p>支持免 <code>git clone</code> 一步接入 3 号机常驻后台（每 25 秒自动接收网站排产任务），或直接复制指令发给 3 号机 Antigravity AI。</p>
 
     <section class="card">
+      <span class="badge">推荐 · 公司电脑无缝接手</span>
+      <h2>🤝 电脑交接 MCP（computer-handoff）</h2>
+      <p>家里电脑晚上关机后，公司电脑 AI 可直接通过此 MCP 加载全部视频制作 Harness、巡检 3 视频并发与排队规则。</p>
+      <code id="handoff-endpoint"></code>
+      <div class="actions">
+        <button type="button" class="primary" id="copy-handoff-json">📋 复制 MCP 配置 JSON</button>
+        <a class="btn-link" href="/computer-handoff-mcp.mjs" download>下载 stdio 单文件 MCP ↗</a>
+        <a class="btn-link" href="/docs/computer-handoff-mcp.md" target="_blank" rel="noopener">接入指南 ↗</a>
+        <a class="btn-link" href="https://superlinear.feishu.cn/docx/OnMTdg7mRoH863xTUWLcix3YnFh" target="_blank" rel="noopener">公司飞书交接文档 ↗</a>
+        <span class="status" id="handoff-feedback" role="status"></span>
+      </div>
+    </section>
+
+    <section class="card">
       <span class="badge">推荐 · 一步打通自动拉起</span>
       <h2>⚡ 视频分身 3 号（Ruby 电脑）一键接入</h2>
       <p>将指令复制发给 3 号机的 Antigravity 对话框，AI 会自动安装 25 秒常驻守护、捕获对话凭据（<code>ls-env.json</code>）打通自动拉起排产，并同步三机共识规范。</p>
@@ -61,6 +75,8 @@
   <script>
     const origin = location.origin;
     const address = new URL('/mcp', location.href).href;
+    const handoffAddress = new URL('/mcp/handoff', location.href).href;
+    const handoffConfigJson = JSON.stringify({ mcpServers: { 'computer-handoff': { url: handoffAddress } } }, null, 2);
     const slot3Cmd = `curl -fsSL ${origin}/runner/install.sh | RUNNER_SLOT=3 bash`;
     const slot3AiPrompt = [
       '我要把这台 Mac 接入随手记内容中台（work.suishouji.wang）作为「视频分身 3 号 · Ruby 电脑」，24 小时持续接收网站排产消息并自动拉起对话开跑。请按下面四步执行：',
@@ -83,6 +99,16 @@
 
     document.querySelector('#slot3-term').textContent = slot3Cmd;
     document.querySelector('#endpoint').textContent = address;
+    document.querySelector('#handoff-endpoint').textContent = handoffAddress;
+
+    document.querySelector('#copy-handoff-json').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(handoffConfigJson);
+        document.querySelector('#handoff-feedback').textContent = '已复制 MCP 配置 JSON';
+      } catch {
+        document.querySelector('#handoff-feedback').textContent = '请选中上方地址复制';
+      }
+    };
 
     document.querySelector('#copy-slot3-ai').onclick = async () => {
       try {
