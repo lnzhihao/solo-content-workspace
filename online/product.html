@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>随手记视频引擎 · AI 短视频工业化 Skill 与商业 MCP 平台</title>
+  <meta name="description" content="把 1:1 爆款短视频拆解、60FPS 双层动效、-14.5 LUFS 男声终混与 9:16 视觉封面接进你的 AI 客户端。失败 0 扣费，Stripe 自动税票。">
+  <style>
+    :root {
+      --bg: #F7F7F5;
+      --surface: #FFFFFF;
+      --border: #EAEAE6;
+      --text: #111111;
+      --muted: #5F6773;
+      --accent: #155C30;
+      --accent-soft: #ECFDF5;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 14px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    .wrap { max-width: 1140px; margin: 0 auto; padding: 20px 24px 64px; display: grid; gap: 32px; }
+    header {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+      padding: 6px 0;
+    }
+    .brand { display: inline-flex; align-items: center; gap: 9px; font-size: 16px; font-weight: 750; color: var(--text); text-decoration: none; }
+    .brand-mark { width: 28px; height: 28px; border-radius: 8px; background: #111111; color: #FFFFFF; display: grid; place-items: center; font-size: 14px; }
+    nav { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+    nav a { color: var(--muted); text-decoration: none; font-size: 13.5px; font-weight: 500; }
+    nav a:hover { color: var(--text); }
+    .lang-btn {
+      border: 1px solid var(--border); background: #FFFFFF; border-radius: 999px;
+      padding: 6px 12px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    }
+    .cta-pill {
+      background: #111111; color: #FFFFFF !important; padding: 8px 16px; border-radius: 999px;
+      font-weight: 650; text-decoration: none;
+    }
+    .hero {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 24px;
+      padding: clamp(24px, 4vw, 44px); display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 28px; align-items: center;
+    }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 700; width: fit-content;
+    }
+    h1 { margin: 12px 0 10px; font-size: clamp(28px, 3.6vw, 42px); line-height: 1.15; letter-spacing: -0.025em; }
+    .lead { margin: 0; color: var(--muted); font-size: 15.5px; line-height: 1.7; max-width: 580px; }
+    .hero-actions { display: flex; gap: 12px; margin-top: 20px; flex-wrap: wrap; }
+    .btn-black, .btn-outline {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 11px 18px; border-radius: 11px; font: inherit; font-size: 14px; font-weight: 650;
+      text-decoration: none; cursor: pointer;
+    }
+    .btn-black { border: 0; background: #111111; color: #FFFFFF; }
+    .btn-black:hover { background: #262626; }
+    .btn-outline { border: 1px solid #DCDCD6; background: #FFFFFF; color: var(--text); }
+    .btn-outline:hover { background: #F5F5F2; }
+    .trust-strip {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;
+    }
+    .trust-item {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px;
+    }
+    .trust-item strong { display: block; font-size: 18px; font-weight: 800; }
+    .trust-item span { font-size: 12.5px; color: var(--muted); }
+    .preview-card {
+      background: #FAFAF8; border: 1px solid var(--border); border-radius: 18px; padding: 18px; display: grid; gap: 12px;
+    }
+    .preview-card h3 { margin: 0; font-size: 15px; }
+    .preview-form { display: grid; gap: 10px; }
+    .preview-form input, .preview-form select {
+      width: 100%; padding: 9px 12px; border: 1px solid #DCDCD6; border-radius: 10px; background: #FFFFFF; font: inherit;
+    }
+    .preview-out {
+      margin: 0; padding: 12px; border-radius: 12px; background: #FFFFFF; border: 1px solid var(--border);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; max-height: 220px; overflow: auto;
+      white-space: pre-wrap;
+    }
+    .sec-head { display: flex; justify-content: space-between; align-items: end; gap: 12px; flex-wrap: wrap; }
+    .sec-head h2 { margin: 0; font-size: 24px; letter-spacing: -0.02em; }
+    .sec-head p { margin: 4px 0 0; color: var(--muted); }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .step-num {
+      width: 28px; height: 28px; border-radius: 999px; background: #111111; color: #FFFFFF;
+      display: grid; place-items: center; font-size: 12px; font-weight: 700;
+    }
+    .clients-bar { display: flex; flex-wrap: wrap; gap: 8px; }
+    .client-chip {
+      padding: 7px 13px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border);
+      font-size: 13px; font-weight: 600;
+    }
+    .price-big { font-size: 26px; font-weight: 800; }
+    footer {
+      border-top: 1px solid var(--border); padding-top: 20px; color: var(--muted); font-size: 12.5px;
+      display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+    }
+    footer a { color: var(--muted); text-decoration: none; }
+    footer a:hover { color: var(--text); }
+    @media (max-width: 860px) {
+      .hero { grid-template-columns: 1fr; }
+      .trust-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="/product">
+        <span class="brand-mark">⚡</span>
+        <span data-i18n="brand">随手记视频引擎</span>
+      </a>
+      <nav>
+        <a href="/pricing" data-i18n="nav_pricing">价格方案</a>
+        <a href="/docs" data-i18n="nav_docs">接入文档</a>
+        <a href="/status" data-i18n="nav_status">服务状态</a>
+        <a href="/app" data-i18n="nav_console">控制台</a>
+        <button type="button" class="lang-btn" id="lang-toggle">EN</button>
+        <a class="cta-pill" href="/login?mode=register" data-i18n="nav_signup">免费注册送 $1.00</a>
+      </nav>
+    </header>
+
+    <section class="hero">
+      <div>
+        <span class="badge" data-i18n="hero_badge">Streamable HTTP MCP · 失败 0 扣费</span>
+        <h1 data-i18n="hero_title">把爆款短视频工业化产线，直接接进你的 AI 客户端</h1>
+        <p class="lead" data-i18n="hero_desc">一次配置 Endpoint 与 Bearer Key，即可在 Codex、Claude Code、Cursor、ChatGPT 与 Antigravity 中直接调用 1:1 拆镜剧本、60FPS 双层动效、-14.5 LUFS 男声终混、9:16 安全区封面与 94 分无上下文盲审。</p>
+        <div class="hero-actions">
+          <a class="btn-black" href="/login?mode=register" data-i18n="hero_cta1">免费注册领取 $1.00 →</a>
+          <a class="btn-outline" href="/app" data-i18n="hero_cta2">打开商业控制台</a>
+          <a class="btn-outline" href="/pricing" data-i18n="hero_cta3">查看透明定价</a>
+        </div>
+      </div>
+
+      <div class="preview-card" aria-label="免登录在线预览">
+        <h3 data-i18n="preview_title">免登录轻试跑（0 扣费 · 实时结构化预览）</h3>
+        <div class="preview-form">
+          <select id="pv-skill">
+            <option value="video_script_factory">6 板块爆款剧本与 9/15 宫格分镜</option>
+            <option value="video_cover_lab">爆款视觉封面实验室 (9:16 安全区)</option>
+            <option value="video_1to1_remake">1:1 爆款短视频工业化复刻引擎</option>
+          </select>
+          <input id="pv-topic" type="text" value="3分钟AI短视频工业化流水线" placeholder="输入你想拆解的视频主题...">
+          <button type="button" class="btn-black" id="pv-run" data-i18n="preview_btn">立即生成免费预览 →</button>
+        </div>
+        <pre class="preview-out" id="pv-output">点击上方按钮，无需登录即可实时预览 3 镜钩子脚本与 9:16 封面安全区结构。</pre>
+      </div>
+    </section>
+
+    <section class="trust-strip" aria-label="核心保障指标">
+      <div class="trust-item"><strong>6 项</strong><span data-i18n="trust_1">即插即用视频/图文 Skill</span></div>
+      <div class="trust-item"><strong>10+</strong><span data-i18n="trust_2">主流 AI 客户端原生接入</span></div>
+      <div class="trust-item"><strong>$0.00</strong><span data-i18n="trust_3">调用报错/超时自动零扣费</span></div>
+      <div class="trust-item"><strong>7 折起</strong><span data-i18n="trust_4">月度累计自动阶梯折扣 + Stripe 税票</span></div>
+    </section>
+
+    <section>
+      <div class="sec-head">
+        <div>
+          <h2 data-i18n="flow_title">4 步跑通从选品到交付</h2>
+          <p data-i18n="flow_sub">严格遵循失败零扣费与可追踪任务流水，每一次调用均有持久化 jobId 可回查。</p>
+        </div>
+      </div>
+      <div class="grid-4" style="margin-top:16px;">
+        <article class="card"><span class="step-num">1</span><strong data-i18n="s1_t">注册领 $1.00 体验金</strong><span style="color:var(--muted)" data-i18n="s1_d">邮箱注册立即赠送 $1.00 算力额度并签发专属 sk_ssj_... 密钥。</span></article>
+        <article class="card"><span class="step-num">2</span><strong data-i18n="s2_t">一键接入 AI 工具</strong><span style="color:var(--muted)" data-i18n="s2_d">复制 Codex / Claude / Cursor 配置，直连 https://suishouji.wang/mcp/video。</span></article>
+        <article class="card"><span class="step-num">3</span><strong data-i18n="s3_t">按需调用或在线试跑</strong><span style="color:var(--muted)" data-i18n="s3_d">在 AI 对话或控制台 Playground 发起任务，并通过 video_job_status 查询详情。</span></article>
+        <article class="card"><span class="step-num">4</span><strong data-i18n="s4_t">Stripe 自动开票续费</strong><span style="color:var(--muted)" data-i18n="s4_d">按自然月累计充值自动解锁 9/8/7 折，随时导出正式收据与 PDF 发票。</span></article>
+      </div>
+    </section>
+
+    <section>
+      <div class="sec-head">
+        <div>
+          <h2 data-i18n="skills_title">核心可售 Skill 与 MCP 工具</h2>
+          <p data-i18n="skills_sub">按次透明计费，月累计达标最高享 7 折；上游报错 100% 退回。</p>
+        </div>
+        <a class="btn-outline" href="/pricing" data-i18n="skills_more">查看全部套餐与 FAQ →</a>
+      </div>
+      <div class="grid-3" id="prod-skills" style="margin-top:16px;"></div>
+    </section>
+
+    <section class="card" style="padding:24px;">
+      <div class="sec-head">
+        <div>
+          <h2 data-i18n="clients_title">支持 10 家主流 AI 客户端</h2>
+          <p data-i18n="clients_sub">标准 Streamable HTTP JSON-RPC 2.0 协议，无需安装本地桥接插件。</p>
+        </div>
+        <a class="btn-black" href="/app#connect" data-i18n="clients_btn">去控制台复制配置 →</a>
+      </div>
+      <div class="clients-bar" id="prod-clients" style="margin-top:10px;"></div>
+    </section>
+
+    <footer>
+      <span>随手记视频引擎 · suishouji.wang</span>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;">
+        <a href="/pricing" data-i18n="nav_pricing">价格方案</a>
+        <a href="/docs" data-i18n="nav_docs">接入文档</a>
+        <a href="/status" data-i18n="nav_status">服务状态</a>
+        <a href="/legal/terms">服务条款</a>
+        <a href="/legal/privacy">隐私政策</a>
+        <a href="/legal/refund">退款与零扣费规则</a>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (() => {
+      const I18N = {
+        zh: {
+          brand: '随手记视频引擎', nav_pricing: '价格方案', nav_docs: '接入文档', nav_status: '服务状态', nav_console: '控制台',
+          nav_signup: '免费注册送 $1.00', hero_badge: 'Streamable HTTP MCP · 失败 0 扣费',
+          hero_title: '把爆款短视频工业化产线，直接接进你的 AI 客户端',
+          hero_desc: '一次配置 Endpoint 与 Bearer Key，即可在 Codex、Claude Code、Cursor、ChatGPT 与 Antigravity 中直接调用 1:1 拆镜剧本、60FPS 双层动效、-14.5 LUFS 男声终混、9:16 安全区封面与 94 分无上下文盲审。',
+          hero_cta1: '免费注册领取 $1.00 →', hero_cta2: '打开商业控制台', hero_cta3: '查看透明定价',
+          preview_title: '免登录轻试跑（0 扣费 · 实时结构化预览）', preview_btn: '立即生成免费预览 →',
+          trust_1: '即插即用视频/图文 Skill', trust_2: '主流 AI 客户端原生接入', trust_3: '调用报错/超时自动零扣费', trust_4: '月度累计自动阶梯折扣 + Stripe 税票',
+          flow_title: '4 步跑通从选品到交付', flow_sub: '严格遵循失败零扣费与可追踪任务流水，每一次调用均有持久化 jobId 可回查。',
+          s1_t: '注册领 $1.00 体验金', s1_d: '邮箱注册立即赠送 $1.00 算力额度并签发专属 sk_ssj_... 密钥。',
+          s2_t: '一键接入 AI 工具', s2_d: '复制 Codex / Claude / Cursor 配置，直连 https://suishouji.wang/mcp/video。',
+          s3_t: '按需调用或在线试跑', s3_d: '在 AI 对话或控制台 Playground 发起任务，并通过 video_job_status 查询详情。',
+          s4_t: 'Stripe 自动开票续费', s4_d: '按自然月累计充值自动解锁 9/8/7 折，随时导出正式收据与 PDF 发票。',
+          skills_title: '核心可售 Skill 与 MCP 工具', skills_sub: '按次透明计费，月累计达标最高享 7 折；上游报错 100% 退回。', skills_more: '查看全部套餐与 FAQ →',
+          clients_title: '支持 10 家主流 AI 客户端', clients_sub: '标准 Streamable HTTP JSON-RPC 2.0 协议，无需安装本地桥接插件。', clients_btn: '去控制台复制配置 →'
+        },
+        en: {
+          brand: 'Suishouji Video Engine', nav_pricing: 'Pricing', nav_docs: 'Docs', nav_status: 'Status', nav_console: 'Console',
+          nav_signup: 'Start Free ($1.00 Credit)', hero_badge: 'Streamable HTTP MCP · Zero-Charge on Failure',
+          hero_title: 'Plug an Industrial Short-Video Pipeline Straight Into Your AI Client',
+          hero_desc: 'Configure one Bearer Key and Endpoint to invoke 1:1 viral script breakdown, 60FPS dual-layer motion, -14.5 LUFS voice mastering, 9:16 safe-zone covers, and blind QA from Codex, Claude Code, Cursor, ChatGPT, and Antigravity.',
+          hero_cta1: 'Claim $1.00 Free Credit →', hero_cta2: 'Open Console', hero_cta3: 'View Pricing',
+          preview_title: 'No-Login Live Preview ($0.00 · Instant Output)', preview_btn: 'Generate Free Preview →',
+          trust_1: 'Production Video & Social Skills', trust_2: 'Supported AI Clients', trust_3: 'Auto Refund on Any Error', trust_4: 'Up to 30% Off + Stripe Tax & PDF',
+          flow_title: 'From Prompt to Deliverable in 4 Steps', flow_sub: 'Every metered execution persists a verifiable jobId with zero charge on failure.',
+          s1_t: 'Get $1.00 Trial Credit', s1_d: 'Sign up with email to receive $1.00 credit and an instant sk_ssj_... key.',
+          s2_t: 'Connect Any MCP Client', s2_d: 'Copy ready-made config for Codex, Claude Code, Cursor, or ChatGPT.',
+          s3_t: 'Run & Inspect Jobs', s3_d: 'Invoke tools via MCP or Playground and track results via video_job_status.',
+          s4_t: 'Stripe Tax & Volume Tiers', s4_d: 'Automatic 10%/20%/30% monthly volume discounts with instant PDF invoices.',
+          skills_title: 'Commercial Skills & MCP Tools', skills_sub: 'Pay-per-call pricing with automatic monthly tier discounts.', skills_more: 'Full Pricing & FAQ →',
+          clients_title: 'Works with 10+ AI Clients', clients_sub: 'Standard Streamable HTTP JSON-RPC 2.0 endpoint — no local bridge needed.', clients_btn: 'Copy Setup Config →'
+        }
+      };
+      let lang = localStorage.getItem('ssj_lang') === 'en' ? 'en' : 'zh';
+      const applyLang = () => {
+        const dict = I18N[lang];
+        document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+        document.getElementById('lang-toggle').textContent = lang === 'en' ? '中文' : 'EN';
+        document.querySelectorAll('[data-i18n]').forEach(el => {
+          const k = el.getAttribute('data-i18n');
+          if (dict[k]) el.textContent = dict[k];
+        });
+      };
+      document.getElementById('lang-toggle').addEventListener('click', () => {
+        lang = lang === 'zh' ? 'en' : 'zh';
+        try { localStorage.setItem('ssj_lang', lang); } catch {}
+        applyLang();
+      });
+      applyLang();
+
+      const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      fetch('/api/market/catalog').then(r => r.json()).then(d => {
+        document.getElementById('prod-skills').innerHTML = (d.skills || []).map(s => `
+          <article class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <span class="badge" style="background:#F3F4F1;color:#374151;">${esc(s.kind)}</span>
+              <span class="badge">失败 0 扣费</span>
+            </div>
+            <h3 style="margin:2px 0;font-size:17px;">${esc(s.name)}</h3>
+            <p style="margin:0;color:var(--muted);font-size:13px;">${esc(s.summary)}</p>
+            <div style="margin-top:auto;display:flex;justify-content:space-between;align-items:center;padding-top:8px;">
+              <div><span class="price-big">$${(s.unitCostCents / 100).toFixed(2)}</span> <span style="color:var(--muted);font-size:12.5px;">${esc(s.unitLabel)}</span></div>
+              <a class="btn-outline" href="/app#market">试跑 →</a>
+            </div>
+          </article>
+        `).join('');
+        document.getElementById('prod-clients').innerHTML = (d.clients || []).map(c => `<span class="client-chip">${esc(c.name)}</span>`).join('');
+      }).catch(() => {});
+
+      document.getElementById('pv-run').addEventListener('click', async () => {
+        const out = document.getElementById('pv-output');
+        out.textContent = '正在生成免登录预览...';
+        try {
+          const res = await fetch('/api/market/preview', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              skillCode: document.getElementById('pv-skill').value,
+              topic: document.getElementById('pv-topic').value.trim()
+            })
+          });
+          const data = await res.json();
+          out.textContent = JSON.stringify(data, null, 2);
+        } catch {
+          out.textContent = '请求失败，请稍后重试。';
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -38,6 +38,9 @@
         <button type="button" class="ei-nav-item" data-tab="usage">
           <span class="ei-ico">↗</span><span>用量</span>
         </button>
+        <button type="button" class="ei-nav-item" data-tab="jobs">
+          <span class="ei-ico">◷</span><span>任务中心</span>
+        </button>
         <button type="button" class="ei-nav-item" data-tab="billing">
           <span class="ei-ico">▤</span><span>账单</span>
         </button>
@@ -91,8 +94,10 @@
           <h1 class="ei-page-title" id="page-title">概览</h1>
         </div>
         <div class="ei-topbar-actions">
+          <a class="ei-btn-outline" href="/product">产品主页</a>
           <a class="ei-btn-outline" href="/status">服务状态</a>
           <a class="ei-btn-outline" href="/pricing">价格方案</a>
+          <button type="button" class="ei-btn-outline" id="lang-toggle">EN</button>
           <button type="button" class="ei-btn-black" id="top-auth-cta" hidden>登录 / 注册送 $1</button>
         </div>
       </header>
@@ -103,13 +108,13 @@
       <section class="ei-view" data-view="overview">
         <div class="ei-card ei-status-bar">
           <div class="ei-status-left">
-            <span class="ei-dot"></span>
-            <strong>需要处理</strong>
+            <span class="ei-dot ok" id="ov-status-dot"></span>
+            <strong id="ov-status-title">运行正常</strong>
             <span class="ei-muted" id="ov-status-note">系统运行正常 · 调用失败 0 扣费</span>
           </div>
           <div class="ei-status-right">
-            <span>异步任务与已购项目</span>
-            <strong id="ov-quota-summary">6 / 6</strong>
+            <span id="ov-quota-label">可用工具与任务</span>
+            <strong id="ov-quota-summary">6 项 Skill 就绪</strong>
           </div>
         </div>
 
@@ -224,9 +229,11 @@
           </div>
           <div class="ei-client-pills" id="connect-client-tabs"></div>
           <pre class="ei-code-box" id="connect-snippet-box"></pre>
-          <div style="margin-top:12px;display:flex;gap:10px;">
+          <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
             <button type="button" class="ei-btn-black" id="copy-snippet-btn">复制接入命令 / JSON</button>
+            <button type="button" class="ei-btn-outline" id="test-mcp-btn">一键测试 MCP 连通性</button>
             <a class="ei-btn-outline" href="/docs">查看完整接入文档 ↗</a>
+            <span class="ei-muted" id="mcp-test-result"></span>
           </div>
         </div>
       </section>
@@ -245,6 +252,25 @@
             <table class="ei-table">
               <thead><tr><th>时间</th><th>工具 / Skill</th><th>标准价</th><th>折扣</th><th>实扣金额</th><th>状态</th></tr></thead>
               <tbody id="usage-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: 任务中心 -->
+      <section class="ei-view" data-view="jobs" hidden>
+        <div class="ei-card">
+          <div class="ei-card-head">
+            <div>
+              <h2>持久化任务中心 (Jobs)</h2>
+              <p class="ei-muted">所有通过 MCP / Playground 提交的任务均持久化落库，可随时查看结果 JSON 或使用 MCP 工具 <code>video_job_status</code> 检索。</p>
+            </div>
+            <button type="button" class="ei-btn-outline" id="jobs-refresh-btn">刷新任务</button>
+          </div>
+          <div class="ei-table-wrap">
+            <table class="ei-table">
+              <thead><tr><th>任务 ID</th><th>技能工具</th><th>执行模式</th><th>实扣</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead>
+              <tbody id="jobs-tbody"></tbody>
             </table>
           </div>
         </div>
@@ -341,20 +367,48 @@
 
       <section class="ei-view" data-view="support" hidden>
         <div class="ei-card">
-          <h2>帮助与支持</h2>
-          <p class="ei-muted">接入排查、发票重开或退款申请请附带订单号联系 lnzhihao01@gmail.com。</p>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
+          <h2>帮助与在线工单支持</h2>
+          <p class="ei-muted">接入排查、发票重开、退款申请或企业定制需求可直接在线提交工单，或发邮件至 lnzhihao01@gmail.com。</p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0 18px;">
             <a class="ei-btn-outline" href="/docs">开发者文档 ↗</a>
             <a class="ei-btn-outline" href="/status">系统健康状态 ↗</a>
             <a class="ei-btn-outline" href="/legal/terms">服务条款</a>
             <a class="ei-btn-outline" href="/legal/privacy">隐私政策</a>
             <a class="ei-btn-outline" href="/legal/refund">退款与零扣费规则</a>
           </div>
+          <form id="ticket-form" class="ei-form-grid">
+            <label>
+              <span>工单类型</span>
+              <select id="tk-category">
+                <option value="support">技术接入与排查</option>
+                <option value="invoice">发票与税务凭证</option>
+                <option value="refund">余额或订阅退款</option>
+                <option value="enterprise">企业合作与定制额度</option>
+              </select>
+            </label>
+            <label><span>关联订单号（可选）</span><input type="text" id="tk-order-id" placeholder="例如：ord_..."></label>
+            <label><span>主题</span><input type="text" id="tk-subject" required minlength="2" placeholder="简述您的问题或需求"></label>
+            <label><span>详细说明</span><textarea id="tk-message" rows="3" required minlength="5" placeholder="请补充调用时间、报错信息或开票信息..."></textarea></label>
+            <div><button type="submit" class="ei-btn-black">提交支持工单</button></div>
+          </form>
+        </div>
+        <div class="ei-card">
+          <h3>我的工单记录</h3>
+          <div class="ei-table-wrap">
+            <table class="ei-table">
+              <thead><tr><th>工单号</th><th>类型</th><th>主题</th><th>订单号</th><th>状态</th><th>提交时间</th></tr></thead>
+              <tbody id="tickets-tbody"></tbody>
+            </table>
+          </div>
         </div>
       </section>
 
       <!-- TAB: 管理员运营总览 -->
       <section class="ei-view" data-view="admin" hidden>
+        <div class="ei-card">
+          <h2>商业化上线就绪体检 (Readiness)</h2>
+          <div class="ei-kpi-row" id="admin-readiness-row"></div>
+        </div>
         <div class="ei-card">
           <h2>运营总览 (Admin)</h2>
           <div class="ei-kpi-row" id="admin-kpis"></div>
@@ -377,9 +431,19 @@
             </table>
           </div>
         </div>
+        <div class="ei-card">
+          <h3>最近客户工单</h3>
+          <div class="ei-table-wrap">
+            <table class="ei-table">
+              <thead><tr><th>工单号</th><th>用户邮箱</th><th>类型</th><th>主题</th><th>状态</th><th>时间</th></tr></thead>
+              <tbody id="admin-tickets-tbody"></tbody>
+            </table>
+          </div>
+        </div>
       </section>
     </main>
   </div>
+  <div class="ei-nav-backdrop" id="ei-nav-backdrop" hidden></div>
 
   <!-- 在线试跑 Playground 弹窗 -->
   <div class="ei-modal" id="playground-modal" hidden>
@@ -399,7 +463,10 @@
         </label>
         <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;">
           <span class="ei-muted" id="pg-price-hint">按当前账户折扣实时计费，失败 0 扣费</span>
-          <button type="button" class="ei-btn-black" id="pg-run-btn">立即执行并查看结果</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="ei-btn-outline" id="pg-fail-btn">测试失败 0 扣费</button>
+            <button type="button" class="ei-btn-black" id="pg-run-btn">立即执行并查看结果</button>
+          </div>
         </div>
       </div>
       <pre class="ei-code-box" id="pg-output-box" style="margin-top:12px;">等待执行...</pre>

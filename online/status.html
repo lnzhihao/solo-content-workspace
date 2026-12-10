@@ -33,7 +33,9 @@
         <div class="row"><strong>Cloudflare 边缘网关</strong><span class="${s.worker === 'operational' ? 'ok' : 'warn'}">${s.worker}</span></div>
         <div class="row"><strong>D1 账务与用户数据库</strong><span class="${s.database ? 'ok' : 'warn'}">${s.database ? 'operational' : 'unconfigured'}</span></div>
         <div class="row"><strong>商业视频 MCP 网关 (/mcp/video)</strong><span class="${s.mcp === 'operational' ? 'ok' : 'warn'}">${s.mcp}</span></div>
-        <div class="row"><strong>Stripe 支付与自动开票通道</strong><span class="${s.stripe ? 'ok' : 'warn'}">${s.stripe ? 'operational' : 'sandbox-keys-pending'}</span></div>
+        <div class="row"><strong>Stripe 支付与自动开票通道</strong><span class="${s.stripe ? 'ok' : 'warn'}">${s.stripe ? 'operational' : 'keys-pending'}</span></div>
+        <div class="row"><strong>AI 内容生成引擎 (Gemini / 百炼)</strong><span class="${s.aiEngine ? 'ok' : 'warn'}">${s.aiEngine ? 'live-ai' : 'structured-template'}</span></div>
+        <div class="row"><strong>邮件验证与密码找回服务</strong><span class="${s.email ? 'ok' : 'warn'}">${s.email ? 'operational' : 'pending'}</span></div>
       `;
     });
   </script>

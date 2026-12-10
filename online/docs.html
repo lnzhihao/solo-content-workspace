@@ -23,6 +23,7 @@
     <header>
       <a class="brand" href="/app">⚡ 随手记视频引擎</a>
       <nav>
+        <a href="/product">产品主页</a>
         <a href="/app">返回控制台</a>
         <a href="/pricing">价格方案</a>
         <a href="/status">服务状态</a>
@@ -39,6 +40,7 @@
         <li>认证头：<code>Authorization: Bearer sk_ssj_...</code>（登录后在 <a href="/app#connect">控制台 → 接入</a> 签发）</li>
         <li>限流配额：单密钥每分钟 60 次请求，超限返回 HTTP <code>429</code> 与 <code>Retry-After</code></li>
         <li>失败保护：任何参数校验或上游渲染报错均触发<strong>失败 0 扣费</strong></li>
+        <li>状态查询：内建免费 MCP 工具 <code>video_job_status</code>（<code>$0.00</code>），可凭返回的 <code>jobId</code> 随时回查持久化输出</li>
       </ul>
     </div>
 

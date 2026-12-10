@@ -32,6 +32,9 @@ export default {async fetch(request,env){
   if (url.pathname === "/mcp") return serveAssistant(request);
   if (url.pathname === "/mcp/handoff") return serveHandoffMcp(request);
   if (url.pathname === "/mcp/video" && typeof handleCommercialMcp === 'function') return handleCommercialMcp(request, env, url);
+  if ((url.pathname === '/product' || url.pathname === '/home') && ASSETS['/product.html']) {
+    return serveAsset(request, ASSETS['/product.html']);
+  }
   if ((url.pathname === '/app' || url.pathname === '/console' || url.pathname === '/billing') && ASSETS['/console.html']) {
     return serveAsset(request, ASSETS['/console.html']);
   }
@@ -106,7 +109,7 @@ export default {async fetch(request,env){
   if(url.pathname==='/api/studio/sync-status'&&request.method==='GET')return response({ok:true,mode:'primary',upstreamBase:'self',storageBackend:useGdriveStore(env)?'gdrive+kv':(env.DB?'d1':'none'),dualTargetConfigured:Boolean(env.XHS_BOARD_SYNC_URL&&env.XHS_BOARD_SYNC_TOKEN)});
   if(typeof handleCommercialApi==='function' && (
     url.pathname === '/api/health' ||
-    url.pathname === '/api/commercial/health' ||
+    url.pathname.startsWith('/api/commercial/') ||
     url.pathname.startsWith('/api/auth/') ||
     url.pathname === '/api/keys' || url.pathname.startsWith('/api/keys/') ||
     url.pathname.startsWith('/api/billing/') ||
@@ -7807,6 +7810,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261210-19',
+    ts: '2026-12-10T22:55:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.10.19 · 独立站全套商业化打磨：产品落地页 (/product) + 任务中心 + 工单支持 + 免登录预览 + 双语',
+    detail: '1) 新增独立对外产品落地页 /product 与 /home，升级 /pricing（消除双 $、千分位逗号、Pro 高亮、/app?buy= 直达、FAQ 与免登录 0 扣费试跑）；2) 商业控制台新增持久化「任务中心」(commercial_jobs + MCP video_job_status)、「支持工单」(commercial_tickets)、MCP 一键连通测试与「上线就绪体检」；3) 绑定 EVERYINFRA_API_KEY 并支持 Gemini 真实生稿与中/EN 双语切换。'
+  },
+  {
     id: 'log-20261210-18',
     ts: '2026-12-10T22:35:00+08:00',
     category: '故障修复',
@@ -8157,7 +8167,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.10.18',
+    version: 'v2026.12.10.19',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -8172,7 +8182,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.10.18',
+      version: 'v2026.12.10.19',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',

@@ -43,6 +43,7 @@ files['/docs/computer-handoff-mcp.md'] = {body:handoffGuideDoc,type:'text/markdo
 files['/skills/computer-handoff/SKILL.md'] = {body:handoffGuideDoc,type:'text/markdown; charset=utf-8'};
 files['/connect'] = {body:await read('online/connect.html'),type:'text/html; charset=utf-8'};
 files['/console.html'] = {body:await read('online/console.html'),type:'text/html; charset=utf-8'};
+files['/product.html'] = {body:await read('online/product.html'),type:'text/html; charset=utf-8'};
 files['/login.html'] = {body:await read('online/login.html'),type:'text/html; charset=utf-8'};
 files['/pricing.html'] = {body:await read('online/pricing.html'),type:'text/html; charset=utf-8'};
 files['/docs.html'] = {body:await read('online/docs.html'),type:'text/html; charset=utf-8'};

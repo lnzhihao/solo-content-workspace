@@ -5,50 +5,137 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>价格方案与计费规则 · 随手记视频引擎</title>
   <style>
-    :root { --bg: #F7F7F5; --surface: #FFFFFF; --border: #EAEAE6; --text: #111111; --muted: #6B7280; }
+    :root { --bg: #F7F7F5; --surface: #FFFFFF; --border: #EAEAE6; --text: #111111; --muted: #6B7280; --accent: #155C30; }
     * { box-sizing: border-box; }
     body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif; }
     .wrap { max-width: 1120px; margin: 0 auto; padding: 20px 24px 60px; }
-    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 24px; }
-    .brand { font-size: 16px; font-weight: 750; color: var(--text); text-decoration: none; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 24px; flex-wrap: wrap; }
+    .brand { font-size: 16px; font-weight: 750; color: var(--text); text-decoration: none; display: inline-flex; align-items: center; gap: 8px; }
     nav { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
-    nav a { color: var(--muted); text-decoration: none; font-size: 13px; }
+    nav a { color: var(--muted); text-decoration: none; font-size: 13px; font-weight: 500; }
+    nav a:hover { color: var(--text); }
     nav a.cta { background: #111111; color: #FFFFFF; padding: 8px 14px; border-radius: 999px; font-weight: 600; }
+    .lang-btn {
+      border: 1px solid var(--border); background: #FFFFFF; border-radius: 999px;
+      padding: 5px 11px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
     h1 { font-size: clamp(26px, 3vw, 36px); margin: 8px 0 8px; letter-spacing: -0.02em; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; margin-top: 22px; }
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+    .trust-bar {
+      display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 8px;
+    }
+    .trust-pill {
+      padding: 6px 12px; border-radius: 999px; background: #FFFFFF; border: 1px solid var(--border);
+      font-size: 12.5px; font-weight: 600; color: #374151;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-top: 22px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .card.featured {
+      border: 2px solid #111111;
+      box-shadow: 0 10px 28px rgba(17, 17, 17, 0.06);
+    }
     .tag { width: fit-content; padding: 3px 10px; border-radius: 999px; background: #F3F4F1; font-size: 12px; font-weight: 600; }
-    .price { font-size: 28px; font-weight: 800; }
+    .card.featured .tag { background: #111111; color: #FFFFFF; }
+    .tag.safe { background: #ECFDF5; color: var(--accent); }
+    .price { font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; }
     ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; display: grid; gap: 4px; }
-    .btn { margin-top: auto; display: inline-flex; justify-content: center; padding: 10px 14px; border-radius: 10px; background: #111111; color: #FFFFFF; text-decoration: none; font-weight: 600; }
+    .btn {
+      margin-top: auto; display: inline-flex; justify-content: center; padding: 10px 14px; border-radius: 10px;
+      background: #111111; color: #FFFFFF; text-decoration: none; font-weight: 600; cursor: pointer; border: 0; font: inherit;
+    }
+    .btn:hover { background: #262626; }
+    .preview-box {
+      margin-top: 36px; background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
+      padding: 22px; display: grid; gap: 12px;
+    }
+    .preview-controls { display: flex; gap: 10px; flex-wrap: wrap; }
+    .preview-controls input, .preview-controls select {
+      flex: 1; min-width: 210px; padding: 10px 12px; border: 1px solid #DCDCD6; border-radius: 10px; font: inherit; background: #FFFFFF;
+    }
+    pre.code-out {
+      margin: 0; padding: 14px; border-radius: 12px; background: #F4F5F2; border: 1px solid var(--border);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; max-height: 240px; overflow: auto; white-space: pre-wrap;
+    }
+    .faq-list { margin-top: 14px; display: grid; gap: 10px; }
+    .faq-list details {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;
+    }
+    .faq-list summary { cursor: pointer; font-weight: 650; }
+    .faq-list p { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
     footer { margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12.5px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
-    footer a { color: var(--muted); }
+    footer a { color: var(--muted); text-decoration: none; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <header>
-      <a class="brand" href="/app">⚡ 随手记视频引擎</a>
+      <a class="brand" href="/product">⚡ <span data-i18n="brand">随手记视频引擎</span></a>
       <nav>
-        <a href="/app">控制台</a>
-        <a href="/docs">接入文档</a>
-        <a href="/status">服务状态</a>
-        <a href="/login">登录</a>
-        <a class="cta" href="/login?mode=register">免费注册送 $1.00</a>
+        <a href="/product" data-i18n="nav_product">产品介绍</a>
+        <a href="/app" data-i18n="nav_console">控制台</a>
+        <a href="/docs" data-i18n="nav_docs">接入文档</a>
+        <a href="/status" data-i18n="nav_status">服务状态</a>
+        <a href="/login" data-i18n="nav_login">登录</a>
+        <button type="button" class="lang-btn" id="lang-toggle">EN</button>
+        <a class="cta" href="/login?mode=register" data-i18n="nav_signup">免费注册送 $1.00</a>
       </nav>
     </header>
 
-    <h1>透明定价，失败 0 扣费</h1>
-    <p style="color:var(--muted);max-width:720px;">通过 Stripe Checkout 安全结算，自动计算各地区合规税额（Stripe Tax）并生成正式收据与 PDF 发票。按自然月累计充值自动解锁 9 折 / 8 折 / 7 折全站费率。</p>
+    <h1 data-i18n="h1">透明定价，失败 0 扣费</h1>
+    <p style="color:var(--muted);max-width:740px;" data-i18n="subtitle">通过 Stripe Checkout 安全结算，自动计算各地区合规税额（Stripe Tax）并生成正式收据与 PDF 发票。按自然月累计充值自动解锁 9 折 / 8 折 / 7 折全站费率。</p>
+    <div class="trust-bar">
+      <span class="trust-pill" data-i18n="t1">✓ 新用户注册送 $1.00 体验金</span>
+      <span class="trust-pill" data-i18n="t2">✓ 参数报错/超时自动退回 $0.00</span>
+      <span class="trust-pill" data-i18n="t3">✓ 支持 Stripe Tax 税单与 PDF 发票</span>
+      <span class="trust-pill" data-i18n="t4">✓ 7 天未使用余额原路退款保障</span>
+    </div>
 
     <div id="packs-grid" class="grid"></div>
 
-    <h2 style="margin-top:38px;">单次 Skill 与 MCP 调用参考价（标准价）</h2>
+    <h2 style="margin-top:38px;" data-i18n="skills_h2">单次 Skill 与 MCP 调用参考价（标准价）</h2>
     <div id="skills-grid" class="grid"></div>
+
+    <section class="preview-box" aria-label="免登录在线预览">
+      <div>
+        <h2 style="margin:0 0 4px;font-size:19px;" data-i18n="pv_h2">免登录轻试跑（0 扣费 · 即时查看结果结构）</h2>
+        <p style="margin:0;color:var(--muted);font-size:13px;" data-i18n="pv_sub">无需注册即可体验 6 板块钩子剧本与 9:16 安全区结构输出。</p>
+      </div>
+      <div class="preview-controls">
+        <select id="pv-skill-select">
+          <option value="video_script_factory">6 板块爆款剧本与 9/15 宫格分镜</option>
+          <option value="video_cover_lab">爆款视觉封面实验室 (9:16 安全区)</option>
+          <option value="video_1to1_remake">1:1 爆款短视频工业化复刻引擎</option>
+        </select>
+        <input id="pv-topic-input" type="text" value="3分钟生成高完播AI口播" placeholder="输入视频主题，例如：AI工具效率对比">
+        <button type="button" class="btn" id="pv-run-btn" style="margin-top:0;padding:10px 18px;" data-i18n="pv_btn">免费试跑预览 →</button>
+      </div>
+      <pre class="code-out" id="pv-output-box">输入主题并点击「免费试跑预览」，立即返回可落地分镜结构。</pre>
+    </section>
+
+    <section style="margin-top:34px;">
+      <h2 style="margin:0;" data-i18n="faq_h2">计费、税票与退款常见问题</h2>
+      <div class="faq-list">
+        <details open>
+          <summary data-i18n="q1">什么是「失败 0 扣费」？</summary>
+          <p data-i18n="a1">任意 MCP 工具或在线 Playground 调用在参数校验不通过、上游节点超时或渲染异常时，系统会跳过扣款并写入 status=failed、实扣 $0.00 的用量流水，确保您只为可用产出付费。</p>
+        </details>
+        <details>
+          <summary data-i18n="q2">月度阶梯折扣（9 折 / 8 折 / 7 折）如何生效？</summary>
+          <p data-i18n="a2">同一自然月内通过 Stripe 成功支付的充值金额会自动累加：满 $500 解锁全站 9 折、满 $1,000 解锁 8 折、满 $2,000 解锁 7 折，所有已接通的 MCP 客户端实时生效。</p>
+        </details>
+        <details>
+          <summary data-i18n="q3">如何获取企业合规 PDF 发票与管理订阅？</summary>
+          <p data-i18n="a3">每笔 Stripe 支付完成后，控制台「账单」列表都会自动关联在线收据与 PDF 发票下载链接；Pro 月度订阅用户可随时点击「Stripe 账单与付款方式管理」取消下期续费或更换银行卡。</p>
+        </details>
+      </div>
+    </section>
 
     <footer>
       <span>随手记一键视频引擎 · suishouji.wang</span>
-      <div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <a href="/product">产品介绍</a> ·
         <a href="/legal/terms">服务条款</a> ·
         <a href="/legal/privacy">隐私政策</a> ·
         <a href="/legal/refund">退款与零扣费规则</a>
@@ -57,27 +144,111 @@
   </div>
 
   <script>
-    fetch('/api/market/catalog').then(r => r.json()).then(d => {
-      document.getElementById('packs-grid').innerHTML = (d.packs || []).map(p => `
-        <article class="card">
-          <span class="tag">${p.badge}</span>
-          <h3 style="margin:0;">${p.name}</h3>
-          <div class="price">$${(p.amountCents / 100).toFixed(0)} <span style="font-size:13px;font-weight:500;color:var(--muted);">${p.mode === 'subscription' ? '/ 月' : '一次性充值'}</span></div>
-          <p style="margin:0;color:var(--muted);font-size:13px;">${p.summary}</p>
-          <ul>${(p.features || []).map(f => `<li>${f}</li>`).join('')}</ul>
-          <a class="btn" href="/app#billing">立即购买 →</a>
-        </article>
-      `).join('');
-      document.getElementById('skills-grid').innerHTML = (d.skills || []).map(s => `
-        <article class="card">
-          <span class="tag">${s.kind} · 失败 0 扣费</span>
-          <h3 style="margin:0;">${s.name}</h3>
-          <div class="price">$${(s.unitCostCents / 100).toFixed(2)} <span style="font-size:13px;font-weight:500;color:var(--muted);">${s.unitLabel}</span></div>
-          <p style="margin:0;color:var(--muted);font-size:13px;">${s.summary}</p>
-          <a class="btn" href="/app#market">进入控制台试跑 →</a>
-        </article>
-      `).join('');
-    });
+    (() => {
+      const I18N = {
+        zh: {
+          brand: '随手记视频引擎', nav_product: '产品介绍', nav_console: '控制台', nav_docs: '接入文档',
+          nav_status: '服务状态', nav_login: '登录', nav_signup: '免费注册送 $1.00',
+          h1: '透明定价，失败 0 扣费',
+          subtitle: '通过 Stripe Checkout 安全结算，自动计算各地区合规税额（Stripe Tax）并生成正式收据与 PDF 发票。按自然月累计充值自动解锁 9 折 / 8 折 / 7 折全站费率。',
+          t1: '✓ 新用户注册送 $1.00 体验金', t2: '✓ 参数报错/超时自动退回 $0.00', t3: '✓ 支持 Stripe Tax 税单与 PDF 发票', t4: '✓ 7 天未使用余额原路退款保障',
+          skills_h2: '单次 Skill 与 MCP 调用参考价（标准价）',
+          pv_h2: '免登录轻试跑（0 扣费 · 即时查看结果结构）',
+          pv_sub: '无需注册即可体验 6 板块钩子剧本与 9:16 安全区结构输出。',
+          pv_btn: '免费试跑预览 →',
+          faq_h2: '计费、税票与退款常见问题',
+          q1: '什么是「失败 0 扣费」？',
+          a1: '任意 MCP 工具或在线 Playground 调用在参数校验不通过、上游节点超时或渲染异常时，系统会跳过扣款并写入 status=failed、实扣 $0.00 的用量流水，确保您只为可用产出付费。',
+          q2: '月度阶梯折扣（9 折 / 8 折 / 7 折）如何生效？',
+          a2: '同一自然月内通过 Stripe 成功支付的充值金额会自动累加：满 $500 解锁全站 9 折、满 $1,000 解锁 8 折、满 $2,000 解锁 7 折，所有已接通的 MCP 客户端实时生效。',
+          q3: '如何获取企业合规 PDF 发票与管理订阅？',
+          a3: '每笔 Stripe 支付完成后，控制台「账单」列表都会自动关联在线收据与 PDF 发票下载链接；Pro 月度订阅用户可随时点击「Stripe 账单与付款方式管理」取消下期续费或更换银行卡。'
+        },
+        en: {
+          brand: 'Suishouji Video Engine', nav_product: 'Product', nav_console: 'Console', nav_docs: 'Docs',
+          nav_status: 'Status', nav_login: 'Sign in', nav_signup: 'Start Free ($1.00)',
+          h1: 'Transparent Pricing, Zero-Charge on Failure',
+          subtitle: 'Checkout securely via Stripe with automatic Stripe Tax calculation and downloadable PDF invoices. Unlock 10%, 20%, or 30% volume discounts automatically based on monthly top-ups.',
+          t1: '✓ $1.00 Trial Credit on Sign-Up', t2: '✓ $0.00 Charged on Failed Calls', t3: '✓ Stripe Tax & PDF Invoices', t4: '✓ 7-Day Refund on Unused Balance',
+          skills_h2: 'Per-Call Skill & MCP Reference Rates (Base Price)',
+          pv_h2: 'No-Login Instant Preview ($0.00)',
+          pv_sub: 'Test our structured 6-part script and 9:16 safe-zone output before creating an account.',
+          pv_btn: 'Run Free Preview →',
+          faq_h2: 'Billing, Tax & Refund FAQ',
+          q1: 'How does Zero-Charge on Failure work?',
+          a1: 'If any MCP or Playground call fails validation, times out, or errors upstream, no balance is deducted and the usage log records $0.00.',
+          q2: 'How do monthly volume discounts work?',
+          a2: 'Successful Stripe top-ups within the calendar month automatically accumulate to unlock 90% ($500+), 80% ($1,000+), or 70% ($2,000+) rates.',
+          q3: 'Where do I download PDF invoices or cancel Pro?',
+          a3: 'Every paid order in Console -> Billing includes hosted receipt and PDF links. Pro subscribers can manage cards or cancel anytime via Stripe Customer Portal.'
+        }
+      };
+      let lang = localStorage.getItem('ssj_lang') === 'en' ? 'en' : 'zh';
+      const applyLang = () => {
+        const dict = I18N[lang];
+        document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+        document.getElementById('lang-toggle').textContent = lang === 'en' ? '中文' : 'EN';
+        document.querySelectorAll('[data-i18n]').forEach(el => {
+          const k = el.getAttribute('data-i18n');
+          if (dict[k]) el.textContent = dict[k];
+        });
+      };
+      document.getElementById('lang-toggle').addEventListener('click', () => {
+        lang = lang === 'zh' ? 'en' : 'zh';
+        try { localStorage.setItem('ssj_lang', lang); } catch {}
+        applyLang();
+      });
+      applyLang();
+
+      const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      fetch('/api/market/catalog').then(r => r.json()).then(d => {
+        document.getElementById('packs-grid').innerHTML = (d.packs || []).map(p => {
+          const usdAmount = Math.round(Number(p.amountCents || 0) / 100).toLocaleString('en-US');
+          const isFeatured = p.id === 'pro_monthly';
+          return `
+            <article class="card ${isFeatured ? 'featured' : ''}">
+              <span class="tag">${esc(p.badge)}</span>
+              <h3 style="margin:0;">${esc(p.name)}</h3>
+              <div class="price">$${usdAmount} <span style="font-size:13px;font-weight:500;color:var(--muted);">${p.mode === 'subscription' ? '/ 月' : '一次性充值'}</span></div>
+              <p style="margin:0;color:var(--muted);font-size:13px;">${esc(p.summary)}</p>
+              <ul>${(p.features || []).map(f => `<li>${esc(f)}</li>`).join('')}</ul>
+              <a class="btn" href="/app?buy=${encodeURIComponent(p.id)}#billing">立即购买 →</a>
+            </article>
+          `;
+        }).join('');
+        document.getElementById('skills-grid').innerHTML = (d.skills || []).map(s => {
+          const cleanUnit = String(s.unitLabel || '/ 次').replace(/^\s*\$+/, '').trim();
+          return `
+            <article class="card">
+              <span class="tag safe">${esc(s.kind)} · 失败 0 扣费</span>
+              <h3 style="margin:0;">${esc(s.name)}</h3>
+              <div class="price">$${(s.unitCostCents / 100).toFixed(2)} <span style="font-size:13px;font-weight:500;color:var(--muted);">${esc(cleanUnit)}</span></div>
+              <p style="margin:0;color:var(--muted);font-size:13px;">${esc(s.summary)}</p>
+              <a class="btn" href="/app#market">进入控制台试跑 →</a>
+            </article>
+          `;
+        }).join('');
+      });
+
+      document.getElementById('pv-run-btn').addEventListener('click', async () => {
+        const box = document.getElementById('pv-output-box');
+        box.textContent = '正在生成免费预览...';
+        try {
+          const res = await fetch('/api/market/preview', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              skillCode: document.getElementById('pv-skill-select').value,
+              topic: document.getElementById('pv-topic-input').value.trim()
+            })
+          });
+          const data = await res.json();
+          box.textContent = JSON.stringify(data, null, 2);
+        } catch {
+          box.textContent = '网络请求失败，请稍后重试。';
+        }
+      });
+    })();
   </script>
 </body>
 </html>

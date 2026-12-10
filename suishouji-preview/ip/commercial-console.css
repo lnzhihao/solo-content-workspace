@@ -265,6 +265,8 @@ body {
 }
 .ei-status-left, .ei-status-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
 .ei-dot { width: 7px; height: 7px; border-radius: 999px; background: #C28E2C; display: inline-block; }
+.ei-dot.ok { background: #10B981; }
+.ei-dot.warn { background: #D97706; }
 
 .ei-hero-card {
   display: grid;
@@ -416,6 +418,10 @@ body {
   flex-direction: column;
   gap: 10px;
 }
+.ei-tile-card.highlighted {
+  border: 2px solid #111111;
+  box-shadow: 0 8px 24px rgba(17, 17, 17, 0.08);
+}
 .ei-tag {
   display: inline-block;
   width: fit-content;
@@ -506,6 +512,14 @@ body {
   padding: 22px;
   border: 1px solid var(--border);
 }
+
+.ei-nav-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(17, 17, 17, 0.35);
+}
+.ei-nav-backdrop[hidden] { display: none; }
 
 @media (max-width: 920px) {
   .ei-shell { grid-template-columns: 1fr; }

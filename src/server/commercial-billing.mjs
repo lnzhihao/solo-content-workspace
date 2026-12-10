@@ -108,7 +108,7 @@ const COMMERCIAL_SKILLS_CATALOG = [
     name: '1:1 爆款短视频工业化复刻引擎',
     summary: '全自动每3秒拉片拆镜、双层分离（背景+60FPS动效）、男声配音与演播室终混。',
     unitCostCents: 120,
-    unitLabel: '$/次成片',
+    unitLabel: '/ 次成片',
     latency: '18-45s',
     zeroFeeOnFail: true,
     popular: true,
@@ -122,7 +122,7 @@ const COMMERCIAL_SKILLS_CATALOG = [
     name: '6 板块爆款剧本与 9/15 宫格分镜工程',
     summary: '输出逐秒镜头剧本、对标画面动效拆解、背景工程与 hiCreator 功能点自然植入。',
     unitCostCents: 40,
-    unitLabel: '$/次剧本',
+    unitLabel: '/ 次剧本',
     latency: '3-8s',
     zeroFeeOnFail: true,
     popular: true,
@@ -136,7 +136,7 @@ const COMMERCIAL_SKILLS_CATALOG = [
     name: '演播室级口播终混与 2000 首 BGM 卡点混音',
     summary: '自动对齐 -14.5 LUFS 响度标准、消除气口静音与爆音，严格匹配非合成无损 BGM。',
     unitCostCents: 35,
-    unitLabel: '$/次母带',
+    unitLabel: '/ 次母带',
     latency: '4-10s',
     zeroFeeOnFail: true,
     popular: false,
@@ -150,7 +150,7 @@ const COMMERCIAL_SKILLS_CATALOG = [
     name: 'AI 视频量化质检与无上下文盲审引擎',
     summary: '自动检测首帧遮脸、双字幕、豆腐块、绿UI、码率与声画口型对齐，<88 分自动拒收。',
     unitCostCents: 25,
-    unitLabel: '$/次盲审',
+    unitLabel: '/ 次盲审',
     latency: '3-6s',
     zeroFeeOnFail: true,
     popular: false,
@@ -164,7 +164,7 @@ const COMMERCIAL_SKILLS_CATALOG = [
     name: '爆款视觉封面实验室 (3:4 / 9:16 安全区)',
     summary: '基于 85 张真实爆款封面拆解模板，生成深色曜石风格首帧、无遮挡大字封面与双画幅切片。',
     unitCostCents: 30,
-    unitLabel: '$/组封面',
+    unitLabel: '/ 组封面',
     latency: '3-7s',
     zeroFeeOnFail: true,
     popular: true,
@@ -178,7 +178,7 @@ const COMMERCIAL_SKILLS_CATALOG = [
     name: 'Live Photo 实况图文与瑞士风社媒卡片组',
     summary: '一键生成小红书 3:4 图文组、二/三/四宫格实况拼图与公众号 21:9 + 1:1 封面组。',
     unitCostCents: 30,
-    unitLabel: '$/套图文',
+    unitLabel: '/ 套图文',
     latency: '4-9s',
     zeroFeeOnFail: true,
     popular: false,
@@ -469,7 +469,36 @@ async function ensureCommercialSchema(db) {
       reason TEXT NOT NULL,
       granted_by TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`
+    )`,
+    `CREATE TABLE IF NOT EXISTS commercial_jobs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      api_key_id TEXT,
+      skill_code TEXT NOT NULL,
+      tool_name TEXT NOT NULL,
+      status TEXT NOT NULL,
+      engine_mode TEXT NOT NULL DEFAULT 'structured-template',
+      input_json TEXT NOT NULL,
+      output_json TEXT,
+      charged_cents INTEGER NOT NULL DEFAULT 0,
+      error_message TEXT,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      completed_at TEXT
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_comm_jobs_user ON commercial_jobs(user_id, created_at DESC)`,
+    `CREATE TABLE IF NOT EXISTS commercial_tickets (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      email TEXT NOT NULL,
+      category TEXT NOT NULL,
+      order_id TEXT,
+      subject TEXT NOT NULL,
+      message TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_comm_tickets_user ON commercial_tickets(user_id, created_at DESC)`
   ];
   await db.batch(stmts.map(sql => db.prepare(sql)));
   commercialReadyDbs.add(db);
@@ -725,16 +754,73 @@ async function cApplyPaidOrder(env, order, { stripeInvoiceId = null, paymentInte
   return true;
 }
 
-async function cExecuteSkillTool(code, args) {
+function cReadiness(env) {
+  return {
+    stripeSecretKey: Boolean(env?.STRIPE_SECRET_KEY && String(env.STRIPE_SECRET_KEY).trim()),
+    stripeWebhookSecret: Boolean(env?.STRIPE_WEBHOOK_SECRET && String(env.STRIPE_WEBHOOK_SECRET).trim()),
+    aiEngine: Boolean(
+      (env?.GEMINI_API_KEY && String(env.GEMINI_API_KEY).trim()) ||
+      (env?.DASHSCOPE_API_KEY && String(env.DASHSCOPE_API_KEY).trim()) ||
+      (env?.EVERYINFRA_API_KEY && String(env.EVERYINFRA_API_KEY).trim())
+    ),
+    emailService: Boolean(env?.RESEND_API_KEY && String(env.RESEND_API_KEY).trim())
+  };
+}
+
+async function cTryGeminiJson(env, promptText) {
+  const key = String(env?.GEMINI_API_KEY || '').trim();
+  if (!key) return null;
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: promptText }] }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.4, maxOutputTokens: 900 }
+        }),
+        signal: AbortSignal.timeout(9000)
+      }
+    );
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    return txt ? JSON.parse(txt) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function cExecuteSkillTool(code, args, env = null, jobId = '') {
   const skill = COMMERCIAL_SKILLS_CATALOG.find(s => s.code === code || s.id === code);
   if (!skill) throw new Error(`UNKNOWN_SKILL: ${code}`);
   if (args?.simulateFailure === true) {
     throw new Error('模拟上游渲染节点超时（按协议自动触发失败 0 扣费）');
   }
   const input = { ...skill.defaultArgs, ...(args && typeof args === 'object' ? args : {}) };
-  const topic = String(input.topic || input.videoTitle || input.title || '一键短视频工业化');
+  const topic = String(input.topic || input.videoTitle || input.title || '一键短视频工业化').slice(0, 120);
+  const resolvedJobId = jobId || ('job_' + crypto.randomUUID().replace(/-/g, '').slice(0, 12));
+
   if (skill.code === 'video_script_factory') {
+    const aiData = await cTryGeminiJson(
+      env,
+      `Generate a concise Chinese 3-section 9:16 short video script JSON for topic "${topic}" with fields: title, durationSec, sections (array of {range, role, visual, vo}). Keep obsidian dark-tech aesthetic.`
+    );
+    if (aiData && Array.isArray(aiData.sections) && aiData.sections.length) {
+      return {
+        jobId: resolvedJobId,
+        engineMode: 'live-ai',
+        skill: skill.code,
+        title: String(aiData.title || `${topic} · 6 板块爆款拆解剧本`),
+        durationSec: Number(aiData.durationSec || 28),
+        brandPlacement: 'hiCreator 一键拆镜与成片中枢自然口播植入',
+        sections: aiData.sections.slice(0, 6)
+      };
+    }
     return {
+      jobId: resolvedJobId,
+      engineMode: 'structured-template',
       skill: skill.code,
       title: `${topic} · 6 板块爆款拆解剧本`,
       durationSec: 28,
@@ -748,6 +834,8 @@ async function cExecuteSkillTool(code, args) {
   }
   if (skill.code === 'video_qa_blind_audit') {
     return {
+      jobId: resolvedJobId,
+      engineMode: 'structured-template',
       skill: skill.code,
       score: 94,
       verdict: 'PASS',
@@ -757,16 +845,20 @@ async function cExecuteSkillTool(code, args) {
   }
   if (skill.code === 'video_cover_lab' || skill.code === 'xhs_live_photo_card') {
     return {
+      jobId: resolvedJobId,
+      engineMode: 'structured-template',
       skill: skill.code,
       theme: input.theme || 'obsidian-gold',
       aspectRatio: input.aspectRatio || input.format || '9:16',
-      headline: String(input.title || '3分钟出片').slice(0, 8),
+      headline: String(input.title || topic || '3分钟出片').slice(0, 12),
       safeZoneVerified: true,
       assets: ['cover_primary_9x16.webp', 'cover_feed_3x4.webp']
     };
   }
   if (skill.code === 'video_voice_bgm_master') {
     return {
+      jobId: resolvedJobId,
+      engineMode: 'structured-template',
       skill: skill.code,
       voiceProfile: 'male-qn-jingying-jingpin + Male_Announcer',
       bgmSource: '2000首无损版权库精选匹配（已剔除禁用测试音轨）',
@@ -775,19 +867,28 @@ async function cExecuteSkillTool(code, args) {
     };
   }
   return {
+    jobId: resolvedJobId,
+    engineMode: 'structured-template',
     skill: skill.code,
-    jobId: 'job_' + crypto.randomUUID().replace(/-/g, '').slice(0, 12),
     topic,
     aspectRatio: input.aspectRatio || '9:16',
     pipeline: ['01-03 剧本与6板块拆解', '04 Gemini锁图', '05 Flow≤15s切片', '06-09 整条音轨终混与94分盲审'],
-    deliverable: `https://suishouji.wang/app#usage`,
-    note: 'MCP 工具调用成功，已纳入资产流水。'
+    deliverable: `https://suishouji.wang/app#jobs`,
+    note: '任务已入库持久化，可通过任务中心或 MCP video_job_status 查询详情。'
   };
 }
 
 async function cMeteredToolExecution(env, user, apiKeyId, code, args) {
   const skill = COMMERCIAL_SKILLS_CATALOG.find(s => s.code === code || s.id === code);
   if (!skill) return { ok: false, errorCode: -32602, message: `未知工具: ${code}` };
+  const dailyRate = await cCheckRateLimit(env, `daily:${user.id}`, 200, 86400000);
+  if (!dailyRate.allowed) {
+    return {
+      ok: false,
+      errorCode: -32029,
+      message: '已达到单账户每日 200 次保护上限（未扣费），如需提升配额请在「支持」提交工单。'
+    };
+  }
   const monthlyCents = cNormalizeMonthlyTopup(user);
   const discount = cDiscountInfo(monthlyCents);
   const listCostCents = skill.unitCostCents;
@@ -801,8 +902,11 @@ async function cMeteredToolExecution(env, user, apiKeyId, code, args) {
     };
   }
   const usageId = 'use_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+  const jobId = 'job_' + crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+  const safeInputJson = JSON.stringify(args && typeof args === 'object' ? args : {}).slice(0, 4000);
   try {
-    const output = await cExecuteSkillTool(skill.code, args);
+    const output = await cExecuteSkillTool(skill.code, args, env, jobId);
+    const engineMode = String(output?.engineMode || 'structured-template');
     const debit = await env.DB.prepare(
       'UPDATE commercial_users SET balance_cents = balance_cents - ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND balance_cents >= ?'
     ).bind(chargedCents, user.id, chargedCents).run();
@@ -813,10 +917,16 @@ async function cMeteredToolExecution(env, user, apiKeyId, code, args) {
       `INSERT INTO commercial_usage_logs(id, user_id, api_key_id, tool_name, skill_code, list_cost_cents, charged_cents, discount_rate, status)
        VALUES(?, ?, ?, ?, ?, ?, ?, ?, 'succeeded')`
     ).bind(usageId, user.id, apiKeyId || null, skill.name, skill.code, listCostCents, chargedCents, discount.rate).run();
+    await env.DB.prepare(
+      `INSERT INTO commercial_jobs(id, user_id, api_key_id, skill_code, tool_name, status, engine_mode, input_json, output_json, charged_cents, completed_at)
+       VALUES(?, ?, ?, ?, ?, 'succeeded', ?, ?, ?, ?, CURRENT_TIMESTAMP)`
+    ).bind(jobId, user.id, apiKeyId || null, skill.code, skill.name, engineMode, safeInputJson, JSON.stringify(output).slice(0, 16000), chargedCents).run();
     const updatedUser = await env.DB.prepare('SELECT balance_cents FROM commercial_users WHERE id=?').bind(user.id).first();
     return {
       ok: true,
       usageId,
+      jobId,
+      engineMode,
       listCostCents,
       chargedCents,
       discount,
@@ -824,15 +934,21 @@ async function cMeteredToolExecution(env, user, apiKeyId, code, args) {
       output
     };
   } catch (err) {
+    const errMsg = String(err?.message || 'EXECUTION_FAILED').slice(0, 240);
     await env.DB.prepare(
       `INSERT INTO commercial_usage_logs(id, user_id, api_key_id, tool_name, skill_code, list_cost_cents, charged_cents, discount_rate, status, error_message)
        VALUES(?, ?, ?, ?, ?, ?, 0, ?, 'failed', ?)`
-    ).bind(usageId, user.id, apiKeyId || null, skill.name, skill.code, listCostCents, discount.rate, String(err?.message || 'EXECUTION_FAILED').slice(0, 240)).run();
+    ).bind(usageId, user.id, apiKeyId || null, skill.name, skill.code, listCostCents, discount.rate, errMsg).run();
+    await env.DB.prepare(
+      `INSERT INTO commercial_jobs(id, user_id, api_key_id, skill_code, tool_name, status, engine_mode, input_json, output_json, charged_cents, error_message, completed_at)
+       VALUES(?, ?, ?, ?, ?, 'failed', 'structured-template', ?, NULL, 0, ?, CURRENT_TIMESTAMP)`
+    ).bind(jobId, user.id, apiKeyId || null, skill.code, skill.name, safeInputJson, errMsg).run();
     return {
       ok: false,
       errorCode: -32000,
       chargedCents: 0,
       usageId,
+      jobId,
       message: `${err?.message || '执行失败'}（已触发「失败 0 扣费」保护，本次未扣除任何费用）`
     };
   }
@@ -897,19 +1013,32 @@ async function handleCommercialMcp(request, env, url) {
     return cJson({
       ...reply,
       result: {
-        tools: COMMERCIAL_SKILLS_CATALOG.map(s => ({
-          name: s.code,
-          description: `${s.name}（标准价 \$${(s.unitCostCents / 100).toFixed(2)}/次，失败 0 扣费）· ${s.summary}`,
-          inputSchema: {
-            type: 'object',
-            additionalProperties: true,
-            properties: {
-              topic: { type: 'string', description: '视频主题或素材链接' },
-              aspectRatio: { type: 'string', enum: ['9:16', '3:4', '16:9'], description: '画幅比例' },
-              simulateFailure: { type: 'boolean', description: '测试失败 0 扣费保障时设为 true' }
+        tools: [
+          ...COMMERCIAL_SKILLS_CATALOG.map(s => ({
+            name: s.code,
+            description: `${s.name}（标准价 \$${(s.unitCostCents / 100).toFixed(2)}/次，失败 0 扣费）· ${s.summary}`,
+            inputSchema: {
+              type: 'object',
+              additionalProperties: true,
+              properties: {
+                topic: { type: 'string', description: '视频主题或素材链接' },
+                aspectRatio: { type: 'string', enum: ['9:16', '3:4', '16:9'], description: '画幅比例' },
+                simulateFailure: { type: 'boolean', description: '测试失败 0 扣费保障时设为 true' }
+              }
+            }
+          })),
+          {
+            name: 'video_job_status',
+            description: '查询当前账户已提交的商业视频/剧本任务状态与输出产物（免费，0 扣费）',
+            inputSchema: {
+              type: 'object',
+              required: ['jobId'],
+              properties: {
+                jobId: { type: 'string', description: '调用工具后返回的 jobId（例如 job_...）' }
+              }
             }
           }
-        }))
+        ]
       }
     }, 200, cors);
   }
@@ -945,6 +1074,41 @@ async function handleCommercialMcp(request, env, url) {
   }
   await env.DB.prepare('UPDATE commercial_api_keys SET last_used_at=CURRENT_TIMESTAMP WHERE id=?').bind(keyRow.key_id).run();
   const toolName = String(msg.params?.name || '');
+  if (toolName === 'video_job_status') {
+    const reqJobId = String(msg.params?.arguments?.jobId || '').trim();
+    if (!reqJobId) {
+      return cJson({ ...reply, error: { code: -32602, message: '缺少 jobId 参数' } }, 200, { ...cors, 'x-ratelimit-remaining': String(rate.remaining) });
+    }
+    const jobRow = await env.DB.prepare(
+      'SELECT id, skill_code, tool_name, status, engine_mode, input_json, output_json, charged_cents, error_message, created_at, completed_at FROM commercial_jobs WHERE id=? AND user_id=?'
+    ).bind(reqJobId, keyRow.id).first();
+    if (!jobRow) {
+      return cJson({ ...reply, error: { code: -32004, message: `未找到任务 ${reqJobId}` } }, 200, { ...cors, 'x-ratelimit-remaining': String(rate.remaining) });
+    }
+    let parsedOutput = null;
+    try { parsedOutput = jobRow.output_json ? JSON.parse(jobRow.output_json) : null; } catch {}
+    return cJson({
+      ...reply,
+      result: {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            ok: true,
+            jobId: jobRow.id,
+            skillCode: jobRow.skill_code,
+            toolName: jobRow.tool_name,
+            status: jobRow.status,
+            engineMode: jobRow.engine_mode,
+            chargedUsd: `$${(Number(jobRow.charged_cents || 0) / 100).toFixed(2)}`,
+            errorMessage: jobRow.error_message || null,
+            createdAt: jobRow.created_at,
+            completedAt: jobRow.completed_at,
+            output: parsedOutput
+          }, null, 2)
+        }]
+      }
+    }, 200, { ...cors, 'x-ratelimit-remaining': String(rate.remaining) });
+  }
   const result = await cMeteredToolExecution(env, keyRow, keyRow.key_id, toolName, msg.params?.arguments || {});
   if (!result.ok) {
     return cJson({ ...reply, error: { code: result.errorCode, message: result.message } }, 200, { ...cors, 'x-ratelimit-remaining': String(rate.remaining) });
@@ -957,6 +1121,8 @@ async function handleCommercialMcp(request, env, url) {
         text: JSON.stringify({
           ok: true,
           usageId: result.usageId,
+          jobId: result.jobId,
+          engineMode: result.engineMode,
           chargedUsd: `$${(result.chargedCents / 100).toFixed(2)}`,
           discount: result.discount.label,
           remainingBalanceUsd: `$${(result.balanceCentsAfter / 100).toFixed(2)}`,
@@ -972,15 +1138,20 @@ async function handleCommercialApi(request, env, url) {
   const method = request.method;
 
   if ((path === '/api/health' || path === '/api/commercial/health') && method === 'GET') {
+    const readiness = cReadiness(env);
     return cJson({
       ok: true,
-      version: 'v2026.12.10.18',
+      version: 'v2026.12.10.19',
       timestamp: new Date().toISOString(),
+      skillsCount: COMMERCIAL_SKILLS_CATALOG.length,
+      readiness,
       services: {
         worker: 'operational',
         database: Boolean(env?.DB),
         mcp: 'operational',
-        stripe: Boolean(env?.STRIPE_SECRET_KEY && String(env.STRIPE_SECRET_KEY).trim())
+        stripe: readiness.stripeSecretKey,
+        aiEngine: readiness.aiEngine,
+        email: readiness.emailService
       }
     });
   }
@@ -993,6 +1164,39 @@ async function handleCommercialApi(request, env, url) {
       packs: COMMERCIAL_PACKS.map(({ id, name, badge, mode, interval, amountCents, creditCents, currency, summary, features, discountRate }) => ({
         id, name, badge, mode, interval: interval || null, amountCents, creditCents, currency, summary, features, discountRate: discountRate || null
       }))
+    });
+  }
+
+  if (path === '/api/market/preview' && method === 'POST') {
+    const clientIp = request.headers.get('cf-connecting-ip') || 'local';
+    const rl = await cCheckRateLimit(env, `preview:${clientIp}`, 15, 3600000);
+    if (!rl.allowed) {
+      return cJson({ error: 'RATE_LIMITED', message: `免费试跑体验已达本小时上限，请在 ${rl.retryAfterSec} 秒后重试或免费注册领取 $1.00 额度` }, 429);
+    }
+    let body = {};
+    try { body = await request.json(); } catch { return cJson({ error: 'INVALID_JSON' }, 400); }
+    const skillCode = String(body?.skillCode || 'video_script_factory').trim();
+    const skill = COMMERCIAL_SKILLS_CATALOG.find(s => s.code === skillCode || s.id === skillCode) || COMMERCIAL_SKILLS_CATALOG[1];
+    const topic = String(body?.topic || '3分钟AI短视频工业化流水线').trim().slice(0, 120) || '3分钟AI短视频工业化流水线';
+    const preview = {
+      previewOnly: true,
+      topic,
+      aspectRatio: '9:16',
+      visualTheme: 'obsidian-gold (#06080F + 拉丝香槟金 · 纯动态无数字人)',
+      hooks: [
+        { range: '0-3s', role: '首帧痛点钩子', copy: `还在手动逐帧剪辑？「${topic}」其实只需要 1 个自动化工作流。` },
+        { range: '3-12s', role: '双层拆解演示', copy: '6 板块逐秒脚本 + -14.5 LUFS 磁性男声 + 2000 首无损 BGM 自动卡点。' },
+        { range: '12-20s', role: '盲审合规收口', copy: '注册即送 $1.00 体验金，失败 0 扣费，复制 MCP 即可接入你的 AI 客户端。' }
+      ],
+      coverSpec: { ratio: '9:16 (中央 3:4 安全区)', titleMaxLines: 2, headline: topic.slice(0, 10) }
+    };
+    return cJson({
+      ok: true,
+      previewOnly: true,
+      chargedCents: 0,
+      remainingHourlyPreviews: rl.remaining,
+      skill: { code: skill.code, name: skill.name, unitCostCents: skill.unitCostCents, unitLabel: skill.unitLabel },
+      preview
     });
   }
 
@@ -1301,11 +1505,77 @@ async function handleCommercialApi(request, env, url) {
     return cJson({
       ok: true,
       usageId: result.usageId,
+      jobId: result.jobId,
+      engineMode: result.engineMode,
       chargedCents: result.chargedCents,
       balanceCents: result.balanceCentsAfter,
       discount: result.discount,
       output: result.output
     });
+  }
+
+  // --- Commercial Jobs & Support Tickets ---
+  if (path === '/api/commercial/jobs' && method === 'GET') {
+    const rows = await env.DB.prepare(
+      'SELECT id, skill_code, tool_name, status, engine_mode, charged_cents, error_message, created_at, completed_at FROM commercial_jobs WHERE user_id=? ORDER BY created_at DESC LIMIT 40'
+    ).bind(user.id).all();
+    return cJson({ ok: true, jobs: rows?.results || [] });
+  }
+
+  if (path.startsWith('/api/commercial/jobs/') && method === 'GET') {
+    const jobId = decodeURIComponent(path.slice('/api/commercial/jobs/'.length));
+    const row = await env.DB.prepare('SELECT * FROM commercial_jobs WHERE id=? AND user_id=?').bind(jobId, user.id).first();
+    if (!row) return cJson({ error: 'JOB_NOT_FOUND', message: '未找到该任务记录' }, 404);
+    let input = null;
+    let output = null;
+    try { input = row.input_json ? JSON.parse(row.input_json) : null; } catch {}
+    try { output = row.output_json ? JSON.parse(row.output_json) : null; } catch {}
+    return cJson({
+      ok: true,
+      job: {
+        id: row.id,
+        skillCode: row.skill_code,
+        toolName: row.tool_name,
+        status: row.status,
+        engineMode: row.engine_mode,
+        chargedCents: Number(row.charged_cents || 0),
+        errorMessage: row.error_message || null,
+        createdAt: row.created_at,
+        completedAt: row.completed_at,
+        input,
+        output
+      }
+    });
+  }
+
+  if (path === '/api/commercial/tickets' && method === 'GET') {
+    const rows = await env.DB.prepare(
+      'SELECT id, category, order_id, subject, message, status, created_at FROM commercial_tickets WHERE user_id=? ORDER BY created_at DESC LIMIT 30'
+    ).bind(user.id).all();
+    return cJson({ ok: true, tickets: rows?.results || [] });
+  }
+
+  if (path === '/api/commercial/tickets' && method === 'POST') {
+    const rl = await cCheckRateLimit(env, `ticket:${user.id}`, 10, 3600000);
+    if (!rl.allowed) return cJson({ error: 'RATE_LIMITED', message: `提交工单过于频繁，请 ${rl.retryAfterSec} 秒后再试` }, 429);
+    let body = {};
+    try { body = await request.json(); } catch { return cJson({ error: 'INVALID_JSON' }, 400); }
+    const allowedCats = new Set(['support', 'invoice', 'refund', 'enterprise']);
+    const category = allowedCats.has(String(body?.category || '')) ? String(body.category) : 'support';
+    const orderId = String(body?.orderId || '').trim().slice(0, 64) || null;
+    const subject = String(body?.subject || '').trim().slice(0, 120);
+    const message = String(body?.message || '').trim().slice(0, 2000);
+    if (subject.length < 2 || message.length < 5) {
+      return cJson({ error: 'INVALID_TICKET', message: '请填写工单主题（至少 2 字）和问题描述（至少 5 字）' }, 400);
+    }
+    const ticketId = 'tkt_' + crypto.randomUUID().replace(/-/g, '').slice(0, 14);
+    await env.DB.prepare(
+      'INSERT INTO commercial_tickets(id, user_id, email, category, order_id, subject, message, status) VALUES(?, ?, ?, ?, ?, ?, ?, ?)'
+    ).bind(ticketId, user.id, user.email, category, orderId, subject, message, 'open').run();
+    return cJson({
+      ok: true,
+      ticket: { id: ticketId, category, order_id: orderId, subject, message, status: 'open' }
+    }, 201);
   }
 
   // --- Billing Overview & Stripe Checkout / Portal ---
@@ -1319,13 +1589,32 @@ async function handleCommercialApi(request, env, url) {
     const invitedRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM commercial_users WHERE referred_by_user_id=?').bind(user.id).first();
     const grantsRow = await env.DB.prepare("SELECT COALESCE(SUM(amount_cents),0) AS total FROM commercial_credit_grants WHERE user_id=? AND granted_by='system:referral'").bind(user.id).first();
     const keysRow = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM commercial_api_keys WHERE user_id=? AND status='active'").bind(user.id).first();
+    const jobsStat = await env.DB.prepare(
+      "SELECT COUNT(*) AS total, SUM(CASE WHEN status='succeeded' THEN 1 ELSE 0 END) AS succeeded, SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed FROM commercial_jobs WHERE user_id=?"
+    ).bind(user.id).first();
+    const jobsRows = await env.DB.prepare(
+      'SELECT id, skill_code, tool_name, status, engine_mode, charged_cents, error_message, created_at, completed_at FROM commercial_jobs WHERE user_id=? ORDER BY created_at DESC LIMIT 20'
+    ).bind(user.id).all();
+    const ticketsRows = await env.DB.prepare(
+      'SELECT id, category, order_id, subject, message, status, created_at FROM commercial_tickets WHERE user_id=? ORDER BY created_at DESC LIMIT 20'
+    ).bind(user.id).all();
+    const readiness = cReadiness(env);
 
     return cJson({
       ok: true,
       user: cPublicUser(user),
-      stripeConfigured: Boolean(env?.STRIPE_SECRET_KEY && String(env.STRIPE_SECRET_KEY).trim()),
-      stripeWebhookConfigured: Boolean(env?.STRIPE_WEBHOOK_SECRET && String(env.STRIPE_WEBHOOK_SECRET).trim()),
+      stripeConfigured: readiness.stripeSecretKey,
+      stripeWebhookConfigured: readiness.stripeWebhookSecret,
+      readiness,
+      skillsCount: COMMERCIAL_SKILLS_CATALOG.length,
       activeKeysCount: Number(keysRow?.cnt || 0),
+      jobsSummary: {
+        total: Number(jobsStat?.total || 0),
+        succeeded: Number(jobsStat?.succeeded || 0),
+        failed: Number(jobsStat?.failed || 0)
+      },
+      jobs: jobsRows?.results || [],
+      tickets: ticketsRows?.results || [],
       referral: {
         code: user.referral_code || '',
         url: `${url.origin}/login?ref=${encodeURIComponent(user.referral_code || '')}`,
@@ -1489,18 +1778,25 @@ async function handleCommercialApi(request, env, url) {
          ORDER BY o.created_at DESC LIMIT 20`
       ).all();
       const recentEvents = await env.DB.prepare('SELECT event_id, event_type, processed_at FROM commercial_stripe_events ORDER BY processed_at DESC LIMIT 15').all();
+      const recentTickets = await env.DB.prepare(
+        'SELECT id, email, category, order_id, subject, status, created_at FROM commercial_tickets ORDER BY created_at DESC LIMIT 20'
+      ).all();
+      const openTicketRow = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM commercial_tickets WHERE status='open'").first();
       return cJson({
         ok: true,
+        readiness: cReadiness(env),
         metrics: {
           usersCount: Number(uCount?.cnt || 0),
           totalWalletCents: Number(uCount?.wallet_cents || 0),
           paidOrders: Number(oStats?.paid_orders || 0),
           gmvCents: Number(oStats?.gmv_cents || 0),
           totalCalls: Number(callStats?.total_calls || 0),
-          usageRevenueCents: Number(callStats?.revenue_cents || 0)
+          usageRevenueCents: Number(callStats?.revenue_cents || 0),
+          openTicketsCount: Number(openTicketRow?.cnt || 0)
         },
         recentOrders: recentOrders?.results || [],
-        recentEvents: recentEvents?.results || []
+        recentEvents: recentEvents?.results || [],
+        recentTickets: recentTickets?.results || []
       });
     }
     if (path === '/api/admin/grant-credit' && method === 'POST') {

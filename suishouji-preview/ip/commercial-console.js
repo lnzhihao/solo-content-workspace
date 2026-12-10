@@ -4,6 +4,7 @@
     market: 'Skill 与 MCP 市场',
     connect: '接入',
     usage: '用量',
+    jobs: '任务中心',
     billing: '账单',
     messages: '消息',
     referral: '推荐计划',
@@ -19,7 +20,11 @@
     overview: null,
     catalog: { skills: [], clients: [], packs: [] },
     keys: [],
+    jobs: [],
+    tickets: [],
     selectedClient: 'codex',
+    highlightPack: '',
+    lang: (typeof localStorage !== 'undefined' && localStorage.getItem('ssj_lang') === 'en') ? 'en' : 'zh',
     pendingCheckout: false
   };
 
@@ -56,10 +61,14 @@
       btn.classList.toggle('active', btn.dataset.tab === target);
     });
     document.getElementById('ei-shell')?.classList.remove('nav-open');
+    const backdrop = document.getElementById('ei-nav-backdrop');
+    if (backdrop) backdrop.hidden = true;
     if (location.hash.slice(1) !== target) {
       history.replaceState(null, '', '#' + target);
     }
     if (target === 'admin' && state.user?.role === 'admin') loadAdminOverview();
+    if (target === 'jobs' && state.user) loadJobs();
+    if (target === 'support' && state.user) loadTickets();
   }
 
   function activeApiKeyHint() {
@@ -101,15 +110,25 @@
     const authCta = document.getElementById('top-auth-cta');
     const adminBtn = document.getElementById('nav-admin-btn');
 
+    const dotEl = document.getElementById('ov-status-dot');
+    const titleEl = document.getElementById('ov-status-title');
+    const quotaEl = document.getElementById('ov-quota-summary');
+    const skillsCount = Number(ov?.skillsCount || (state.catalog.skills || []).length || 6);
+    const jSum = ov?.jobsSummary || { total: 0, succeeded: 0, failed: 0 };
+
     if (u) {
       balEl.textContent = usd(u.balanceCents);
       emailEl.textContent = u.email;
       authCta.hidden = true;
       adminBtn.hidden = u.role !== 'admin';
       const lowAlert = Number(u.lowBalanceAlertCents || 500);
-      document.getElementById('ov-status-note').textContent = u.balanceCents < lowAlert
+      const isLow = u.balanceCents < lowAlert;
+      if (dotEl) dotEl.className = `ei-dot ${isLow ? 'warn' : 'ok'}`;
+      if (titleEl) titleEl.textContent = isLow ? '余额偏低' : '运行正常';
+      document.getElementById('ov-status-note').textContent = isLow
         ? `当前余额低于预警阈值 ${usd(lowAlert)}，建议及时充值以免 MCP 调用中断`
         : `当前费率：${u.discount?.label || '标准价'} · 调用失败 0 扣费`;
+      if (quotaEl) quotaEl.textContent = `${skillsCount} 项 Skill 就绪 · 成功 ${jSum.succeeded} / 失败 ${jSum.failed}`;
       document.getElementById('ov-monthly-total').textContent = `$${Math.round((u.monthlyTopupCents || 0) / 100).toLocaleString()}`;
 
       const rem = u.discount?.remainingCents ?? 50000;
@@ -134,6 +153,9 @@
       emailEl.textContent = '未登录 · 点击登录';
       authCta.hidden = false;
       adminBtn.hidden = true;
+      if (dotEl) dotEl.className = 'ei-dot ok';
+      if (titleEl) titleEl.textContent = '就绪';
+      if (quotaEl) quotaEl.textContent = `${skillsCount} 项 Skill 就绪 · 登录后查看任务`;
     }
 
     const featured = (state.catalog.clients || []).filter(c => c.featured);
@@ -223,7 +245,7 @@
 
     const packs = ov?.packs || state.catalog.packs || [];
     document.getElementById('billing-packs-grid').innerHTML = packs.map(p => `
-      <article class="ei-tile-card">
+      <article class="ei-tile-card ${state.highlightPack === p.id ? 'highlighted' : ''}">
         <span class="ei-tag">${esc(p.badge)}</span>
         <h3 style="margin:2px 0;">${esc(p.name)}</h3>
         <div class="ei-price-big">${usd(p.amountCents)} <span class="ei-muted">${p.mode === 'subscription' ? '/ 月' : '一次性充值'}</span></div>
@@ -263,6 +285,66 @@
         <td>${u.status === 'succeeded' ? '<span class="ei-badge-ok">成功</span>' : `<span class="ei-badge-warn">失败 · 0 扣费</span>`}</td>
       </tr>
     `).join('') : '<tr><td colspan="6" class="ei-muted">暂无调用记录，前往「Skill 与 MCP 市场」可在线试跑。</td></tr>';
+
+    renderJobs();
+    renderTickets();
+  }
+
+  function renderJobs() {
+    const tbody = document.getElementById('jobs-tbody');
+    if (!tbody) return;
+    if (!state.user) {
+      tbody.innerHTML = '<tr><td colspan="7" class="ei-muted">请先 <a href="/login">登录或注册</a> 查看持久化任务记录。</td></tr>';
+      return;
+    }
+    const jobs = state.jobs || [];
+    tbody.innerHTML = jobs.length ? jobs.map(j => `
+      <tr>
+        <td><code>${esc(j.id)}</code></td>
+        <td>${esc(j.tool_name)}</td>
+        <td><span class="ei-tag">${esc(j.engine_mode || 'structured-template')}</span></td>
+        <td><strong>${usd(j.charged_cents)}</strong></td>
+        <td>${j.status === 'succeeded' ? '<span class="ei-badge-ok">成功</span>' : '<span class="ei-badge-warn">失败 · 0 扣费</span>'}</td>
+        <td>${esc(j.created_at)}</td>
+        <td><button type="button" class="ei-btn-outline" data-inspect-job="${esc(j.id)}">查看详情</button></td>
+      </tr>
+    `).join('') : '<tr><td colspan="7" class="ei-muted">暂无持久化任务，点击「Skill 与 MCP 市场」试跑或接入 MCP 后自动生成。</td></tr>';
+  }
+
+  function renderTickets() {
+    const tbody = document.getElementById('tickets-tbody');
+    if (!tbody) return;
+    if (!state.user) {
+      tbody.innerHTML = '<tr><td colspan="6" class="ei-muted">登录后可在线提交支持工单并查看处理进度。</td></tr>';
+      return;
+    }
+    const tickets = state.tickets || [];
+    tbody.innerHTML = tickets.length ? tickets.map(t => `
+      <tr>
+        <td><code>${esc(t.id)}</code></td>
+        <td>${esc(t.category)}</td>
+        <td>${esc(t.subject)}</td>
+        <td>${esc(t.order_id || '-')}</td>
+        <td><span class="ei-badge-ok">${esc(t.status)}</span></td>
+        <td>${esc(t.created_at)}</td>
+      </tr>
+    `).join('') : '<tr><td colspan="6" class="ei-muted">暂无提交的工单</td></tr>';
+  }
+
+  async function loadJobs() {
+    const { ok, data } = await api('/api/commercial/jobs');
+    if (ok) {
+      state.jobs = data.jobs || [];
+      renderJobs();
+    }
+  }
+
+  async function loadTickets() {
+    const { ok, data } = await api('/api/commercial/tickets');
+    if (ok) {
+      state.tickets = data.tickets || [];
+      renderTickets();
+    }
   }
 
   async function startCheckout(packId) {
@@ -292,12 +374,25 @@
   async function loadAdminOverview() {
     const { ok, data } = await api('/api/admin/overview');
     if (!ok) return;
+    const r = data.readiness || {};
+    const readyEl = document.getElementById('admin-readiness-row');
+    if (readyEl) {
+      const badge = (flag, okLabel, noLabel) => flag
+        ? `<span class="ei-badge-ok">${okLabel}</span>`
+        : `<span class="ei-badge-warn">${noLabel}</span>`;
+      readyEl.innerHTML = `
+        <div class="ei-kpi"><span>STRIPE_SECRET_KEY</span><strong>${badge(r.stripeSecretKey, '已绑定', '待绑定')}</strong></div>
+        <div class="ei-kpi"><span>STRIPE_WEBHOOK_SECRET</span><strong>${badge(r.stripeWebhookSecret, '已绑定', '待绑定')}</strong></div>
+        <div class="ei-kpi"><span>真实 AI 生成引擎</span><strong>${badge(r.aiEngine, '已接入', '模板模式')}</strong></div>
+        <div class="ei-kpi"><span>邮件验证/找回通道</span><strong>${badge(r.emailService, '已接入', '待接入')}</strong></div>
+      `;
+    }
     const m = data.metrics || {};
     document.getElementById('admin-kpis').innerHTML = `
       <div class="ei-kpi"><span>注册用户数</span><strong>${m.usersCount || 0}</strong></div>
       <div class="ei-kpi"><span>已收款订单 / GMV</span><strong>${m.paidOrders || 0} / ${usd(m.gmvCents || 0)}</strong></div>
       <div class="ei-kpi"><span>账户总沉淀余额</span><strong>${usd(m.totalWalletCents || 0)}</strong></div>
-      <div class="ei-kpi"><span>成功调用 / 消费额</span><strong>${m.totalCalls || 0} / ${usd(m.usageRevenueCents || 0)}</strong></div>
+      <div class="ei-kpi"><span>成功调用 / 待办工单</span><strong>${m.totalCalls || 0} / ${m.openTicketsCount || 0}</strong></div>
     `;
     document.getElementById('admin-orders-tbody').innerHTML = (data.recentOrders || []).map(o => `
       <tr>
@@ -309,6 +404,19 @@
         <td>${esc(o.created_at)}</td>
       </tr>
     `).join('') || '<tr><td colspan="6" class="ei-muted">暂无记录</td></tr>';
+    const atkEl = document.getElementById('admin-tickets-tbody');
+    if (atkEl) {
+      atkEl.innerHTML = (data.recentTickets || []).map(t => `
+        <tr>
+          <td><code>${esc(t.id)}</code></td>
+          <td>${esc(t.email)}</td>
+          <td>${esc(t.category)}</td>
+          <td>${esc(t.subject)}</td>
+          <td>${esc(t.status)}</td>
+          <td>${esc(t.created_at)}</td>
+        </tr>
+      `).join('') || '<tr><td colspan="6" class="ei-muted">暂无工单</td></tr>';
+    }
   }
 
   async function refreshAll() {
@@ -324,11 +432,15 @@
       if (ovRes.ok) {
         state.overview = ovRes.data;
         state.user = ovRes.data.user || state.user;
+        state.jobs = ovRes.data.jobs || [];
+        state.tickets = ovRes.data.tickets || [];
       }
       if (keyRes.ok) state.keys = keyRes.data.keys || [];
     } else {
       state.overview = null;
       state.keys = [];
+      state.jobs = [];
+      state.tickets = [];
     }
 
     renderOverview();
@@ -354,7 +466,20 @@
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
     document.getElementById('mobile-nav-toggle').addEventListener('click', () => {
-      document.getElementById('ei-shell').classList.toggle('nav-open');
+      const open = document.getElementById('ei-shell').classList.toggle('nav-open');
+      const backdrop = document.getElementById('ei-nav-backdrop');
+      if (backdrop) backdrop.hidden = !open;
+    });
+    document.getElementById('ei-nav-backdrop')?.addEventListener('click', () => {
+      document.getElementById('ei-shell').classList.remove('nav-open');
+      document.getElementById('ei-nav-backdrop').hidden = true;
+    });
+    document.getElementById('lang-toggle')?.addEventListener('click', () => {
+      state.lang = state.lang === 'zh' ? 'en' : 'zh';
+      try { localStorage.setItem('ssj_lang', state.lang); } catch {}
+      const btn = document.getElementById('lang-toggle');
+      if (btn) btn.textContent = state.lang === 'en' ? '中文' : 'EN';
+      showBanner(state.lang === 'en' ? 'Language preference saved (EN)' : '已切换为简体中文偏好', 'ok');
     });
     document.getElementById('top-auth-cta').addEventListener('click', () => { location.href = '/login'; });
     document.getElementById('sb-topup-btn').addEventListener('click', () => switchTab('billing'));
@@ -407,6 +532,16 @@
       if (revokeId) {
         const res = await api('/api/keys/' + encodeURIComponent(revokeId), { method: 'DELETE' });
         if (res.ok) await refreshAll();
+        return;
+      }
+      const jobId = e.target.closest('[data-inspect-job]')?.dataset.inspectJob;
+      if (jobId) {
+        const { ok, data } = await api('/api/commercial/jobs/' + encodeURIComponent(jobId));
+        if (ok && data?.job) {
+          document.getElementById('pg-title').textContent = `任务详情 · ${data.job.id}`;
+          document.getElementById('pg-output-box').textContent = JSON.stringify(data.job, null, 2);
+          document.getElementById('playground-modal').hidden = false;
+        }
       }
     });
 
@@ -428,6 +563,30 @@
       try { await navigator.clipboard.writeText(txt); showBanner('已复制 MCP 接入配置到剪贴板', 'ok'); } catch {}
     });
 
+    document.getElementById('test-mcp-btn')?.addEventListener('click', async () => {
+      const resEl = document.getElementById('mcp-test-result');
+      if (resEl) resEl.textContent = '正在探测 /mcp/video ...';
+      const t0 = performance.now();
+      try {
+        const initRes = await fetch('/mcp/video', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })
+        });
+        const listRes = await fetch('/mcp/video', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
+        });
+        const listJson = await listRes.json();
+        const ms = Math.round(performance.now() - t0);
+        const toolCount = listJson?.result?.tools?.length || 0;
+        if (resEl) resEl.textContent = initRes.ok ? `连通正常 (${ms}ms · 已就绪 ${toolCount} 个 MCP 工具)` : `异常 HTTP ${initRes.status}`;
+      } catch {
+        if (resEl) resEl.textContent = 'MCP 端点探测失败';
+      }
+    });
+
     document.getElementById('mkt-copy-endpoint').addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(location.origin + '/mcp/video'); showBanner('已复制 MCP 端点地址', 'ok'); } catch {}
     });
@@ -445,6 +604,25 @@
     });
 
     document.getElementById('usage-refresh-btn').addEventListener('click', refreshAll);
+    document.getElementById('jobs-refresh-btn')?.addEventListener('click', loadJobs);
+    document.getElementById('ticket-form')?.addEventListener('submit', async e => {
+      e.preventDefault();
+      if (!state.user) { location.href = '/login'; return; }
+      const { ok, data } = await api('/api/commercial/tickets', {
+        method: 'POST',
+        body: JSON.stringify({
+          category: document.getElementById('tk-category').value,
+          orderId: document.getElementById('tk-order-id').value.trim(),
+          subject: document.getElementById('tk-subject').value.trim(),
+          message: document.getElementById('tk-message').value.trim()
+        })
+      });
+      showBanner(ok ? `工单 ${data.ticket.id} 已提交` : (data?.message || '提交失败'), ok ? 'ok' : 'err');
+      if (ok) {
+        e.target.reset();
+        await loadTickets();
+      }
+    });
 
     document.getElementById('profile-form').addEventListener('submit', async e => {
       e.preventDefault();
@@ -497,6 +675,18 @@
       const found = (state.catalog.skills || []).find(s => s.code === e.target.value);
       document.getElementById('pg-args-input').value = JSON.stringify(found?.defaultArgs || {}, null, 2);
     });
+    document.getElementById('pg-fail-btn')?.addEventListener('click', async () => {
+      if (!state.user) { location.href = '/login'; return; }
+      const skillCode = document.getElementById('pg-skill-select').value;
+      const outBox = document.getElementById('pg-output-box');
+      outBox.textContent = '正在模拟上游报错，验证「失败 0 扣费」...';
+      const { data } = await api('/api/playground/run', {
+        method: 'POST',
+        body: JSON.stringify({ skillCode, args: { simulateFailure: true } })
+      });
+      outBox.textContent = JSON.stringify(data, null, 2);
+      await refreshAll();
+    });
     document.getElementById('pg-run-btn').addEventListener('click', async () => {
       if (!state.user) { location.href = '/login'; return; }
       const skillCode = document.getElementById('pg-skill-select').value;
@@ -518,12 +708,18 @@
 
   bindEvents();
   const qs = new URLSearchParams(location.search);
+  const langBtn = document.getElementById('lang-toggle');
+  if (langBtn) langBtn.textContent = state.lang === 'en' ? '中文' : 'EN';
+  const buyPack = qs.get('buy');
+  if (buyPack) state.highlightPack = buyPack;
   if (qs.get('checkout') === 'success') {
     showBanner(`支付已提交（订单 ${qs.get('order') || ''}），Stripe Webhook 确认到账后余额与电子发票将在数秒内自动刷新。`, 'ok');
   } else if (qs.get('checkout') === 'cancel') {
     showBanner('您已取消本次 Stripe 支付，可随时重新发起充值。', 'warn');
+  } else if (buyPack) {
+    showBanner(`已为您定位到套餐「${buyPack}」，点击下方 Stripe 结算按钮即可完成充值。`, 'ok');
   }
-  const initialTab = location.hash.slice(1) || 'overview';
+  const initialTab = location.hash.slice(1) || (buyPack ? 'billing' : 'overview');
   switchTab(initialTab);
   refreshAll();
 })();

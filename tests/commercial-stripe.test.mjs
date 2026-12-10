@@ -18,6 +18,8 @@ function createInMemoryD1() {
   const orders = new Map();
   const events = new Map();
   const usage = new Map();
+  const jobs = new Map();
+  const tickets = new Map();
   const rateLimits = new Map();
   const grants = [];
 
@@ -116,6 +118,21 @@ function createInMemoryD1() {
         if (norm.startsWith("SELECT COALESCE(SUM(amount_cents),0) AS total FROM commercial_credit_grants")) {
           return { total: grants.filter(g => g.user_id === args[0] && g.granted_by === 'system:referral').reduce((s, g) => s + g.amount_cents, 0) };
         }
+        if (norm.startsWith("SELECT COUNT(*) AS total, SUM(CASE WHEN status='succeeded'")) {
+          const list = [...jobs.values()].filter(j => j.user_id === args[0]);
+          return {
+            total: list.length,
+            succeeded: list.filter(j => j.status === 'succeeded').length,
+            failed: list.filter(j => j.status === 'failed').length
+          };
+        }
+        if (norm.includes('FROM commercial_jobs WHERE id=? AND user_id=?')) {
+          const j = jobs.get(args[0]);
+          return j && j.user_id === args[1] ? j : null;
+        }
+        if (norm.startsWith("SELECT COUNT(*) AS cnt FROM commercial_tickets WHERE status='open'")) {
+          return { cnt: [...tickets.values()].filter(t => t.status === 'open').length };
+        }
         throw new Error('Unhandled first SQL: ' + norm);
       },
       async all() {
@@ -135,6 +152,15 @@ function createInMemoryD1() {
         }
         if (norm.startsWith('SELECT event_id, event_type, processed_at FROM commercial_stripe_events')) {
           return { results: [...events.values()].reverse() };
+        }
+        if (norm.startsWith('SELECT id, skill_code, tool_name, status, engine_mode, charged_cents')) {
+          return { results: [...jobs.values()].filter(j => j.user_id === args[0]).reverse() };
+        }
+        if (norm.startsWith('SELECT id, category, order_id, subject, message, status, created_at FROM commercial_tickets')) {
+          return { results: [...tickets.values()].filter(t => t.user_id === args[0]).reverse() };
+        }
+        if (norm.startsWith('SELECT id, email, category, order_id, subject, status, created_at FROM commercial_tickets')) {
+          return { results: [...tickets.values()].reverse() };
         }
         throw new Error('Unhandled all SQL: ' + norm);
       },
@@ -325,6 +351,21 @@ function createInMemoryD1() {
           if (!events.has(args[0])) events.set(args[0], { event_id: args[0], event_type: args[1], processed_at: new Date().toISOString() });
           return { meta: { changes: 1 } };
         }
+        if (norm.startsWith('INSERT INTO commercial_jobs') && norm.includes("'succeeded'")) {
+          const [id, user_id, api_key_id, skill_code, tool_name, engine_mode, input_json, output_json, charged_cents] = args;
+          jobs.set(id, { id, user_id, api_key_id, skill_code, tool_name, status: 'succeeded', engine_mode, input_json, output_json, charged_cents, error_message: null, created_at: new Date().toISOString(), completed_at: new Date().toISOString() });
+          return { meta: { changes: 1 } };
+        }
+        if (norm.startsWith('INSERT INTO commercial_jobs') && norm.includes("'failed'")) {
+          const [id, user_id, api_key_id, skill_code, tool_name, input_json, error_message] = args;
+          jobs.set(id, { id, user_id, api_key_id, skill_code, tool_name, status: 'failed', engine_mode: 'structured-template', input_json, output_json: null, charged_cents: 0, error_message, created_at: new Date().toISOString(), completed_at: new Date().toISOString() });
+          return { meta: { changes: 1 } };
+        }
+        if (norm.startsWith('INSERT INTO commercial_tickets')) {
+          const [id, user_id, email, category, order_id, subject, message, status] = args;
+          tickets.set(id, { id, user_id, email, category, order_id, subject, message, status, created_at: new Date().toISOString() });
+          return { meta: { changes: 1 } };
+        }
         throw new Error('Unhandled run SQL: ' + norm);
       }
     };
@@ -333,7 +374,7 @@ function createInMemoryD1() {
   return {
     prepare: sql => stmt(sql),
     async batch(list) { return Promise.all(list.map(s => s.run())); },
-    _debug: { users, sessions, keys, orders, events, usage }
+    _debug: { users, sessions, keys, orders, events, usage, jobs, tickets }
   };
 }
 
@@ -348,6 +389,8 @@ async function signStripeWebhook(rawBody, secret) {
 test('public SaaS pages, SEO endpoints and health check return 200', async () => {
   const env = { DB: createInMemoryD1(), STRIPE_SECRET_KEY: 'sk_test_mock' };
   for (const [path, expectText] of [
+    ['/product', '随手记视频引擎'],
+    ['/home', '随手记视频引擎'],
     ['/app', '把一键视频引擎接进你的 AI'],
     ['/login', '注册即送'],
     ['/pricing', '透明定价，失败 0 扣费'],
@@ -603,6 +646,80 @@ test('auth, API keys, MCP metered billing, 0-cost failure, Stripe checkout idemp
   }
 });
 
+test('market preview, commercial_jobs + MCP video_job_status, tickets, and admin readiness work end-to-end', async () => {
+  const env = { DB: createInMemoryD1(), EVERYINFRA_API_KEY: 'ei_mock_1', STRIPE_WEBHOOK_SECRET: 'whsec_mock' };
+
+  // 1. Catalog unitLabel has no duplicate leading $
+  const catRes = await worker.fetch(new Request('https://suishouji.wang/api/market/catalog'), env);
+  assert.equal(catRes.status, 200);
+  const catJson = await catRes.json();
+  assert.ok((catJson.skills || []).every(s => !String(s.unitLabel || '').startsWith('$')));
+
+  // 2. Public no-login preview endpoint costs $0
+  const pvRes = await worker.fetch(new Request('https://suishouji.wang/api/market/preview', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ skillCode: 'video_script_factory', topic: 'AI视频工厂实测' })
+  }), env);
+  assert.equal(pvRes.status, 200);
+  const pvJson = await pvRes.json();
+  assert.equal(pvJson.previewOnly, true);
+  assert.equal(pvJson.chargedCents, 0);
+  assert.equal(pvJson.preview.hooks.length, 3);
+
+  // 3. Register admin user, run playground, inspect persisted job & query via MCP video_job_status
+  const reg = await (await worker.fetch(new Request('https://suishouji.wang/api/auth/register', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'owner@example.com', password: 'password123', name: 'Owner' })
+  }), env));
+  const regData = await reg.json();
+  const cookie = reg.headers.get('set-cookie').split(';')[0];
+  const apiKey = regData.initialApiKey.plainKey;
+
+  const pgRes = await worker.fetch(new Request('https://suishouji.wang/api/playground/run', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', cookie },
+    body: JSON.stringify({ skillCode: 'video_qa_blind_audit', args: { videoTitle: '测试片' } })
+  }), env);
+  assert.equal(pgRes.status, 200);
+  const pgData = await pgRes.json();
+  assert.ok(pgData.jobId.startsWith('job_'));
+
+  const jobsRes = await worker.fetch(new Request('https://suishouji.wang/api/commercial/jobs', { headers: { cookie } }), env);
+  assert.equal(jobsRes.status, 200);
+  const jobsJson = await jobsRes.json();
+  assert.equal(jobsJson.jobs.length, 1);
+  assert.equal(jobsJson.jobs[0].id, pgData.jobId);
+
+  const mcpStatusRes = await worker.fetch(new Request('https://suishouji.wang/mcp/video', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 99, method: 'tools/call', params: { name: 'video_job_status', arguments: { jobId: pgData.jobId } } })
+  }), env);
+  assert.equal(mcpStatusRes.status, 200);
+  const mcpStatusPayload = JSON.parse((await mcpStatusRes.json()).result.content[0].text);
+  assert.equal(mcpStatusPayload.jobId, pgData.jobId);
+  assert.equal(mcpStatusPayload.status, 'succeeded');
+
+  // 4. Support ticket creation & listing + Admin readiness
+  const tkRes = await worker.fetch(new Request('https://suishouji.wang/api/commercial/tickets', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', cookie },
+    body: JSON.stringify({ category: 'invoice', orderId: 'ord_1', subject: '需要开具PDF发票', message: '请核对公司抬头信息' })
+  }), env);
+  assert.equal(tkRes.status, 201);
+
+  const admRes = await worker.fetch(new Request('https://suishouji.wang/api/admin/overview', { headers: { cookie } }), env);
+  assert.equal(admRes.status, 200);
+  const admJson = await admRes.json();
+  assert.equal(admJson.readiness.aiEngine, true);
+  assert.equal(admJson.readiness.stripeWebhookSecret, true);
+  assert.equal(admJson.readiness.stripeSecretKey, false);
+  assert.equal(admJson.metrics.openTicketsCount, 1);
+  assert.equal(admJson.recentTickets.length, 1);
+});
+
 test('suishouji.wang /app console, /app.js origin asset fallback, and /portfolio redirect', async () => {
   const env = { DB: createInMemoryD1() };
 
@@ -632,4 +749,78 @@ test('suishouji.wang /app console, /app.js origin asset fallback, and /portfolio
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test('market preview, commercial_jobs + MCP video_job_status, tickets, and admin readiness work end-to-end', async () => {
+  const env = { DB: createInMemoryD1(), EVERYINFRA_API_KEY: 'ei_mock_1', STRIPE_WEBHOOK_SECRET: 'whsec_mock' };
+
+  // 1. Catalog unitLabel has no duplicate leading $
+  const catRes = await worker.fetch(new Request('https://suishouji.wang/api/market/catalog'), env);
+  assert.equal(catRes.status, 200);
+  const catJson = await catRes.json();
+  assert.ok((catJson.skills || []).every(s => !String(s.unitLabel || '').startsWith('$')));
+
+  // 2. Public no-login preview endpoint costs $0
+  const pvRes = await worker.fetch(new Request('https://suishouji.wang/api/market/preview', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ skillCode: 'video_script_factory', topic: 'AI视频工厂实测' })
+  }), env);
+  assert.equal(pvRes.status, 200);
+  const pvJson = await pvRes.json();
+  assert.equal(pvJson.previewOnly, true);
+  assert.equal(pvJson.chargedCents, 0);
+  assert.equal(pvJson.preview.hooks.length, 3);
+
+  // 3. Register admin user, run playground, inspect persisted job & query via MCP video_job_status
+  const reg = await (await worker.fetch(new Request('https://suishouji.wang/api/auth/register', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'owner@example.com', password: 'password123', name: 'Owner' })
+  }), env));
+  const regData = await reg.json();
+  const cookie = reg.headers.get('set-cookie').split(';')[0];
+  const apiKey = regData.initialApiKey.plainKey;
+
+  const pgRes = await worker.fetch(new Request('https://suishouji.wang/api/playground/run', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', cookie },
+    body: JSON.stringify({ skillCode: 'video_qa_blind_audit', args: { videoTitle: '测试片' } })
+  }), env);
+  assert.equal(pgRes.status, 200);
+  const pgData = await pgRes.json();
+  assert.ok(pgData.jobId.startsWith('job_'));
+
+  const jobsRes = await worker.fetch(new Request('https://suishouji.wang/api/commercial/jobs', { headers: { cookie } }), env);
+  assert.equal(jobsRes.status, 200);
+  const jobsJson = await jobsRes.json();
+  assert.equal(jobsJson.jobs.length, 1);
+  assert.equal(jobsJson.jobs[0].id, pgData.jobId);
+
+  const mcpStatusRes = await worker.fetch(new Request('https://suishouji.wang/mcp/video', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 99, method: 'tools/call', params: { name: 'video_job_status', arguments: { jobId: pgData.jobId } } })
+  }), env);
+  assert.equal(mcpStatusRes.status, 200);
+  const mcpStatusPayload = JSON.parse((await mcpStatusRes.json()).result.content[0].text);
+  assert.equal(mcpStatusPayload.jobId, pgData.jobId);
+  assert.equal(mcpStatusPayload.status, 'succeeded');
+
+  // 4. Support ticket creation & listing + Admin readiness
+  const tkRes = await worker.fetch(new Request('https://suishouji.wang/api/commercial/tickets', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', cookie },
+    body: JSON.stringify({ category: 'invoice', orderId: 'ord_1', subject: '需要开具PDF发票', message: '请核对公司抬头信息' })
+  }), env);
+  assert.equal(tkRes.status, 201);
+
+  const admRes = await worker.fetch(new Request('https://suishouji.wang/api/admin/overview', { headers: { cookie } }), env);
+  assert.equal(admRes.status, 200);
+  const admJson = await admRes.json();
+  assert.equal(admJson.readiness.aiEngine, true);
+  assert.equal(admJson.readiness.stripeWebhookSecret, true);
+  assert.equal(admJson.readiness.stripeSecretKey, false);
+  assert.equal(admJson.metrics.openTicketsCount, 1);
+  assert.equal(admJson.recentTickets.length, 1);
 });
