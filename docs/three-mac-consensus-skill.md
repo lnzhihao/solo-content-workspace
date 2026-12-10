@@ -8,7 +8,7 @@ version: 2026.12.10.10
 
 > **在线 Skill 直链**：`https://work.suishouji.wang/skills/three-mac-cluster/SKILL.md`  
 > **在线文档镜像**：`https://work.suishouji.wang/docs/three-mac-consensus.md`  
-> **源码仓库**：`https://github.com/lnzhihao/solo-content-workspace`（分支：`codex/ip-workbench-prototype`）
+> **源码仓库**：`https://github.com/lnzhihao/solo-content-workspace`（唯一主干分支：`main`；`codex/ip-workbench-prototype` 保持镜像兼容）
 
 本文件为 **3 台 Mac 与所有多开 Antigravity / Codex 对话** 共同遵守的唯一共识规范。**任何新开对话在领取或推进看板任务前，必须先完成本文件第六章的「多开对话岗前培训 5 步自检」。**
 
@@ -73,7 +73,11 @@ version: 2026.12.10.10
 
 ## 三、代码同步与部署红线
 
-1. **Git 唯一源头**：三台 Mac 统一从 `https://github.com/lnzhihao/solo-content-workspace`（分支 `codex/ip-workbench-prototype`）拉取源码，**严禁拿旧副本或旧 zip 覆盖线上**；`scripts/deploy-online.mjs` 部署前强制执行 `git fetch` 落后校验与线上版本防降级门禁。
+1. **Git 唯一主干与多机多开发并行协作**：
+   - 唯一主干为 `https://github.com/lnzhihao/solo-content-workspace` 的 **`main` 分支**（`codex/ip-workbench-prototype` 同步保持镜像兼容）；**严禁拿旧副本或旧 zip 覆盖线上**。
+   - **多台电脑 / 多名开发者并行规范**：各自从 `origin/main` 切出独立分支（`feat/...` 或 `conv/...`）开发，完成 `node scripts/build-online.mjs && node --test tests/*.test.mjs` 全量通过后提交 PR 或 `git pull --rebase origin main` 合入 `main`；`scripts/deploy-online.mjs` 部署前强制执行 `git fetch` 落后校验与线上版本防降级门禁。
+   - **2 号机直接拉 `main` 合并条件与单入口发布**：2 号机更换为带 Write 权限的 Deploy Key / PAT 后即可直接拉取 `origin/main` 合并代码；线上发布由 GitHub Actions（`.github/workflows/deploy-worker.yml`，带 `concurrency` 互斥锁，配置 `CLOUDFLARE_API_TOKEN` Secret 后生效）或 1 号机单入口执行 `node scripts/deploy-online.mjs`，彻底避免多机抢发相互覆盖。
+   - 本地工具脚本禁止硬编码 `/Users/xxx/...` 绝对路径，统一通过 `os.homedir()` 或环境变量（如 `VIDEO_DATA_DIR`）读取。
 2. **Cloudflare 绑定与请求头保护**：发布 `solo-content-workspace` Worker 前必须读取 `/settings` 并继承**全部**现有 Bindings（含 `DB` D1 `43821822-69ad-4ca2-819d-60b481ef9f11` 与 `STATE_KV`）；所有 Python/Node 脚本调用 `/api/runner/*`（如 `/api/runner/tts`、`/api/runner/drive/*`）**必须显式携带 `User-Agent: suishouji-runner/1.0` 或走 `curl`**，严禁裸用 `Python-urllib/3.x` 默认 UA 触发 Cloudflare `1010`（403）拦截。
 
 ---

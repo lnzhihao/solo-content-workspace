@@ -220,6 +220,7 @@
     excludeDrama: true,
     relevantOnly: true,
     filtersExpanded: false,
+    rawTotal: 0,
     dramaExcludedCount: 0,
     offTopicExcludedCount: 0,
     minLikes: 0,
@@ -3075,6 +3076,7 @@
       if (!res.ok) return;
       const data = await res.json();
       if (data && data.ok) {
+        bmState.rawTotal = Number(data.rawTotal || bmState.rawTotal || 0);
         bmState.insights = {
           loaded: true,
           recommendedCount: Number(data.recommendedCount || 0),
@@ -3119,7 +3121,9 @@
       bmState.loading = false;
       bmState.total = Number(data.total || 0);
       bmState.totalPages = Number(data.totalPages || 1);
-      bmState.offTopicExcludedCount = Number(data.offTopicExcludedCount || bmState.offTopicExcludedCount || 0);
+      bmState.rawTotal = Number(data.rawTotal || data.stats?.total || bmState.rawTotal || 0);
+      bmState.dramaExcludedCount = Number(data.dramaExcludedCount ?? bmState.dramaExcludedCount ?? 0);
+      bmState.offTopicExcludedCount = Number(data.offTopicExcludedCount ?? bmState.offTopicExcludedCount ?? 0);
       if (Array.isArray(data.categories)) bmState.categories = data.categories;
       bmState.stats = data.stats || bmState.stats;
       bmState.items = Array.isArray(data.items) ? data.items : [];
@@ -3181,6 +3185,11 @@
     const dyCount = Number(pStats.douyin || st.douyin || 0);
     const xhsCount = Number(pStats.xiaohongshu || st.xiaohongshu || 0);
     const executableTotal = Number(st.executableTotal || bmState.total || (dyCount + xhsCount) || 0);
+    const rawTotal = Number(bmState.rawTotal || st.total || executableTotal || 0);
+    const dramaExcluded = Number(bmState.insights.dramaExcludedCount ?? bmState.dramaExcludedCount ?? 0);
+    const offTopicExcluded = Number(bmState.insights.offTopicExcludedCount ?? bmState.offTopicExcludedCount ?? 0);
+    const isAllScope = !bmState.relevantOnly && !bmState.excludeDrama && !bmState.platform;
+    const isRelevantScope = (bmState.relevantOnly || bmState.excludeDrama) && !bmState.platform;
     const platSum = Math.max(1, dyCount + xhsCount);
     const dyPct = ((dyCount / platSum) * 100).toFixed(1);
     const xhsPct = ((xhsCount / platSum) * 100).toFixed(1);
@@ -3200,10 +3209,17 @@
       <section class="pb-pool-panel pb-board-aligned" aria-label="抓取内容总览">
         <div class="pb-overview-card">
           <div class="pb-overview-top">
-            <h3 class="pb-overview-heading">全库素材总览</h3>
-            <div class="pb-kpi-pills" role="group" aria-label="来源平台筛选">
-              <button type="button" class="pb-kpi-box is-accent ${!bmState.platform ? 'is-active' : ''}" data-bm-kpi-plat="" aria-pressed="${!bmState.platform}">
-                <span>强相关精选</span>
+            <div>
+              <h3 class="pb-overview-heading">全库素材总览</h3>
+              <p class="pb-overview-desc">全量归档 ${rawTotal.toLocaleString('zh-CN')} 条已同步云端 · 已过滤短剧漫剧 ${dramaExcluded.toLocaleString('zh-CN')} 条、无关噪音 ${offTopicExcluded.toLocaleString('zh-CN')} 条</p>
+            </div>
+            <div class="pb-kpi-pills" role="group" aria-label="来源平台与口径筛选">
+              <button type="button" class="pb-kpi-box ${isAllScope ? 'is-active' : ''}" data-bm-scope="all" aria-pressed="${isAllScope}" title="查看云端全部归档素材（含所有类目与样本）">
+                <span>全库总归档</span>
+                <strong>${rawTotal.toLocaleString('zh-CN')} <small>条</small></strong>
+              </button>
+              <button type="button" class="pb-kpi-box is-accent ${isRelevantScope ? 'is-active' : ''}" data-bm-scope="relevant" aria-pressed="${isRelevantScope}" title="强相关可执行 AI 与跨境爆款素材">
+                <span>强相关可执行</span>
                 <strong>${executableTotal.toLocaleString('zh-CN')} <small>条</small></strong>
               </button>
               <button type="button" class="pb-kpi-box ${bmState.platform === '抖音' ? 'is-active' : ''}" data-bm-kpi-plat="抖音" aria-pressed="${bmState.platform === '抖音'}">
@@ -3411,6 +3427,22 @@
       bmState.page = 1;
       void loadBenchmarkInsights(true);
       void loadBenchmarkPool(true);
+    });
+    host.querySelectorAll('[data-bm-scope]').forEach(btn => {
+      btn.onclick = () => {
+        const scope = btn.dataset.bmScope;
+        if (scope === 'all') {
+          bmState.relevantOnly = false;
+          bmState.excludeDrama = false;
+        } else {
+          bmState.relevantOnly = true;
+          bmState.excludeDrama = true;
+        }
+        bmState.platform = '';
+        bmState.page = 1;
+        void loadBenchmarkInsights(true);
+        void loadBenchmarkPool(true);
+      };
     });
     host.querySelectorAll('[data-bm-kpi-plat]').forEach(btn => {
       btn.onclick = () => {

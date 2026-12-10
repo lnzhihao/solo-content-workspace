@@ -1,18 +1,29 @@
 {
   "folderId": "13T--z0svjzV5z4mvkKrSfZEM6oCibwFv",
   "folderName": "suishouji-云端数据库",
-  "updatedAt": "2026-12-09T18:55:24.346Z",
+  "updatedAt": "2026-12-10T08:50:02.673Z",
   "files": {
     "videos": "1whJN803B44ZyHD3Jcv2K7UIi3XQvAdJo",
     "canvas": "1EuYlU0hQeKTZo7sivkYCQt3jGkczRlhY",
     "benchmarks": "137BZi_GB7SwFisRz5S3GIsknUhz7_dEv",
     "conversations": "1p754PCTVebur8voHQ0tMY1C6Eh7BxIlX",
-    "bgm": "1lwu6sPAHK14T7p2sKHYJsUfBxCCQ4Ocb"
+    "bgm": "1lwu6sPAHK14T7p2sKHYJsUfBxCCQ4Ocb",
+    "benchmarksV2": "1ovGBmZ2o1FIKUCxqzL6rHvvyt0MmfQ5V",
+    "benchmarkShards": [
+      "1D5pro_HlFYADTncWMRCrohop-RQa3iqB",
+      "139Vz89d9O8nXiWWmp-lSRKNz1FMN0SOm",
+      "1tWg4bJV7kQAYhM8i8cfya92BnijgNTOj",
+      "15HmNuNRTWC5dv0XGQWSiW0TJUcPn0Jet",
+      "1QyRrztpngyqeIrgR-367mMCqyYB8Nx_q",
+      "18Fiv_OB0RueJiqKtZqREqjohpXRyje8D",
+      "1Jb6WFpT-kXHeOrdOBTbbYgoNZbSp5a2y",
+      "1AelmwirO-pg3SREYMgAKQCknXscSRq-R"
+    ]
   },
   "counts": {
     "videos": 43,
     "canvas": 14,
-    "benchmarks": 28000,
+    "benchmarks": 47002,
     "conversations": 15,
     "bgm": 2000
   }
