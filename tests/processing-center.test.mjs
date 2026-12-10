@@ -1555,7 +1555,8 @@ test('Jianying A-F Roll multi-track, 1fps token budget, beat sync engine, open v
   const U = sandbox.globalThis.ProcessingUtils;
   const S = sandbox.globalThis.ScriptLayersStudio;
 
-  assert.equal(U.ROLL_TRACK_DEFINITIONS.length, 9);
+  assert.equal(U.ROLL_TRACK_DEFINITIONS.length, 10);
+  assert.ok(U.ROLL_TRACK_DEFINITIONS.some(t => t.code === 'R-Roll'));
   assert.ok(U.BEAT_SYNC_GITHUB_REPOS.some(r => r.repo === 'librosa/librosa'));
   assert.ok(U.OPEN_VIDEO_SKILLS_REGISTRY.some(r => r.name === 'remotion-dev/skills'));
   assert.ok(U.OPEN_VIDEO_SKILLS_REGISTRY.some(r => r.name === 'vidmoat/skills'));
@@ -1575,15 +1576,16 @@ test('Jianying A-F Roll multi-track, 1fps token budget, beat sync engine, open v
   const embedPkg = U.buildCompleteScriptPackage({ id: 'cp-hc', title: '海外达人建联效率对比', embedHiCreator: true }, { embedHiCreator: true, totalDurationSec: 20 });
   assert.equal(embedPkg.secondTimeline.length, 20);
   assert.ok(embedPkg.secondTimeline.some(t => /hi creator/i.test(t.visualElements + t.aRoll)));
+  assert.ok(embedPkg.secondTimeline.every(t => t.frameComposition && t.animationSpec && t.motionSpec && t.rRoll));
 
   const secCsv = U.exportPerSecondTimelineCsv({ id: 'cp-hc', title: '逐秒测试', secondTimeline: embedPkg.secondTimeline });
-  assert.ok(secCsv.includes('秒数区间(1s精度)') && secCsv.includes('鼓点与节奏卡点') && secCsv.includes('A-Roll') && secCsv.includes('SFX音效轨'));
+  assert.ok(secCsv.includes('秒数区间(1s精度)') && secCsv.includes('鼓点与节奏卡点') && secCsv.includes('画面组成') && secCsv.includes('动画(') && secCsv.includes('动效(') && secCsv.includes('A-Roll') && secCsv.includes('R-Roll') && secCsv.includes('SFX音效轨'));
 
   const fullCsv = U.exportScriptTableCsv({ id: 'cp-hc', title: '12列测试', scriptTable: embedPkg.scriptTable, secondTimeline: embedPkg.secondTimeline });
   assert.ok(fullCsv.includes('10.A-F Roll多轨分层') && fullCsv.includes('11.音频3轨') && fullCsv.includes('12.逐秒动作与动效明细'));
 
   const md = U.buildScriptPlanMarkdown({ id: 'cp-hc', title: '海外达人建联', embedHiCreator: true });
-  assert.ok(md.includes('剪映多轨 A-F Roll') && md.includes('逐秒颗粒度时间轴脚本') && md.includes('BPM'));
+  assert.ok(md.includes('剪映多轨 A-F + R-Roll') && md.includes('逐秒颗粒度时间轴脚本') && md.includes('动画(镜头/主体)') && md.includes('BPM'));
 
   const studioProj = { id: 'cp-studio-v32', title: '节奏卡点渲染测试', scriptTable: embedPkg.scriptTable };
   S.ensureProjectLayerFields(studioProj);
@@ -1591,6 +1593,10 @@ test('Jianying A-F Roll multi-track, 1fps token budget, beat sync engine, open v
   assert.ok(studioHtml.includes('板块 ③ · 剪映工程级多轨拆解'));
   assert.ok(studioHtml.includes('板块 ④ · 音乐与画面节奏鼓点卡点'));
   assert.ok(studioHtml.includes('板块 ⑤ · 逐秒颗粒度时间轴脚本'));
+  assert.ok(studioHtml.includes('动画 (镜头/主体/口型)'));
+  assert.ok(studioHtml.includes('动效 (C-Roll 进出 / D-Roll / B-Roll)'));
+  assert.ok(studioHtml.includes('A-F+R Roll 10轨'));
+  assert.ok(S.renderCompactSummary(studioProj).includes('剪映 A-F+R Roll 10轨'));
   assert.ok(studioHtml.includes('导出逐秒多轨 CSV'));
 
   // 4-level replication difficulty classifier
@@ -1645,7 +1651,8 @@ test('Jianying A-F Roll multi-track, 1fps token budget, beat sync engine, open v
   }), env)).json();
   assert.equal(postRes.ok, true);
   assert.equal(postRes.project.secondTimeline.length, 20);
-  assert.equal(postRes.project.rollArchitecture.tracks.length, 9);
+  assert.equal(postRes.project.rollArchitecture.tracks.length, 10);
+  assert.ok(postRes.project.secondTimeline[0].frameComposition && postRes.project.secondTimeline[0].animationSpec && postRes.project.secondTimeline[0].motionSpec && postRes.project.secondTimeline[0].rRoll);
   assert.equal(postRes.project.beatSyncSpec.bpm, 120);
 });
 

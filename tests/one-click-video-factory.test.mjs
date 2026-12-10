@@ -21,6 +21,8 @@ test('one-click-video-factory scripts and dark obsidian scene engine satisfy red
   assert.ok(makeSrc.includes('Hi Creator'));
   assert.ok(makeSrc.includes("status', '待审片'") || makeSrc.includes("'待审片'"));
   assert.ok(makeSrc.includes('--require-hicreator'));
+  assert.ok(makeSrc.includes('snapBeatTime'));
+  assert.ok(makeSrc.includes('jianying_multi_track_v2'));
 
   // Dark obsidian 9:16 engine redlines (no digital human, safe zones, deterministic renderAt)
   assert.ok(sceneSrc.includes('#06080F'));

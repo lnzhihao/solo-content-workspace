@@ -65,7 +65,7 @@
     if (!project.rollArchitecture || typeof project.rollArchitecture !== 'object') {
       project.rollArchitecture = U.buildRollArchitectureSpec
         ? U.buildRollArchitectureSpec(project, project.scriptTable, project.secondTimeline)
-        : { tracks: U.ROLL_TRACK_DEFINITIONS || [], continuousTracks: ['A-Roll', 'E-Roll', 'F-Roll', 'VO', 'BGM'], triggerTracks: ['B-Roll', 'C-Roll', 'D-Roll', 'SFX'], tokenBudget: U.estimatePerSecondTokenCost ? U.estimatePerSecondTokenCost(30) : null };
+        : { tracks: U.ROLL_TRACK_DEFINITIONS || [], continuousTracks: ['A-Roll', 'E-Roll', 'F-Roll', 'VO', 'BGM'], triggerTracks: ['B-Roll', 'C-Roll', 'D-Roll', 'R-Roll', 'SFX'], tokenBudget: U.estimatePerSecondTokenCost ? U.estimatePerSecondTokenCost(30) : null };
     }
     return project;
   }
@@ -318,7 +318,7 @@
 
         <div class="sls-module-card" aria-label="剪映工程级多轨拆解板块">
           <div class="sls-module-head">
-            <h4>板块 ③ · 剪映工程级多轨拆解</h4>
+            <h4>板块 ③ · 剪映工程级多轨拆解（A-F+R Roll 10轨）</h4>
             ${tokenBudget ? `<span class="sls-badge-p0">${esc(tokenBudget.summary)}</span>` : ''}
           </div>
           <div class="sls-tracks-grid">
@@ -403,27 +403,37 @@
             <table class="sls-timeline-table">
               <thead>
                 <tr>
-                  <th>秒数 / 镜号</th>
-                  <th>鼓点卡点</th>
-                  <th>画面元素组成 (可编辑)</th>
-                  <th>C-Roll 文字进/出 (可编辑)</th>
-                  <th>D-Roll 特效 / B-Roll</th>
-                  <th>VO / BGM (贯穿)</th>
-                  <th>SFX 节点音效 (可编辑)</th>
-                  <th>核心动作 (可编辑)</th>
+                  <th>秒数 / 镜号 / 鼓点</th>
+                  <th>画面组成 &amp; E/F/R-Roll</th>
+                  <th>动作 &amp; A-Roll 主画布</th>
+                  <th>动画 (镜头/主体/口型)</th>
+                  <th>动效 (C-Roll 进出 / D-Roll / B-Roll)</th>
+                  <th>SFX 节点音效</th>
+                  <th>音频 VO / BGM (贯穿)</th>
                 </tr>
               </thead>
               <tbody>
                 ${shownTimeline.map(t => `
                   <tr data-sls-sec="${Number(t.sec)}">
-                    <td><strong>${esc(t.timeRange)}</strong><br><small>${esc(t.shotNo)}</small></td>
-                    <td><input type="text" class="sls-tl-input" data-sls-tl-field="beatCue" value="${esc(t.beatCue || '')}"></td>
-                    <td><input type="text" class="sls-tl-input" data-sls-tl-field="visualElements" value="${esc(t.visualElements || '')}"></td>
-                    <td><input type="text" class="sls-tl-input" data-sls-tl-field="cRoll" value="${esc(t.cRoll || '')}"></td>
-                    <td><div class="sls-tl-ro">${esc(t.dRoll || '')}<br><small>${esc(t.bRoll || '')}</small></div></td>
-                    <td><div class="sls-tl-ro">${esc(t.audioVO || '')}<br><small>${esc(t.audioBGM || '')}</small></div></td>
+                    <td>
+                      <strong>${esc(t.timeRange)}</strong> · <small>${esc(t.shotNo)}</small>
+                      <input type="text" class="sls-tl-input" style="margin-top:4px;" data-sls-tl-field="beatCue" value="${esc(t.beatCue || '')}">
+                    </td>
+                    <td>
+                      <input type="text" class="sls-tl-input" data-sls-tl-field="frameComposition" value="${esc(t.frameComposition || t.visualElements || '')}">
+                      <div class="sls-tl-ro" style="margin-top:3px;"><small>E:${esc(t.eRoll || '')}<br>F:${esc(t.fRoll || '')}<br>R:${esc(t.rRoll || '')}</small></div>
+                    </td>
+                    <td>
+                      <input type="text" class="sls-tl-input" data-sls-tl-field="actionNote" value="${esc(t.actionNote || '')}">
+                      <div class="sls-tl-ro" style="margin-top:3px;"><small>${esc(t.aRoll || '')}</small></div>
+                    </td>
+                    <td><input type="text" class="sls-tl-input" data-sls-tl-field="animationSpec" value="${esc(t.animationSpec || '')}"></td>
+                    <td>
+                      <input type="text" class="sls-tl-input" data-sls-tl-field="motionSpec" value="${esc(t.motionSpec || t.cRoll || '')}">
+                      <div class="sls-tl-ro" style="margin-top:3px;"><small>C:${esc(t.cRoll || '')}<br>D:${esc(t.dRoll || '')}<br>B:${esc(t.bRoll || '')}</small></div>
+                    </td>
                     <td><input type="text" class="sls-tl-input" data-sls-tl-field="audioSFX" value="${esc(t.audioSFX || '')}"></td>
-                    <td><input type="text" class="sls-tl-input" data-sls-tl-field="actionNote" value="${esc(t.actionNote || '')}"></td>
+                    <td><div class="sls-tl-ro">${esc(t.audioVO || '')}<br><small>${esc(t.audioBGM || '')}</small></div></td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -744,7 +754,7 @@
       <div class="sls-compact-summary">
         <div class="sls-compact-row">
           <span class="sls-badge-sep">背景/动效双层分离</span>
-          <span class="sls-badge-sep">剪映 A-F Roll 9轨</span>
+          <span class="sls-badge-sep">剪映 A-F+R Roll 10轨</span>
           <span class="sls-badge-p0">动效 ${esc(lp.motionPriority || 'P0')} 优先</span>
           <span class="sls-badge-p0">背景轮播 ${esc(lp.bgCarouselPriority || 'P0')} (${Number(lp.carouselIntervalSec || 3.5)}s/图)</span>
           <span class="sls-badge-p0">🥁 ${esc(String(bs.bpm || 120))} BPM · 逐秒 ${tl.length}s</span>

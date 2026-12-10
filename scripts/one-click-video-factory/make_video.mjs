@@ -718,6 +718,35 @@ async function main() {
       : (Array.isArray(subRaw?.subtitles) ? subRaw.subtitles : (Array.isArray(subRaw?.sentences) ? subRaw.sentences : []));
     const { alignedSegs, captions } = alignSegmentsToSubtitles(plan.segments, subList, totalDur);
 
+    // Beat alignment first so SFX events can snap to musical downbeats/beats
+    const beatsJsonPath = path.join(workdir, 'beats.json');
+    if (fs.existsSync(BEAT_SYNC_PY) && fs.existsSync(BEAT_ALIGN_CLI)) {
+      try {
+        runCmd(BEAT_SYNC_PY, [BEAT_ALIGN_CLI, '--audio', bgmPick.path, '--duration', String(Math.ceil(totalDur)), '--json-out', beatsJsonPath], { stdio: 'ignore' });
+      } catch { /* non-blocking */ }
+    }
+    const measuredBeats = readJson(beatsJsonPath, null);
+    const beatPool = [
+      ...(Array.isArray(measuredBeats?.downbeats) ? measuredBeats.downbeats : []),
+      ...(Array.isArray(measuredBeats?.beats) ? measuredBeats.beats : []),
+      ...(Array.isArray(dispatch?.beatSyncSpec?.downbeats) ? dispatch.beatSyncSpec.downbeats : []),
+      ...(Array.isArray(dispatch?.beatSyncSpec?.beats) ? dispatch.beatSyncSpec.beats : [])
+    ].map(Number).filter(t => Number.isFinite(t) && t > 0.1 && t < totalDur - 0.15);
+
+    const snapBeatTime = (targetSec, minSec, maxSec) => {
+      let best = targetSec;
+      let bestDist = 0.35;
+      for (const b of beatPool) {
+        if (b < minSec || b > maxSec) continue;
+        const d = Math.abs(b - targetSec);
+        if (d < bestDist) {
+          bestDist = d;
+          best = b;
+        }
+      }
+      return Number(best.toFixed(3));
+    };
+
     const sfxEvents = [];
     for (let i = 0; i < alignedSegs.length; i++) {
       const seg = alignedSegs[i];
@@ -726,17 +755,12 @@ async function main() {
       } else {
         sfxEvents.push({ name: 'impact', time: 0.05, vol: 0.56 });
       }
-      sfxEvents.push({ name: seg.archetype === 'hicreator_hub' ? 'ding' : 'pop', time: Number(seg.beat2Time.toFixed(3)), vol: 0.38 });
+      const snappedBeat = snapBeatTime(seg.beat2Time, seg.start + 0.35, seg.end - 0.25);
+      seg.beat2Time = snappedBeat;
+      sfxEvents.push({ name: seg.archetype === 'hicreator_hub' ? 'ding' : 'pop', time: snappedBeat, vol: 0.38 });
     }
     const sfxJsonPath = path.join(workdir, 'sfx_events.json');
     writeJson(sfxJsonPath, sfxEvents);
-
-    // Optional beat alignment log (non-blocking if librosa venv busy/unreadable)
-    if (fs.existsSync(BEAT_SYNC_PY) && fs.existsSync(BEAT_ALIGN_CLI)) {
-      try {
-        runCmd(BEAT_SYNC_PY, [BEAT_ALIGN_CLI, '--audio', bgmPick.path, '--out', path.join(workdir, 'beats.json')], { stdio: 'ignore' });
-      } catch { /* non-blocking */ }
-    }
 
     runCmd('python3', [
       AUDIO_MASTER_CLI,
@@ -764,7 +788,10 @@ async function main() {
       segments: alignedSegs,
       captions,
       voiceTrack: { id: 'male-qn-jingying-jingpin', name: '精英青年音色-beta', speed: 1.14, singleTake: true },
-      bgmTrack: bgmPick.track
+      bgmTrack: bgmPick.track,
+      beatSyncSpec: measuredBeats || dispatch?.beatSyncSpec || null,
+      rollArchitecture: dispatch?.rollArchitecture || { standard: 'jianying_multi_track_v2', trackCount: 10 },
+      secondTimelineCount: Array.isArray(dispatch?.secondTimeline) ? dispatch.secondTimeline.length : 0
     };
     writeJson(timingsPath, timingsDoc);
 
