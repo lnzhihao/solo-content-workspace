@@ -7787,6 +7787,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261210-17',
+    ts: '2026-12-10T22:10:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.10.17 · 双平台内容中心双向同步 + 前端 x-workspace-id 写入守卫 + GDrive DB 快速同步',
+    detail: '1) 新增 dual-sync-targets.mjs 打通内容中台与数据看板内容中心双备份双向同步；2) 修复前端 app.js、knowledge.js、publish-schedule.js、sample-review.js、video-canvas.js、video-preview.js 等写操作 x-workspace-id 传递；3) 同步 GDrive DB (105 视频 / 72 任务) 并新增 dual-sync.test.mjs 回归测试。'
+  },
+  {
     id: 'log-20261210-16',
     ts: '2026-12-10T20:00:00+08:00',
     category: '版本发布',
@@ -8123,7 +8130,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.10.16',
+    version: 'v2026.12.10.17',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -8138,7 +8145,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.10.16',
+      version: 'v2026.12.10.17',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',

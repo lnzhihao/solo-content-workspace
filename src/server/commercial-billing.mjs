@@ -974,7 +974,7 @@ async function handleCommercialApi(request, env, url) {
   if ((path === '/api/health' || path === '/api/commercial/health') && method === 'GET') {
     return cJson({
       ok: true,
-      version: 'v2026.12.10.16',
+      version: 'v2026.12.10.17',
       timestamp: new Date().toISOString(),
       services: {
         worker: 'operational',
