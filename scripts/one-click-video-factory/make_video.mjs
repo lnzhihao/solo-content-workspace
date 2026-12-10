@@ -181,10 +181,12 @@ function buildSmartScriptPlan({ taskId, dispatch, sourceDetail, handoff, customP
   ).replace(/\s+/g, ' ').trim();
   const cleanTitle = rawTitle.replace(/^@[^·]+·\s*/, '').replace(/#[^\s#]+/g, '').trim() || 'AI 效率反向拆解实战';
   const author = dispatch?.sourceAuthor || sourceDetail?.results?.author?.nickname || '行业实战拆解';
+  const rawStepNote = String(dispatch?.stepNote || '').trim();
+  const safeStepNote = /(已放入|剧本加工厂|视频加工厂|看板调度|认领|每\s*3s|截帧|拆解队列)/.test(rawStepNote) ? '' : rawStepNote;
   const transcript = String(
     handoff?.sourceBenchmark?.originalAudioTranscript ||
     sourceDetail?.results?.text ||
-    dispatch?.stepNote ||
+    safeStepNote ||
     cleanTitle
   ).trim();
 
@@ -223,14 +225,36 @@ function buildSmartScriptPlan({ taskId, dispatch, sourceDetail, handoff, customP
     .map(s => s.replace(/#[^\s#]+/g, '').trim())
     .filter(s => s.length >= 6);
 
-  const s0 = sentences[0] || `多数人还在硬扛 ${cleanTitle.slice(0, 10)}`;
+  const s0 = (sentences[0] && sentences[0] !== cleanTitle ? sentences[0] : `关于 ${cleanTitle.slice(0, 14)}`);
   const s1 = sentences[1] || '真正高手都在反向操作，让系统倒逼出最优解';
   const s2 = sentences[2] || '先锁死终局卡点，再拆成可执行的三步清单';
   const s3 = sentences[3] || '一旦换个视角，零散流程瞬间跑成闭环';
 
-  const coverParts = cleanTitle.replace(/[！!？?，,。.]/g, ' ').trim().split(/\s+/).filter(Boolean);
-  const coverL1 = (coverParts[0] || cleanTitle.slice(0, 6)).slice(0, 7);
-  const coverL2 = (coverParts[1] || cleanTitle.slice(6, 13) || '反向破局法则').slice(0, 8);
+  // Split title cleanly on character / ASCII-token boundaries without slicing words or repeating chars
+  const tokens = cleanTitle.replace(/[！!？?，,。.：:|｜]+/g, ' ').match(/[A-Za-z0-9.%+-]+|[\u4e00-\u9fff]/g) || [cleanTitle];
+  let coverL1 = '';
+  let idxTok = 0;
+  let units = 0;
+  while (idxTok < tokens.length) {
+    const tk = tokens[idxTok];
+    const w = /^[A-Za-z0-9]/.test(tk) ? Math.max(1.5, tk.length * 0.6) : 1;
+    if (coverL1 && units + w > 6.5) break;
+    coverL1 += tk;
+    units += w;
+    idxTok++;
+  }
+  let coverL2 = '';
+  units = 0;
+  while (idxTok < tokens.length) {
+    const tk = tokens[idxTok];
+    const w = /^[A-Za-z0-9]/.test(tk) ? Math.max(1.5, tk.length * 0.6) : 1;
+    if (coverL2 && units + w > 7.5) break;
+    coverL2 += tk;
+    units += w;
+    idxTok++;
+  }
+  coverL1 = coverL1 || cleanTitle.slice(0, 6);
+  coverL2 = coverL2 || '核心实战拆解';
 
   const segments = [
     {
@@ -794,6 +818,13 @@ async function main() {
     logStep('Stage 5/5: 运行技术硬质检 CLI (60FPS / -14.8 LUFS / 黑屏 / hiCreator 校验)...');
     fs.mkdirSync(qaDir, { recursive: true });
     runCmd('python3', [
+      QA_PACK_CLI,
+      '--video', finalMp4,
+      '--out-dir', qaDir,
+      '--timings', timingsPath,
+      '--fps', String(fps)
+    ]);
+    runCmd('python3', [
       QA_AUDIT_CLI,
       finalMp4,
       '--expect-fps', String(fps),
@@ -802,13 +833,6 @@ async function main() {
       '--require-hicreator',
       '--out-dir', qaDir,
       '--out-json', qaAuditPath
-    ]);
-    runCmd('python3', [
-      QA_PACK_CLI,
-      '--video', finalMp4,
-      '--out-dir', qaDir,
-      '--timings', timingsPath,
-      '--fps', String(fps)
     ]);
 
     const qaSummaryObj = readJson(qaAuditPath, {});
