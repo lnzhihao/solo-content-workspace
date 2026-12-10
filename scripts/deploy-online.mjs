@@ -294,6 +294,7 @@ async function main() {
     'Content-Type': 'application/json',
     'X-Workspace-Id': 'a0000000-0000-4000-8000-000000000001'
   };
+  const deployCb = Date.now();
   const [siteRes, workRes, streamRes, catalogRes, ttsProbeRes, driveProbeRes, appJsRes, consoleAppRes, commercialHealthRes, productRes, marketCatalogRes, bundleJsRes, canvasSummaryRes] = await Promise.all([
     fetch('https://suishouji.wang/', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
     fetch('https://work.suishouji.wang/', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
@@ -308,9 +309,9 @@ async function main() {
     fetch('https://suishouji.wang/app.js?v=0925i', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
     fetch('https://suishouji.wang/app?checkout=success&order=healthcheck', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
     fetch('https://suishouji.wang/api/commercial/health', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
-    fetch('https://suishouji.wang/product', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
+    fetch(`https://suishouji.wang/product?_deploy_cb=${deployCb}`, { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
     fetch('https://suishouji.wang/api/market/catalog', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
-    fetch('https://work.suishouji.wang/ip/app-bundle.js', { method: 'HEAD', headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
+    fetch(`https://work.suishouji.wang/ip/app-bundle.js?_deploy_cb=${deployCb}`, { method: 'HEAD', headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
     fetch('https://work.suishouji.wang/api/canvas/projects?summary=1', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' })
   ]);
   const [liveHtml, workHtml, catalogJson, consoleHtml, productHtml] = await Promise.all([
