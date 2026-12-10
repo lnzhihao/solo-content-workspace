@@ -1,0 +1,19 @@
+# 随手记一键视频引擎 (suishouji.wang)
+
+> 销售一键生成爆款短视频 Skill 与商业 MCP 服务（失败 0 扣费，支持 Stripe Checkout / 自动发票 / Stripe Tax）。
+
+## 核心入口
+- 商业控制台：https://suishouji.wang/app
+- 登录与注册（送 $1.00）：https://suishouji.wang/login
+- 定价与充值套餐：https://suishouji.wang/pricing
+- MCP 接入文档：https://suishouji.wang/docs
+- 服务健康状态：https://suishouji.wang/status
+- 商业视频 MCP 端点（JSON-RPC 2.0）：https://suishouji.wang/mcp/video
+
+## 可售 MCP 工具与 Skill
+- video_1to1_remake ($1.20/次): 1:1 爆款短视频工业化复刻引擎（每3s拉片+双层60FPS动效+演播室终混）
+- video_script_factory ($0.40/次): 6 板块爆款剧本与 9/15 宫格分镜工程
+- video_voice_bgm_master ($0.35/次): 演播室级口播终混与 2000 首 BGM 卡点混音
+- video_qa_blind_audit ($0.25/次): AI 视频量化质检与无上下文盲审引擎（<88分拦截）
+- video_cover_lab ($0.30/组): 爆款视觉封面实验室 (3:4 / 9:16 安全区)
+- xhs_live_photo_card ($0.30/套): Live Photo 实况图文与瑞士风社媒卡片组

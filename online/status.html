@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>服务健康状态 · 随手记视频引擎</title>
+  <style>
+    :root { --bg: #F7F7F5; --surface: #FFFFFF; --border: #EAEAE6; --text: #111111; --muted: #6B7280; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif; }
+    .wrap { max-width: 820px; margin: 0 auto; padding: 24px; display: grid; gap: 14px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px 20px; }
+    .row { display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--border); }
+    .row:last-child { border-bottom: 0; }
+    .ok { padding: 3px 10px; border-radius: 999px; background: #ECFDF5; color: #065F46; font-size: 12px; font-weight: 700; }
+    .warn { padding: 3px 10px; border-radius: 999px; background: #FEF3C7; color: #92400E; font-size: 12px; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <a href="/app" style="font-weight:750;text-decoration:none;color:var(--text);">⚡ 随手记视频引擎 · 服务状态</a>
+      <a href="/app" style="font-size:13px;color:var(--muted);text-decoration:none;">返回控制台 →</a>
+    </div>
+    <div class="card" id="status-card">正在检测各核心组件运行状态...</div>
+  </div>
+  <script>
+    fetch('/api/health').then(r => r.json()).then(d => {
+      const s = d.services || {};
+      document.getElementById('status-card').innerHTML = `
+        <h2 style="margin:0 0 6px;">所有核心服务监控</h2>
+        <p style="margin:0 0 12px;color:var(--muted);font-size:13px;">版本：${d.version} · 检测时间：${d.timestamp}</p>
+        <div class="row"><strong>Cloudflare 边缘网关</strong><span class="${s.worker === 'operational' ? 'ok' : 'warn'}">${s.worker}</span></div>
+        <div class="row"><strong>D1 账务与用户数据库</strong><span class="${s.database ? 'ok' : 'warn'}">${s.database ? 'operational' : 'unconfigured'}</span></div>
+        <div class="row"><strong>商业视频 MCP 网关 (/mcp/video)</strong><span class="${s.mcp === 'operational' ? 'ok' : 'warn'}">${s.mcp}</span></div>
+        <div class="row"><strong>Stripe 支付与自动开票通道</strong><span class="${s.stripe ? 'ok' : 'warn'}">${s.stripe ? 'operational' : 'sandbox-keys-pending'}</span></div>
+      `;
+    });
+  </script>
+</body>
+</html>

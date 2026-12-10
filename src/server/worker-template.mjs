@@ -31,6 +31,19 @@ export default {async fetch(request,env){
   const url=new URL(request.url);
   if (url.pathname === "/mcp") return serveAssistant(request);
   if (url.pathname === "/mcp/handoff") return serveHandoffMcp(request);
+  if (url.pathname === "/mcp/video" && typeof handleCommercialMcp === 'function') return handleCommercialMcp(request, env, url);
+  if ((url.pathname === '/app' || url.pathname === '/console' || url.pathname === '/billing') && ASSETS['/console.html']) {
+    return serveAsset(request, ASSETS['/console.html']);
+  }
+  if ((url.pathname === '/login' || url.pathname === '/register' || url.pathname === '/sign-in') && ASSETS['/login.html']) {
+    return serveAsset(request, ASSETS['/login.html']);
+  }
+  if (url.pathname === '/pricing' && ASSETS['/pricing.html']) return serveAsset(request, ASSETS['/pricing.html']);
+  if (url.pathname === '/docs' && ASSETS['/docs.html']) return serveAsset(request, ASSETS['/docs.html']);
+  if (url.pathname === '/status' && ASSETS['/status.html']) return serveAsset(request, ASSETS['/status.html']);
+  if ((url.pathname === '/legal/terms' || url.pathname === '/legal/privacy' || url.pathname === '/legal/refund') && ASSETS['/legal.html']) {
+    return serveAsset(request, ASSETS['/legal.html']);
+  }
   if (request.method === 'GET' && url.pathname === '/portfolio') {
     return new Response(null, { status: 302, headers: { location: url.origin + '/#portfolio', 'cache-control': 'no-store' } });
   }
@@ -70,6 +83,18 @@ export default {async fetch(request,env){
   if(url.pathname.startsWith('/api/media/gdrive-thumb/')) return handleGdriveThumb(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-thumb/'.length)));
   if(url.pathname === '/api/media/cover-proxy') return handleCoverProxy(request, url);
   if(url.pathname==='/api/studio/status'&&request.method==='GET')return response({everyinfra:Boolean(env.EVERYINFRA_API_KEY&&String(env.EVERYINFRA_API_KEY).trim()),bailian:Boolean((env.DASHSCOPE_API_KEY&&String(env.DASHSCOPE_API_KEY).trim())||(env.GEMINI_API_KEY&&String(env.GEMINI_API_KEY).trim())),storage:Boolean(env.DB||useGdriveStore(env))});
+  if(typeof handleCommercialApi==='function' && (
+    url.pathname === '/api/health' ||
+    url.pathname.startsWith('/api/auth/') ||
+    url.pathname === '/api/keys' || url.pathname.startsWith('/api/keys/') ||
+    url.pathname.startsWith('/api/billing/') ||
+    url.pathname.startsWith('/api/market/') ||
+    url.pathname.startsWith('/api/playground/') ||
+    url.pathname.startsWith('/api/admin/') ||
+    url.pathname === '/api/stripe/webhook'
+  )) {
+    return handleCommercialApi(request, env, url);
+  }
   if(!env.DB && !useGdriveStore(env))return response({error:'STORAGE_NOT_CONFIGURED',message:'云端数据库尚未接入'},503);
   if(url.pathname === DOUYIN_PREFIX + '/callback' && request.method === 'GET') return handleDouyinCallback(request,env);
   if(url.pathname.startsWith('/api/media/')) return handleMedia(request,env,url);
@@ -7760,6 +7785,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261210-15',
+    ts: '2026-12-10T19:00:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.10.15 · 上线商业控制台 (/app)、账号登录 (/login)、Stripe 税票收银台与商业视频 MCP (/mcp/video)',
+    detail: '1) 上线 EveryInfra 风格浅色商业控制台 (/app) 与独立登录注册页 (/login)，注册即送 \$1.00 体验金并自动签发 sk_ssj_... 密钥；2) 接入 Stripe Checkout + 自动发票 PDF + Stripe Tax + Customer Portal + HMAC 验签 Webhook，支持 9/8/7 折月度阶梯与 Pro 月卡；3) 新增商业计量 MCP (/mcp/video)、在线 Playground、公开定价/文档/合规/状态页与管理员运营后台。'
+  },
+  {
     id: 'log-20261210-14',
     ts: '2026-12-10T18:30:00+08:00',
     category: '版本发布',
@@ -8082,7 +8114,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.10.14',
+    version: 'v2026.12.10.15',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -8097,7 +8129,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.10.14',
+      version: 'v2026.12.10.15',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',
