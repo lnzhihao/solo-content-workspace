@@ -7455,6 +7455,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261210-11',
+    ts: '2026-12-10T15:55:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.10.11 · 待加工库1-20排期窗口+剧本加工厂5并发+可编辑多宫格提示词图画布',
+    detail: '1) 待加工库接入 1-20 排期窗口与 #21+ 递进补位；2) 剧本加工厂新增独立 5 并发上限与顺位补齐调度；3) 剧本加工厂与视频画布联动升级为可编辑 9/15 宫格提示词图画布。'
+  },
+  {
     id: 'log-20261210-10',
     ts: '2026-12-10T15:20:00+08:00',
     category: '版本发布',
@@ -7749,7 +7756,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.10.10',
+    version: 'v2026.12.10.11',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -7764,7 +7771,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.10.10',
+      version: 'v2026.12.10.11',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',
