@@ -3818,25 +3818,75 @@
       ? U.summarizeContentLifecycle(projects, videos)
       : { backlogTotal: 0, curatedSA: 0, scriptActive: 0, scriptHandoffReady: 0, scriptPreserved: 0, videoActive: 0, videoCompleted: 0, samplePending: 0, sampleApproved: 0, publishScheduled: 0, published: 0, avgCompletenessPct: 0 };
     const stages = [
-      { view: 'data', step: '① 爆款选片', count: 'S/A 立项', sub: `完整度均值 ${lc.avgCompletenessPct}%` },
-      { view: 'processing-backlog', step: '② 待选立项池', count: `${lc.backlogTotal} 条`, sub: `已立项 S/A ${lc.curatedSA}` },
-      { view: 'script-factory', step: '③ 剧本加工', count: `${lc.scriptActive + lc.scriptHandoffReady + lc.scriptPreserved} 条`, sub: `保留 ${lc.scriptPreserved} · 定稿 ${lc.scriptHandoffReady}` },
-      { view: 'processing-center', step: '④ 视频出片', count: `${lc.videoActive} 在制`, sub: `已出片 ${lc.videoCompleted}` },
-      { view: 'video-preview', step: '⑤ 样片审核', count: `${lc.samplePending} 待审`, sub: `已通过 ${lc.sampleApproved}` },
-      { view: 'sample-review', step: '⑥ 成片待发布', count: `${lc.sampleApproved} 待排`, sub: `改稿 ${lc.sampleRevision || 0}` },
-      { view: 'publish-schedule', step: '⑦ 排期发布', count: `${lc.publishScheduled} 待发`, sub: `已发布 ${lc.published}` }
+      { view: 'processing-backlog', step: '① 开始接单', count: `已接单 ${lc.backlogTotal} 条`, sub: `待复刻入池 · S/A ${lc.curatedSA}` },
+      { view: 'script-factory', step: '② 开始拆解', count: `拆解 ${lc.scriptActive + lc.scriptHandoffReady + lc.scriptPreserved} 条`, sub: `剧本拆解与画布 · 定稿 ${lc.scriptHandoffReady}` },
+      { view: 'processing-center', step: '③ 开始制作视频', count: `制作中 ${lc.videoActive} · 完成 ${lc.videoCompleted}`, sub: '鼓点配乐动效 · 直出 Google Drive 链接' }
     ];
     return `
-      <div class="pc-lifecycle-bar" role="navigation" aria-label="内容开发 7 步全链路">
-        ${stages.map(st => `
+      <div class="pc-lifecycle-bar" role="navigation" aria-label="视频制作 3 步简易流程图">
+        ${stages.map((st, idx) => `
           <button type="button" class="pc-lifecycle-node ${activeView === st.view ? 'is-active' : ''}" data-pc-jump-view="${esc(st.view)}">
-            <span class="pc-lifecycle-title">${esc(st.step)}</span>
+            <span class="pc-lifecycle-title">${esc(st.step)}${idx < stages.length - 1 ? ' →' : ''}</span>
             <strong class="pc-lifecycle-count">${esc(st.count)}</strong>
             <small class="pc-lifecycle-sub">${esc(st.sub)}</small>
           </button>
         `).join('')}
       </div>
     `;
+  }
+
+  function renderSimpleStateSelectHtml(project) {
+    const simple = U.deriveSimpleTaskState ? U.deriveSimpleTaskState(project) : { key: 'accepted', label: '已接单' };
+    return `
+      <select class="pc-state-select" data-pc-simple-state="${esc(project.id)}" aria-label="状态恢复与修改" title="状态恢复与修改（已接单 / 拆解中 / 制作中 / 已暂停 / 已完成）">
+        <option value="accepted" ${simple.key === 'accepted' ? 'selected' : ''}>状态：已接单</option>
+        <option value="deconstructing" ${simple.key === 'deconstructing' ? 'selected' : ''}>状态：拆解中</option>
+        <option value="producing" ${simple.key === 'producing' ? 'selected' : ''}>状态：制作中</option>
+        <option value="paused" ${simple.key === 'paused' ? 'selected' : ''}>状态：已暂停</option>
+        <option value="completed" ${simple.key === 'completed' ? 'selected' : ''}>状态：已完成</option>
+      </select>
+    `;
+  }
+
+  async function changeProjectSimpleState(project, nextSimpleKey) {
+    if (!project || !nextSimpleKey) return;
+    const patch = U.buildSimpleStateRecoveryPatch
+      ? U.buildSimpleStateRecoveryPatch(nextSimpleKey, project)
+      : { queueStatus: 'queued', stage: 'queued', currentStep: 'queued', status: '已接单' };
+    try {
+      const res = await fetch('/api/runner/report', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: project.id,
+          runnerId: 'human:board',
+          boardOverride: true,
+          leaseEpoch: project.leaseEpoch,
+          ...patch,
+          lastLog: `[状态修改] ${patch.status || nextSimpleKey}`
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.ok && data?.project) {
+        const idx = projects.findIndex(x => x.id === project.id);
+        if (idx >= 0) projects[idx] = data.project;
+        renderAll();
+        toast(`状态已修改为「${patch.status || nextSimpleKey}」`);
+        return;
+      }
+    } catch { /* fallback below */ }
+    Object.assign(project, patch);
+    await saveProject(project, `状态已修改为「${patch.status || nextSimpleKey}」`);
+  }
+
+  function bindSimpleStateSelects(scope) {
+    if (!scope) return;
+    scope.querySelectorAll('[data-pc-simple-state]').forEach(sel => {
+      sel.onchange = () => {
+        const proj = projects.find(p => p.id === sel.dataset.pcSimpleState);
+        if (proj) void changeProjectSimpleState(proj, sel.value);
+      };
+    });
   }
 
   let selectionBriefDialog = null;
@@ -4062,7 +4112,7 @@
           </select>
           <select id="pb-status-filter" aria-label="筛选状态">
             <option value="">全部状态 (${backlog.length})</option>
-            <option value="queued" ${backlogFilter === 'queued' ? 'selected' : ''}>排队中</option>
+            <option value="queued" ${backlogFilter === 'queued' ? 'selected' : ''}>已接单</option>
             <option value="paused" ${backlogFilter === 'paused' ? 'selected' : ''}>已暂停</option>
           </select>
           <select id="pb-tier-filter" aria-label="筛选选片评级">
@@ -4143,7 +4193,7 @@
                   ${coverWrap}
                   <div class="pb-overlay-top">
                     <span class="pc-order-no">#${String(absRank + 1).padStart(2, '0')} <span class="pc-type-badge is-${esc(tt)}">${tt === 'graphic' ? '🖼️ 图文' : '🎬 视频'}</span></span>
-                    <span class="pc-status-pill" data-qstatus="${esc(qs)}">${qs === 'paused' ? '已暂停' : (inTopWindow ? `排期 ${absRank + 1}/${scheduleLimit}` : '候补递进')}</span>
+                    <span class="pc-status-pill" data-qstatus="${esc(qs)}">${qs === 'paused' ? '已暂停' : '已接单'}</span>
                   </div>
                   <div class="pb-overlay-bottom">${metricBadge}<span class="pb-drag-hint" title="支持拖拽排序">⠿ 拖动</span></div>
                 </div>
@@ -4153,7 +4203,7 @@
                   ${ownerTag ? `<div class="pb-card-sub">${esc(ownerTag)}</div>` : ''}
                   <div class="pc-selection-row">${tierBadge}<span class="pc-series-pill">${esc(seriesText)}</span><span class="pc-comp-pill">完整度 ${comp.doneCount}/${comp.total}</span></div>
                   <div class="pc-card-est">${esc(scriptBadge)}</div>
-                  <div class="pc-hc-card-row">${renderEmbedHcPill(p)}</div>
+                  <div class="pc-hc-card-row">${renderEmbedHcPill(p)} ${renderSimpleStateSelectHtml(p)}</div>
                   ${(tt !== 'graphic' || projEst.mode === 'actual') ? `<div class="pc-card-est ${projEst.mode === 'actual' ? 'is-actual' : ''}" title="${esc(projEst.detail)}">${esc(projEst.shortBadge)}</div>` : ''}
                 </div>
                 <div class="pb-card-foot">
@@ -4219,6 +4269,7 @@
     backlogRoot.querySelectorAll('[data-pc-jump-view]').forEach(btn => {
       btn.onclick = () => document.querySelector(`.nav[data-view="${btn.dataset.pcJumpView}"]`)?.click();
     });
+    bindSimpleStateSelects(backlogRoot);
 
     backlogRoot.querySelectorAll('[data-pb-to-script]').forEach(btn => {
       btn.onclick = () => {
@@ -4620,6 +4671,7 @@
                       <span class="pc-sha-pill ${integrity.hasSha ? 'is-ok' : ''}" title="${esc(integrity.label)}">${integrity.hasSha ? `SHA ${esc(integrity.shortSha)}` : '未签名'}</span>
                     </div>
                     <div class="pc-card-actions">
+                      ${renderSimpleStateSelectHtml(p)}
                       ${actionsHtml}
                       <button type="button" class="pc-btn pc-btn-handback" data-pc-board-claim="${esc(p.id)}">${p.claimedBy ? '📤 回传/转交' : '✋ 认领/回传'}</button>
                       <details class="pc-more-menu">
@@ -4670,6 +4722,7 @@
     `;
 
     bindScriptFactoryEvents(queuePane);
+    bindSimpleStateSelects(queuePane);
     bindSystemActionButtons(queuePane);
 
     if (prevFocus) {
@@ -6052,6 +6105,7 @@
                     <span class="pc-sha-pill ${integrity.hasSha ? 'is-ok' : ''}" title="${esc(integrity.label)}">${integrity.hasSha ? `SHA ${esc(integrity.shortSha)}` : '未签名'}</span>
                   </div>
                   <div class="pc-card-actions">
+                    ${renderSimpleStateSelectHtml(p)}
                     ${tt === 'graphic' ? (isCompleted ? `
                       <button type="button" class="pc-btn primary" data-pc-trace="${esc(p.id)}">查看交付</button>
                     ` : `
@@ -6283,6 +6337,7 @@
     root.querySelectorAll('[data-pc-jump-view]').forEach(btn => {
       btn.onclick = () => document.querySelector(`.nav[data-view="${btn.dataset.pcJumpView}"]`)?.click();
     });
+    bindSimpleStateSelects(root);
     root.querySelectorAll('[data-pc-open-voices]').forEach(btn => {
       btn.onclick = () => openVoiceLibraryDialog('');
     });

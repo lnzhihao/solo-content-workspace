@@ -2206,4 +2206,19 @@ test('content development completeness, preserved-script vault, curated S/A sele
   assert.equal(listed.linkedVideoId, 'vid-curated-test-01');
   assert.equal(listed.selectionBrief.tier, 'A');
   assert.equal(listed.selectionBrief.decision, 'approved_video');
+
+  // 4) Simplified 3-step workflow, state recovery/modification & context BGM/motion matching
+  assert.equal(U.SIMPLE_FLOW_STEPS.length, 3);
+  assert.equal(U.SIMPLE_FLOW_STEPS[0].title, '① 开始接单');
+  assert.equal(U.SIMPLE_FLOW_STEPS[1].title, '② 开始拆解');
+  assert.equal(U.SIMPLE_FLOW_STEPS[2].title, '③ 开始制作视频');
+  assert.equal(U.deriveSimpleTaskState({ queueStatus: 'queued' }).label, '已接单');
+  const recPatch = U.buildSimpleStateRecoveryPatch('accepted', { id: 'p1', gates: { scriptApproved: true } });
+  assert.equal(recPatch.queueStatus, 'queued');
+  assert.equal(recPatch.status, '已接单');
+  assert.equal(recPatch.claimedBy, '');
+  const ctxMatch = U.matchContextBgmAndMotion({ title: '海外达人 TikTok 建联实战' });
+  assert.equal(ctxMatch.bgmStyle, 'Lo-Fi 轻松律动');
+  assert.ok(pcCode.includes('changeProjectSimpleState'));
+  assert.ok(pcCode.includes('data-pc-simple-state'));
 });

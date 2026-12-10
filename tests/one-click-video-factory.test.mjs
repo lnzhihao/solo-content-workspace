@@ -34,4 +34,12 @@ test('one-click-video-factory scripts and dark obsidian scene engine satisfy red
   assert.ok(sceneSrc.includes('window.renderAt'));
   assert.ok(sceneSrc.includes('hicreator_hub'));
   assert.ok(sceneSrc.includes('right: 206px'));
+
+  // Context-matched BGM, beat-synced canvas motion, and optional embedHiCreator=false support
+  assert.ok(makeSrc.includes('resolveEmbedHiCreator'));
+  assert.ok(makeSrc.includes('inferContextMusicProfile'));
+  assert.ok(makeSrc.includes('BGM_CACHE_DIR'));
+  assert.ok(sceneSrc.includes('getBeatEnvelope'));
+  assert.ok(sceneSrc.includes('quote_spotlight'));
+  assert.ok(sceneSrc.includes('sweep-fx'));
 });

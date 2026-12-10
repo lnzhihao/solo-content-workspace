@@ -297,6 +297,36 @@
     font-weight: 700;
   }
 
+  .quote-card {
+    border-radius: 28px;
+    padding: 36px 38px;
+    background: radial-gradient(circle at 18% 0%, rgba(229, 198, 126, 0.18) 0%, rgba(14, 19, 32, 0.94) 70%);
+    border: 1.5px solid rgba(229, 198, 126, 0.44);
+    box-shadow: 0 26px 60px rgba(0, 0, 0, 0.52);
+    display: grid;
+    gap: 20px;
+  }
+  .quote-mark {
+    font-size: 62px;
+    line-height: 0.7;
+    color: #E5C67E;
+    font-weight: 900;
+  }
+  .quote-body {
+    font-size: 36px;
+    font-weight: 800;
+    line-height: 1.44;
+    color: #F8FAFC;
+  }
+  .sweep-fx {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 15;
+    background: linear-gradient(108deg, transparent 36%, rgba(229, 198, 126, 0.22) 50%, transparent 64%);
+    opacity: 0;
+  }
+
   /* Fixed 9:16 caption zone y:1410..1540 */
   .caption-zone {
     position: absolute;
@@ -341,6 +371,7 @@
       <div class="progress-wrap"><div class="progress-fill" id="progress-fill"></div></div>
     </div>
     <div class="main-stage" id="main-stage"></div>
+    <div class="sweep-fx" id="sweep-fx"></div>
     <div class="caption-zone">
       <div class="caption-text" id="caption-text"></div>
     </div>
@@ -392,28 +423,59 @@
     return spec;
   }
 
-  function renderParticles(t) {
+  function getBeatEnvelope(t, specData) {
+    const bs = specData?.beatSyncSpec;
+    if (!bs) {
+      const synthBeat = Math.max(0, 1 - ((t % 0.55) / 0.24));
+      return { downbeatPulse: synthBeat * 0.65, beatPulse: synthBeat * 0.5, secEnergy: 0.6 };
+    }
+    const downbeats = Array.isArray(bs.downbeats) ? bs.downbeats : [];
+    const beats = Array.isArray(bs.beats) ? bs.beats : [];
+    const energyPeaks = Array.isArray(bs.energyPeaks) ? bs.energyPeaks : [];
+
+    const calcPulse = (arr, decaySec) => {
+      let best = 0;
+      for (let i = 0; i < arr.length; i++) {
+        const dt = t - Number(arr[i]);
+        if (dt >= 0 && dt < decaySec) {
+          const val = Math.exp(-dt * (3.8 / decaySec));
+          if (val > best) best = val;
+        }
+      }
+      return best;
+    };
+
+    const downbeatPulse = calcPulse(downbeats, 0.28);
+    const beatPulse = calcPulse(beats, 0.20);
+    const secIdx = Math.max(0, Math.floor(t));
+    const peakItem = energyPeaks.find(e => Number(e.sec) === secIdx) || energyPeaks[Math.min(energyPeaks.length - 1, secIdx)];
+    const secEnergy = peakItem ? clamp(Number(peakItem.energy || 0.6), 0.25, 1.0) : 0.6;
+    return { downbeatPulse, beatPulse, secEnergy };
+  }
+
+  function renderParticles(t, beatEnv = { downbeatPulse: 0, secEnergy: 0.6 }) {
     const canvas = document.getElementById('particle-canvas');
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, 1080, 1920);
     const count = 26;
+    const speedBoost = 1 + (beatEnv.secEnergy || 0.5) * 0.55 + (beatEnv.downbeatPulse || 0) * 0.35;
     for (let i = 0; i < count; i++) {
       const seed = (i * 9301 + 49297) % 233280;
       const r1 = seed / 233280;
       const r2 = ((seed * 7 + 13) % 233280) / 233280;
       const x = 60 + r1 * 960 + Math.sin(t * 0.7 + i) * 18;
-      const speed = 26 + r2 * 38;
+      const speed = (26 + r2 * 38) * speedBoost;
       const y = ((1920 - ((t * speed + r2 * 1920) % 1920)) + 1920) % 1920;
-      const rad = 1.6 + (i % 4) * 0.85;
-      const alpha = 0.14 + 0.18 * (0.5 + 0.5 * Math.sin(t * 1.4 + i * 1.7));
-      ctx.fillStyle = `rgba(229, 198, 126, ${alpha.toFixed(3)})`;
+      const rad = (1.6 + (i % 4) * 0.85) * (1 + (beatEnv.downbeatPulse || 0) * 0.35);
+      const alpha = (0.14 + 0.18 * (0.5 + 0.5 * Math.sin(t * 1.4 + i * 1.7))) + (beatEnv.downbeatPulse || 0) * 0.16;
+      ctx.fillStyle = `rgba(229, 198, 126, ${clamp(alpha, 0.08, 0.65).toFixed(3)})`;
       ctx.beginPath();
       ctx.arc(x, y, rad, 0, Math.PI * 2);
       ctx.fill();
     }
   }
 
-  function renderBackgroundCarousel(t) {
+  function renderBackgroundCarousel(t, beatEnv = { downbeatPulse: 0, beatPulse: 0 }) {
     if (!bgEls.length) return;
     const totalSegs = Math.max(1, Math.ceil((spec?.duration || 36) / 3.8));
     const slotDur = (spec?.duration || 36) / totalSegs;
@@ -423,12 +485,14 @@
     const prevIdx = curSlot > 0 ? (curSlot - 1) % bgEls.length : -1;
     const fadeWindow = 0.45 / slotDur;
     const fadeIn = clamp(slotProgress / fadeWindow);
+    const beatScale = (beatEnv.beatPulse || 0) * 0.016 + (beatEnv.downbeatPulse || 0) * 0.014;
+    const panX = Math.sin(t * 0.45 + curSlot) * 12;
 
     bgEls.forEach((img, idx) => {
       if (idx === curIdx) {
-        const scale = 1.0 + 0.065 * slotProgress;
-        img.style.opacity = String((0.18 * (curSlot === 0 ? 1 : fadeIn)).toFixed(3));
-        img.style.transform = `scale(${scale.toFixed(4)})`;
+        const scale = 1.0 + 0.065 * slotProgress + beatScale;
+        img.style.opacity = String(((0.18 + (beatEnv.downbeatPulse || 0) * 0.05) * (curSlot === 0 ? 1 : fadeIn)).toFixed(3));
+        img.style.transform = `translateX(${panX.toFixed(1)}px) scale(${scale.toFixed(4)})`;
       } else if (idx === prevIdx && slotProgress < fadeWindow) {
         img.style.opacity = String((0.18 * (1 - fadeIn)).toFixed(3));
         img.style.transform = 'scale(1.065)';
@@ -438,17 +502,24 @@
     });
   }
 
-  function renderSegmentHtml(seg, localT, segDur) {
-    const p = clamp(localT / Math.max(0.2, segDur));
+  function renderSegmentHtml(seg, localT, segDur, beatEnv = { downbeatPulse: 0, beatPulse: 0 }) {
     const beat2At = Math.max(0.4, (Number(seg.beat2Time || (seg.start + segDur * 0.48)) - seg.start));
     const b2 = clamp((localT - beat2At) / 0.45);
-    const enterY = (1 - easeOutCubic(clamp(localT / 0.35))) * 28;
-    const enterOp = easeOutCubic(clamp(localT / 0.28));
+    const enterAnim = seg?.motionSpec?.enterAnim || 'spring_drop';
+    const pulseAmt = Number(seg?.motionSpec?.pulseIntensity || 0.022);
+    const beatScale = 1 + (beatEnv.downbeatPulse || 0) * pulseAmt;
+    const enterProg = easeOutCubic(clamp(localT / 0.34));
+    const enterBack = easeOutBack(clamp(localT / 0.40));
+    const enterY = enterAnim === 'slide_split' ? 0 : (1 - enterProg) * 28;
+    const enterX = enterAnim === 'slide_split' ? (1 - enterProg) * -36 : 0;
+    const headerScale = enterAnim === 'zoom_punch' ? (0.9 + 0.1 * enterBack) : 1;
+    const enterOp = easeOutCubic(clamp(localT / 0.26));
     const arch = seg.archetype || 'process_pipeline';
+    const cardGlow = `rgba(229, 198, 126, ${(0.24 + (beatEnv.downbeatPulse || 0) * 0.42).toFixed(3)})`;
 
     const items = Array.isArray(seg.items) ? seg.items : [];
     const header = `
-      <div style="transform:translateY(${enterY.toFixed(1)}px);opacity:${enterOp.toFixed(3)};display:grid;gap:14px;">
+      <div style="transform:translate(${enterX.toFixed(1)}px,${enterY.toFixed(1)}px) scale(${headerScale.toFixed(4)});opacity:${enterOp.toFixed(3)};display:grid;gap:14px;">
         <div class="seg-kicker">${esc(seg.kicker || seg.sectionLabel || 'CORE INSIGHT')}</div>
         <div class="seg-headline">${highlightGold(seg.headline || '')}</div>
         ${seg.subhead ? `<div class="seg-subhead">${esc(seg.subhead)}</div>` : ''}
@@ -458,10 +529,10 @@
       const targetNum = Number(seg.metricValue || 100);
       const countProg = easeOutCubic(clamp(localT / 1.15));
       const curVal = Number.isInteger(targetNum) ? Math.round(targetNum * countProg) : (targetNum * countProg).toFixed(1);
-      const s2Scale = easeOutBack(clamp((localT - 0.15) / 0.42));
+      const s2Scale = easeOutBack(clamp((localT - 0.15) / 0.42)) * beatScale;
       return `
         ${header}
-        <div class="obsidian-card" style="transform:scale(${(0.92 + 0.08 * s2Scale).toFixed(4)});opacity:${clamp(localT / 0.25).toFixed(3)};">
+        <div class="obsidian-card" style="border-color:${cardGlow};transform:scale(${(0.92 + 0.08 * s2Scale).toFixed(4)});opacity:${clamp(localT / 0.25).toFixed(3)};">
           <div class="kpi-giant">${esc(String(curVal))}${esc(seg.metricSuffix || '')}</div>
           <div class="kpi-caption">${esc(seg.metricLabel || '')}</div>
           <div style="margin-top:24px;height:10px;border-radius:999px;background:rgba(255,255,255,0.1);overflow:hidden;">
@@ -469,9 +540,31 @@
           </div>
         </div>
         ${b2 > 0 && items[0] ? `
-          <div class="node-item is-active" style="opacity:${b2.toFixed(3)};transform:translateY(${((1 - b2) * 18).toFixed(1)}px);">
+          <div class="node-item is-active" style="opacity:${b2.toFixed(3)};transform:translateY(${((1 - b2) * 18).toFixed(1)}px) scale(${(1 + (beatEnv.beatPulse || 0) * 0.015).toFixed(4)});">
             <div class="node-num">⚡</div>
             <div><div class="node-title">${esc(items[0].title)}</div><div class="node-desc">${esc(items[0].desc || '')}</div></div>
+          </div>` : ''}`;
+    }
+
+    if (arch === 'quote_spotlight') {
+      const qScale = (0.94 + 0.06 * easeOutBack(clamp((localT - 0.12) / 0.42))) * beatScale;
+      const list = items.slice(0, 2);
+      return `
+        ${header}
+        <div class="quote-card" style="border-color:${cardGlow};transform:scale(${qScale.toFixed(4)});opacity:${clamp(localT / 0.25).toFixed(3)};">
+          <div class="quote-mark">“</div>
+          <div class="quote-body">${highlightGold(seg.quoteText || seg.subhead || seg.headline || '')}</div>
+        </div>
+        ${list.length ? `
+          <div class="node-list">
+            ${list.map((it, idx) => {
+              const p = easeOutCubic(clamp((localT - (0.35 + idx * 0.35)) / 0.36));
+              return `
+                <div class="node-item ${b2 > 0.3 && idx === 1 ? 'is-active' : ''}" style="opacity:${p.toFixed(3)};transform:translateY(${((1 - p) * 18).toFixed(1)}px);">
+                  <div class="node-num">0${idx + 1}</div>
+                  <div><div class="node-title">${esc(it.title)}</div>${it.desc ? `<div class="node-desc">${esc(it.desc)}</div>` : ''}</div>
+                </div>`;
+            }).join('')}
           </div>` : ''}`;
     }
 
@@ -596,25 +689,39 @@
     videoLayer.style.display = 'block';
     const dur = Math.max(1, Number(data.duration || 36));
     const clampedT = clamp(t, 0, dur - 0.001);
+    const beatEnv = getBeatEnvelope(clampedT, data);
     document.getElementById('progress-fill').style.width = `${(clamp(t / dur) * 100).toFixed(2)}%`;
 
     const segs = Array.isArray(data.segments) ? data.segments : [];
     const activeSeg = segs.find(s => clampedT >= s.start && clampedT < s.end) || segs[segs.length - 1];
+    const sweepEl = document.getElementById('sweep-fx');
     if (activeSeg) {
+      const localT = clampedT - activeSeg.start;
       document.getElementById('top-pill').textContent = activeSeg.sectionLabel || `0${segs.indexOf(activeSeg) + 1} · 核心拆解`;
+      document.getElementById('top-pill').style.borderColor = `rgba(229, 198, 126, ${(0.34 + beatEnv.downbeatPulse * 0.46).toFixed(3)})`;
       document.getElementById('main-stage').innerHTML = renderSegmentHtml(
         activeSeg,
-        clampedT - activeSeg.start,
-        Math.max(0.2, activeSeg.end - activeSeg.start)
+        localT,
+        Math.max(0.2, activeSeg.end - activeSeg.start),
+        beatEnv
       );
+      if (sweepEl) {
+        if (localT >= 0 && localT < 0.28) {
+          const sp = localT / 0.28;
+          sweepEl.style.opacity = String((Math.sin(sp * Math.PI) * 0.85).toFixed(3));
+          sweepEl.style.transform = `translateX(${(-100 + sp * 200).toFixed(1)}%)`;
+        } else {
+          sweepEl.style.opacity = '0';
+        }
+      }
     }
 
     const caps = Array.isArray(data.captions) ? data.captions : [];
     const cap = caps.find(c => t >= c.start && t < c.end);
     document.getElementById('caption-text').innerHTML = cap ? highlightGold(cap.text) : '';
 
-    renderBackgroundCarousel(t);
-    renderParticles(t);
+    renderBackgroundCarousel(t, beatEnv);
+    renderParticles(t, beatEnv);
   };
 })();
 </script>

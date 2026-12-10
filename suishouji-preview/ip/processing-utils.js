@@ -113,12 +113,170 @@
     completed: 4
   };
   const QUEUE_STATUS_LABELS = {
-    queued: '排队中',
-    processing: '加工中',
+    queued: '已接单',
+    processing: '进行中',
     waiting_review: '待定稿',
     paused: '已暂停',
-    completed: '已出片'
+    completed: '已完成'
   };
+
+  const SIMPLE_FLOW_STEPS = [
+    { key: 'accepted', title: '① 开始接单', view: 'processing-backlog', desc: '已接单入池' },
+    { key: 'deconstruct', title: '② 开始拆解', view: 'script-factory', desc: '剧本拆解与画布' },
+    { key: 'produce', title: '③ 开始制作视频', view: 'processing-center', desc: '鼓点动效 · 回 Drive 链接' }
+  ];
+
+  function deriveSimpleTaskState(project = {}) {
+    const qs = deriveQueueStatus(project);
+    const step = deriveStep(project);
+    const phase = deriveWorkflowPhase(project);
+    if (qs === 'completed') {
+      return { key: 'completed', label: '已完成', flowKey: 'produce' };
+    }
+    if (qs === 'paused') {
+      return {
+        key: 'paused',
+        label: phase === 'script_preserved' ? '已暂停（剧本保留）' : '已暂停',
+        flowKey: STAGE1_STEP_SET.has(step) ? 'deconstruct' : 'produce'
+      };
+    }
+    if (qs === 'queued') {
+      return { key: 'accepted', label: '已接单', flowKey: 'accepted' };
+    }
+    if (STAGE1_STEP_SET.has(step) || GRAPHIC_STAGE1_SET.has(step) || qs === 'waiting_review') {
+      return { key: 'deconstructing', label: qs === 'waiting_review' ? '已拆解待制作' : '拆解中', flowKey: 'deconstruct' };
+    }
+    return { key: 'producing', label: '制作中', flowKey: 'produce' };
+  }
+
+  function buildSimpleStateRecoveryPatch(targetKey, project = {}) {
+    const tt = deriveTaskType(project);
+    const prevGates = project?.gates && typeof project.gates === 'object' ? project.gates : {};
+    if (targetKey === 'accepted') {
+      return {
+        queueStatus: 'queued',
+        stage: 'queued',
+        currentStep: 'queued',
+        status: '已接单',
+        runnerState: 'idle',
+        dispatchMode: 'auto',
+        targetRunnerId: '',
+        claimedBy: '',
+        claimedAlias: '',
+        claimedConvId: '',
+        claimedConvTitle: '',
+        leaseExpiresAt: '',
+        stepNote: '状态已恢复为：已接单'
+      };
+    }
+    if (targetKey === 'deconstructing') {
+      return {
+        queueStatus: 'processing',
+        stage: 'deconstruct',
+        currentStep: 'deconstruct',
+        status: '拆解中',
+        runnerState: 'idle',
+        dispatchMode: 'auto',
+        targetRunnerId: '',
+        claimedBy: '',
+        claimedAlias: '',
+        claimedConvId: '',
+        claimedConvTitle: '',
+        leaseExpiresAt: '',
+        gates: { ...prevGates, scriptApproved: false },
+        stepNote: '开始拆解：剧本拆解与画布生成'
+      };
+    }
+    if (targetKey === 'producing') {
+      return {
+        queueStatus: 'processing',
+        stage: 'image',
+        currentStep: 'image',
+        status: '制作中',
+        runnerState: 'idle',
+        dispatchMode: 'auto',
+        targetRunnerId: '',
+        claimedBy: '',
+        claimedAlias: '',
+        claimedConvId: '',
+        claimedConvTitle: '',
+        leaseExpiresAt: '',
+        gates: { ...prevGates, scriptApproved: true },
+        stepNote: '开始制作视频：匹配音乐鼓点与画布动效'
+      };
+    }
+    if (targetKey === 'paused') {
+      return {
+        queueStatus: 'paused',
+        status: '已暂停',
+        runnerState: 'paused',
+        claimedBy: '',
+        leaseExpiresAt: '',
+        stepNote: '状态已修改为：已暂停'
+      };
+    }
+    return {
+      queueStatus: 'completed',
+      stage: 'done',
+      currentStep: 'done',
+      status: tt === 'graphic' ? '已交付' : '已完成',
+      runnerState: 'completed',
+      gates: { ...prevGates, scriptApproved: true, imagesApproved: true, videoReady: true },
+      stepNote: '已完成并同步 Google Drive 链接'
+    };
+  }
+
+  function matchContextBgmAndMotion(project = {}) {
+    const hay = `${project.title || ''} ${project.groupName || ''} ${project.notes || ''} ${project.selectionBrief?.series || ''}`.toLowerCase();
+    if (/猫|狗|萌宠|吵架|修勾|柯基|柴犬|series1_pet/.test(hay)) {
+      return {
+        bgmStyle: 'Lo-Fi 轻松律动',
+        bpm: 96,
+        beatMode: 'downbeat_cut',
+        motionPreset: '弹性气泡对话 + 节拍脉冲',
+        enterAnim: 'spring_drop',
+        transitionFx: 'gold_sweep'
+      };
+    }
+    if (/动漫|转动漫|反转|套路|ktv|名场面|特效|gta|series2_anime/.test(hay)) {
+      return {
+        bgmStyle: '抖音爆款节奏',
+        bpm: 124,
+        beatMode: 'high_energy',
+        motionPreset: '强拍缩放冲入 + 扫光转场',
+        enterAnim: 'zoom_punch',
+        transitionFx: 'gold_sweep'
+      };
+    }
+    if (/海外|达人|kol|koc|tiktok|tk|建联|出海|独立站|bd|跨境|红人/.test(hay)) {
+      return {
+        bgmStyle: 'Lo-Fi 轻松律动',
+        bpm: 108,
+        beatMode: 'downbeat_cut',
+        motionPreset: '分屏对比推入 + 强拍流光高亮',
+        enterAnim: 'slide_split',
+        transitionFx: 'gold_sweep'
+      };
+    }
+    if (/绘本|治愈|心理|故事|科普|哲理/.test(hay)) {
+      return {
+        bgmStyle: '治愈轻音乐钢琴',
+        bpm: 84,
+        beatMode: 'voice_first',
+        motionPreset: '柔光渐显 + 缓推运镜',
+        enterAnim: 'wipe_reveal',
+        transitionFx: 'zoom_cut'
+      };
+    }
+    return {
+      bgmStyle: '科技极简干货',
+      bpm: 112,
+      beatMode: 'downbeat_cut',
+      motionPreset: '双轴弹簧落入 + 鼓点微脉冲',
+      enterAnim: 'spring_drop',
+      transitionFx: 'gold_sweep'
+    };
+  }
   const CONSUMING_STEPS = new Set(['deconstruct', 'script', 'copy', 'image', 'video', 'voice', 'bgm', 'post', 'qa']);
 
   const BACKLOG_SCHEDULE_LIMIT = 20;
@@ -2676,6 +2834,10 @@
     CONTENT_SERIES_PRESETS,
     SELECTION_TIERS,
     SELECTION_DECISIONS,
+    SIMPLE_FLOW_STEPS,
+    deriveSimpleTaskState,
+    buildSimpleStateRecoveryPatch,
+    matchContextBgmAndMotion,
     normalizeSelectionBrief,
     isPreservedScriptProject,
     evaluateContentCompleteness,

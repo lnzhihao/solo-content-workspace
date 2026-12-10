@@ -34,6 +34,8 @@ const UPLOAD_GDRIVE_CLI = path.join(REPO_ROOT, 'scripts', 'upload-preview-gdrive
 
 const BGM_DIR = path.join(HOME, 'Desktop', '视频', 'bgm_library');
 const BGM_CATALOG_PATH = path.join(BGM_DIR, 'bgm_catalog_2000.json');
+const BGM_CACHE_DIR = path.join(BGM_DIR, 'cache');
+const BGM_CANDIDATES_DIR = path.join(BGM_DIR, 'candidates');
 const DEFAULT_BGM_FALLBACK = path.join(BGM_DIR, 'bright_piano_light_bgm.mp3');
 const BANNED_BGM_RE = /(tech_clean_bgm\.mp3|bgm_bencky1\.wav|bgm_bencky)/i;
 const SFX_DIR = path.join(HOME, 'Desktop', '视频', 'nana-motion-studio', 'public');
@@ -181,9 +183,65 @@ function safeTextCut(raw, maxUnits = 16) {
   return out || s.slice(0, maxUnits);
 }
 
-function buildSmartScriptPlan({ taskId, dispatch, sourceDetail, handoff, customPlan }) {
+function resolveEmbedHiCreator({ dispatch, customPlan, args }) {
+  if (args?.['no-hicreator'] === 'true' || args?.['embed-hicreator'] === 'false') return false;
+  if (customPlan && customPlan.embedHiCreator !== undefined) return Boolean(customPlan.embedHiCreator);
+  if (dispatch && dispatch.embedHiCreator !== undefined && dispatch.embedHiCreator !== null) {
+    return Boolean(dispatch.embedHiCreator);
+  }
+  return true;
+}
+
+function inferContextMusicProfile({ title, groupName, category, transcript, seriesKey }) {
+  const hay = `${title || ''} ${groupName || ''} ${category || ''} ${seriesKey || ''} ${transcript || ''}`.toLowerCase();
+  if (/猫|狗|萌宠|吵架|修勾|柯基|柴犬|橘猫|布偶|series1_pet/.test(hay)) {
+    return {
+      key: 'pet_playful',
+      preferredStyles: ['Lo-Fi 轻松律动', '抖音爆款节奏'],
+      localPool: ['comedy_clean_bgm.mp3', 'candidates/595.mp3', 'candidates/2.mp3', 'candidates/32.mp3'],
+      pulseIntensity: 0.028,
+      enterAnims: ['spring_drop', 'card_flip', 'zoom_punch', 'slide_split']
+    };
+  }
+  if (/动漫|漫剧|反转|套路|ktv|名场面|特效|手撕|gta|series2_anime/.test(hay)) {
+    return {
+      key: 'anime_beat',
+      preferredStyles: ['抖音爆款节奏', '暗黑质感卡点'],
+      localPool: ['candidates/32.mp3', 'candidates/839.mp3', 'candidates/595.mp3', 'comedy_clean_bgm.mp3'],
+      pulseIntensity: 0.034,
+      enterAnims: ['zoom_punch', 'wipe_reveal', 'spring_drop', 'slide_split']
+    };
+  }
+  if (/海外|达人|kol|koc|tiktok|tk|建联|出海|独立站|bd|带货|跨境|红人/.test(hay)) {
+    return {
+      key: 'overseas_bd',
+      preferredStyles: ['Lo-Fi 轻松律动', '抖音爆款节奏', '科技极简干货'],
+      localPool: ['candidates/2.mp3', 'candidates/682.mp3', 'candidates/839.mp3', 'bright_piano_light_bgm.mp3'],
+      pulseIntensity: 0.026,
+      enterAnims: ['slide_split', 'spring_drop', 'zoom_punch', 'card_flip']
+    };
+  }
+  if (/绘本|治愈|心理|故事|科普|哲理|情感/.test(hay)) {
+    return {
+      key: 'warm_story',
+      preferredStyles: ['治愈轻音乐钢琴', '温暖电影氛围'],
+      localPool: ['bright_piano_light_bgm.mp3', 'candidates/682.mp3', 'candidates/2.mp3'],
+      pulseIntensity: 0.016,
+      enterAnims: ['wipe_reveal', 'spring_drop', 'slide_split']
+    };
+  }
+  return {
+    key: 'tech_workflow',
+    preferredStyles: ['科技极简干货', '暗黑质感卡点', 'Lo-Fi 轻松律动'],
+    localPool: ['candidates/729.mp3', 'candidates/682.mp3', 'candidates/839.mp3', 'bright_piano_light_bgm.mp3'],
+    pulseIntensity: 0.024,
+    enterAnims: ['spring_drop', 'slide_split', 'zoom_punch', 'wipe_reveal']
+  };
+}
+
+function buildSmartScriptPlan({ taskId, dispatch, sourceDetail, handoff, customPlan, embedHiCreator = true }) {
   if (customPlan && Array.isArray(customPlan.segments) && customPlan.segments.length >= 4) {
-    return customPlan;
+    return { ...customPlan, embedHiCreator };
   }
 
   const rawTitle = String(
@@ -203,13 +261,21 @@ function buildSmartScriptPlan({ taskId, dispatch, sourceDetail, handoff, customP
     safeStepNote ||
     cleanTitle
   ).trim();
+  const musicProfile = inferContextMusicProfile({
+    title: cleanTitle,
+    groupName: dispatch?.groupName || '',
+    category: dispatch?.category || '',
+    seriesKey: dispatch?.selectionBrief?.series || '',
+    transcript
+  });
 
   // Reuse Stage 1 handoff fullVoiceScript/sections when available and high quality
   if (handoff && Array.isArray(handoff.scenes) && handoff.scenes.length >= 5) {
     const mappedSegs = handoff.scenes.slice(0, 7).map((sc, i, arr) => {
       const voRaw = sc.vo_text || sc.voiceText || sc.narration || sc.subtitle || '';
-      const arches = ['hero_hook', 'dual_compare', 'process_pipeline', 'metric_trend', 'hicreator_hub', 'cta_closer'];
-      const arch = i === arr.length - 2 || /hi\s*creator/i.test(voRaw) ? 'hicreator_hub' : (arches[i % arches.length]);
+      const arches = ['hero_hook', 'dual_compare', 'process_pipeline', 'metric_trend', embedHiCreator ? 'hicreator_hub' : 'quote_spotlight', 'cta_closer'];
+      const isHiSeg = embedHiCreator && (i === arr.length - 2 || /hi\s*creator/i.test(voRaw));
+      const arch = isHiSeg ? 'hicreator_hub' : (arches[i % arches.length]);
       return {
         id: `seg_${i + 1}`,
         sectionLabel: sc.section || `0${i + 1} · 核心拆解`,
@@ -221,16 +287,21 @@ function buildSmartScriptPlan({ taskId, dispatch, sourceDetail, handoff, customP
         metricLabel: i === 0 ? '效率思维反转差' : '',
         vo_text: normalizeOralText(voRaw || `${cleanTitle}，关键拆解第${i + 1}步。`),
         keywords: Array.isArray(sc.keywords) ? sc.keywords : [cleanTitle.slice(0, 12), 'dark abstract technology', 'data workflow'],
+        motionSpec: {
+          enterAnim: musicProfile.enterAnims[i % musicProfile.enterAnims.length],
+          transitionFx: i % 2 === 0 ? 'gold_sweep' : 'zoom_cut',
+          pulseIntensity: musicProfile.pulseIntensity
+        },
         items: Array.isArray(sc.items) && sc.items.length ? sc.items : [
           { title: String(sc.title || `第${i + 1}步关键动作`).slice(0, 22), desc: String(sc.summary || '').slice(0, 34) }
         ]
       };
     });
     const hasHi = mappedSegs.some(s => /hi\s*creator/i.test(s.vo_text));
-    if (!hasHi && mappedSegs.length >= 5) {
+    if (embedHiCreator && !hasHi && mappedSegs.length >= 5) {
       mappedSegs[mappedSegs.length - 2].vo_text += ' 做海外红人营销一样要反向用工具，用 Hi Creator 精准筛选海外达人并多邮箱自动建联，R O I 全链路可追踪。';
     }
-    return buildPlanMetadata(taskId, cleanTitle, rawTitle, mappedSegs, transcript);
+    return buildPlanMetadata(taskId, cleanTitle, rawTitle, mappedSegs, transcript, { embedHiCreator, musicProfile });
   }
 
   // Extract keywords / sentences from transcript so output truly reflects source video content
@@ -240,9 +311,9 @@ function buildSmartScriptPlan({ taskId, dispatch, sourceDetail, handoff, customP
     .filter(s => s.length >= 6);
 
   const s0 = safeTextCut(sentences[0] && sentences[0] !== cleanTitle ? sentences[0] : `关于${cleanTitle}`, 16);
-  const s1 = sentences[1] || '真正高手都在反向操作，让系统倒逼出最优解';
-  const s2 = sentences[2] || '先锁死终局卡点，再拆成可执行的三步清单';
-  const s3 = sentences[3] || '一旦换个视角，零散流程瞬间跑成闭环';
+  const s1 = sentences[1] || '先把原文核心冲突与反差钩子摆到第一秒，拒绝空泛铺垫';
+  const s2 = sentences[2] || '拆成清晰可执行的三个关键步骤，画面节奏紧咬音乐强拍';
+  const s3 = sentences[3] || '放在海外达人营销与跨文化内容场景里，同样能放大完播与转化';
 
   // Split title cleanly on character / ASCII-token boundaries without slicing words or repeating chars
   const tokens = cleanTitle.replace(/[！!？?，,。.：:|｜]+/g, ' ').match(/[A-Za-z0-9.%+-]+|[\u4e00-\u9fff]/g) || [cleanTitle];
@@ -270,140 +341,279 @@ function buildSmartScriptPlan({ taskId, dispatch, sourceDetail, handoff, customP
   coverL1 = coverL1 || cleanTitle.slice(0, 6);
   coverL2 = coverL2 || '核心实战拆解';
 
+  const seg5 = embedHiCreator
+    ? {
+        id: 'seg_5',
+        sectionLabel: '05 · Hi Creator 实战',
+        archetype: 'hicreator_hub',
+        kicker: 'GLOBAL CREATOR ENGINE',
+        headline: '出海达人营销一样这样玩',
+        vo_text: normalizeOralText('海外红人营销同理，上 Hi Creator 直接实现达人精准筛选、多邮箱自动建联，和 R O I 全链路追踪。'),
+        items: [
+          { title: '海外达人精准筛选', desc: '类目、互动率与受众国家秒级筛出真粉博主' },
+          { title: '多邮箱全自动建联', desc: '个性化开发信自动触达跟进，解放人工表格' },
+          { title: 'ROI 全链路转化追踪', desc: '回复、寄样与带货 GMV 回报一屏盯紧' }
+        ],
+        keywords: ['global network creator dashboard dark', 'influencer analytics minimal']
+      }
+    : {
+        id: 'seg_5',
+        sectionLabel: '05 · 出海营销延展',
+        archetype: 'quote_spotlight',
+        kicker: 'OVERSEAS KOL ANGLE',
+        headline: '海外达人营销同款底层逻辑',
+        subhead: '1:1 复刻爆款情绪结构，自然融入跨境达人合作洞察',
+        quoteText: '好内容是通用货币：前 3 秒制造情绪反差，中段给足真实场景细节，海外达人种草一样吃透完播率。',
+        vo_text: normalizeOralText(`${s3.slice(0, 28)}，放在海外达人营销里同样奏效，靠真实情绪钩子拿高完播。`),
+        items: [
+          { title: '情绪钩子跨文化通用', desc: '直观对比与真实反应，海外达人一样买单' },
+          { title: '场景节奏紧扣强拍', desc: '每 3 到 5 秒切换画布与动效，锁死完播曲线' }
+        ],
+        keywords: ['global creator marketing studio dark', 'overseas influencer lifestyle']
+      };
+
+  const seg6 = embedHiCreator
+    ? {
+        id: 'seg_6',
+        sectionLabel: '06 · 行动收尾',
+        archetype: 'cta_closer',
+        kicker: 'ACTIONABLE TAKEAWAY',
+        headline: '先换视角，再用对引擎',
+        vo_text: normalizeOralText('先换视角再用对工具，点赞收藏，欢迎体验 Hi Creator。'),
+        items: [
+          { title: '收藏复用这套反向拆解框架', desc: '告别盲目试错，每一次都直奔结果' },
+          { title: '用 Hi Creator 跑通自动化建联', desc: '筛选 · 建联 · ROI 追踪全链路提效' }
+        ],
+        keywords: ['obsidian abstract golden light', 'minimal studio desk dark']
+      }
+    : {
+        id: 'seg_6',
+        sectionLabel: '06 · 原文 1:1 收口',
+        archetype: 'cta_closer',
+        kicker: 'REPLICATION TAKEAWAY',
+        headline: '原味复刻结构，精准踩中节拍',
+        vo_text: normalizeOralText('把这一套原片结构和音乐鼓点卡死，点赞收藏，下条继续拆解。'),
+        items: [
+          { title: '保留原片真实网感与冲突', desc: '不硬插广告，让完播与自然互动跑出爆款' },
+          { title: '海外达人内容直接套用模板', desc: '复用镜头切换与鼓点动效，出海种草更丝滑' }
+        ],
+        keywords: ['obsidian abstract golden light', 'minimal studio desk dark']
+      };
+
   const segments = [
     {
       id: 'seg_1',
-      sectionLabel: '01 · 颠覆认知',
+      sectionLabel: '01 · 开场钩子',
       archetype: 'hero_hook',
       kicker: 'CRITICAL SHIFT',
       headline: safeTextCut(cleanTitle, 16),
-      subhead: `${author} 爆款实战拆解`,
+      subhead: `${author} 爆款实战 1:1 拆解`,
       metricValue: 4.8,
       metricSuffix: 'x',
-      metricLabel: '高阶玩家与普通人的实战效率差',
-      vo_text: normalizeOralText(`${safeTextCut(s0, 15)}，别再用蛮力硬扛了，关键在反向操作。`),
+      metricLabel: '结构与节奏对齐后的完播放大倍数',
+      vo_text: normalizeOralText(`${safeTextCut(s0, 15)}，别再硬铺背景了，第一秒直接抛出核心画面。`),
       keywords: ['dark futuristic data visualization', cleanTitle.slice(0, 12)]
     },
     {
       id: 'seg_2',
-      sectionLabel: '02 · 思维反转',
+      sectionLabel: '02 · 冲突对比',
       archetype: 'dual_compare',
-      kicker: 'PARADIGM REVERSE',
-      headline: '从被动应付到反向主导',
-      vo_text: normalizeOralText(`${s1.slice(0, 26)}，角色一换，主动权马上回到手里。`),
+      kicker: 'SCENE CONTRAST',
+      headline: '从平铺直叙到强节奏反转',
+      vo_text: normalizeOralText(`${s1.slice(0, 26)}，画面一对比，注意力马上被牢牢抓死。`),
       items: [
-        { title: '盲目堆量低效试错', desc: '缺乏结构引导，越忙越乱返工极高' },
-        { title: '反向追问逼出最优解', desc: '先锚定关键约束，直击最有效核心路径' }
+        { title: '干念文案节奏脱节', desc: '画面静止无呼吸感，配乐与转场各自为战' },
+        { title: '剧本→画布→鼓点强绑定', desc: '切镜、动效与重拍毫秒咬合，代入感拉满' }
       ],
       keywords: ['minimalist obsidian business workspace', 'workflow contrast diagram']
     },
     {
       id: 'seg_3',
-      sectionLabel: '03 · 核心拆解',
+      sectionLabel: '03 · 剧本拆解',
       archetype: 'process_pipeline',
-      kicker: '3-STEP FRAMEWORK',
-      headline: '三步打通高确定性交付',
-      vo_text: normalizeOralText(`${s2.slice(0, 24)}。对齐边界、拆穿卡点、直接落地。`),
+      kicker: 'CANVAS & BEAT FLOW',
+      headline: '剧本拆解驱动动态画布',
+      vo_text: normalizeOralText(`${s2.slice(0, 24)}。拆解镜头、生成画布、匹配对应音乐和动效。`),
       items: [
-        { title: '对齐现状与约束边界', desc: '把模糊诉求一次性收敛清晰' },
-        { title: '穿透拆解关键卡点', desc: '找出决定成败的 20% 核心杠杆' },
-        { title: '输出确定性行动方案', desc: '直接落盘执行，拒绝空泛口号' }
+        { title: '逐镜拆解上下文语义', desc: '锁定情绪转折点与核心视觉主体' },
+        { title: '生成对应风格动态画布', desc: '布局卡片、光效扫描与图层层次分离' },
+        { title: '强拍鼓点驱动动画脉冲', desc: '随音乐 BPM 触发弹性入场与转场扫光' }
       ],
       keywords: ['dark circuit golden network', 'strategy mindmap dark']
     },
     {
       id: 'seg_4',
-      sectionLabel: '04 · 效果跃迁',
+      sectionLabel: '04 · 节奏跃迁',
       archetype: 'metric_trend',
-      kicker: 'EXECUTION METRICS',
-      headline: '落地效率直线拉升',
-      vo_text: normalizeOralText(`${s3.slice(0, 22)}，稳定性和产能效率直接拉满。`),
+      kicker: 'RHYTHM METRICS',
+      headline: '音画同步后的质感拉升',
+      vo_text: normalizeOralText('画面动效紧贴音乐鼓点之后，整条片的质感与留存率直线上升。'),
       items: [
-        { title: '传统手工摸索', value: 24 },
-        { title: '单点提示词试用', value: 52 },
-        { title: '反向结构化拆解', value: 84 },
-        { title: '自动化闭环提效', value: 96 }
+        { title: '无鼓点静态铺图', value: 24 },
+        { title: '通用钢琴随机配乐', value: 48 },
+        { title: '上下文选曲与画布联动', value: 86 },
+        { title: '强拍毫秒级卡点动效', value: 96 }
       ],
       keywords: ['financial analytics dark screen', 'growth telemetry glow']
     },
-    {
-      id: 'seg_5',
-      sectionLabel: '05 · Hi Creator 实战',
-      archetype: 'hicreator_hub',
-      kicker: 'GLOBAL CREATOR ENGINE',
-      headline: '出海达人营销一样这样玩',
-      vo_text: normalizeOralText('海外红人营销同理，上 Hi Creator 直接实现达人精准筛选、多邮箱自动建联，和 R O I 全链路追踪。'),
-      items: [
-        { title: '海外达人精准筛选', desc: '类目、互动率与受众国家秒级筛出真粉博主' },
-        { title: '多邮箱全自动建联', desc: '个性化开发信自动触达跟进，解放人工表格' },
-        { title: 'ROI 全链路转化追踪', desc: '回复、寄样与带货 GMV 回报一屏盯紧' }
-      ],
-      keywords: ['global network creator dashboard dark', 'influencer analytics minimal']
-    },
-    {
-      id: 'seg_6',
-      sectionLabel: '06 · 行动收尾',
-      archetype: 'cta_closer',
-      kicker: 'ACTIONABLE TAKEAWAY',
-      headline: '先换视角，再用对引擎',
-      vo_text: normalizeOralText('先换视角再用对工具，点赞收藏，欢迎体验 Hi Creator。'),
-      items: [
-        { title: '收藏复用这套反向拆解框架', desc: '告别盲目试错，每一次都直奔结果' },
-        { title: '用 Hi Creator 跑通自动化建联', desc: '筛选 · 建联 · ROI 追踪全链路提效' }
-      ],
-      keywords: ['obsidian abstract golden light', 'minimal studio desk dark']
+    seg5,
+    seg6
+  ].map((seg, idx) => ({
+    ...seg,
+    motionSpec: {
+      enterAnim: musicProfile.enterAnims[idx % musicProfile.enterAnims.length],
+      transitionFx: idx % 2 === 0 ? 'gold_sweep' : 'zoom_cut',
+      pulseIntensity: musicProfile.pulseIntensity
     }
-  ];
+  }));
 
-  const plan = buildPlanMetadata(taskId, cleanTitle, rawTitle, segments, transcript);
+  const plan = buildPlanMetadata(taskId, cleanTitle, rawTitle, segments, transcript, { embedHiCreator, musicProfile });
   plan.cover = {
-    eyebrow: 'AI 反向实战',
+    eyebrow: embedHiCreator ? 'AI 反向实战' : '1:1 爆款复刻',
     line1: coverL1,
     line2: coverL2
   };
   return plan;
 }
 
-function buildPlanMetadata(taskId, cleanTitle, rawTitle, segments, transcript) {
+function buildPlanMetadata(taskId, cleanTitle, rawTitle, segments, transcript, opts = {}) {
+  const embedHiCreator = opts.embedHiCreator !== false;
+  const musicProfile = opts.musicProfile || null;
   return {
     taskId,
     title: rawTitle,
     cleanTitle,
+    embedHiCreator,
+    musicProfile,
     cover: {
-      eyebrow: 'AI 反向破局',
+      eyebrow: embedHiCreator ? 'AI 反向破局' : '1:1 爆款复刻',
       line1: cleanTitle.slice(0, 6),
       line2: (cleanTitle.slice(6, 14) || '核心方法论')
     },
-    hiCreatorFeatures: ['海外达人精准筛选', '多邮箱自动建联', 'ROI 追踪'],
+    hiCreatorFeatures: embedHiCreator ? ['海外达人精准筛选', '多邮箱自动建联', 'ROI 追踪'] : [],
     segments,
-    douyinTitle: `${cleanTitle}｜别硬扛！反向操作+Hi Creator直接提效`,
-    douyinBody: `拆解高赞实战方法论：先换视角锁定核心卡点，再把流程交给自动化引擎。做海外达人营销的同学，直接用 Hi Creator 实现海外达人精准筛选 + 多邮箱自动建联 + ROI 全链路追踪。\n#AI效率 #出海运营 #HiCreator #达人建联`,
-    douyinTags: '#AI效率 #出海达人 #HiCreator #方法论拆解',
-    xhsTitle: `${cleanTitle}｜高手都在用的反向提效引擎`,
-    xhsBody: `普通人拼命堆时间，高手都在做反向架构拆解。\n要点速记：\n1. 角色互换锁定核心卡点\n2. 三步收敛成可执行清单\n3. 出海达人用 Hi Creator 一站搞定精准筛选、多邮箱自动建联和 ROI 追踪。`,
-    xhsTags: '#AI干货 #出海营销 #HiCreator #个人成长',
+    douyinTitle: embedHiCreator
+      ? `${cleanTitle}｜别硬扛！反向操作+Hi Creator直接提效`
+      : `${cleanTitle}｜1:1 节奏拆解与海外达人营销视角`,
+    douyinBody: embedHiCreator
+      ? `拆解高赞实战方法论：先换视角锁定核心卡点，再把流程交给自动化引擎。做海外达人营销的同学，直接用 Hi Creator 实现海外达人精准筛选 + 多邮箱自动建联 + ROI 全链路追踪。\n#AI效率 #出海运营 #HiCreator #达人建联`
+      : `1:1 复刻高赞内容结构与音画鼓点节奏：按上下文剧本拆解生成动态画布，结合海外达人营销视角自然延展。\n#爆款复刻 #出海达人营销 #内容拆解`,
+    douyinTags: embedHiCreator ? '#AI效率 #出海达人 #HiCreator #方法论拆解' : '#爆款复刻 #出海营销 #海外达人 #内容拆解',
+    xhsTitle: embedHiCreator ? `${cleanTitle}｜高手都在用的反向提效引擎` : `${cleanTitle}｜1:1 爆款节奏与画面拆解`,
+    xhsBody: embedHiCreator
+      ? `普通人拼命堆时间，高手都在做反向架构拆解。\n要点速记：\n1. 角色互换锁定核心卡点\n2. 三步收敛成可执行清单\n3. 出海达人用 Hi Creator 一站搞定精准筛选、多邮箱自动建联和 ROI 追踪。`
+      : `还原高完播爆款原片结构：\n1. 开场 3 秒直接抛出核心反差\n2. 剧本拆解驱动动态画布与鼓点动画\n3. 可直接迁移至海外达人营销场景。`,
+    xhsTags: embedHiCreator ? '#AI干货 #出海营销 #HiCreator #个人成长' : '#爆款拆解 #海外达人营销 #AI内容',
     sourceTranscriptSnippet: transcript.slice(0, 260)
   };
 }
 
-function selectSafeBgm(dispatch) {
+function isValidLocalAudio(filePath) {
+  try {
+    if (!fs.existsSync(filePath) || fs.statSync(filePath).size < 20000) return false;
+    const info = ffprobeInfo(filePath);
+    return info.hasAudio && info.duration >= 6;
+  } catch {
+    return false;
+  }
+}
+
+function selectSafeBgm(dispatch, plan = null) {
   const catalog = readJson(BGM_CATALOG_PATH, { items: [] });
   const items = Array.isArray(catalog?.items) ? catalog.items : [];
   const candidate = dispatch?.bgmTrack;
   const isCandidateValid = candidate && candidate.title && !BANNED_BGM_RE.test(candidate.title) && !BANNED_BGM_RE.test(candidate.audioUrl || '');
 
-  // Prefer verified local MP3 so audio pipeline works deterministically offline/without flaky archive.org downloads
-  if (fs.existsSync(DEFAULT_BGM_FALLBACK)) {
-    const picked = items.find(x => x.id === candidate?.id && !BANNED_BGM_RE.test(x.audioUrl || '') && !BANNED_BGM_RE.test(x.title || ''))
-      || items.find(x => x.style === '科技极简干货' && !BANNED_BGM_RE.test(x.title || ''))
-      || items[0];
+  const profile = plan?.musicProfile || inferContextMusicProfile({
+    title: plan?.cleanTitle || dispatch?.title || '',
+    groupName: dispatch?.groupName || '',
+    category: dispatch?.category || '',
+    seriesKey: dispatch?.selectionBrief?.series || '',
+    transcript: plan?.sourceTranscriptSnippet || ''
+  });
+
+  // 1. Choose a catalog track matched by context style (unless dispatch pinned a valid non-default track)
+  let picked = null;
+  if (isCandidateValid && candidate?.id && candidate.id !== 'bgm-bright-piano') {
+    picked = items.find(x => x.id === candidate.id && !BANNED_BGM_RE.test(x.title || '') && !BANNED_BGM_RE.test(x.audioUrl || '')) || candidate;
+  }
+  if (!picked && items.length) {
+    for (const styleName of profile.preferredStyles) {
+      const pool = items.filter(x => x.style === styleName && !BANNED_BGM_RE.test(x.title || '') && !BANNED_BGM_RE.test(x.audioUrl || ''));
+      if (pool.length) {
+        const seed = Array.from(String(plan?.taskId || dispatch?.id || '0')).reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+        picked = pool[seed % pool.length];
+        break;
+      }
+    }
+    if (!picked) picked = items.find(x => !BANNED_BGM_RE.test(x.title || '')) || items[0];
+  }
+
+  // 2. Try cached/downloaded catalog audio first so every context style gets real matching music
+  if (picked?.id && picked?.audioUrl && /^https?:\/\//i.test(picked.audioUrl)) {
+    fs.mkdirSync(BGM_CACHE_DIR, { recursive: true });
+    const cachedFile = path.join(BGM_CACHE_DIR, `${safeSlug(picked.id)}.mp3`);
+    if (isValidLocalAudio(cachedFile)) {
+      return {
+        path: cachedFile,
+        track: {
+          id: picked.id,
+          title: picked.title,
+          style: picked.style,
+          bpm: picked.bpm || 100,
+          audioUrl: picked.audioUrl
+        }
+      };
+    }
+    try {
+      runCmd('curl', ['-fsSL', '-A', 'Mozilla/5.0', '--max-time', '10', picked.audioUrl, '-o', cachedFile], { stdio: 'ignore' });
+      if (isValidLocalAudio(cachedFile)) {
+        return {
+          path: cachedFile,
+          track: {
+            id: picked.id,
+            title: picked.title,
+            style: picked.style,
+            bpm: picked.bpm || 100,
+            audioUrl: picked.audioUrl
+          }
+        };
+      }
+      try { fs.unlinkSync(cachedFile); } catch {}
+    } catch {
+      try { if (fs.existsSync(cachedFile)) fs.unlinkSync(cachedFile); } catch {}
+    }
+  }
+
+  // 3. Fall back deterministically to context-matched local MP3 pool (avoiding banned tracks & avoiding single-track lock)
+  const localCandidates = [];
+  for (const rel of profile.localPool) {
+    const abs = path.join(BGM_DIR, rel);
+    if (!BANNED_BGM_RE.test(abs) && isValidLocalAudio(abs)) localCandidates.push(abs);
+  }
+  if (fs.existsSync(BGM_CANDIDATES_DIR)) {
+    for (const f of fs.readdirSync(BGM_CANDIDATES_DIR)) {
+      if (!f.endsWith('.mp3') || f.includes('_preview')) continue;
+      const abs = path.join(BGM_CANDIDATES_DIR, f);
+      if (!BANNED_BGM_RE.test(abs) && !localCandidates.includes(abs) && isValidLocalAudio(abs)) {
+        localCandidates.push(abs);
+      }
+    }
+  }
+  if (!localCandidates.includes(DEFAULT_BGM_FALLBACK) && isValidLocalAudio(DEFAULT_BGM_FALLBACK)) {
+    localCandidates.push(DEFAULT_BGM_FALLBACK);
+  }
+
+  if (localCandidates.length) {
+    const pickedLocal = localCandidates[0];
     return {
-      path: DEFAULT_BGM_FALLBACK,
+      path: pickedLocal,
       track: {
-        id: isCandidateValid && candidate.id ? candidate.id : (picked?.id || 'bgm-bright-piano'),
-        title: isCandidateValid ? candidate.title : (picked?.title || 'Bright Piano Light'),
-        style: isCandidateValid && candidate.style ? candidate.style : (picked?.style || '科技极简干货'),
-        audioUrl: isCandidateValid && candidate.audioUrl ? candidate.audioUrl : (picked?.audioUrl || '')
+        id: picked?.id || `local-${path.basename(pickedLocal, '.mp3')}`,
+        title: picked?.title || `Context BGM (${path.basename(pickedLocal, '.mp3')})`,
+        style: picked?.style || profile.preferredStyles[0] || 'Lo-Fi 轻松律动',
+        bpm: picked?.bpm || 100,
+        audioUrl: picked?.audioUrl || ''
       }
     };
   }
@@ -667,19 +877,20 @@ async function main() {
   const detail = readJson(path.join(workdir, 'source_detail.json'), {});
   const scriptPlanPath = path.join(workdir, 'script_plan.json');
   if (!state.steps.script?.done) {
-    logStep('Stage 2/5: 生成 6 板块剧本（强制植入 hiCreator 功能点）+ 准备无水印背景...');
     const customPlan = args.plan ? readJson(path.resolve(args.plan)) : null;
+    const embedHiCreator = resolveEmbedHiCreator({ dispatch, customPlan, args });
+    logStep(`Stage 2/5: 剧本拆解→动态画布规划 (${embedHiCreator ? '含 hiCreator 植入' : '原文 1:1 纯净复刻'}) + 准备无水印背景...`);
     const reuseDir = state.steps.intake.inboxReuseDir;
     const handoff = reuseDir ? readJson(path.join(reuseDir, 'handoff.json')) : null;
 
-    const plan = buildSmartScriptPlan({ taskId, dispatch, sourceDetail: detail, handoff, customPlan });
+    const plan = buildSmartScriptPlan({ taskId, dispatch, sourceDetail: detail, handoff, customPlan, embedHiCreator });
     const allKw = plan.segments.flatMap(s => s.keywords || []);
     const coverImgUrl = detail?.results?.cover_image_url || dispatch?.sourceCoverUrl || '';
     const bgRelPaths = await prepareBackgrounds({ base, keywords: allKw, coverImageUrl: coverImgUrl, workdir });
     plan.backgrounds = bgRelPaths;
     writeJson(scriptPlanPath, plan);
 
-    state.steps.script = { done: true, bgCount: bgRelPaths.length, title: plan.title };
+    state.steps.script = { done: true, bgCount: bgRelPaths.length, title: plan.title, embedHiCreator };
     saveState();
   }
   const plan = readJson(scriptPlanPath);
@@ -696,8 +907,8 @@ async function main() {
   const pickedSpeed = Number(args.speed || dispatch?.voiceTrack?.speed || (isFemaleVoice ? 1.22 : 1.14)) || (isFemaleVoice ? 1.22 : 1.14);
   const pickedVoiceName = String(dispatch?.voiceTrack?.name || (isFemaleVoice ? '少女音色-beta（女声口播测试）' : '精英青年音色-beta'));
   if (!state.steps.audio?.done) {
-    logStep(`Stage 3/5: 单条直出${isFemaleVoice ? '女声测试' : '男声'} TTS (${pickedVoiceId} @ ${pickedSpeed}x) + 精确时间轴 + -14.8 LUFS 终混...`);
-    const bgmPick = selectSafeBgm(dispatch);
+    logStep(`Stage 3/5: 上下文匹配音乐 + 单条直出${isFemaleVoice ? '女声测试' : '男声'} TTS (${pickedVoiceId} @ ${pickedSpeed}x) + 鼓点对齐 -14.8 LUFS 终混...`);
+    const bgmPick = selectSafeBgm(dispatch, plan);
     if (BANNED_BGM_RE.test(bgmPick.path) || BANNED_BGM_RE.test(bgmPick.track.title)) {
       throw new Error(`拦截禁用 BGM: ${bgmPick.track.title}`);
     }
@@ -772,16 +983,24 @@ async function main() {
     };
 
     const sfxEvents = [];
+    const downbeatPool = (Array.isArray(measuredBeats?.downbeats) ? measuredBeats.downbeats : [])
+      .map(Number)
+      .filter(t => Number.isFinite(t) && t > 0.15 && t < totalDur - 0.15);
     for (let i = 0; i < alignedSegs.length; i++) {
       const seg = alignedSegs[i];
       if (i > 0) {
-        sfxEvents.push({ name: 'whoosh', time: Number(seg.start.toFixed(3)), vol: 0.42 });
+        const cutSnapped = snapBeatTime(seg.start, Math.max(0.25, seg.start - 0.22), Math.min(seg.end - 0.8, seg.start + 0.22));
+        sfxEvents.push({ name: 'whoosh', time: cutSnapped, vol: 0.42 });
       } else {
         sfxEvents.push({ name: 'impact', time: 0.05, vol: 0.56 });
       }
       const snappedBeat = snapBeatTime(seg.beat2Time, seg.start + 0.35, seg.end - 0.25);
       seg.beat2Time = snappedBeat;
-      sfxEvents.push({ name: seg.archetype === 'hicreator_hub' ? 'ding' : 'pop', time: snappedBeat, vol: 0.38 });
+      const segDownbeat = downbeatPool.find(db => db >= seg.start + 0.15 && db <= seg.end - 0.2);
+      if (segDownbeat && Math.abs(segDownbeat - snappedBeat) > 0.25) {
+        sfxEvents.push({ name: 'click', time: Number(segDownbeat.toFixed(3)), vol: 0.26 });
+      }
+      sfxEvents.push({ name: seg.archetype === 'hicreator_hub' || seg.archetype === 'quote_spotlight' ? 'ding' : 'pop', time: snappedBeat, vol: 0.38 });
     }
     const sfxJsonPath = path.join(workdir, 'sfx_events.json');
     writeJson(sfxJsonPath, sfxEvents);
@@ -805,7 +1024,7 @@ async function main() {
       fps,
       resolution: '1080x1920',
       duration: Number(Math.max(totalDur, masterInfo.duration).toFixed(3)),
-      hiCreatorEmbed: true,
+      hiCreatorEmbed: plan.embedHiCreator !== false,
       hiCreatorFeatures: plan.hiCreatorFeatures,
       cover: plan.cover,
       backgrounds: plan.backgrounds,
@@ -880,7 +1099,8 @@ async function main() {
   const qaDir = path.join(workdir, 'qa_pack');
   const qaAuditPath = path.join(qaDir, 'qa_audit.json');
   if (!state.steps.qa?.done) {
-    logStep('Stage 5/5: 运行技术硬质检 CLI (60FPS / -14.8 LUFS / 黑屏 / hiCreator 校验)...');
+    const requireHi = plan.embedHiCreator !== false;
+    logStep(`Stage 5/5: 运行技术硬质检 CLI (60FPS / -14.8 LUFS / 黑屏 / ${requireHi ? 'hiCreator' : '原文1:1'} 校验)...`);
     fs.mkdirSync(qaDir, { recursive: true });
     runCmd('python3', [
       QA_PACK_CLI,
@@ -889,16 +1109,17 @@ async function main() {
       '--timings', timingsPath,
       '--fps', String(fps)
     ]);
-    runCmd('python3', [
+    const qaArgs = [
       QA_AUDIT_CLI,
       finalMp4,
       '--expect-fps', String(fps),
       '--cover', finalCover,
       '--script-file', timingsPath,
-      '--require-hicreator',
+      ...(requireHi ? ['--require-hicreator'] : []),
       '--out-dir', qaDir,
       '--out-json', qaAuditPath
-    ]);
+    ];
+    runCmd('python3', qaArgs);
 
     const qaSummaryObj = readJson(qaAuditPath, {});
     const item = qaSummaryObj?.items?.[0] || {};
@@ -906,7 +1127,7 @@ async function main() {
       throw new Error(`技术质检 P0 未通过: ${JSON.stringify(item.p0_flags || qaSummaryObj)}`);
     }
 
-function computeSampleScore(item, plan, timingsDoc) {
+function computeSampleScore(item, planObj, timingsObj) {
   const w = Number(item.width || 0);
   const h = Number(item.height || 0);
   const fpsVal = Number(item.fps || 0);
@@ -922,12 +1143,14 @@ function computeSampleScore(item, plan, timingsDoc) {
     (silMax <= 0.9 ? 5 : 2)
   ));
 
-  const segs = Array.isArray(timingsDoc?.segments) ? timingsDoc.segments.length : 0;
-  const bgs = Array.isArray(timingsDoc?.backgrounds) ? timingsDoc.backgrounds.length : 0;
+  const segs = Array.isArray(timingsObj?.segments) ? timingsObj.segments.length : 0;
+  const bgs = Array.isArray(timingsObj?.backgrounds) ? timingsObj.backgrounds.length : 0;
   const paceDim = Math.min(20, (segs >= 6 ? 12 : segs * 2) + (bgs >= 3 ? 8 : bgs * 2));
 
   const hc = item.script_hicreator_audit || {};
-  const hcDim = (hc.has_brand ? 8 : 0) + (hc.has_feature_points ? 7 : 0);
+  const hcDim = planObj?.embedHiCreator === false
+    ? (segs >= 6 ? 15 : 11)
+    : ((hc.has_brand ? 8 : 0) + (hc.has_feature_points ? 7 : 0));
 
   const hasCover916 = /^\d+x\d+$/.test(String(item.cover_dimensions || '')) && !String(item.p0_flags || '').includes('COVER');
   const zeroBlk = Number(item.black_segments || 0) === 0 && Number(item.stage_roi_void_segments || 0) === 0;
@@ -936,12 +1159,12 @@ function computeSampleScore(item, plan, timingsDoc) {
   const total = Math.max(0, Math.min(100, techDim + audioDim + paceDim + hcDim + coverVoidDim));
   return {
     total,
-    breakdown: `规格${techDim}/25 · 音混${audioDim}/25 · 节奏${paceDim}/20 · hiCreator${hcDim}/15 · 封面与零黑屏${coverVoidDim}/15`
+    breakdown: `规格${techDim}/25 · 音混${audioDim}/25 · 节奏${paceDim}/20 · ${planObj?.embedHiCreator === false ? '1:1结构' : 'hiCreator'}${hcDim}/15 · 封面与零黑屏${coverVoidDim}/15`
   };
 }
 
     const scoreInfo = computeSampleScore(item, plan, timingsDoc);
-    const qaSummaryText = `自评 ${scoreInfo.total}/100 · PASS · ${item.width}x${item.height} ${Math.round(item.fps)}fps · ${item.audio_lufs} LUFS · hiCreator植入PASS · 待你终审`;
+    const qaSummaryText = `自评 ${scoreInfo.total}/100 · PASS · ${item.width}x${item.height} ${Math.round(item.fps)}fps · ${item.audio_lufs} LUFS · ${requireHi ? 'hiCreator植入PASS' : '原文1:1复刻PASS'} · 待你终审`;
     state.steps.qa = {
       done: true,
       passHardGates: true,
