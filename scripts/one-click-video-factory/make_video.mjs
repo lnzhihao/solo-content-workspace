@@ -11,6 +11,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { mirrorToSecondaryTargets } from '../dual-sync-targets.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1231,31 +1232,39 @@ function computeSampleScore(item, planObj, timingsObj) {
         const latestDisp = await fetchJson(`${base}/api/canvas/projects/${encodeURIComponent(taskId)}/dispatch`);
         const latestProj = latestDisp.ok ? (latestDisp.data?.task || latestDisp.data?.project || dispatch) : dispatch;
         const curEpoch = Number(latestProj?.leaseEpoch ?? dispatch?.leaseEpoch ?? 0);
+        const reportPayload = {
+          id: taskId,
+          runnerId: 'human:one-click-factory',
+          boardOverride: true,
+          leaseEpoch: curEpoch,
+          queueStatus: 'completed',
+          stage: 'done',
+          currentStep: 'done',
+          status: '待审片',
+          dispatchMode: 'auto',
+          targetRunnerId: '',
+          claimedBy: '',
+          claimedAlias: '',
+          claimedConvId: '',
+          claimedConvTitle: '',
+          leaseExpiresAt: '',
+          runnerState: 'done',
+          gates: { scriptApproved: true, imagesApproved: true, videoReady: true },
+          linkedVideoId: uploadedRecord?.id || vidId,
+          artifactManifest: { linkedVideoId: uploadedRecord?.id || vidId, videoUrl: uploadedRecord?.videoUrl || '', coverUrl: uploadedRecord?.coverUrl || '' },
+          lastLog: `[一键成片引擎] 60FPS 成片与 9:16 封面已出炉并送入「样片审核」（videoId=${uploadedRecord?.id || vidId}，流校验=${streamHttp || 200}）`
+        };
         await fetchJson(`${base}/api/runner/report`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            id: taskId,
-            runnerId: 'human:one-click-factory',
-            boardOverride: true,
-            leaseEpoch: curEpoch,
-            queueStatus: 'completed',
-            stage: 'done',
-            currentStep: 'done',
-            status: '待审片',
-            dispatchMode: 'auto',
-            targetRunnerId: '',
-            claimedBy: '',
-            claimedAlias: '',
-            claimedConvId: '',
-            claimedConvTitle: '',
-            leaseExpiresAt: '',
-            runnerState: 'done',
-            gates: { scriptApproved: true, imagesApproved: true, videoReady: true },
-            linkedVideoId: uploadedRecord?.id || vidId,
-            artifactManifest: { linkedVideoId: uploadedRecord?.id || vidId, videoUrl: uploadedRecord?.videoUrl || '', coverUrl: uploadedRecord?.coverUrl || '' },
-            lastLog: `[一键成片引擎] 60FPS 成片与 9:16 封面已出炉并送入「样片审核」（videoId=${uploadedRecord?.id || vidId}，流校验=${streamHttp || 200}）`
-          })
+          body: JSON.stringify(reportPayload)
+        });
+        await mirrorToSecondaryTargets({
+          primaryBase: base,
+          path: '/api/runner/report',
+          method: 'POST',
+          body: reportPayload,
+          workspaceId: WORKSPACE_ID
         });
       } catch { /* non-blocking */ }
     }

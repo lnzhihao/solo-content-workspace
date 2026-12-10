@@ -643,6 +643,7 @@ test('media videos API normalizes requester (xisha default, preserve ruby/pp), e
   const gdEnv = {
     GDRIVE_DB_FOLDER_ID: '1fakeFolderId1234567890',
     GDRIVE_FETCH_OVERRIDE: {
+      conversations: {},
       videos: {
         videos: [
           {

@@ -83,6 +83,7 @@ export default {async fetch(request,env){
   if(url.pathname.startsWith('/api/media/gdrive-thumb/')) return handleGdriveThumb(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-thumb/'.length)));
   if(url.pathname === '/api/media/cover-proxy') return handleCoverProxy(request, url);
   if(url.pathname==='/api/studio/status'&&request.method==='GET')return response({everyinfra:Boolean(env.EVERYINFRA_API_KEY&&String(env.EVERYINFRA_API_KEY).trim()),bailian:Boolean((env.DASHSCOPE_API_KEY&&String(env.DASHSCOPE_API_KEY).trim())||(env.GEMINI_API_KEY&&String(env.GEMINI_API_KEY).trim())),storage:Boolean(env.DB||useGdriveStore(env))});
+  if(url.pathname==='/api/studio/sync-status'&&request.method==='GET')return response({ok:true,mode:'primary',upstreamBase:'self',storageBackend:useGdriveStore(env)?'gdrive+kv':(env.DB?'d1':'none'),dualTargetConfigured:Boolean(env.XHS_BOARD_SYNC_URL&&env.XHS_BOARD_SYNC_TOKEN)});
   if(typeof handleCommercialApi==='function' && (
     url.pathname === '/api/health' ||
     url.pathname === '/api/commercial/health' ||

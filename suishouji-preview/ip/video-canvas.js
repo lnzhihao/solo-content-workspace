@@ -485,7 +485,10 @@
     try {
       const res = await fetch('/api/canvas/projects', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001'
+        },
         body: JSON.stringify(project)
       });
       const data = await res.json();
@@ -516,7 +519,10 @@
     try {
       const res = await fetch('/api/media/videos', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001'
+        },
         body: JSON.stringify({
           id: videoId,
           title: project.title,
@@ -942,7 +948,12 @@
     hostEl.querySelector('#vc-del-project-btn').onclick = async () => {
       if (!confirm(`确定删除画布流程「${project.title}」？`)) return;
       try {
-        const res = await fetch('/api/canvas/projects/' + encodeURIComponent(project.id), { method: 'DELETE' });
+        const res = await fetch('/api/canvas/projects/' + encodeURIComponent(project.id), {
+          method: 'DELETE',
+          headers: {
+            'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001'
+          }
+        });
         if (res.ok || res.status === 404) {
           projects = projects.filter(p => p.id !== project.id);
           activeProjectId = projects[0]?.id || '';

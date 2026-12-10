@@ -1,7 +1,7 @@
 {
   "folderId": "13T--z0svjzV5z4mvkKrSfZEM6oCibwFv",
   "folderName": "suishouji-云端数据库",
-  "updatedAt": "2026-12-10T08:50:02.673Z",
+  "updatedAt": "2026-12-10T14:02:39.358Z",
   "files": {
     "videos": "1whJN803B44ZyHD3Jcv2K7UIi3XQvAdJo",
     "canvas": "1EuYlU0hQeKTZo7sivkYCQt3jGkczRlhY",
@@ -21,10 +21,9 @@
     ]
   },
   "counts": {
-    "videos": 43,
-    "canvas": 14,
+    "videos": 105,
+    "canvas": 72,
     "benchmarks": 47002,
-    "conversations": 15,
-    "bgm": 2000
+    "conversations": 5
   }
 }

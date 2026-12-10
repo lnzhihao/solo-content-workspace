@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { basename } from 'node:path';
 import { loadDriveProxyConfig, uploadFileViaProxy, finalizeDriveUpload, DEFAULT_RUNNER_UA } from './upload-drive.mjs';
+import { mirrorToSecondaryTargets } from './dual-sync-targets.mjs';
 
 const execFileAsync = promisify(execFile);
 const DEFAULT_BASE = process.env.SOLO_PREVIEW_BASE || 'https://solo-content-workspace.duibiao-ads.workers.dev';
@@ -201,6 +202,14 @@ async function registerVideo(base, payload) {
   let data = {};
   try { data = JSON.parse(text); } catch { data = { message: text }; }
   if (!res.ok) throw new Error(`API ${res.status}: ${data.message || data.error || text}`);
+  await mirrorToSecondaryTargets({
+    primaryBase: base,
+    path: '/api/media/videos',
+    method: 'POST',
+    body: payload,
+    workspaceId: WORKSPACE_ID,
+    headers: { 'user-agent': DEFAULT_RUNNER_UA }
+  });
   return data.video;
 }
 
@@ -378,6 +387,18 @@ if (import.meta.url === `file://${process.argv[1]}`) {
           registerVideo: videoMetaPayload
         });
         if (fin.video) {
+          await mirrorToSecondaryTargets({
+            primaryBase: proxyCfg.apiBase || base,
+            path: '/api/media/videos',
+            method: 'POST',
+            body: {
+              ...videoMetaPayload,
+              ...driveUrls(vid.id, cov?.id || ''),
+              fileSizeBytes: vid.sizeBytes + (cov?.sizeBytes || 0)
+            },
+            workspaceId: WORKSPACE_ID,
+            headers: { 'user-agent': DEFAULT_RUNNER_UA }
+          });
           console.log(JSON.stringify(fin.video, null, 2));
           proxyHandled = true;
           process.exit(0);

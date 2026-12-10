@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { basename } from 'node:path';
+import { mirrorToSecondaryTargets } from './dual-sync-targets.mjs';
 
 const execFileAsync = promisify(execFile);
 const BASE = (process.env.SOLO_PREVIEW_BASE || 'https://solo-content-workspace.duibiao-ads.workers.dev').replace(/\/$/, '');
@@ -85,7 +86,15 @@ async function postCanvasProject(project) {
   });
   const text = await res.text();
   if (!res.ok) throw new Error(`POST /api/canvas/projects ${res.status}: ${text}`);
-  return JSON.parse(text).project;
+  const saved = JSON.parse(text).project;
+  await mirrorToSecondaryTargets({
+    primaryBase: BASE,
+    path: '/api/canvas/projects',
+    method: 'POST',
+    body: saved,
+    workspaceId: WORKSPACE_ID
+  });
+  return saved;
 }
 
 async function main() {
