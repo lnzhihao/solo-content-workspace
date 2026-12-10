@@ -3870,3 +3870,25 @@ button.pc-chip-est:hover{filter:brightness(0.97);}
 .pb-card.is-top20{border-color:#9bd8ae;box-shadow:0 6px 18px rgba(23,99,52,0.06);}
 .pb-card.is-reserve{opacity:0.92;border-style:dashed;border-color:#d4dfd7;background:#fbfdfb;}
 
+/* 内容开发 7 步全链路栏 + 精细化选片立项标签（白绿浅色） */
+.pc-lifecycle-bar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;padding:10px 12px;background:#ffffff;border:1px solid #d9e7de;border-radius:16px;}
+.pc-lifecycle-node{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 10px;border:1px solid #e2ede5;border-radius:12px;background:#f8fbf9;color:#274433;text-align:left;cursor:pointer;transition:all .15s ease;}
+.pc-lifecycle-node:hover{border-color:#78c291;background:#eef8f1;}
+.pc-lifecycle-node.is-active{border-color:#176334;background:#e8f5ec;box-shadow:0 2px 8px rgba(23,99,52,0.08);}
+.pc-lifecycle-title{font-size:11.5px;font-weight:700;color:#4f6b59;}
+.pc-lifecycle-node.is-active .pc-lifecycle-title{color:#155c30;}
+.pc-lifecycle-count{font-size:14px;font-weight:800;color:#143622;}
+.pc-lifecycle-sub{font-size:11px;color:#627b6c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;}
+.pc-selection-row{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:4px;}
+.pc-tier-pill,.pc-series-pill,.pc-comp-pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;}
+.pc-tier-pill.is-s{background:#fef3c7;color:#92400e;border:1px solid #f59e0b;}
+.pc-tier-pill.is-a{background:#dcfce7;color:#166534;border:1px solid #86efac;}
+.pc-tier-pill.is-b{background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd;}
+.pc-tier-pill.is-none{background:#f1f5f9;color:#64748b;border:1px solid #e2e8f0;}
+.pc-series-pill{background:#f2f8f4;color:#2c523b;border:1px solid #d1e3d7;}
+.pc-comp-pill{background:#ffffff;color:#155c30;border:1px solid #cce2d3;}
+.pc-funnel-pill.is-preserved[aria-pressed="true"]{background:#b45309;border-color:#b45309;color:#fff;}
+@media (max-width:960px){.pc-lifecycle-bar{grid-template-columns:repeat(3,minmax(0,1fr));}}
+@media (max-width:560px){.pc-lifecycle-bar{grid-template-columns:repeat(2,minmax(0,1fr));}}
+
+

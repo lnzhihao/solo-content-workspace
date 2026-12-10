@@ -2071,7 +2071,138 @@ test('backlog Top 20 progressive schedule, script factory max-5 concurrency, and
   assert.ok(canvasHtml.includes('data-sls-copy-grid-prompt="1"'));
   assert.ok(canvasHtml.includes('data-sls-grid-img-url'));
   assert.ok(canvasHtml.includes('data-sls-cell-prompt="1"'));
-  assert.ok(pcCode.includes('重构 Top 20 剧本'));
+  assert.ok(pcCode.includes('推送已立项 S/A 剧本'));
   assert.ok(pcCode.includes('sf-conc-inc'));
   assert.ok(vcCode.includes('vc-grid-canvas-host'));
+});
+
+test('content development completeness, preserved-script vault, curated S/A selectionBrief, and worker persistence', async () => {
+  const utilsCode = await readFile(new URL('../suishouji-preview/ip/processing-utils.js', import.meta.url), 'utf8');
+  const pcCode = await readFile(new URL('../suishouji-preview/ip/processing-center.js', import.meta.url), 'utf8');
+  const sandbox = { globalThis: {} };
+  runInNewContext(utilsCode, sandbox);
+  const U = sandbox.globalThis.ProcessingUtils;
+
+  // 1) Preserved-script detection & partitioning
+  const rawPaused = { id: 'cp-raw-paused', title: '未做剧本暂停', queueStatus: 'paused', status: '已关停·待精细化选片', currentStep: 'deconstruct' };
+  const preservedByGate = {
+    id: 'cp-feishu-20261210-series2-real2anime',
+    title: '系列2发布样片 · 真人对话转动漫',
+    queueStatus: 'paused',
+    status: '已暂停·剧本已保留',
+    currentStep: 'script',
+    gates: { scriptApproved: true, imagesApproved: false, videoReady: false },
+    scriptTable: new Array(6).fill({ shotNo: 'S01', line: '测试' }),
+    embedHiCreator: true,
+    selectionBrief: { tier: 'A', series: 'series2_anime', hookAngle: '前3秒反转', decision: 'preserve_script' }
+  };
+  const completedItem = {
+    id: 'cp-bm-dy-7663365091283153893',
+    title: '@牟牟刘啊 · 鱼竿',
+    queueStatus: 'completed',
+    status: '待审片',
+    currentStep: 'done',
+    linkedVideoId: 'vid-cp-bm-dy-7663365091283153893',
+    gates: { scriptApproved: true, imagesApproved: true, videoReady: true },
+    embedHiCreator: true,
+    selectionBrief: { tier: 'S', series: 'series4_workflow', decision: 'approved_video' }
+  };
+
+  assert.equal(U.isPreservedScriptProject(rawPaused), false);
+  assert.equal(U.isPreservedScriptProject(preservedByGate), true);
+  assert.equal(U.deriveWorkflowPhase(preservedByGate), 'script_preserved');
+
+  const part = U.partitionFactories([rawPaused, preservedByGate, completedItem]);
+  assert.deepEqual(Array.from(part.backlog.map(x => x.id)), ['cp-raw-paused']);
+  assert.deepEqual(Array.from(part.preservedScripts.map(x => x.id)), ['cp-feishu-20261210-series2-real2anime']);
+  assert.deepEqual(Array.from(part.scriptFactory.map(x => x.id)), ['cp-feishu-20261210-series2-real2anime']);
+  assert.deepEqual(Array.from(part.completed.map(x => x.id)), ['cp-bm-dy-7663365091283153893']);
+
+  // 2) Completeness & 7-stage lifecycle summary
+  const mediaVideos = [
+    { id: 'vid-cp-bm-dy-7663365091283153893', status: '待审片' },
+    { id: 'vid-approved-1', status: '审核通过' },
+    { id: 'vid-sched-1', status: '已排期' }
+  ];
+  const videosById = new Map(mediaVideos.map(v => [v.id, v]));
+  const c1 = U.evaluateContentCompleteness(preservedByGate, videosById);
+  assert.equal(c1.doneCount, 2); // selection + script
+  assert.equal(c1.pct, 40);
+  const c2 = U.evaluateContentCompleteness(completedItem, videosById);
+  assert.equal(c2.gates.selection, true);
+  assert.equal(c2.gates.sample, true);
+  assert.equal(c2.gates.publish, false);
+
+  const lc = U.summarizeContentLifecycle([rawPaused, preservedByGate, completedItem], mediaVideos);
+  assert.equal(lc.backlogTotal, 1);
+  assert.equal(lc.scriptPreserved, 1);
+  assert.equal(lc.videoCompleted, 1);
+  assert.equal(lc.samplePending, 1);
+  assert.equal(lc.sampleApproved, 1);
+  assert.equal(lc.publishScheduled, 1);
+
+  assert.ok(pcCode.includes('renderContentLifecycleBarHtml'));
+  assert.ok(pcCode.includes('openSelectionBriefDialog'));
+  assert.ok(pcCode.includes('script_preserved'));
+
+  // 3) Worker persistence for selectionBrief and runner /report linkedVideoId
+  const env = { DB: createSqliteD1() };
+  const createRes = await worker.fetch(new Request(`${ORIGIN}/api/canvas/projects`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-workspace-id': WORKSPACE_ID },
+    body: JSON.stringify({
+      id: 'cp-curated-test-01',
+      title: '系列3 · 精细化选片持久测试',
+      queueStatus: 'paused',
+      status: '已暂停·剧本已保留',
+      currentStep: 'script',
+      gates: { scriptApproved: true },
+      nodes: [],
+      edges: [],
+      selectionBrief: {
+        tier: 'S',
+        series: 'series3_ip',
+        hookAngle: '前3秒痛点对比',
+        targetAudience: '出海卖家',
+        selectionNote: '保留剧本待精做',
+        decision: 'preserve_script'
+      }
+    })
+  }), env);
+  assert.equal(createRes.status, 200);
+  const created = await createRes.json();
+  assert.equal(created.project.selectionBrief.tier, 'S');
+  assert.equal(created.project.selectionBrief.series, 'series3_ip');
+  assert.equal(created.project.selectionBrief.decision, 'preserve_script');
+
+  const reportRes = await worker.fetch(new Request(`${ORIGIN}/api/runner/report`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-workspace-id': WORKSPACE_ID },
+    body: JSON.stringify({
+      id: 'cp-curated-test-01',
+      boardOverride: true,
+      linkedVideoId: 'vid-curated-test-01',
+      selectionBrief: {
+        tier: 'A',
+        series: 'series3_ip',
+        decision: 'approved_video'
+      }
+    })
+  }), env);
+  assert.equal(reportRes.status, 200);
+  const reported = await reportRes.json();
+  assert.equal(reported.project.linkedVideoId, 'vid-curated-test-01');
+  assert.equal(reported.project.selectionBrief.tier, 'A');
+  assert.equal(reported.project.selectionBrief.decision, 'approved_video');
+
+  const listRes = await worker.fetch(new Request(`${ORIGIN}/api/canvas/projects`, {
+    headers: { 'x-workspace-id': WORKSPACE_ID }
+  }), env);
+  assert.equal(listRes.status, 200);
+  const listData = await listRes.json();
+  const listed = (listData.projects || []).find(p => p.id === 'cp-curated-test-01');
+  assert.ok(listed, 'project returned by GET /api/canvas/projects');
+  assert.equal(listed.linkedVideoId, 'vid-curated-test-01');
+  assert.equal(listed.selectionBrief.tier, 'A');
+  assert.equal(listed.selectionBrief.decision, 'approved_video');
 });
