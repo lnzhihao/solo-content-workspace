@@ -1029,6 +1029,7 @@ function computeSampleScore(item, plan, timingsDoc) {
             leaseExpiresAt: '',
             runnerState: 'done',
             gates: { scriptApproved: true, imagesApproved: true, videoReady: true },
+            linkedVideoId: uploadedRecord?.id || vidId,
             artifactManifest: { linkedVideoId: uploadedRecord?.id || vidId, videoUrl: uploadedRecord?.videoUrl || '', coverUrl: uploadedRecord?.coverUrl || '' },
             lastLog: `[一键成片引擎] 60FPS 成片与 9:16 封面已出炉并送入「样片审核」（videoId=${uploadedRecord?.id || vidId}，流校验=${streamHttp || 200}）`
           })

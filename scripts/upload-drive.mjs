@@ -154,14 +154,45 @@ export async function putResumableToGoogle(uploadUrl, filePath, mimeType, fileSi
     let offset = 0;
     let finalMeta = null;
     while (offset < fileSizeBytes) {
-      const len = Math.min(CHUNK_SIZE, fileSizeBytes - offset);
-      const buf = Buffer.allocUnsafe(len);
-      const { bytesRead } = await fh.read(buf, 0, len, offset);
-      const chunk = bytesRead === len ? buf : buf.subarray(0, bytesRead);
-      const endByte = offset + chunk.length - 1;
       let chunkDone = false;
       let lastErr;
+      let uploadedOffsetOverride = null;
       for (let attempt = 1; attempt <= 4; attempt++) {
+        if (attempt > 1) {
+          try {
+            const probeRes = await fetch(uploadUrl, {
+              method: 'PUT',
+              headers: {
+                'Content-Length': '0',
+                'Content-Range': `bytes */${fileSizeBytes}`
+              },
+              signal: AbortSignal.timeout(30000)
+            });
+            if (probeRes.status === 200 || probeRes.status === 201) {
+              finalMeta = await probeRes.json();
+              offset = fileSizeBytes;
+              chunkDone = true;
+              break;
+            }
+            if (probeRes.status === 308) {
+              const rangeHdr = probeRes.headers.get('range') || '';
+              const rm = /^bytes=0-(\d+)$/i.exec(rangeHdr.trim());
+              if (rm) {
+                const confirmedEnd = Number(rm[1]);
+                if (Number.isFinite(confirmedEnd) && confirmedEnd + 1 > offset) {
+                  uploadedOffsetOverride = confirmedEnd + 1;
+                  chunkDone = true;
+                  break;
+                }
+              }
+            }
+          } catch { /* fallback to retry current chunk */ }
+        }
+        const len = Math.min(CHUNK_SIZE, fileSizeBytes - offset);
+        const buf = Buffer.allocUnsafe(len);
+        const { bytesRead } = await fh.read(buf, 0, len, offset);
+        const chunk = bytesRead === len ? buf : buf.subarray(0, bytesRead);
+        const endByte = offset + chunk.length - 1;
         try {
           const res = await fetch(uploadUrl, {
             method: 'PUT',
@@ -174,11 +205,13 @@ export async function putResumableToGoogle(uploadUrl, filePath, mimeType, fileSi
             signal: AbortSignal.timeout(180000)
           });
           if (res.status === 308) {
+            offset += chunk.length;
             chunkDone = true;
             break;
           }
           if (res.ok) {
             finalMeta = await res.json();
+            offset += chunk.length;
             chunkDone = true;
             break;
           }
@@ -191,7 +224,7 @@ export async function putResumableToGoogle(uploadUrl, filePath, mimeType, fileSi
         await new Promise(r => setTimeout(r, attempt * 1500));
       }
       if (!chunkDone) throw lastErr;
-      offset += chunk.length;
+      if (uploadedOffsetOverride !== null) offset = uploadedOffsetOverride;
     }
     return finalMeta;
   } finally {

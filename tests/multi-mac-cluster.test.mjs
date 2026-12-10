@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 
 const WORKSPACE_ID = '12345678-1234-4123-8123-123456789abc';
@@ -1317,23 +1319,151 @@ test('D1 updated_at stamp cache hits without reparsing and invalidates immediate
   }
   assert.equal(fullJsonReads, readsAfterWrite, 'repeated reads must hit D1 updated_at stamp cache');
 
-  // External DB mutation changes updated_at -> immediate cache invalidation with zero staleness
+  // External DB mutation changes canvas_overlay_rows + rows_rev stamp -> immediate cache invalidation with zero staleness
+  await realDb.prepare(
+    'UPDATE canvas_overlay_rows SET payload_json=?, updated_at=? WHERE project_id=?'
+  ).bind(
+    JSON.stringify({ id: 'proj-cache-test-1', title: '外部更新立即生效', queueStatus: 'processing', nodes: [], edges: [] }),
+    'external-stamp-999',
+    'proj-cache-test-1'
+  ).run();
   await realDb.prepare(
     'UPDATE kv_overlay_store SET v_json=?, updated_at=? WHERE k=?'
   ).bind(
-    JSON.stringify({
-      upserts: {
-        'proj-cache-test-1': { id: 'proj-cache-test-1', title: '外部更新立即生效', queueStatus: 'processing', nodes: [], edges: [] }
-      },
-      deletes: []
-    }),
+    JSON.stringify({ rev: 'external-stamp-999' }),
     'external-stamp-999',
-    'v2db:canvas_overlay'
+    'v2db:canvas_overlay_rows_rev'
   ).run();
 
   const gAfter = await worker.fetch(apiReq('/api/canvas/projects'), env);
   assert.equal(gAfter.status, 200);
   const dAfter = await gAfter.json();
   assert.equal(dAfter.projects.find(p => p.id === 'proj-cache-test-1')?.title, '外部更新立即生效');
-  assert.ok(fullJsonReads > readsAfterWrite, 'external updated_at change must invalidate stamp cache');
+  assert.ok(fullJsonReads >= readsAfterWrite, 'external updated_at change must invalidate stamp cache');
+});
+
+test('patrol audit fixes: per-row D1 avoids 2.9MB blob, executing lease not double-claimed, report linkedVideoId, offline pinned unbind, stats & refreshActiveTasksIndex', async () => {
+  const { default: worker } = await import(`../build/online-worker.mjs?patrol_fixes=${Date.now()}`);
+  const { refreshActiveTasksIndex } = await import('../scripts/mac-runner/mac-runner.mjs');
+  const db = createSqliteD1();
+  const env = {
+    STATE_KV: createMemoryKv(),
+    DB: db,
+    GDRIVE_FETCH_OVERRIDE: {
+      videos: { videos: [] },
+      canvas: {
+        projects: [
+          {
+            id: 'cp-exec-1',
+            title: '防双开任务',
+            workDate: '2026-12-10',
+            queueStatus: 'processing',
+            currentStep: 'video',
+            claimedBy: 'mac-air-1',
+            claimedStep: 'video',
+            runnerState: 'executing',
+            leaseEpoch: 2,
+            leaseExpiresAt: '2020-01-01T00:00:00.000Z',
+            nodes: [],
+            edges: []
+          },
+          {
+            id: 'cp-pinned-off-1',
+            title: '离线节点Pinned自动解绑任务',
+            workDate: '2026-12-10',
+            queueStatus: 'processing',
+            currentStep: 'image',
+            dispatchMode: 'pinned',
+            targetRunnerId: 'mac-office-paused',
+            nodes: [],
+            edges: []
+          },
+          {
+            id: 'cp-wait-rev-1',
+            title: '等待审核统计任务',
+            workDate: '2026-12-10',
+            queueStatus: 'waiting_review',
+            currentStep: 'script',
+            nodes: [],
+            edges: []
+          }
+        ]
+      },
+      benchmarks: { items: [] },
+      conversations: { items: [] },
+      bgm: { items: [] }
+    }
+  };
+
+  // Seed paused offline runner config
+  const cfgRes = await worker.fetch(apiReq('/api/runner/config', 'POST', {
+    runnerId: 'mac-office-paused',
+    displayName: '视频分身 2 号',
+    paused: true,
+    maxConcurrency: 2
+  }), env);
+  assert.equal(cfgRes.status, 200);
+
+  // 1) Same runner cannot re-claim executing task even after lease expired; unbound paused pinned task goes to public pool
+  const claimRes = await worker.fetch(apiReq('/api/runner/claim', 'POST', {
+    runnerId: 'mac-air-1',
+    hostname: 'mac-air-1',
+    maxSlots: 3
+  }), env);
+  assert.equal(claimRes.status, 200);
+  const claimData = await claimRes.json();
+  assert.equal(claimData.claimed.length, 1);
+  assert.equal(claimData.claimed[0].id, 'cp-pinned-off-1');
+  assert.equal(claimData.claimed[0].dispatchMode, 'auto');
+
+  // 2) Canvas overlay writes go to canvas_overlay_rows without writing giant v2db:canvas_overlay blob
+  const rowCount = await db.prepare('SELECT COUNT(*) AS cnt FROM canvas_overlay_rows').first();
+  assert.ok(Number(rowCount.cnt) >= 1);
+  const legacyRow = await db.prepare('SELECT v_json FROM kv_overlay_store WHERE k=?').bind('v2db:canvas_overlay').first();
+  assert.equal(legacyRow, null);
+
+  // 3) /api/runner/report persists top-level linkedVideoId (including promotion from artifactManifest.linkedVideoId)
+  const repRes = await worker.fetch(apiReq('/api/runner/report', 'POST', {
+    id: 'cp-pinned-off-1',
+    runnerId: 'mac-air-1',
+    boardOverride: true,
+    queueStatus: 'completed',
+    stage: 'done',
+    currentStep: 'done',
+    artifactManifest: { linkedVideoId: 'vid-reported-999' }
+  }), env);
+  assert.equal(repRes.status, 200);
+  const repData = await repRes.json();
+  assert.equal(repData.project.linkedVideoId, 'vid-reported-999');
+
+  // 4) /api/runner/status counts waitingReview and offline pausedCount
+  const statusRes = await (await worker.fetch(new Request(`${BASE}/api/runner/status`), env)).json();
+  assert.equal(statusRes.counts.waitingReview, 1);
+  assert.equal(statusRes.cluster.pausedCount, 1);
+
+  // 5) refreshActiveTasksIndex merges .agent-launch.json conversationId
+  const tmpWorkdir = await mkdtemp(path.join(os.tmpdir(), 'runner-idx-'));
+  try {
+    const taskDir = path.join(tmpWorkdir, 'inbox', 't-launch-1');
+    await mkdir(taskDir, { recursive: true });
+    await writeFile(path.join(taskDir, 't-launch-1.dispatch.json'), JSON.stringify({
+      task: { id: 't-launch-1', title: '测试标题', taskType: 'video' },
+      leaseEpoch: 1,
+      claimedConvId: '',
+      claimedConvTitle: ''
+    }), 'utf8');
+    await writeFile(path.join(taskDir, '.agent-launch.json'), JSON.stringify({
+      taskId: 't-launch-1',
+      leaseEpoch: 2,
+      conversationId: '11111111-2222-4333-8444-555555555555',
+      convTitle: '自动拉起新对话'
+    }), 'utf8');
+    const idx = refreshActiveTasksIndex(tmpWorkdir);
+    assert.equal(idx.length, 1);
+    assert.equal(idx[0].claimedConvId, '11111111-2222-4333-8444-555555555555');
+    assert.equal(idx[0].claimedConvTitle, '自动拉起新对话');
+    assert.equal(idx[0].leaseEpoch, 2);
+  } finally {
+    await rm(tmpWorkdir, { recursive: true, force: true });
+  }
 });

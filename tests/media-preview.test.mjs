@@ -315,7 +315,7 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(shell.includes("'publish-schedule', '排期发布'"));
   assert.ok(shell.includes("'materials', '手机操控'"));
   assert.ok(shell.includes('pa-nav-section'));
-  assert.ok(shell.includes('v2026.12.10.09'));
+  assert.ok(shell.includes('v2026.12.10.10'));
 
   const coverSkillRes = await builtWorker.fetch(new Request(`${ORIGIN}/skills/xhs-viral-cover-lab/SKILL.md`), {});
   assert.equal(coverSkillRes.status, 200);
@@ -761,4 +761,139 @@ test('sample-review and publish-schedule assets load cleanly and persist human-r
   assert.equal(schedVid.status, '已排期');
   assert.equal(schedVid.publishPlatform, '抖音');
   assert.equal(schedVid.publishScheduleAt, '2026-12-10T19:00');
+});
+
+test('sample-review revision requeues linked canvas project to 1.3 video, media_overlay uses atomic D1 CAS, and gdrive-stream falls back to OAuth', async () => {
+  const { default: builtWorker } = await import(`../build/online-worker.mjs?sr_requeue=${Date.now()}`);
+  const db = createSqliteD1();
+  const kvStore = new Map();
+  const env = {
+    DB: db,
+    GDRIVE_FETCH_OVERRIDE: {
+      videos: [],
+      canvas: [],
+      benchmarks: [],
+      conversations: [],
+      bgm: []
+    },
+    STATE_KV: {
+      async get(k, type) { return kvStore.has(k) ? (type === 'json' ? JSON.parse(kvStore.get(k)) : kvStore.get(k)) : null; },
+      async put(k, v) { kvStore.set(k, typeof v === 'string' ? v : JSON.stringify(v)); }
+    }
+  };
+  const headers = {
+    'content-type': 'application/json',
+    origin: ORIGIN,
+    'x-workspace-id': '12345678-1234-4123-8123-123456789abc'
+  };
+
+  // Seed linked video + completed canvas project
+  await builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      id: 'vid-rev-link-1',
+      title: '退回返工测试视频',
+      status: '待审片',
+      storageProvider: 'gdrive',
+      externalVideoUrl: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/preview'
+    })
+  }), env);
+
+  await builtWorker.fetch(new Request(`${ORIGIN}/api/canvas/projects`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      id: 'cp-rev-link-1',
+      title: '退回返工画布',
+      queueStatus: 'completed',
+      stage: 'done',
+      currentStep: 'done',
+      linkedVideoId: 'vid-rev-link-1',
+      nodes: [],
+      edges: []
+    })
+  }), env);
+
+  // Concurrent video creates preserve both in D1 media_overlay
+  await Promise.all([
+    builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        id: 'vid-cas-a',
+        title: '并发视频A',
+        status: '待审片',
+        storageProvider: 'gdrive',
+        externalVideoUrl: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYa/preview'
+      })
+    }), env),
+    builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        id: 'vid-cas-b',
+        title: '并发视频B',
+        status: '待审片',
+        storageProvider: 'gdrive',
+        externalVideoUrl: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYb/preview'
+      })
+    }), env)
+  ]);
+  const listAfterCas = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos`), env)).json();
+  assert.ok(listAfterCas.videos.some(v => v.id === 'vid-cas-a'));
+  assert.ok(listAfterCas.videos.some(v => v.id === 'vid-cas-b'));
+
+  // PATCH video to 需修改 -> automatically requeues linked canvas project
+  const revRes = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos/vid-rev-link-1`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({
+      status: '需修改',
+      reviewFeedback: '00:12 BGM压过人声，需重新混音'
+    })
+  }), env);
+  assert.equal(revRes.status, 200);
+  const revData = await revRes.json();
+  assert.deepEqual(revData.requeuedProjectIds, ['cp-rev-link-1']);
+
+  const canvasAfterRev = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/canvas/projects`), env)).json();
+  const requeuedProj = canvasAfterRev.projects.find(p => p.id === 'cp-rev-link-1');
+  assert.equal(requeuedProj.queueStatus, 'processing');
+  assert.equal(requeuedProj.stage, 'video');
+  assert.equal(requeuedProj.currentStep, 'video');
+  assert.equal(requeuedProj.runnerState, 'revision_requested');
+  assert.equal(requeuedProj.dispatchMode, 'auto');
+  assert.equal(requeuedProj.claimedBy, '');
+
+  // gdrive-stream falls back to OAuth when anonymous endpoint fails / returns HTML
+  const oauthEnv = {
+    RUNNER_DRIVE_TOKEN: 'drv-tok',
+    GDRIVE_OAUTH_CLIENT_ID: 'cid',
+    GDRIVE_OAUTH_CLIENT_SECRET: 'csec',
+    GDRIVE_OAUTH_REFRESH_TOKEN: 'rtok',
+    DRIVE_FETCH: async (url) => {
+      if (String(url).includes('oauth2.googleapis.com/token')) {
+        return new Response(JSON.stringify({ access_token: 'oauth-acc-123', expires_in: 3600 }), { status: 200 });
+      }
+      if (String(url).includes('googleapis.com/drive/v3/files/')) {
+        return new Response('mp4-bytes', { status: 200, headers: { 'content-type': 'video/mp4' } });
+      }
+      return new Response('not found', { status: 404 });
+    }
+  };
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes('drive.usercontent.google.com')) {
+      return new Response('<html>quota warning</html>', { status: 200, headers: { 'content-type': 'text/html' } });
+    }
+    return origFetch(url, opts);
+  };
+  try {
+    const streamRes = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/gdrive-stream/1AbCdEfGhIjKlMnOpQrStUvWxYz`), oauthEnv);
+    assert.equal(streamRes.status, 200);
+    assert.equal(await streamRes.text(), 'mp4-bytes');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });

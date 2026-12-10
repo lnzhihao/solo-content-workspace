@@ -77,7 +77,8 @@
     const idx = videos.findIndex(item => item.id === id);
     if (idx >= 0) videos[idx] = data.video;
     render();
-    toast(okMsg);
+    const resolvedMsg = typeof okMsg === 'function' ? okMsg(data) : okMsg;
+    toast(resolvedMsg);
     syncOtherViews();
     return data.video;
   }
@@ -186,7 +187,7 @@
         status: '需修改',
         reviewFeedback: feedback,
         notes: [cur?.notes || '', `[我审片退回] ${feedback}`].filter(Boolean).join('\n').slice(0, 3800)
-      }, '已退回修改');
+      }, d => (Array.isArray(d?.requeuedProjectIds) && d.requeuedProjectIds.length ? `已退回修改并自动重入 1.3 加工队列 (${d.requeuedProjectIds.length})` : '已退回修改'));
       if (updated) dlg.close();
     };
     dlg.querySelector('#sr-act-reject').onclick = async () => {

@@ -65,7 +65,7 @@ export default {async fetch(request,env){
   }
   if(!url.pathname.startsWith('/api/'))return serveAsset(request,ASSETS[url.pathname==='/'?'/index.html':url.pathname]);
   if(url.pathname.startsWith('/api/v2/'))return response({error:'IDENTITY_NOT_CONFIGURED',message:'可信登录与实体存储尚未配置'},503);
-  if(url.pathname.startsWith('/api/media/gdrive-stream/')) return handleGdriveStream(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-stream/'.length)));
+  if(url.pathname.startsWith('/api/media/gdrive-stream/')) return handleGdriveStream(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-stream/'.length)), env);
   if(url.pathname.startsWith('/api/media/gdrive-thumb/')) return handleGdriveThumb(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-thumb/'.length)));
   if(url.pathname === '/api/media/cover-proxy') return handleCoverProxy(request, url);
   if(!env.DB && !useGdriveStore(env))return response({error:'STORAGE_NOT_CONFIGURED',message:'云端数据库尚未接入'},503);
@@ -748,7 +748,7 @@ async function mediaCleanupFileIfUnused(db, fileId) {
 
 const GDRIVE_ID_RE = /^[A-Za-z0-9_-]{15,80}$/;
 
-async function handleGdriveStream(request, driveId) {
+async function handleGdriveStream(request, driveId, env = null) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
   }
@@ -769,7 +769,7 @@ async function handleGdriveStream(request, driveId) {
     }
   }
 
-  let upstream;
+  let upstream = null;
   try {
     upstream = await fetch(target, {
       method: request.method,
@@ -777,9 +777,32 @@ async function handleGdriveStream(request, driveId) {
       redirect: 'follow'
     });
   } catch {
+    upstream = null;
+  }
+  let ct = (upstream?.headers?.get('content-type') || '').toLowerCase();
+  if (!upstream || (upstream.status !== 200 && upstream.status !== 206) || ct.startsWith('text/html')) {
+    const credCfg = env ? resolveDriveCredentialConfig(env) : null;
+    if (credCfg?.configured) {
+      try {
+        const fetcher = typeof env?.DRIVE_FETCH === 'function' ? env.DRIVE_FETCH : fetch;
+        const accessToken = await getRunnerDriveAccessToken(env, credCfg, fetcher);
+        const oauthHeaders = new Headers({ Authorization: `Bearer ${accessToken}` });
+        if (reqHeaders.has('range')) oauthHeaders.set('range', reqHeaders.get('range'));
+        const oauthRes = await fetcher(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveId)}?alt=media&supportsAllDrives=true`,
+          { method: request.method, headers: oauthHeaders, redirect: 'follow' }
+        );
+        const oauthCt = (oauthRes?.headers?.get('content-type') || '').toLowerCase();
+        if (oauthRes && (oauthRes.status === 200 || oauthRes.status === 206) && !oauthCt.startsWith('text/html')) {
+          upstream = oauthRes;
+          ct = oauthCt;
+        }
+      } catch { /* fall through to 502 */ }
+    }
+  }
+  if (!upstream) {
     return response({ error: 'UPSTREAM_FETCH_FAILED', message: '云端视频流连接失败' }, 502);
   }
-  const ct = (upstream.headers.get('content-type') || '').toLowerCase();
   if ((upstream.status !== 200 && upstream.status !== 206) || ct.startsWith('text/html')) {
     return response({ error: 'UPSTREAM_UNAVAILABLE', message: '云端视频未开放只读权限或暂不可直连' }, 502);
   }
@@ -942,7 +965,7 @@ async function handleMedia(request, env, url) {
 
   if (route.startsWith('/gdrive-stream/')) {
     const driveId = decodeURIComponent(route.slice('/gdrive-stream/'.length));
-    return handleGdriveStream(request, driveId);
+    return handleGdriveStream(request, driveId, env);
   }
 
   if (route.startsWith('/gdrive-thumb/')) {
@@ -2588,19 +2611,19 @@ async function syncCreditsToProjectAndVideo(env, { projectId = '', videoId = '',
   if (videoId && !skipVideoSync) {
     try {
       if (useGdriveStore(env)) {
-        const { videos, overlay } = await loadMergedVideosGdrive(env);
+        const { videos } = await loadMergedVideosGdrive(env);
         const target = videos.find(v => v.id === videoId);
         if (target) {
           const baseActual = target.actualCredits !== null && target.actualCredits !== undefined ? Number(target.actualCredits) : 0;
           const nextActual = Math.max(0, Math.round(baseActual)) + burn;
-          overlay.upserts[videoId] = formatGdriveVideoItem({
+          const patchedVideo = formatGdriveVideoItem({
             ...target,
             actualCredits: nextActual,
             creditsSource: 'actual',
             estimatedCreditsNote: detail || `Google One 实耗 ${nextActual} 积分`,
             updatedAt: new Date().toISOString().replace('T', ' ').slice(0, 19)
           });
-          await kvWriteJson(env, 'media_overlay', overlay);
+          await writeMediaOverlayAtomic(env, { [videoId]: patchedVideo });
         }
       } else if (env?.DB) {
         await mediaSchema(env.DB);
@@ -3851,6 +3874,7 @@ function computeRunnerClusterStats(runners = [], projects = []) {
   const countBy = list => ({
     queued: list.filter(p => p.queueStatus === 'queued').length,
     processing: list.filter(p => p.queueStatus === 'processing').length,
+    waitingReview: list.filter(p => p.queueStatus === 'waiting_review').length,
     waitingApproval: list.filter(p => p.needsApproval).length,
     completed: list.filter(p => p.queueStatus === 'completed').length
   });
@@ -3860,7 +3884,7 @@ function computeRunnerClusterStats(runners = [], projects = []) {
     cluster: {
       onlineCount: onlineRunners.length,
       totalCount: runners.length,
-      pausedCount: onlineRunners.filter(r => r.paused).length,
+      pausedCount: runners.filter(r => r.paused).length,
       activeConcurrency: activeProjects.length,
       runningSlots,
       waitingClaimCount,
@@ -3981,7 +4005,7 @@ function evaluateRunnerClaimEligibility(p, runnerId, nowMs, reclaim = false, run
   if (p.claimedBy && p.claimedBy !== runnerId && (!Number.isFinite(expMs) || expMs <= nowMs) && isPaidStepForProject(p) && p.runnerState && p.runnerState !== 'claimed') {
     return { ok: false, reason: 'paid_expired', paidExpired: true };
   }
-  if (!reclaim && p.claimedBy === runnerId && p.runnerState === 'claimed' && (!p.claimedStep || p.claimedStep === p.currentStep)) {
+  if (!reclaim && p.claimedBy === runnerId && (p.runnerState === 'claimed' || p.runnerState === 'executing' || p.runnerState === 'running') && (!p.claimedStep || p.claimedStep === p.currentStep)) {
     return { ok: false, reason: 'already_claimed_step' };
   }
   return { ok: true };
@@ -5273,6 +5297,7 @@ const _kvD1SchemaReady = new WeakSet();
 const _kvWriteBlockedUntilByKv = new WeakMap();
 
 const _d1ParsedCacheByDb = new WeakMap();
+const _canvasMergedCacheByDb = new WeakMap();
 
 function getD1ParsedCache(db) {
   let m = _d1ParsedCacheByDb.get(db);
@@ -5287,6 +5312,9 @@ async function kvD1Ensure(db) {
   if (!db || _kvD1SchemaReady.has(db)) return;
   await db.prepare(
     'CREATE TABLE IF NOT EXISTS kv_overlay_store (k TEXT PRIMARY KEY, v_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)'
+  ).run();
+  await db.prepare(
+    'CREATE TABLE IF NOT EXISTS canvas_overlay_rows (project_id TEXT PRIMARY KEY, deleted INTEGER NOT NULL DEFAULT 0, lease_epoch INTEGER NOT NULL DEFAULT 0, payload_json TEXT NOT NULL DEFAULT \'{}\', updated_at TEXT NOT NULL)'
   ).run();
   _kvD1SchemaReady.add(db);
 }
@@ -5414,6 +5442,59 @@ async function kvWriteJson(env, key, value) {
   throw new Error('DB and STATE_KV write both unavailable');
 }
 
+async function readCanvasOverlay(env) {
+  if (!env?.DB) {
+    return kvReadJson(env, 'canvas_overlay', { upserts: {}, deletes: [] });
+  }
+  await kvD1Ensure(env.DB);
+  const [legacyMeta, revMeta] = await Promise.all([
+    env.DB.prepare('SELECT updated_at FROM kv_overlay_store WHERE k=?').bind('v2db:canvas_overlay').first().catch(() => null),
+    env.DB.prepare('SELECT updated_at FROM kv_overlay_store WHERE k=?').bind('v2db:canvas_overlay_rows_rev').first().catch(() => null)
+  ]);
+  const legacyStamp = legacyMeta?.updated_at || '';
+  const rowsStamp = revMeta?.updated_at || '';
+  const cached = _canvasMergedCacheByDb.get(env.DB);
+  if (cached && cached.legacyStamp === legacyStamp && cached.rowsStamp === rowsStamp) {
+    return cached.overlay;
+  }
+
+  let base = { upserts: {}, deletes: [] };
+  const d1Legacy = await kvD1ReadOverlay(env.DB, 'v2db:canvas_overlay');
+  if (d1Legacy.found && d1Legacy.value && typeof d1Legacy.value === 'object') {
+    base = d1Legacy.value;
+  } else if (env?.STATE_KV) {
+    const kvVal = await env.STATE_KV.get('v2db:canvas_overlay', 'json').catch(() => null);
+    if (kvVal && typeof kvVal === 'object') base = kvVal;
+  }
+
+  const next = {
+    upserts: { ...(base?.upserts && typeof base.upserts === 'object' ? base.upserts : {}) },
+    deletes: Array.isArray(base?.deletes) ? [...base.deletes] : []
+  };
+  const delSet = new Set(next.deletes);
+
+  const rowsRes = await env.DB.prepare('SELECT project_id, deleted, payload_json FROM canvas_overlay_rows').all().catch(() => ({ results: [] }));
+  for (const row of (rowsRes?.results || [])) {
+    const pid = String(row?.project_id || '').trim();
+    if (!pid) continue;
+    if (Number(row?.deleted || 0) === 1) {
+      delete next.upserts[pid];
+      delSet.add(pid);
+    } else if (typeof row?.payload_json === 'string') {
+      try {
+        const parsed = JSON.parse(row.payload_json);
+        if (parsed && typeof parsed === 'object') {
+          next.upserts[pid] = parsed;
+          delSet.delete(pid);
+        }
+      } catch { /* ignore malformed row */ }
+    }
+  }
+  next.deletes = [...delSet];
+  _canvasMergedCacheByDb.set(env.DB, { legacyStamp, rowsStamp, overlay: next });
+  return next;
+}
+
 async function writeCanvasOverlayMonotonic(env, mutatedUpserts = {}, mutatedDeletes = [], options = {}) {
   const allowDowngrade = Boolean(options?.allowEpochDowngrade);
   const mergePayload = latest => {
@@ -5439,24 +5520,134 @@ async function writeCanvasOverlayMonotonic(env, mutatedUpserts = {}, mutatedDele
   };
 
   if (env?.DB) {
+    await kvD1Ensure(env.DB);
+    const cachedOverlay = _canvasMergedCacheByDb.get(env.DB)?.overlay || null;
+    let legacyOverlay = null;
+    const ensureLegacyOverlay = async () => {
+      if (legacyOverlay) return legacyOverlay;
+      if (cachedOverlay) {
+        legacyOverlay = cachedOverlay;
+        return legacyOverlay;
+      }
+      const d1Legacy = await kvD1ReadOverlay(env.DB, 'v2db:canvas_overlay');
+      legacyOverlay = d1Legacy.found ? d1Legacy.value : { upserts: {}, deletes: [] };
+      return legacyOverlay;
+    };
+
+    const nowStamp = `${new Date().toISOString()}_${crypto.randomUUID().slice(0, 8)}`;
+    const appliedUpserts = {};
+    const appliedDeletes = [];
+
+    for (const [pid, incoming] of Object.entries(mutatedUpserts || {})) {
+      if (!pid || !incoming) continue;
+      const incomingEpoch = Math.max(0, Number(incoming?.leaseEpoch || 0));
+      let existingEpoch = null;
+      const rowMeta = await env.DB.prepare('SELECT deleted, lease_epoch FROM canvas_overlay_rows WHERE project_id=?').bind(pid).first().catch(() => null);
+      if (rowMeta) {
+        if (Number(rowMeta.deleted || 0) === 0) {
+          existingEpoch = Number(rowMeta.lease_epoch || 0);
+        }
+      } else {
+        const leg = await ensureLegacyOverlay();
+        if (leg?.upserts?.[pid]) {
+          existingEpoch = Number(leg.upserts[pid]?.leaseEpoch || 0);
+        }
+      }
+      if (existingEpoch !== null && !allowDowngrade && incomingEpoch < existingEpoch) {
+        continue;
+      }
+      await env.DB.prepare(
+        'INSERT INTO canvas_overlay_rows(project_id, deleted, lease_epoch, payload_json, updated_at) VALUES(?, 0, ?, ?, ?) ' +
+        'ON CONFLICT(project_id) DO UPDATE SET deleted=0, lease_epoch=excluded.lease_epoch, payload_json=excluded.payload_json, updated_at=excluded.updated_at'
+      ).bind(pid, incomingEpoch, JSON.stringify(incoming), nowStamp).run();
+      appliedUpserts[pid] = incoming;
+    }
+
+    for (const delId of (Array.isArray(mutatedDeletes) ? mutatedDeletes : [])) {
+      if (!delId) continue;
+      await env.DB.prepare(
+        'INSERT INTO canvas_overlay_rows(project_id, deleted, lease_epoch, payload_json, updated_at) VALUES(?, 1, 0, ?, ?) ' +
+        'ON CONFLICT(project_id) DO UPDATE SET deleted=1, lease_epoch=0, payload_json=excluded.payload_json, updated_at=excluded.updated_at'
+      ).bind(delId, '{}', nowStamp).run();
+      appliedDeletes.push(delId);
+    }
+
+    if (Object.keys(appliedUpserts).length || appliedDeletes.length) {
+      await kvD1WriteOverlay(env.DB, 'v2db:canvas_overlay_rows_rev', JSON.stringify({ rev: nowStamp }), undefined, { rev: nowStamp });
+    }
+
+    const baseForNext = cachedOverlay || await readCanvasOverlay(env);
+    const next = {
+      upserts: { ...(baseForNext?.upserts || {}) },
+      deletes: Array.isArray(baseForNext?.deletes) ? [...baseForNext.deletes] : []
+    };
+    const delSet = new Set(next.deletes);
+    for (const [pid, item] of Object.entries(appliedUpserts)) {
+      next.upserts[pid] = item;
+      delSet.delete(pid);
+    }
+    for (const delId of appliedDeletes) {
+      delete next.upserts[delId];
+      delSet.add(delId);
+    }
+    next.deletes = [...delSet];
+
+    const [legacyMeta, revMeta] = await Promise.all([
+      env.DB.prepare('SELECT updated_at FROM kv_overlay_store WHERE k=?').bind('v2db:canvas_overlay').first().catch(() => null),
+      env.DB.prepare('SELECT updated_at FROM kv_overlay_store WHERE k=?').bind('v2db:canvas_overlay_rows_rev').first().catch(() => null)
+    ]);
+    _canvasMergedCacheByDb.set(env.DB, {
+      legacyStamp: legacyMeta?.updated_at || '',
+      rowsStamp: revMeta?.updated_at || nowStamp,
+      overlay: next
+    });
+    return next;
+  }
+
+  const latest = await kvReadJson(env, 'canvas_overlay', { upserts: {}, deletes: [] });
+  const next = mergePayload(latest);
+  await kvWriteJson(env, 'canvas_overlay', next);
+  return next;
+}
+
+async function writeMediaOverlayAtomic(env, mutatedUpserts = {}, mutatedDeletes = []) {
+  const applyMutation = base => {
+    const next = {
+      upserts: { ...(base?.upserts && typeof base.upserts === 'object' ? base.upserts : {}) },
+      deletes: Array.isArray(base?.deletes) ? [...base.deletes] : []
+    };
+    for (const [vid, item] of Object.entries(mutatedUpserts || {})) {
+      if (!vid || !item) continue;
+      next.upserts[vid] = item;
+      next.deletes = next.deletes.filter(x => x !== vid);
+    }
+    for (const delId of (Array.isArray(mutatedDeletes) ? mutatedDeletes : [])) {
+      if (!delId) continue;
+      delete next.upserts[delId];
+      if (!next.deletes.includes(delId)) next.deletes.push(delId);
+    }
+    return next;
+  };
+
+  if (env?.DB) {
     for (let attempt = 0; attempt < 4; attempt++) {
-      const d1Res = await kvD1ReadOverlay(env.DB, 'v2db:canvas_overlay');
+      const d1Res = await kvD1ReadOverlay(env.DB, 'v2db:media_overlay');
       const expectedStamp = d1Res.found ? d1Res.updatedAt : null;
-      const base = d1Res.found ? d1Res.value : await kvReadJson(env, 'canvas_overlay', { upserts: {}, deletes: [] });
-      const next = mergePayload(base);
+      const base = d1Res.found ? d1Res.value : await kvReadJson(env, 'media_overlay', { upserts: {}, deletes: [] });
+      const next = applyMutation(base);
       try {
-        const wr = await kvD1WriteOverlay(env.DB, 'v2db:canvas_overlay', JSON.stringify(next), expectedStamp, next);
+        const wr = await kvD1WriteOverlay(env.DB, 'v2db:media_overlay', JSON.stringify(next), expectedStamp, next);
         if (wr.ok) return next;
       } catch (err) {
         if (!env?.STATE_KV) throw err;
         break;
       }
     }
-    const d1Final = await kvD1ReadOverlay(env.DB, 'v2db:canvas_overlay');
+    const d1Final = await kvD1ReadOverlay(env.DB, 'v2db:media_overlay');
     if (d1Final.found) {
-      const next = mergePayload(d1Final.value);
+      const next = applyMutation(d1Final.value);
       try {
-        await kvD1WriteOverlay(env.DB, 'v2db:canvas_overlay', JSON.stringify(next), undefined, next);
+        await kvD1WriteOverlay(env.DB, 'v2db:media_overlay', JSON.stringify(next), undefined, next);
         return next;
       } catch (err) {
         if (!env?.STATE_KV) throw err;
@@ -5464,9 +5655,9 @@ async function writeCanvasOverlayMonotonic(env, mutatedUpserts = {}, mutatedDele
     }
   }
 
-  const latest = await kvReadJson(env, 'canvas_overlay', { upserts: {}, deletes: [] });
-  const next = mergePayload(latest);
-  await kvWriteJson(env, 'canvas_overlay', next);
+  const latest = await kvReadJson(env, 'media_overlay', { upserts: {}, deletes: [] });
+  const next = applyMutation(latest);
+  await kvWriteJson(env, 'media_overlay', next);
   return next;
 }
 
@@ -5613,9 +5804,7 @@ async function upsertGdriveVideoRecord(env, body = {}) {
     createdAt: prev?.createdAt || nowIso,
     updatedAt: nowIso
   });
-  overlay.upserts[id] = record;
-  overlay.deletes = overlay.deletes.filter(x => x !== id);
-  await kvWriteJson(env, 'media_overlay', overlay);
+  await writeMediaOverlayAtomic(env, { [id]: record });
   return { video: record };
 }
 
@@ -5713,9 +5902,7 @@ async function handleMediaGdrive(request, env, url, route) {
         qaSummary: body.qaSummary !== undefined ? strOr(body.qaSummary, existing.qaSummary || '', 2000) : (existing.qaSummary || ''),
         updatedAt: new Date().toISOString().replace('T', ' ').slice(0, 19)
       });
-      overlay.upserts[id] = updated;
-      overlay.deletes = overlay.deletes.filter(x => x !== id);
-      await kvWriteJson(env, 'media_overlay', overlay);
+      await writeMediaOverlayAtomic(env, { [id]: updated });
       let credits = null;
       if (body.syncGoogleOneLedger === true && updated.actualCredits !== null && updated.actualCredits > 0) {
         try {
@@ -5728,6 +5915,46 @@ async function handleMediaGdrive(request, env, url, route) {
             skipVideoSync: true
           });
         } catch { /* non-blocking */ }
+      }
+      const requeuedProjectIds = [];
+      if (nextStatus === '需修改' && body.requeueCanvas !== false) {
+        try {
+          const { projects: cProjs } = await loadMergedCanvasGdrive(env);
+          const revUpserts = {};
+          const feedbackText = updated.reviewFeedback || '人工要求修改';
+          const nowIso = new Date().toISOString();
+          for (const cp of cProjs) {
+            if (cp.linkedVideoId === id || cp.artifactManifest?.linkedVideoId === id) {
+              const nextEpoch = Math.max(0, Number(cp.leaseEpoch || 0)) + 1;
+              const formattedRev = formatGdriveCanvasItem({
+                ...cp,
+                queueStatus: 'processing',
+                stage: 'video',
+                currentStep: 'video',
+                status: '返工修改',
+                dispatchMode: 'auto',
+                targetRunnerId: '',
+                claimedBy: '',
+                claimedAlias: '',
+                claimedConvId: '',
+                claimedConvTitle: '',
+                claimedAt: '',
+                leaseExpiresAt: '',
+                claimedStep: '',
+                leaseEpoch: nextEpoch,
+                runnerState: 'revision_requested',
+                stepNote: `[审片退回] ${feedbackText}`.slice(0, 240),
+                lastLog: `[样片审核退回修改] 已自动重入 1.3 加工队列：${feedbackText}`.slice(0, 400),
+                updatedAt: nowIso
+              });
+              revUpserts[cp.id] = await stampDispatchEnvelope(formattedRev, cp);
+              requeuedProjectIds.push(cp.id);
+            }
+          }
+          if (requeuedProjectIds.length) {
+            await writeCanvasOverlayMonotonic(env, revUpserts);
+          }
+        } catch { /* non-blocking revision requeue */ }
       }
       if (body.bgmTrack !== undefined || body.voiceTrack !== undefined) {
         try {
@@ -5748,13 +5975,11 @@ async function handleMediaGdrive(request, env, url, route) {
           if (cDirty) await writeCanvasOverlayMonotonic(env, cUpserts);
         } catch { /* non-blocking cross-sync */ }
       }
-      return response({ ok: true, video: updated, ...(credits ? { credits } : {}) });
+      return response({ ok: true, video: updated, ...(requeuedProjectIds.length ? { requeuedProjectIds } : {}), ...(credits ? { credits } : {}) });
     }
 
     if (request.method === 'DELETE') {
-      delete overlay.upserts[id];
-      if (!overlay.deletes.includes(id)) overlay.deletes.push(id);
-      await kvWriteJson(env, 'media_overlay', overlay);
+      await writeMediaOverlayAtomic(env, {}, [id]);
       return response({ ok: true, id });
     }
   }
@@ -5980,7 +6205,7 @@ async function loadMergedCanvasGdrive(env, options = {}) {
   const lightweight = Boolean(options?.lightweight);
   const [baseDoc, overlay] = await Promise.all([
     gdriveLoadJson(env, 'canvas', 45000, { projects: [] }),
-    kvReadJson(env, 'canvas_overlay', { upserts: {}, deletes: [] })
+    readCanvasOverlay(env)
   ]);
   const scope = env && typeof env === 'object' ? (env.DB || env.STATE_KV || env) : null;
   let scopeCache = scope ? _mergedCanvasCacheByScope.get(scope) : null;
@@ -6909,10 +7134,18 @@ async function handleRunnerGdrive(request, env, url) {
     const reclaim = Boolean(body?.reclaim);
     const maxSlots = Math.max(1, Math.min(5, Number(body.maxSlots || 1) || 1));
     const leaseSec = Math.max(60, Math.min(600, Number(body.leaseSec || 300) || 300));
-    const [existingConfigs, { projects, overlay }] = await Promise.all([
+    const [existingConfigs, existingHeartbeats, { projects, overlay }] = await Promise.all([
       kvReadJson(env, 'runner_configs', {}),
+      kvReadJson(env, 'runner_heartbeats', {}),
       loadMergedCanvasGdrive(env, { lightweight: true })
     ]);
+    const { memHeartbeats } = resolveRunnerStateMaps(env);
+    const mergedHeartbeats = { ...(existingHeartbeats && typeof existingHeartbeats === 'object' ? existingHeartbeats : {}) };
+    for (const [rid, memEntry] of memHeartbeats.entries()) {
+      if (!mergedHeartbeats[rid] || Date.parse(memEntry.lastSeenAt || '') >= Date.parse(mergedHeartbeats[rid].lastSeenAt || '')) {
+        mergedHeartbeats[rid] = memEntry;
+      }
+    }
     const cloudCfg = existingConfigs?.[runnerId] || null;
     const runnerCfg = {
       paused: cloudCfg ? Boolean(cloudCfg.paused) : Boolean(body.paused),
@@ -6930,12 +7163,41 @@ async function handleRunnerGdrive(request, env, url) {
     }
 
     const leaseExpiresAt = new Date(nowMs + leaseSec * 1000).toISOString();
-    const eligible = sortClaimCandidates(projects.filter(p => p.queueStatus === 'processing' && !p.needsApproval), runnerId);
-    const claimed = [];
-    const dispatchEnvelopes = {};
     const nowIso = new Date().toISOString();
     const claimUpserts = {};
     let dirty = false;
+
+    const preparedProcessing = projects.filter(p => p.queueStatus === 'processing' && !p.needsApproval).map(p => {
+      if (p.dispatchMode !== 'pinned' || !p.targetRunnerId || p.targetRunnerId === runnerId || p.targetRunnerId.startsWith('human:')) {
+        return p;
+      }
+      const expMs = Date.parse(p.leaseExpiresAt || '');
+      if (p.claimedBy && Number.isFinite(expMs) && expMs > nowMs) {
+        return p;
+      }
+      const tCfg = existingConfigs?.[p.targetRunnerId] || null;
+      const tHb = mergedHeartbeats[p.targetRunnerId] || null;
+      if (!tCfg && !tHb) return p;
+      const seenMs = Date.parse(tHb?.lastSeenAt || '');
+      const offlineOver15m = !tHb || !Number.isFinite(seenMs) || (nowMs - seenMs) > 15 * 60 * 1000;
+      const targetPaused = Boolean(tCfg?.paused || tHb?.paused);
+      if (!targetPaused && !offlineOver15m) return p;
+      const reasonText = targetPaused ? '已暂停' : '离线超15分钟';
+      const unbound = formatGdriveCanvasItem({
+        ...p,
+        dispatchMode: 'auto',
+        targetRunnerId: '',
+        lastLog: `[看板自愈] 定向目标(${p.targetRunnerId})${reasonText}，自动解绑回归公池`,
+        updatedAt: nowIso
+      });
+      claimUpserts[p.id] = unbound;
+      dirty = true;
+      return unbound;
+    });
+
+    const eligible = sortClaimCandidates(preparedProcessing, runnerId);
+    const claimed = [];
+    const dispatchEnvelopes = {};
     const remainingCap = Math.max(0, Math.min(maxSlots, runnerCfg.maxConcurrency - activeOwned));
 
     for (const p of eligible) {
@@ -7011,12 +7273,20 @@ async function handleRunnerGdrive(request, env, url) {
             : (prevUsage.creditsNote || 'Google One 实耗已确认')
         })
       : prevUsage;
+    const nextLinkedVideoId = [
+      body.linkedVideoId,
+      body.videoId,
+      body.artifactManifest?.linkedVideoId,
+      mergedManifest?.linkedVideoId,
+      current.linkedVideoId
+    ].find(v => typeof v === 'string' && MEDIA_ID_RE.test(v.trim()))?.trim() || '';
     const formatted = formatGdriveCanvasItem({
       ...current,
       dispatchMode: body.dispatchMode !== undefined ? canvasNormalizeDispatchMode(body.dispatchMode) : current.dispatchMode,
       targetRunnerId: typeof body.targetRunnerId === 'string' ? body.targetRunnerId.trim().slice(0, 80) : current.targetRunnerId,
       stage: typeof body.stage === 'string' && CANVAS_STAGES.has(body.stage) ? body.stage : current.stage,
       status: typeof body.status === 'string' && body.status.trim() ? body.status.trim().slice(0, 40) : current.status,
+      linkedVideoId: nextLinkedVideoId,
       queueStatus: nextQueueStatus,
       currentStep: nextStep,
       stepNote: typeof body.stepNote === 'string' ? body.stepNote.slice(0, 240) : current.stepNote,
@@ -7184,6 +7454,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 }
 
 const DEFAULT_SYSTEM_LOGS = [
+  {
+    id: 'log-20261210-10',
+    ts: '2026-12-10T15:20:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.10.10 · 全链路巡检修复(D1按行overlay消1102+防双开+linkedVideoId+CAS+退回返工+Drive兜底)与公开仓库清理',
+    detail: '1) 新增 D1 canvas_overlay_rows 按行增量存储，彻底消除 2.9MB 整包序列化引起的 Worker Error 1102；2) 修复心跳中断后同机 executing/running 重抢与本地并发拦截，拉起对话后实时回写 ACTIVE_TASKS.json；3) 修复 /api/runner/report 顶层 linkedVideoId 持久化并打通「样片审核退回修改 → 自动重入 1.3 队列」；4) media_overlay 升级 D1 CAS 乐观锁防并发覆盖，离线/暂停节点 pinned 任务超 15 分钟自动解绑；5) 补全 waitingReview 与离线 pausedCount 统计口径，upload-preview-gdrive 强化权限校验与批量代理支持，upload-drive 分片断点查偏续传，gdrive-stream 增补 OAuth 回源兜底。'
+  },
   {
     id: 'log-20261210-09',
     ts: '2026-12-10T15:05:00+08:00',
@@ -7472,7 +7749,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.10.09',
+    version: 'v2026.12.10.10',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -7487,7 +7764,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.10.09',
+      version: 'v2026.12.10.10',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',
