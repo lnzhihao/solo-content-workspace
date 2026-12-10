@@ -993,6 +993,9 @@
         bgmTitle: proj.bgmTrack?.title || ''
       });
     }
+    if ((!proj.storyboardGrid || !Array.isArray(proj.storyboardGrid.groups)) && U.buildStoryboardGridPlan) {
+      proj.storyboardGrid = U.buildStoryboardGridPlan(proj, { scriptTable: proj.scriptTable });
+    }
   }
 
   async function sendProjectToScriptFactory(proj) {
@@ -1001,15 +1004,16 @@
       if (!confirm(`当前产线并发已达 ${summary.activeConcurrency}/${maxConcurrency} 条上限，确定仍要放入剧本加工厂吗？`)) return proj;
     }
     ensureDefaultMediaSpecs(proj);
+    if (U.autoFixMultiTrackLogic) U.autoFixMultiTrackLogic(proj);
     proj.queueStatus = 'processing';
     proj.status = '剧本加工中';
     applyStepState(proj, 'deconstruct');
     const tt = U.deriveTaskType ? U.deriveTaskType(proj) : 'video';
     proj.stepNote = tt === 'graphic'
       ? `已放入文案加工：原图版式拆解与 3 版裂变文案`
-      : `已放入剧本加工厂：02 每3s截帧拉片与 6 板块剧本拆解 · 配乐「${proj.bgmTrack.title}」`;
+      : `连贯流 ①剧本生成 → ②${proj.storyboardGrid?.cellsPerGrid || 15}宫格分镜(${proj.storyboardGrid?.groupCount || 1}组) → ③视频制作 · 配乐「${proj.bgmTrack.title}」`;
     if (!proj.startedAt) proj.startedAt = new Date().toISOString();
-    return await saveProject(proj, `已放入剧本加工厂：${proj.title}`);
+    return await saveProject(proj, `已放入剧本加工厂（含宫格分镜连贯流）：${proj.title}`);
   }
 
   async function sendProjectToVideoFactory(proj, opts = {}) {
@@ -1018,13 +1022,15 @@
       if (!confirm(`视频加工厂并发已达 ${summary.activeConcurrency}/${maxConcurrency} 条上限，确定仍要放入视频加工吗？`)) return proj;
     }
     ensureDefaultMediaSpecs(proj);
+    if (U.autoFixMultiTrackLogic) U.autoFixMultiTrackLogic(proj);
+    if (proj.storyboardGrid) proj.storyboardGrid.approved = true;
     proj.queueStatus = 'processing';
     proj.status = '视频加工中';
     if (!proj.directorApprovedAt) proj.directorApprovedAt = new Date().toISOString();
     applyStepState(proj, 'image');
     proj.stepNote = opts.fromScript
-      ? `剧本已定稿，已转入视频加工厂（04 锁图起步） · 配乐「${proj.bgmTrack.title}」`
-      : `已从待加工库放入视频加工厂（04 锁图起步） · 配乐「${proj.bgmTrack.title}」`;
+      ? `剧本+宫格分镜已定稿，已转入视频加工厂（04 宫格锁图起步） · 配乐「${proj.bgmTrack.title}」`
+      : `已从待加工库走完剧本/宫格分镜进入视频加工厂（04 宫格锁图） · 配乐「${proj.bgmTrack.title}」`;
     if (!proj.startedAt) proj.startedAt = new Date().toISOString();
     const saved = await saveProject(proj);
     if (opts.copyCmd && U.buildStage2Instruction) {
@@ -1295,7 +1301,7 @@
       })
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.message || '同步内容预览失败');
+    if (!res.ok) throw new Error(data.message || '同步样片审核失败');
 
     project.linkedVideoId = data.video.id;
     if (finalNode) {
@@ -1310,8 +1316,8 @@
       finalNode.status = '已交付';
     }
     applyStepState(project, 'done');
-    project.stepNote = `已直出内容预览（${data.video.id}）`;
-    await saveProject(project, `已直出内容预览（${data.video.id}）`);
+    project.stepNote = `已直出样片审核（${data.video.id}）`;
+    await saveProject(project, `已直出样片审核（${data.video.id}）`);
     void globalThis.VideoPreview?.reload?.();
   }
 
@@ -1422,7 +1428,7 @@
       completeDialog.className = 'vp-dialog';
       completeDialog.innerHTML = `
         <div class="vp-dialog-head">
-          <h2>完成加工并直出「内容预览」</h2>
+          <h2>完成加工并直出「样片审核」</h2>
           <button type="button" class="secondary" id="pc-comp-close">关闭</button>
         </div>
         <form id="pc-comp-form" class="vp-upload-form">
@@ -1431,7 +1437,7 @@
           <label>Google Drive 成片链接或 File ID（必填）<input type="text" id="pc-comp-video" required placeholder="https://drive.google.com/file/d/... 或 File ID"></label>
           <label>Google Drive 封面链接或 File ID（可选）<input type="text" id="pc-comp-cover" placeholder="https://drive.google.com/file/d/..."></label>
           <label>成片规格<input type="text" id="pc-comp-spec" value="1080×1920 · 30fps · -15 LUFS"></label>
-          <div class="actions"><button type="submit" class="primary">↗ 同步到内容预览</button></div>
+          <div class="actions"><button type="submit" class="primary">↗ 同步到样片审核</button></div>
         </form>
       `;
       document.body.append(completeDialog);
@@ -1449,7 +1455,7 @@
           });
           completeDialog.close();
         } catch (err) {
-          toast(err.message || '直出内容预览失败');
+          toast(err.message || '直出样片审核失败');
         }
       });
     }
@@ -5531,13 +5537,13 @@
       paneHtml = `
         <div class="pc-loop-pane">
           <div class="pc-loop-kv">
-            <div><span>内容预览交付</span><strong>${esc(finalNode?.linkedVideoId || project.linkedVideoId || '待出片后直传 Drive 边缘流')}</strong></div>
-            <div><span>飞书同步</span><strong>看板审片定版后同步「视频制作分身」</strong></div>
+            <div><span>样片审核交付</span><strong>${esc(finalNode?.linkedVideoId || project.linkedVideoId || '待出片后直传 Drive 边缘流')}</strong></div>
+            <div><span>飞书同步</span><strong>样片审核通过进「成片待发布」，定版后同步飞书</strong></div>
           </div>
           <div class="pc-bgm-inline-ops">
             ${project.linkedVideoId
-              ? `<button type="button" class="pc-btn primary" data-pc-goto-preview="${esc(project.linkedVideoId)}">打开内容预览审片 →</button>`
-              : `<button type="button" class="pc-btn" data-pc-complete="${esc(project.id)}">直出到内容预览</button>`}
+              ? `<button type="button" class="pc-btn primary" data-pc-goto-preview="${esc(project.linkedVideoId)}">打开样片审核 →</button>`
+              : `<button type="button" class="pc-btn" data-pc-complete="${esc(project.id)}">直出到样片审核</button>`}
             <button type="button" class="pc-btn" data-pc-open-canvas="${esc(project.id)}">打开生产画布</button>
           </div>
         </div>`;
@@ -5644,12 +5650,25 @@
 
         const pinnedStrip = dlg.querySelector('#pc-vl-pinned-strip');
         if (pinnedStrip) {
+          const femaleTests = Array.isArray(U.FEMALE_TEST_VOICES) ? U.FEMALE_TEST_VOICES : [
+            { id: 'female-shaonv-jingpin', name: '少女音色-beta（女声测试）', lang: '中文', gender: '女声', scene: '口播教程/Nana v6 EQ', speed: 1.22 },
+            { id: 'female-yujie-jingpin', name: '御姐音色-beta（女声测试）', lang: '中文', gender: '女声', scene: '商业干货/干练女声', speed: 1.16 }
+          ];
           pinnedStrip.innerHTML = `<strong style="font-size:12px;color:#14532d;">★ 固定男声：</strong>` +
             pinnedList.map(pv => {
               const isCur = activeId === pv.id;
               return `
                 <button type="button" class="pc-btn ${isCur ? 'primary' : ''}" data-vl-pick-pinned="${esc(pv.id)}" title="${esc(pv.pinnedLabel || pv.id)}">
                   ${isCur ? '✓ ' : '★ '}${esc(pv.name)}${pv.id === 'male-qn-jingying-jingpin' ? ' (#64)' : ''}
+                </button>
+              `;
+            }).join('') +
+            `<strong style="font-size:12px;color:#0369a1;margin-left:8px;">🧪 女声口播测试：</strong>` +
+            femaleTests.map(fv => {
+              const isCur = activeId === fv.id;
+              return `
+                <button type="button" class="pc-btn ${isCur ? 'primary' : ''}" data-vl-pick-pinned="${esc(fv.id)}" title="${esc(fv.scene || fv.id)}">
+                  ${isCur ? '✓ ' : '🧪 '}${esc(fv.name)} (${fv.speed}x)
                 </button>
               `;
             }).join('');
@@ -5694,13 +5713,14 @@
         const btn = e.target.closest('button[data-vl-pick-pinned]');
         if (!btn) return;
         const vid = btn.dataset.vlPickPinned;
-        const voiceObj = getPinnedVoices().find(v => v.id === vid);
+        const femaleTests = Array.isArray(U.FEMALE_TEST_VOICES) ? U.FEMALE_TEST_VOICES : [];
+        const voiceObj = getPinnedVoices().find(v => v.id === vid) || femaleTests.find(v => v.id === vid) || (globalThis.VoiceCatalog || []).find(v => v.id === vid);
         if (!voiceObj) return;
         if (typeof voicePickerState.onSelect === 'function' || voicePickerState.targetProjectId) {
           await applyVoiceSelection(voiceObj, btn);
         } else {
           await navigator.clipboard?.writeText(vid).catch(() => {});
-          toast(`已复制固定男声 ID：${vid}`);
+          toast(`已复制音色 ID：${vid}`);
         }
       });
       dlg.querySelector('#pc-vl-list').addEventListener('click', async e => {
@@ -6257,7 +6277,7 @@
           try {
             await syncAndCompleteProject(proj, {});
           } catch (err) {
-            toast(err.message || '直出内容预览失败');
+            toast(err.message || '直出样片审核失败');
           }
           return;
         }

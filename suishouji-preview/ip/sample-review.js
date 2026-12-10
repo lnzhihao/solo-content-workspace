@@ -5,7 +5,7 @@
   let videos = [];
   let loaded = false;
   let loading = false;
-  let activeTab = 'pending';
+  let activeTab = 'approved';
   let searchQuery = '';
   let sortByScore = false;
   let activeId = '';
@@ -91,7 +91,7 @@
     dlg.innerHTML = `
       <div class="sr-dialog-head">
         <div>
-          <h3 id="sr-dlg-title">人工样片审核</h3>
+          <h3 id="sr-dlg-title">成片待发布 · 终核</h3>
           <small id="sr-dlg-sub" style="color:#5c7063;font-size:12px;"></small>
         </div>
         <button type="button" class="close" id="sr-dlg-close" aria-label="关闭">×</button>
@@ -168,7 +168,7 @@
         approvedAt: new Date().toISOString(),
         reviewFeedback: feedback,
         ...(feedback ? { notes: feedback } : {})
-      }, '审核通过！已送入「排期发布」');
+      }, '已确认通过，已进入「排期发布」');
       if (updated) {
         dlg.close();
       }
@@ -270,8 +270,8 @@
       <div class="sr-wrap">
         <div class="sr-banner">
           <div class="sr-banner-title">
-            <strong>样片审核 · 由你亲自终审</strong>
-            <small>机器仅执行 60FPS / 响度 / 音画硬质检；审核通过的成片自动进入「排期发布」，不再因机器盲审评分打回。</small>
+            <strong>成片待发布 · 已通过样片池</strong>
+            <small>在「样片审核」点击通过的成片自动汇总到此处待发布；可再次播片核验或直接送入「排期发布」。</small>
           </div>
           <div class="sr-kpis">
             <span class="sr-kpi-pill">待我审核 <strong>${counts.pending}</strong></span>
@@ -282,10 +282,10 @@
         </div>
 
         <div class="sr-toolbar">
-          <div class="sr-tabs" role="tablist" aria-label="样片状态筛选">
-            <button type="button" class="sr-tab" data-sr-tab="pending" aria-pressed="${activeTab === 'pending'}">待我审核 (${counts.pending})</button>
+          <div class="sr-tabs" role="tablist" aria-label="成片发布状态筛选">
+            <button type="button" class="sr-tab" data-sr-tab="approved" aria-pressed="${activeTab === 'approved'}">成片待发布 (${counts.approved})</button>
+            <button type="button" class="sr-tab" data-sr-tab="pending" aria-pressed="${activeTab === 'pending'}">待审片 (${counts.pending})</button>
             <button type="button" class="sr-tab" data-sr-tab="revision" aria-pressed="${activeTab === 'revision'}">需修改 (${counts.revision})</button>
-            <button type="button" class="sr-tab" data-sr-tab="approved" aria-pressed="${activeTab === 'approved'}">审核通过 (${counts.approved})</button>
             <button type="button" class="sr-tab" data-sr-tab="rejected" aria-pressed="${activeTab === 'rejected'}">已淘汰 (${counts.rejected})</button>
             <button type="button" class="sr-tab" data-sr-tab="all" aria-pressed="${activeTab === 'all'}">全部 (${counts.all})</button>
           </div>

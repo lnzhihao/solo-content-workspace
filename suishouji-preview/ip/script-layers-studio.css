@@ -364,6 +364,49 @@
   align-items: center;
 }
 
+.sls-storyboard-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.sls-storyboard-grid.is-cols-5 {
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+}
+
+.sls-storyboard-grid.is-cols-3 {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+
+.sls-grid-cell {
+  border: 1px solid #d6e6dc;
+  border-radius: 12px;
+  padding: 8px 10px;
+  background: #f8fcfa;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.sls-grid-cell-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  color: #14532d;
+  font-weight: 700;
+}
+
+.sls-grid-cell-line {
+  color: #1e3a2a;
+  line-height: 1.35;
+}
+
+.sls-grid-cell-meta {
+  color: #52705e;
+  font-size: 10.5px;
+}
+
 .sls-tracks-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));

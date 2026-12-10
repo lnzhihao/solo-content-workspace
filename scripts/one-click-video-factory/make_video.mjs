@@ -688,8 +688,15 @@ async function main() {
   const masterAudioPath = path.join(workdir, 'master_audio.mp3');
   const timingsPath = path.join(workdir, 'timings.json');
   const timingsFileName = 'timings.json';
+  const pickedVoiceId = String(args['voice-id'] || dispatch?.voiceTrack?.id || 'male-qn-jingying-jingpin').trim();
+  const isFemaleVoice = Boolean(
+    dispatch?.voiceTrack?.gender === '女声' ||
+    /^(?:female-|Chinese \(Mandarin\)_(?:News_Anchor|Mature_Woman|Warm_Bestie|Sweet_Lady|Warm_Girl|Crisp_Girl|Soft_Girl))/i.test(pickedVoiceId)
+  );
+  const pickedSpeed = Number(args.speed || dispatch?.voiceTrack?.speed || (isFemaleVoice ? 1.22 : 1.14)) || (isFemaleVoice ? 1.22 : 1.14);
+  const pickedVoiceName = String(dispatch?.voiceTrack?.name || (isFemaleVoice ? '少女音色-beta（女声口播测试）' : '精英青年音色-beta'));
   if (!state.steps.audio?.done) {
-    logStep('Stage 3/5: 单条直出男声 TTS (male-qn-jingying-jingpin @ 1.14x) + 精确时间轴 + -14.8 LUFS 终混...');
+    logStep(`Stage 3/5: 单条直出${isFemaleVoice ? '女声测试' : '男声'} TTS (${pickedVoiceId} @ ${pickedSpeed}x) + 精确时间轴 + -14.8 LUFS 终混...`);
     const bgmPick = selectSafeBgm(dispatch);
     if (BANNED_BGM_RE.test(bgmPick.path) || BANNED_BGM_RE.test(bgmPick.track.title)) {
       throw new Error(`拦截禁用 BGM: ${bgmPick.track.title}`);
@@ -699,18 +706,35 @@ async function main() {
     fs.writeFileSync(path.join(workdir, 'vo_script.txt'), joinedVoText + '\n', 'utf8');
 
     const voRawPath = path.join(workdir, 'vo_raw.mp3');
+    const voMasterInputPath = path.join(workdir, 'vo_eq.mp3');
     const voSubPath = path.join(workdir, 'vo_subtitles.json');
     runCmd('python3', [
       MINIMAX_TTS_CLI, 'tts',
       '--text', joinedVoText,
-      '--voice-id', 'male-qn-jingying-jingpin',
-      '--speed', '1.14',
+      '--voice-id', pickedVoiceId,
+      '--speed', String(pickedSpeed),
       '--subtitle-enable',
       '--subtitle-out', voSubPath,
       '--out', voRawPath
     ]);
 
-    const voInfo = ffprobeInfo(voRawPath);
+    let voForMix = voRawPath;
+    if (isFemaleVoice) {
+      try {
+        runCmd('ffmpeg', [
+          '-y', '-i', voRawPath,
+          '-af', 'silenceremove=start_periods=1:start_duration=0.02:start_threshold=-42dB:stop_periods=-1:stop_duration=0.16:stop_threshold=-38dB,highpass=f=85,equalizer=f=240:t=q:w=1.2:g=-1.5,equalizer=f=4200:t=q:w=1.4:g=2.4,equalizer=f=7600:t=q:w=2.0:g=-1.8',
+          '-c:a', 'libmp3lame', '-b:a', '192k', voMasterInputPath
+        ], { stdio: 'ignore' });
+        if (fs.existsSync(voMasterInputPath) && fs.statSync(voMasterInputPath).size > 2000) {
+          voForMix = voMasterInputPath;
+        }
+      } catch {
+        voForMix = voRawPath;
+      }
+    }
+
+    const voInfo = ffprobeInfo(voForMix);
     const totalDur = Number((Math.max(8, voInfo.duration) + 0.35).toFixed(3));
     const subRaw = readJson(voSubPath, []);
     const subList = Array.isArray(subRaw)
@@ -764,7 +788,7 @@ async function main() {
 
     runCmd('python3', [
       AUDIO_MASTER_CLI,
-      '--vo', voRawPath,
+      '--vo', voForMix,
       '--bgm', bgmPick.path,
       '--bgm-vol', '0.26',
       '--sfx-json', sfxJsonPath,
@@ -787,7 +811,7 @@ async function main() {
       backgrounds: plan.backgrounds,
       segments: alignedSegs,
       captions,
-      voiceTrack: { id: 'male-qn-jingying-jingpin', name: '精英青年音色-beta', speed: 1.14, singleTake: true },
+      voiceTrack: { id: pickedVoiceId, name: pickedVoiceName, gender: isFemaleVoice ? '女声' : '男声', speed: pickedSpeed, singleTake: true, studioEq: isFemaleVoice ? 'nana-v6' : 'standard' },
       bgmTrack: bgmPick.track,
       beatSyncSpec: measuredBeats || dispatch?.beatSyncSpec || null,
       rollArchitecture: dispatch?.rollArchitecture || { standard: 'jianying_multi_track_v2', trackCount: 10 },

@@ -14,6 +14,8 @@ test('one-click-video-factory scripts and dark obsidian scene engine satisfy red
 
   // Voice & BGM redlines
   assert.ok(makeSrc.includes('male-qn-jingying-jingpin'));
+  assert.ok(makeSrc.includes('pickedVoiceId'));
+  assert.ok(makeSrc.includes('isFemaleVoice'));
   assert.ok(makeSrc.includes('1.14'));
   assert.ok(makeSrc.includes('tech_clean_bgm'));
   assert.ok(makeSrc.includes('bgm_bencky1'));
