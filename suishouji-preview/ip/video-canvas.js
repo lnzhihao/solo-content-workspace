@@ -79,6 +79,71 @@
     return projects.find(p => p.id === activeProjectId) || projects[0] || null;
   }
 
+  const fullProjectInflight = new Map();
+  const fullProjectFailedIds = new Set();
+  const HEAVY_CANVAS_FIELDS = [
+    'scriptTable',
+    'secondTimeline',
+    'backgroundCore',
+    'nodes',
+    'edges',
+    'motionDeconstruction',
+    'beatSyncSpec',
+    'storyboardGrid',
+    'artifactManifest',
+    'dispatchEnvelope',
+    'rollArchitecture',
+    'layerPrioritySpec',
+    'scriptPlan'
+  ];
+
+  async function ensureFullCanvasProject(id, opts = {}) {
+    const pid = String(id || '').trim();
+    if (!pid) return null;
+    if (opts.force) fullProjectFailedIds.delete(pid);
+    const existing = projects.find(p => p && p.id === pid) || null;
+    if (existing && existing._summary !== true && !opts.force) {
+      return existing;
+    }
+    if (fullProjectInflight.has(pid)) {
+      return await fullProjectInflight.get(pid);
+    }
+    const reqPromise = (async () => {
+      try {
+        const res = await fetch(`/api/canvas/projects/${encodeURIComponent(pid)}`, {
+          cache: 'no-store',
+          headers: {
+            'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001'
+          }
+        });
+        if (!res.ok) {
+          fullProjectFailedIds.add(pid);
+          return existing;
+        }
+        const data = await res.json().catch(() => null);
+        const fullProj = data?.project && typeof data.project === 'object' ? data.project : null;
+        if (!fullProj) {
+          fullProjectFailedIds.add(pid);
+          return existing;
+        }
+        fullProjectFailedIds.delete(pid);
+        const normalized = normalizeProjectNodes({ ...fullProj });
+        delete normalized._summary;
+        const idx = projects.findIndex(p => p && p.id === pid);
+        if (idx >= 0) projects[idx] = normalized;
+        else projects.unshift(normalized);
+        return normalized;
+      } catch {
+        fullProjectFailedIds.add(pid);
+        return existing;
+      } finally {
+        fullProjectInflight.delete(pid);
+      }
+    })();
+    fullProjectInflight.set(pid, reqPromise);
+    return await reqPromise;
+  }
+
   function createEmptyTemplate(opts = {}) {
     const id = opts.id || ('cp-' + todayBeijingYMD().replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6));
     const title = opts.title || '新建 1:1 视频生产流程';
@@ -272,8 +337,9 @@
   }
 
   function getEdgeState(project, edge) {
-    const from = project.nodes.find(n => n.id === edge.from);
-    const to = project.nodes.find(n => n.id === edge.to);
+    const nodes = Array.isArray(project?.nodes) ? project.nodes : [];
+    const from = nodes.find(n => n.id === edge.from);
+    const to = nodes.find(n => n.id === edge.to);
     if (!from || !to) return 'active';
     if (isNodeLocked(project, to)) return 'locked';
     if (from.status === '已定稿' || from.status === '已生成' || from.status === '已交付') return 'unlocked';
@@ -282,7 +348,7 @@
 
   function autoArrangeNodes(project) {
     const cols = { brief: [], script: [], image: [], clip: [], final: [] };
-    for (const node of project.nodes) {
+    for (const node of (Array.isArray(project?.nodes) ? project.nodes : [])) {
       (cols[node.kind] || cols.final).push(node);
     }
     for (const [kind, list] of Object.entries(cols)) {
@@ -333,7 +399,7 @@
       `阶段闸门：① 文案定稿=${project.gates?.scriptApproved ? '已通过' : '未定稿'} | ② 图片定稿=${project.gates?.imagesApproved ? '已通过' : '未定稿'} | ③ 视频出片=${project.gates?.videoReady ? '已完成' : '待出片'}`,
       ''
     ];
-    for (const n of project.nodes) {
+    for (const n of (Array.isArray(project?.nodes) ? project.nodes : [])) {
       lines.push(`### [${KIND_LABELS[n.kind] || n.kind}] ${n.title}（${n.status}）`);
       if (n.kind === 'brief') {
         if (n.benchmark) lines.push(`- 对标：${n.benchmark}`);
@@ -478,9 +544,25 @@
   }
 
   async function saveActiveProject(silent = false) {
-    const project = getActiveProject();
+    let project = getActiveProject();
     if (!project || saving) return;
     saving = true;
+    if (project._summary === true && project.id) {
+      const full = await ensureFullCanvasProject(project.id);
+      if (full && full._summary !== true) {
+        const merged = { ...full, ...project };
+        delete merged._summary;
+        for (const k of HEAVY_CANVAS_FIELDS) {
+          if (project[k] === undefined && full[k] !== undefined) {
+            merged[k] = full[k];
+          }
+        }
+        project = merged;
+      } else {
+        project = { ...project };
+        delete project._summary;
+      }
+    }
     project.stage = computeStage(project);
     try {
       const res = await fetch('/api/canvas/projects', {
@@ -568,11 +650,12 @@
   }
 
   function renderEdgePaths(project) {
+    const nodes = Array.isArray(project?.nodes) ? project.nodes : [];
     const visSet = new Set(getVisibleProductionNodes(project).map(n => n.id));
     return (project.edges || []).map(edge => {
       if (!visSet.has(edge.from) || !visSet.has(edge.to)) return '';
-      const from = project.nodes.find(n => n.id === edge.from);
-      const to = project.nodes.find(n => n.id === edge.to);
+      const from = nodes.find(n => n.id === edge.from);
+      const to = nodes.find(n => n.id === edge.to);
       if (!from || !to) return '';
       const x1 = from.x + NODE_W;
       const y1 = from.y + PORT_Y;
@@ -786,6 +869,17 @@
       return;
     }
 
+    const isHydratingFull = project._summary === true && mounted && !fullProjectFailedIds.has(project.id);
+    if (isHydratingFull && !fullProjectInflight.has(project.id)) {
+      void ensureFullCanvasProject(project.id).then(full => {
+        if (full && full._summary !== true && activeProjectId === full.id) {
+          selectedNodeId = getVisibleProductionNodes(full)[0]?.id || '';
+          fitCanvas(full);
+          render();
+        }
+      });
+    }
+
     const visNodes = getVisibleProductionNodes(project);
     const selectedNode = visNodes.find(n => n.id === selectedNodeId) || null;
     const g = project.gates || {};
@@ -795,6 +889,9 @@
       ? globalThis.ProcessingUtils.computeSliceRule(project?.sliceSpec?.totalDurationSec || 30)
       : { sliceSec: 5, totalDurationSec: 30, label: '5秒/镜' };
     const scriptRows = Array.isArray(project.scriptTable) ? project.scriptTable : [];
+    const scriptCount = Array.isArray(project.scriptTable) ? project.scriptTable.length : Number(project.scriptTableCount || 0);
+    const prodNodesDisplayCount = visNodes.length || Number(project.nodesCount || 0);
+    const safeLayerProject = project._summary === true ? { ...project } : project;
     const castText = project?.characterSpec?.mode === 'dual' ? '双人对话（独立嘴型）' : '单人旁白（沉稳男声）';
     const audioText = project?.audioTrackMode === 'per_shot' ? '分镜配音' : '整条完整音轨直出';
 
@@ -843,7 +940,7 @@
             </span>
           </div>
           <div class="vc-gates-meta">
-            <span>生产节点 ${visNodes.length} 个</span>
+            <span>生产节点 ${prodNodesDisplayCount} 个</span>
             <span class="vp-mono-pill">🎙️ ${esc(project.voiceTrack?.name || '固定男声 · 精英青年-beta')}</span>
             <span class="vp-mono-pill">🎵 ${esc(project.bgmTrack?.title || '未选音乐')}</span>
             ${project.linkedVideoId ? `<span class="vp-mono-pill">关联片号：${esc(project.linkedVideoId)}</span>` : ''}
@@ -885,24 +982,24 @@
                 </article>
               `).join('')}
             </div>
-            <div class="vc-hud">专注 Stage 2 视频生产（04 锁图 → 05 短切片 → 08-10 终混预览）· 拖拽节点调整位置 · 滚轮缩放</div>
+            <div class="vc-hud">${isHydratingFull ? '⏳ 正在按需加载完整画布节点与分镜详情…' : '专注 Stage 2 视频生产（04 锁图 → 05 短切片 → 08-10 终混预览）· 拖拽节点调整位置 · 滚轮缩放'}</div>
           </div>
           ${renderInspector(project, selectedNode)}
         </div>
 
         <section class="vc-handoff-readonly vc-grid-canvas-section" id="vc-grid-canvas-host" aria-label="多宫格提示词图画布">
-          ${globalThis.ScriptLayersStudio?.renderStoryboardCanvasHtml ? globalThis.ScriptLayersStudio.renderStoryboardCanvasHtml(project) : ''}
+          ${globalThis.ScriptLayersStudio?.renderStoryboardCanvasHtml ? globalThis.ScriptLayersStudio.renderStoryboardCanvasHtml(safeLayerProject) : ''}
         </section>
 
         <section class="vc-handoff-readonly" id="vc-handoff-readonly">
           <div class="vc-handoff-head">
             <div>
               <h3>✅ 定稿剧本交接包（只读参考 · 背景/动效双层分离）</h3>
-              <p>切片规格：<b>${esc(project?.sliceSpec?.label || `${sliceRule.sliceSec}秒/镜（硬上限≤15s）`)}</b> · 共 <b>${scriptRows.length}</b> 镜 · 人物：<b>${esc(castText)}</b> · 音轨：<b>${esc(audioText)}</b>${project.handoffJsonPath ? ` · <code>${esc(project.handoffJsonPath)}</code>` : ''}</p>
+              <p>切片规格：<b>${esc(project?.sliceSpec?.label || `${sliceRule.sliceSec}秒/镜（硬上限≤15s）`)}</b> · 共 <b>${scriptCount}</b> 镜 · 人物：<b>${esc(castText)}</b> · 音轨：<b>${esc(audioText)}</b>${project.handoffJsonPath ? ` · <code>${esc(project.handoffJsonPath)}</code>` : ''}</p>
             </div>
             <button type="button" class="vc-btn primary" id="vc-goto-script-editor">去剧本加工厂编辑剧本 ↗</button>
           </div>
-          ${globalThis.ScriptLayersStudio?.renderCompactSummary ? globalThis.ScriptLayersStudio.renderCompactSummary(project) : ''}
+          ${globalThis.ScriptLayersStudio?.renderCompactSummary ? globalThis.ScriptLayersStudio.renderCompactSummary(safeLayerProject) : ''}
           <div class="vc-handoff-shots">
             ${scriptRows.length ? scriptRows.map((row, idx) => {
               const shotNo = row.shotNo || `S${String(idx + 1).padStart(2, '0')}`;
@@ -937,9 +1034,12 @@
   }
 
   function bindEvents(project, selectedNode) {
-    hostEl.querySelector('#vc-project-select').onchange = event => {
+    hostEl.querySelector('#vc-project-select').onchange = async event => {
       activeProjectId = event.target.value;
-      const next = getActiveProject();
+      let next = getActiveProject();
+      if (next && next._summary === true) {
+        next = (await ensureFullCanvasProject(next.id)) || next;
+      }
       selectedNodeId = getVisibleProductionNodes(next)[0]?.id || '';
       fitCanvas(next);
       render();
@@ -998,6 +1098,8 @@
     });
 
     hostEl.querySelector('#vc-add-img-btn').onclick = () => {
+      if (!Array.isArray(project.nodes)) project.nodes = [];
+      if (!Array.isArray(project.edges)) project.edges = [];
       const imgCount = project.nodes.filter(n => n.kind === 'image').length;
       const newId = `${project.id}-img-${Date.now().toString(36).slice(-4)}`;
       const scriptNode = project.nodes.find(n => n.kind === 'script');
@@ -1057,6 +1159,8 @@
     };
 
     hostEl.querySelector('#vc-add-clip-btn').onclick = () => {
+      if (!Array.isArray(project.nodes)) project.nodes = [];
+      if (!Array.isArray(project.edges)) project.edges = [];
       const clipCount = project.nodes.filter(n => n.kind === 'clip').length;
       const newId = `${project.id}-clip-${Date.now().toString(36).slice(-4)}`;
       const lastImg = [...project.nodes].reverse().find(n => n.kind === 'image');
@@ -1116,7 +1220,7 @@
     hostEl.querySelectorAll('[data-vc-preview]').forEach(btn => {
       btn.onclick = event => {
         event.stopPropagation();
-        const node = project.nodes.find(n => n.id === btn.dataset.vcPreview);
+        const node = (project.nodes || []).find(n => n.id === btn.dataset.vcPreview);
         if (node) openMediaLightbox(node);
       };
     });
@@ -1124,7 +1228,7 @@
     hostEl.querySelectorAll('[data-vc-sync-gallery]').forEach(btn => {
       btn.onclick = event => {
         event.stopPropagation();
-        const node = project.nodes.find(n => n.id === btn.dataset.vcSyncGallery);
+        const node = (project.nodes || []).find(n => n.id === btn.dataset.vcSyncGallery);
         if (node) void syncFinalToGallery(project, node);
       };
     });
@@ -1171,7 +1275,7 @@
       dragHandle?.addEventListener('pointerdown', event => {
         if (event.button !== 0) return;
         event.stopPropagation();
-        const node = project.nodes.find(n => n.id === nodeId);
+        const node = (project.nodes || []).find(n => n.id === nodeId);
         if (!node) return;
         const startX = event.clientX;
         const startY = event.clientY;
@@ -1310,16 +1414,26 @@
   async function loadProjects(force = false) {
     if (loaded && !force) return;
     try {
-      const res = await fetch('/api/canvas/projects', { cache: 'no-store' });
+      const res = await fetch('/api/canvas/projects?summary=1', {
+        cache: 'no-store',
+        headers: {
+          'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001'
+        }
+      });
       const data = await res.json();
       if (res.ok && Array.isArray(data.projects)) {
         projects = data.projects.map(normalizeProjectNodes);
+        fullProjectFailedIds.clear();
         if (!activeProjectId || !projects.some(p => p.id === activeProjectId)) {
           activeProjectId = projects[0]?.id || '';
         }
-        const active = getActiveProject();
-        if (active && (!selectedNodeId || !active.nodes.some(n => n.id === selectedNodeId))) {
-          selectedNodeId = active.nodes[1]?.id || active.nodes[0]?.id || '';
+        let active = getActiveProject();
+        if (mounted && active && active._summary === true) {
+          active = (await ensureFullCanvasProject(active.id)) || active;
+        }
+        const activeNodes = Array.isArray(active?.nodes) ? active.nodes : [];
+        if (active && activeNodes.length && (!selectedNodeId || !activeNodes.some(n => n.id === selectedNodeId))) {
+          selectedNodeId = activeNodes[1]?.id || activeNodes[0]?.id || '';
         }
         if (active) fitCanvas(active);
         loaded = true;
@@ -1342,13 +1456,26 @@
       hostEl.innerHTML = '<div class="panel"><p role="status">正在载入视频生产画布…</p></div>';
       await loadProjects(true);
     } else {
+      const active = getActiveProject();
+      if (active && active._summary === true) {
+        const full = await ensureFullCanvasProject(active.id);
+        if (full && full._summary !== true) {
+          selectedNodeId = getVisibleProductionNodes(full)[0]?.id || '';
+          fitCanvas(full);
+        }
+      }
       render();
     }
   }
 
   async function openProjectById(projectId) {
     await loadProjects(!loaded);
-    const existing = projects.find(p => p.id === projectId);
+    let existing = projects.find(p => p.id === projectId);
+    if (!existing) {
+      existing = await ensureFullCanvasProject(projectId);
+    } else if (existing._summary === true) {
+      existing = (await ensureFullCanvasProject(existing.id)) || existing;
+    }
     if (!existing) return false;
     activeProjectId = existing.id;
     selectedNodeId = getVisibleProductionNodes(existing)[0]?.id || '';
@@ -1359,8 +1486,11 @@
 
   async function openProjectByVideo(video) {
     await loadProjects(!loaded);
-    const existing = projects.find(p => p.linkedVideoId === video.id);
+    let existing = projects.find(p => p.linkedVideoId === video.id);
     if (existing) {
+      if (existing._summary === true) {
+        existing = (await ensureFullCanvasProject(existing.id)) || existing;
+      }
       activeProjectId = existing.id;
       selectedNodeId = getVisibleProductionNodes(existing)[0]?.id || '';
       fitCanvas(existing);
@@ -1392,6 +1522,7 @@
     reload: () => loadProjects(true),
     openProjectById,
     openProjectByVideo,
+    ensureFullCanvasProject,
     createEmptyTemplate,
     getProjects: () => projects
   };

@@ -1,25 +1,79 @@
-import {runInNewContext} from 'node:vm';
+import {runInNewContext,compileFunction,Script} from 'node:vm';
 import {readFile,writeFile,rename,mkdir,readdir} from 'node:fs/promises';
 const read=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
+const minifyCss=body=>body.replace(/\/\*[\s\S]*?\*\//g,'').replace(/\s*\r?\n\s*/g,' ').replace(/\s*([{};,])\s*/g,'$1').trim();
 const html=(await read('suishouji-preview/ip/index.html')).replaceAll('粤语 IP','一人公司').replaceAll('粤语剧情 IP','内容工作台').replaceAll('数据保存在此浏览器','云端体验版 · 按浏览器隔离').replaceAll('仅本地记录','云端保存，待接入发布').replaceAll('排期仅保存在本机','排期保存在云端体验工作区').replaceAll('内容只保存在当前浏览器','内容保存在此浏览器对应的云端工作区');
 const script=(await read('suishouji-preview/ip/app.js')).replaceAll('雏形只保存在本浏览器，不会发送到服务器；到期提示需打开页面查看，尚未接通自动提醒或自动续费。','体验版按浏览器隔离保存在云端；更换浏览器前请导出备份。到期提示需打开页面查看，尚未接通自动提醒或自动续费。').replaceAll('已连接本地数据库','已连接云端体验数据库').replaceAll('已加入本地排期，等待平台授权','已加入排期，等待平台授权');
-const files={'/index.html':{body:await read('online/index.html'),type:'text/html; charset=utf-8'},'/ip/index.html':{body:html.replace('<script src="app.js"></script>','<script src="session.js"></script><script src="app.js"></script>'),type:'text/html; charset=utf-8'},'/ip/style.css':{body:await read('suishouji-preview/ip/style.css'),type:'text/css; charset=utf-8'},'/ip/app.js':{body:script,type:'text/javascript; charset=utf-8'},'/ip/note-utils.js':{body:await read('suishouji-preview/ip/note-utils.js'),type:'text/javascript; charset=utf-8'},'/ip/notes.js':{body:await read('suishouji-preview/ip/notes.js'),type:'text/javascript; charset=utf-8'},'/ip/knowledge.js':{body:await read('suishouji-preview/ip/knowledge.js'),type:'text/javascript; charset=utf-8'},'/workspace-shell.js':{body:await read('online/workspace-shell.js'),type:'text/javascript; charset=utf-8'},'/ip/references.js':{body:await read('suishouji-preview/ip/references.js'),type:'text/javascript; charset=utf-8'},'/ip/session.js':{body:await read('online/session.js'),type:'text/javascript; charset=utf-8'}};
-// Bundle every local asset referenced by the entry page, in its declared order.
-for (const [,name] of html.matchAll(/(?:src|href)="([a-z0-9-]+\.(?:css|js))"/g)) {
-  const path = '/ip/' + name;
-  if (!files[path]) {
-    let body = await read('suishouji-preview/ip/' + name);
-    if (name.endsWith('.css')) {
-      body = body.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s*\r?\n\s*/g, ' ').replace(/\s*([{};,])\s*/g, '$1').trim();
-    }
-    files[path] = {body, type:(name.endsWith('.css') ? 'text/css' : 'text/javascript') + '; charset=utf-8'};
-  }
-}
-files['/ip/route-host.js']={body:await read('suishouji-preview/ip/route-host.js'),type:'text/javascript; charset=utf-8'};
-files['/workspace-shell.js'].body=files['/ip/route-host.js'].body+'\n'+files['/workspace-shell.js'].body;
 const frameDir=new URL('../assets/material-frames/',import.meta.url);
 const frameNames=(await readdir(frameDir)).filter(name=>/^[a-z0-9]+\.webp$/.test(name)).sort();
-files['/ip/frame-index.js']={body:'globalThis.MaterialFrameIds = new Set('+JSON.stringify(frameNames.map(name=>name.split('.')[0]))+');',type:'text/javascript; charset=utf-8'};
+const frameIndexBody='globalThis.MaterialFrameIds = new Set('+JSON.stringify(frameNames.map(name=>name.split('.')[0]))+');';
+const sessionBody=await read('online/session.js');
+
+// Collect all local CSS and JS assets referenced by suishouji-preview/ip/index.html in declared order.
+const cssNames=[...html.matchAll(/href="([a-z0-9-]+\.css)"/g)].map(m=>m[1]);
+const jsDeclared=[...html.matchAll(/src="([a-z0-9-]+\.js)"/g)].map(m=>m[1]);
+const jsNames=[];
+for(const name of jsDeclared){
+  if(name==='app.js'&&!jsDeclared.includes('session.js'))jsNames.push('session.js');
+  jsNames.push(name);
+}
+
+const bundleSlices={};
+let cssBundle='';
+let sidebarCssBody='';
+for(const name of cssNames){
+  const body=minifyCss(await read('suishouji-preview/ip/'+name));
+  if(name==='sidebar.css')sidebarCssBody=body;
+  if(cssBundle.length>0)cssBundle+='\n';
+  const start=cssBundle.length;
+  cssBundle+=body;
+  const end=cssBundle.length;
+  bundleSlices['/ip/'+name]=['/ip/app-bundle.css',start,end,'text/css; charset=utf-8'];
+}
+
+let jsBundle='';
+for(const name of jsNames){
+  let body;
+  if(name==='session.js')body=sessionBody;
+  else if(name==='app.js')body=script;
+  else if(name==='frame-index.js')body=frameIndexBody;
+  else body=await read('suishouji-preview/ip/'+name);
+  if(jsBundle.length>0)jsBundle+='\n;\n';
+  const start=jsBundle.length;
+  jsBundle+=body;
+  const end=jsBundle.length;
+  bundleSlices['/ip/'+name]=['/ip/app-bundle.js',start,end,'text/javascript; charset=utf-8'];
+}
+
+try{
+  compileFunction(jsBundle);
+  new Script(jsBundle);
+}catch(err){
+  throw new Error('app-bundle.js 语法校验失败: '+err.message);
+}
+
+let firstCssReplaced=false;
+let firstJsReplaced=false;
+const bundledHtml=html
+  .replace(/<link\s+rel="stylesheet"\s+href="[a-z0-9-]+\.css"\s*>/g,()=>{
+    if(!firstCssReplaced){firstCssReplaced=true;return '<link rel="stylesheet" href="app-bundle.css">';}
+    return '';
+  })
+  .replace(/<script\s+src="[a-z0-9-]+\.js"><\/script>/g,()=>{
+    if(!firstJsReplaced){firstJsReplaced=true;return '<script src="app-bundle.js"></script>';}
+    return '';
+  });
+
+const files={
+  '/index.html':{body:await read('online/index.html'),type:'text/html; charset=utf-8'},
+  '/ip/index.html':{body:bundledHtml,type:'text/html; charset=utf-8'},
+  '/ip/app-bundle.css':{body:cssBundle,type:'text/css; charset=utf-8'},
+  '/ip/app-bundle.js':{body:jsBundle,type:'text/javascript; charset=utf-8'},
+  '/ip/sidebar.css':{body:sidebarCssBody||minifyCss(await read('suishouji-preview/ip/sidebar.css')),type:'text/css; charset=utf-8'},
+  '/workspace-shell.js':{body:await read('online/workspace-shell.js'),type:'text/javascript; charset=utf-8'},
+};
+files['/ip/route-host.js']={body:await read('suishouji-preview/ip/route-host.js'),type:'text/javascript; charset=utf-8'};
+files['/workspace-shell.js'].body=files['/ip/route-host.js'].body+'\n'+files['/workspace-shell.js'].body;
 for(const name of frameNames) files['/ip/frames/'+name]={body:(await readFile(new URL(name,frameDir))).toString('base64'),encoding:'base64',type:'image/webp'};
 files['/ip/note-edition.js']={body:await read('suishouji-preview/ip/note-edition.js'),type:'text/javascript; charset=utf-8'};
 const noteDir = new URL('../assets/note-edition/',import.meta.url);
@@ -75,6 +129,7 @@ try {
 const commercialBillingCode = await read('src/server/commercial-billing.mjs');
 const worker = protocol + handoffProtocolCode + commercialBillingCode + (await read('src/server/worker-template.mjs'))
   .replace('__ASSET_MAP__', () => JSON.stringify(files))
+  .replace('/*__BUNDLE_SLICES__*/{}', () => JSON.stringify(bundleSlices))
   .replace('/*__GDRIVE_DB_CONFIG__*/{}', () => JSON.stringify(gdriveDbConfig));
 await mkdir(new URL('../build/',import.meta.url),{recursive:true});
 const tmpSuffix = `.${process.pid}.${Date.now()}.tmp`;

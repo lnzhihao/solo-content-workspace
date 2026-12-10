@@ -28,8 +28,8 @@ test('templates use scene-specific dialogue and Mandarin gloss, without calling 
 test('built worker serves the editor dependencies referenced by its HTML',async()=>{
  const {default:worker}=await import('../build/online-worker.mjs');
  const html=await (await worker.fetch(new Request('https://preview.example/ip/index.html'),{})).text();
+ assert.ok(html.includes('href="app-bundle.css"')&&html.includes('src="app-bundle.js"'));
  for(const name of ['draft-utils.js','generate-utils.js','generate-workspace.js','generate-workspace.css']){
-  assert.ok(html.includes(`"${name}"`));
   const asset=await worker.fetch(new Request(`https://preview.example/ip/${name}`),{});
   assert.equal(asset.status,200);assert.match(asset.headers.get('content-type'),name.endsWith('.css')?/text\/css/:/text\/javascript/);
  }

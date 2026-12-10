@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>控制台 · 随手记视频引擎</title>
+  <title>控制台 · 视频生成引擎</title>
+  <link rel="preload" as="script" href="/ip/commercial-console.js">
   <link rel="stylesheet" href="/ip/commercial-console.css">
 </head>
 <body>
@@ -12,7 +13,7 @@
       <div class="ei-brand-row">
         <a class="ei-brand" href="/app">
           <span class="ei-brand-logo" aria-hidden="true">⚡</span>
-          <span>随手记引擎</span>
+          <span>视频生成引擎</span>
         </a>
         <a class="ei-collapse-btn" href="/pricing" title="查看公开定价">定价</a>
       </div>
@@ -69,8 +70,8 @@
         <button type="button" class="ei-nav-item" data-tab="support">
           <span class="ei-ico">🎧</span><span>支持</span>
         </button>
-        <a class="ei-nav-item" href="/#video-preview" title="打开内部创作工作台">
-          <span class="ei-ico">▶</span><span>内容工作台 ↗</span>
+        <a class="ei-nav-item" id="nav-internal-desk" href="/#video-preview" title="打开内部创作工作台" hidden>
+          <span class="ei-ico">▶</span><span>内部内容中台 ↗</span>
         </a>
 
         <div class="ei-user-menu-wrap">

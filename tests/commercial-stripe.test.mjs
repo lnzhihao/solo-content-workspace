@@ -389,8 +389,8 @@ async function signStripeWebhook(rawBody, secret) {
 test('public SaaS pages, SEO endpoints and health check return 200', async () => {
   const env = { DB: createInMemoryD1(), STRIPE_SECRET_KEY: 'sk_test_mock' };
   for (const [path, expectText] of [
-    ['/product', '随手记视频引擎'],
-    ['/home', '随手记视频引擎'],
+    ['/product', '视频生成引擎'],
+    ['/home', '视频生成引擎'],
     ['/app', '把一键视频引擎接进你的 AI'],
     ['/login', '注册即送'],
     ['/pricing', '透明定价，失败 0 扣费'],
@@ -720,49 +720,15 @@ test('market preview, commercial_jobs + MCP video_job_status, tickets, and admin
   assert.equal(admJson.recentTickets.length, 1);
 });
 
-test('performance: SSR __SSJ_CATALOG__ injection, inline console CSS, zero-D1 unauth fast-path & ETag 304 caching', async () => {
-  const throwDb = {
-    prepare() { throw new Error('D1 should not be queried for unauthenticated fast-path'); },
-    batch() { throw new Error('D1 should not be queried for unauthenticated fast-path'); }
-  };
-
-  for (const path of ['/pricing', '/product', '/app']) {
-    const res = await worker.fetch(new Request(`https://suishouji.wang${path}`), { DB: throwDb });
-    assert.equal(res.status, 200);
-    const html = await res.text();
-    assert.ok(html.includes('window.__SSJ_CATALOG__='), `${path} should inline catalog`);
-    if (path === '/app') {
-      assert.ok(html.includes('.ei-shell{') || html.includes('.ei-shell {'), '/app should inline commercial-console.css');
-    }
-  }
-
-  const meRes = await worker.fetch(new Request('https://suishouji.wang/api/auth/me'), { DB: throwDb });
-  assert.equal(meRes.status, 200);
-  assert.deepEqual(await meRes.json(), { authenticated: false, user: null });
-
-  const ovRes = await worker.fetch(new Request('https://suishouji.wang/api/billing/overview'), { DB: throwDb });
-  assert.equal(ovRes.status, 401);
-
-  const jsRes = await worker.fetch(new Request('https://work.suishouji.wang/ip/commercial-console.js'), {});
-  assert.equal(jsRes.status, 200);
-  const cc = jsRes.headers.get('cache-control') || '';
-  const etag = jsRes.headers.get('etag') || '';
-  assert.ok(cc.includes('public, max-age=300'));
-  assert.ok(etag.includes('v2026.12.10.20'));
-
-  const notMod = await worker.fetch(new Request('https://work.suishouji.wang/ip/commercial-console.js', {
-    headers: { 'if-none-match': etag }
-  }), {});
-  assert.equal(notMod.status, 304);
-});
-
 test('suishouji.wang /app console, /app.js origin asset fallback, and /portfolio redirect', async () => {
   const env = { DB: createInMemoryD1() };
 
   const consoleRes = await worker.fetch(new Request('https://suishouji.wang/app?checkout=success&order=ord_1'), env);
   assert.equal(consoleRes.status, 200);
   const consoleHtml = await consoleRes.text();
-  assert.ok(consoleHtml.includes('随手记视频引擎'));
+  assert.ok(consoleHtml.includes('视频生成引擎'));
+  assert.ok(!consoleHtml.includes('随手记视频引擎'));
+  assert.ok(consoleHtml.includes('id="nav-internal-desk" href="/#video-preview" title="打开内部创作工作台" hidden'));
 
   const portfolioRes = await worker.fetch(new Request('https://suishouji.wang/portfolio'), env);
   assert.equal(portfolioRes.status, 302);
@@ -889,10 +855,22 @@ test('performance: SSR __SSJ_CATALOG__ injection, inline console CSS, zero-D1 un
   const cc = jsRes.headers.get('cache-control') || '';
   const etag = jsRes.headers.get('etag') || '';
   assert.ok(cc.includes('public, max-age=300'));
-  assert.ok(etag.includes('v2026.12.10.20'));
+  assert.ok(etag.includes('v2026.12.10.21'));
 
   const notMod = await worker.fetch(new Request('https://work.suishouji.wang/ip/commercial-console.js', {
     headers: { 'if-none-match': etag }
   }), {});
   assert.equal(notMod.status, 304);
+
+  // Verify bundled /ip/index.html loads 2 bundles & BUNDLE_SLICES serves individual files cleanly
+  const ipRes = await worker.fetch(new Request('https://work.suishouji.wang/ip/index.html'), {});
+  assert.equal(ipRes.status, 200);
+  const ipHtml = await ipRes.text();
+  assert.ok(ipHtml.includes('href="app-bundle.css"'));
+  assert.ok(ipHtml.includes('src="app-bundle.js"'));
+  assert.equal((ipHtml.match(/<script\s+src="/g) || []).length, 1);
+
+  const sliceRes = await worker.fetch(new Request('https://work.suishouji.wang/ip/video-canvas.js'), {});
+  assert.equal(sliceRes.status, 200);
+  assert.ok((await sliceRes.text()).includes('ensureFullCanvasProject'));
 });

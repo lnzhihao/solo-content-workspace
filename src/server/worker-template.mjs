@@ -1,7 +1,16 @@
 const ASSETS = __ASSET_MAP__;
+const BUNDLE_SLICES = (/*__BUNDLE_SLICES__*/{});
 const GDRIVE_DB = (/*__GDRIVE_DB_CONFIG__*/{});
-const ASSET_ETAG = 'W/"v2026.12.10.20"';
+const ASSET_ETAG = 'W/"v2026.12.10.21"';
 let _legacyHtmlCache = { html: '', expiresAt: 0 };
+function resolveAsset(assetKey) {
+  if (ASSETS[assetKey]) return ASSETS[assetKey];
+  const slice = BUNDLE_SLICES[assetKey];
+  if (!Array.isArray(slice) || slice.length < 4) return null;
+  const bundleAsset = ASSETS[slice[0]];
+  if (!bundleAsset || typeof bundleAsset.body !== 'string') return null;
+  return { body: bundleAsset.body.slice(slice[1], slice[2]), type: slice[3] };
+}
 const response = (value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
 const empty=()=>({accounts:[],drafts:[],jobs:[],resources:[],notes:[],projects:[],projectItems:[],handoffs:[],referencePosts:[]});
 function getEdgeCache() {
@@ -65,7 +74,7 @@ async function withEdgeCache(request, pathname, ctx, producer) {
   if (!edge || request.method !== 'GET' || request.headers.get('range') || request.headers.get('if-none-match')) {
     return await producer();
   }
-  const cacheReq = new Request('https://edge-cache.suishouji.wang/v2026.12.10.20' + pathname, { method: 'GET' });
+  const cacheReq = new Request('https://edge-cache.suishouji.wang/v2026.12.10.21' + pathname, { method: 'GET' });
   try {
     const hit = await edge.match(cacheReq);
     if (hit) return hit;
@@ -151,7 +160,7 @@ export default {async fetch(request,env,ctx){
   }
   if(!url.pathname.startsWith('/api/')){
     const assetKey = url.pathname==='/'?'/index.html':url.pathname;
-    const asset = ASSETS[assetKey];
+    const asset = resolveAsset(assetKey);
     if (asset) {
       return withEdgeCache(request, assetKey, ctx, () => serveAsset(request, asset));
     }
@@ -2344,6 +2353,33 @@ function canvasFormatProject(row) {
   };
 }
 
+const CANVAS_HEAVY_FIELDS = [
+  'scriptTable',
+  'secondTimeline',
+  'backgroundCore',
+  'nodes',
+  'edges',
+  'motionDeconstruction',
+  'beatSyncSpec',
+  'artifactManifest',
+  'dispatchEnvelope',
+  'rollArchitecture',
+  'storyboardGrid',
+  'layerPrioritySpec',
+  'scriptPlan'
+];
+function summarizeCanvasProject(p) {
+  if (!p || typeof p !== 'object') return p;
+  const out = { ...p, _summary: true };
+  out.scriptTableCount = Array.isArray(p.scriptTable) ? p.scriptTable.length : Number(p.scriptTableCount || 0);
+  out.secondTimelineCount = Array.isArray(p.secondTimeline) ? p.secondTimeline.length : Number(p.secondTimelineCount || 0);
+  out.nodesCount = Array.isArray(p.nodes) ? p.nodes.length : Number(p.nodesCount || 0);
+  out.edgesCount = Array.isArray(p.edges) ? p.edges.length : Number(p.edgesCount || 0);
+  out.storyboardGridCount = Array.isArray(p.storyboardGrid) ? p.storyboardGrid.length : Number(p.storyboardGridCount || 0);
+  for (const k of CANVAS_HEAVY_FIELDS) delete out[k];
+  return out;
+}
+
 async function handleCanvas(request, env, url) {
   if (useGdriveStore(env)) return handleCanvasGdrive(request, env, url);
   await canvasSchema(env.DB);
@@ -2356,6 +2392,9 @@ async function handleCanvas(request, env, url) {
       String(b.updatedAt).localeCompare(String(a.updatedAt)) ||
       String(b.id).localeCompare(String(a.id))
     );
+    if (url.searchParams.get('summary') === '1') {
+      return response({ projects: projects.map(summarizeCanvasProject), summary: true });
+    }
     return response({ projects });
   }
 
@@ -2381,6 +2420,14 @@ async function handleCanvas(request, env, url) {
       graphicMeta: project.graphicMeta,
       events
     });
+  }
+
+  if (route.startsWith('/projects/') && !route.endsWith('/dispatch') && request.method === 'GET') {
+    const id = decodeURIComponent(route.slice('/projects/'.length));
+    if (!MEDIA_ID_RE.test(id)) return response({ error: 'INVALID_ID' }, 400);
+    const row = await env.DB.prepare('SELECT * FROM canvas_projects WHERE id=?').bind(id).first();
+    if (!row) return response({ error: 'NOT_FOUND' }, 404);
+    return response({ ok: true, project: canvasFormatProject(row) });
   }
 
   const authError = mediaAuthorizeWrite(request, url);
@@ -6553,6 +6600,9 @@ async function handleCanvasGdrive(request, env, url) {
   const route = url.pathname.slice(CANVAS_PREFIX.length);
   if (route === '/projects' && request.method === 'GET') {
     const { projects } = await loadMergedCanvasGdrive(env);
+    if (url.searchParams.get('summary') === '1') {
+      return response({ projects: projects.map(summarizeCanvasProject), summary: true });
+    }
     return response({ projects });
   }
 
@@ -6579,6 +6629,15 @@ async function handleCanvasGdrive(request, env, url) {
       graphicMeta: project.graphicMeta,
       events
     });
+  }
+
+  if (route.startsWith('/projects/') && !route.endsWith('/dispatch') && request.method === 'GET') {
+    const id = decodeURIComponent(route.slice('/projects/'.length));
+    if (!MEDIA_ID_RE.test(id)) return response({ error: 'INVALID_ID' }, 400);
+    const { projects } = await loadMergedCanvasGdrive(env);
+    const project = projects.find(x => x.id === id);
+    if (!project) return response({ error: 'NOT_FOUND' }, 404);
+    return response({ ok: true, project });
   }
 
   const authError = mediaAuthorizeWrite(request, url);
@@ -7893,6 +7952,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261210-21',
+    ts: '2026-12-10T23:45:00+08:00',
+    category: '架构升级',
+    title: 'v2026.12.10.21 · 对外品牌升级「视频生成引擎」+ 内外入口隔离 + 76合2静态打包 + 画布接口瘦身93%',
+    detail: '1) 对外站全面更名「视频生成引擎 / Video Generation Engine」，商业控制台仅管理员登录时展示内部工作台入口；2) work.suishouji.wang 76 个散落 JS/CSS 合并为 app-bundle.css + app-bundle.js（零重复 BUNDLE_SLICES 兼容单文件路由）；3) /api/canvas/projects?summary=1 首屏列表瘦身与单条按需详情接口落地；4) 移除 iframe 静态 autofocus 消除控制台报错并补齐 EN 全量双语卡片。'
+  },
+  {
     id: 'log-20261210-20',
     ts: '2026-12-10T23:10:00+08:00',
     category: '性能优化',
@@ -8257,7 +8323,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.10.20',
+    version: 'v2026.12.10.21',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -8272,7 +8338,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.10.20',
+      version: 'v2026.12.10.21',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',

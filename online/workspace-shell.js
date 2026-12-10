@@ -41,7 +41,7 @@
       ['updates', '系统日志'],
       ['profile', '我的画像']
     ])}
-    </div><div class="pa-nav-footer" style="display:grid;gap:4px;"><a class="pa-nav-console-link" href="/app" style="display:block;margin:8px 10px 4px;padding:8px 10px;border-radius:10px;background:#111111;color:#ffffff;font-size:12.5px;font-weight:600;text-decoration:none;text-align:center;white-space:nowrap;">商业控制台 · 充值/接入 ↗</a><small class="pa-nav-group" style="display:block;padding:4px 12px 2px;">v2026.12.10.20</small></div>`;
+    </div><div class="pa-nav-footer" style="display:grid;gap:4px;"><a class="pa-nav-console-link" href="/app" style="display:block;margin:8px 10px 4px;padding:8px 10px;border-radius:10px;background:#111111;color:#ffffff;font-size:12.5px;font-weight:600;text-decoration:none;text-align:center;white-space:nowrap;">视频生成引擎 · 控制台 ↗</a><small class="pa-nav-group" style="display:block;padding:4px 12px 2px;">v2026.12.10.21</small></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
@@ -412,7 +412,7 @@
         <span class="pa-portal-cta">进入林志豪作品集 →</span>
       </button>
     </div>
-    <div class="pa-portal-foot">v2026.12.10.20 · 直达作品集链接：suishouji.wang/portfolio</div>
+    <div class="pa-portal-foot">v2026.12.10.21 · 直达作品集链接：suishouji.wang/portfolio</div>
   </div>`;
   const initialHash = location.hash;
   portal.hidden = initialHash !== '#portal';

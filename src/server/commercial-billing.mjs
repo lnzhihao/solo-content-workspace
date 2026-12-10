@@ -966,7 +966,7 @@ async function handleCommercialMcp(request, env, url) {
     return cJson({
       ok: true,
       name: 'suishouji-video-engine',
-      title: '随手记 · 一键视频引擎商业 MCP',
+      title: '视频生成引擎 · 商业 MCP',
       version: '1.0.0',
       endpoint: url.origin + '/mcp/video',
       auth: 'Bearer sk_ssj_... (前往 https://suishouji.wang/app#connect 创建)',
@@ -1152,7 +1152,7 @@ async function handleCommercialApi(request, env, url) {
     const readiness = cReadiness(env);
     return cJson({
       ok: true,
-      version: 'v2026.12.10.20',
+      version: 'v2026.12.10.21',
       timestamp: new Date().toISOString(),
       skillsCount: COMMERCIAL_SKILLS_CATALOG.length,
       readiness,

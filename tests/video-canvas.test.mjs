@@ -146,7 +146,63 @@ test('built worker bundles video-canvas.js, video-canvas.css, and mounts before 
   assert.ok(cssText.includes('.vc-node'));
 
   const html = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/index.html`), {})).text();
-  assert.ok(html.includes('video-canvas.css'));
-  assert.ok(html.indexOf('video-canvas.js') !== -1);
-  assert.ok(html.indexOf('video-canvas.js') < html.indexOf('video-preview.js'));
+  assert.ok(html.includes('href="app-bundle.css"'));
+  assert.ok(html.includes('src="app-bundle.js"'));
+
+  const bundleCssRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/app-bundle.css`), {});
+  assert.equal(bundleCssRes.status, 200);
+  const bundleCssText = await bundleCssRes.text();
+  assert.ok(bundleCssText.includes('.vc-viewport'));
+  assert.ok(bundleCssText.includes('.vc-node'));
+
+  const bundleJsRes = await builtWorker.fetch(new Request(`${ORIGIN}/ip/app-bundle.js`), {});
+  assert.equal(bundleJsRes.status, 200);
+  const bundleJsText = await bundleJsRes.text();
+  const canvasPos = bundleJsText.indexOf('globalThis.VideoCanvas = {');
+  const previewPos = bundleJsText.indexOf("document.getElementById('video-preview')");
+  assert.ok(canvasPos !== -1);
+  assert.ok(previewPos !== -1);
+  assert.ok(canvasPos < previewPos);
+});
+
+test('canvas projects ?summary=1 slims heavy fields and GET /projects/:id returns full project', async () => {
+  const env = { DB: createSqliteD1() };
+  const saveRes = await worker.fetch(new Request(`${ORIGIN}/api/canvas/projects`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      origin: ORIGIN,
+      'x-workspace-id': WORKSPACE_ID
+    },
+    body: JSON.stringify({
+      id: 'cp-summary-test',
+      title: '摘要瘦身测试项目',
+      workDate: '2026-12-10',
+      nodes: [{ id: 'n1', step: 'script', title: '脚本', x: 10, y: 10 }],
+      edges: [{ id: 'e1', from: 'n1', to: 'n2' }],
+      scriptTable: [{ sec: '0-3s', vo: '第一句口播' }, { sec: '3-6s', vo: '第二句口播' }],
+      secondTimeline: [{ sec: 1, track: 'VO' }]
+    })
+  }), env);
+  assert.equal(saveRes.status, 200);
+
+  const sumRes = await worker.fetch(new Request(`${ORIGIN}/api/canvas/projects?summary=1`), env);
+  assert.equal(sumRes.status, 200);
+  const sumJson = await sumRes.json();
+  assert.equal(sumJson.summary, true);
+  assert.equal(sumJson.projects.length, 1);
+  const item = sumJson.projects[0];
+  assert.equal(item._summary, true);
+  assert.equal(item.scriptTableCount, 2);
+  assert.equal(item.nodesCount, 1);
+  assert.equal(item.edgesCount, 1);
+  assert.equal(item.scriptTable, undefined);
+  assert.equal(item.nodes, undefined);
+
+  const detailRes = await worker.fetch(new Request(`${ORIGIN}/api/canvas/projects/cp-summary-test`), env);
+  assert.equal(detailRes.status, 200);
+  const detailJson = await detailRes.json();
+  assert.equal(detailJson.ok, true);
+  assert.equal(detailJson.project.scriptTable.length, 2);
+  assert.equal(detailJson.project.nodes.length, 1);
 });

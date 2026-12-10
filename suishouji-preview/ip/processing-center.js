@@ -824,11 +824,93 @@
     return (activeOrders.length ? Math.max(...activeOrders) : 0) + 10;
   }
 
+  const fullProjectInflight = new Map();
+  const fullProjectFailedIds = new Set();
+  const HEAVY_CANVAS_FIELDS = [
+    'scriptTable',
+    'secondTimeline',
+    'backgroundCore',
+    'nodes',
+    'edges',
+    'motionDeconstruction',
+    'beatSyncSpec',
+    'storyboardGrid',
+    'artifactManifest',
+    'dispatchEnvelope',
+    'rollArchitecture',
+    'layerPrioritySpec',
+    'scriptPlan'
+  ];
+
+  async function ensureFullCanvasProject(id, opts = {}) {
+    const pid = String(id || '').trim();
+    if (!pid) return null;
+    if (opts.force) fullProjectFailedIds.delete(pid);
+    const existing = projects.find(p => p && p.id === pid) || null;
+    if (existing && existing._summary !== true && !opts.force) {
+      return existing;
+    }
+    if (fullProjectInflight.has(pid)) {
+      return await fullProjectInflight.get(pid);
+    }
+    const reqPromise = (async () => {
+      try {
+        const res = await fetch(`/api/canvas/projects/${encodeURIComponent(pid)}`, {
+          cache: 'no-store',
+          headers: {
+            'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001'
+          }
+        });
+        if (!res.ok) {
+          fullProjectFailedIds.add(pid);
+          return existing;
+        }
+        const data = await res.json().catch(() => null);
+        const fullProj = data?.project && typeof data.project === 'object' ? data.project : null;
+        if (!fullProj) {
+          fullProjectFailedIds.add(pid);
+          return existing;
+        }
+        fullProjectFailedIds.delete(pid);
+        const normalized = { ...fullProj };
+        delete normalized._summary;
+        const idx = projects.findIndex(p => p && p.id === pid);
+        if (idx >= 0) projects[idx] = normalized;
+        else projects.unshift(normalized);
+        return normalized;
+      } catch {
+        fullProjectFailedIds.add(pid);
+        return existing;
+      } finally {
+        fullProjectInflight.delete(pid);
+      }
+    })();
+    fullProjectInflight.set(pid, reqPromise);
+    return await reqPromise;
+  }
+
   async function saveProject(project, okMsg) {
+    let payloadProject = project;
+    if (payloadProject && payloadProject._summary === true && payloadProject.id) {
+      const full = await ensureFullCanvasProject(payloadProject.id);
+      if (full && full._summary !== true) {
+        const merged = { ...full, ...payloadProject };
+        delete merged._summary;
+        for (const k of HEAVY_CANVAS_FIELDS) {
+          if (payloadProject[k] === undefined && full[k] !== undefined) {
+            merged[k] = full[k];
+          }
+        }
+        payloadProject = merged;
+      } else {
+        payloadProject = { ...payloadProject };
+        delete payloadProject._summary;
+      }
+    }
     const res = await fetch('/api/canvas/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(project)
+      body: JSON.stringify(payloadProject)
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.message || '保存加工任务失败');
@@ -847,13 +929,19 @@
     renderAll();
     try {
       const [projRes, vidRes] = await Promise.allSettled([
-        fetch('/api/canvas/projects', { cache: 'no-store' }),
+        fetch('/api/canvas/projects?summary=1', {
+          cache: 'no-store',
+          headers: {
+            'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001'
+          }
+        }),
         fetch('/api/media/videos', { cache: 'no-store' })
       ]);
       if (projRes.status === 'fulfilled' && projRes.value.ok) {
         const data = await projRes.value.json();
         if (Array.isArray(data.projects)) {
           projects = data.projects;
+          fullProjectFailedIds.clear();
           loaded = true;
         }
       }
@@ -1025,6 +1113,9 @@
   }
 
   async function sendProjectToScriptFactory(proj) {
+    if (proj && proj._summary === true) {
+      proj = (await ensureFullCanvasProject(proj.id)) || proj;
+    }
     const sfCap = U.summarizeScriptFactoryConcurrency
       ? U.summarizeScriptFactoryConcurrency(projects, scriptMaxConcurrency)
       : { activeCount: 0, maxConcurrency: scriptMaxConcurrency, availableSlots: scriptMaxConcurrency };
@@ -1045,6 +1136,9 @@
   }
 
   async function sendProjectToVideoFactory(proj, opts = {}) {
+    if (proj && proj._summary === true) {
+      proj = (await ensureFullCanvasProject(proj.id)) || proj;
+    }
     const summary = U.summarizePipeline(projects, maxConcurrency);
     if (U.deriveQueueStatus(proj) !== 'processing' && summary.activeConcurrency >= maxConcurrency) {
       if (!confirm(`视频加工厂并发已达 ${summary.activeConcurrency}/${maxConcurrency} 条上限，确定仍要放入视频加工吗？`)) return proj;
@@ -1071,6 +1165,9 @@
   }
 
   async function returnProjectToBacklog(proj) {
+    if (proj && proj._summary === true) {
+      proj = (await ensureFullCanvasProject(proj.id)) || proj;
+    }
     proj.queueStatus = 'queued';
     proj.status = '待加工';
     applyStepState(proj, 'queued');
@@ -1079,6 +1176,9 @@
   }
 
   async function returnProjectToScriptFactory(proj) {
+    if (proj && proj._summary === true) {
+      proj = (await ensureFullCanvasProject(proj.id)) || proj;
+    }
     proj.queueStatus = 'processing';
     proj.status = '剧本修改中';
     const g = proj.gates || (proj.gates = { scriptApproved: false, imagesApproved: false, videoReady: false });
@@ -1162,6 +1262,16 @@
 
   function openScriptEditor(projectId) {
     switchToScriptFactory('editor', projectId);
+    if (projectId) {
+      const existing = projects.find(p => p.id === projectId);
+      if (!existing || existing._summary === true) {
+        void ensureFullCanvasProject(projectId).then(full => {
+          if (full && full._summary !== true && sfActiveTab === 'editor' && sfActiveEditorProjectId === projectId) {
+            renderScriptFactory();
+          }
+        });
+      }
+    }
   }
 
   function switchToBacklogView() {
@@ -2055,7 +2165,7 @@
     const stepsList = (U.getStepsForProject ? U.getStepsForProject(project) : U.STEPS).slice(0, 3);
     const inspectedMeta = U.stepMeta(inspectedKey, tt);
     const sliceRule = U.computeSliceRule ? U.computeSliceRule(project?.sliceSpec?.totalDurationSec || 30) : { sliceSec: 5, label: '5秒/镜' };
-    const shotCount = Array.isArray(project.scriptTable) ? project.scriptTable.length : 0;
+    const shotCount = Array.isArray(project.scriptTable) ? project.scriptTable.length : Number(project.scriptTableCount || 0);
 
     return `
       <div class="pc-flow pc-ring-stadium sf-stage1-flow" data-step="${esc(curStep)}" data-phase="${esc(phase)}" aria-label="${tt === 'graphic' ? '文案拆解 3 步流水线' : '剧本加工厂 3 步定稿流水线'}">
@@ -2099,7 +2209,7 @@
     const inspectedKey = (rawInspected && stage2Steps.some(s => s.key === rawInspected)) ? rawInspected : defaultS2Key;
     const inspectedMeta = U.stepMeta(inspectedKey, tt);
     const sliceRule = U.computeSliceRule ? U.computeSliceRule(project?.sliceSpec?.totalDurationSec || 30) : { sliceSec: 5 };
-    const shotCount = Array.isArray(project.scriptTable) ? project.scriptTable.length : 0;
+    const shotCount = Array.isArray(project.scriptTable) ? project.scriptTable.length : Number(project.scriptTableCount || 0);
 
     if (tt === 'graphic') {
       return `
@@ -3381,6 +3491,9 @@
 
   async function toggleProjectEmbedHiCreator(proj) {
     if (!proj) return;
+    if (proj._summary === true) {
+      proj = (await ensureFullCanvasProject(proj.id)) || proj;
+    }
     const nextVal = proj.embedHiCreator === true ? false : true;
     proj.embedHiCreator = nextVal;
     ensureDefaultMediaSpecs(proj);
@@ -3520,7 +3633,11 @@
         goBtn.textContent = `正在生成完整剧本 (${list.length})…`;
         try {
           let firstSaved = null;
-          for (const p of list) {
+          for (const rawProj of list) {
+            let p = rawProj;
+            if (p && p._summary === true) {
+              p = (await ensureFullCanvasProject(p.id)) || p;
+            }
             const embedHiCreator = Boolean(selections.get(p.id));
             ensureDefaultMediaSpecs(p);
             const pkg = U.buildCompleteScriptPackage
@@ -3572,10 +3689,14 @@
     return scriptViewerDialog;
   }
 
-  function openScriptPlanViewerDialog(projectOrId) {
-    const proj = typeof projectOrId === 'string'
+  async function openScriptPlanViewerDialog(projectOrId) {
+    const pid = typeof projectOrId === 'string' ? projectOrId : projectOrId?.id;
+    let proj = typeof projectOrId === 'string'
       ? projects.find(p => p.id === projectOrId)
       : projectOrId;
+    if (!proj && pid) {
+      proj = await ensureFullCanvasProject(pid);
+    }
     if (!proj) {
       toast('未找到对应剧本方案');
       return;
@@ -3809,6 +3930,27 @@
       });
     };
 
+    if (proj._summary === true && proj.id) {
+      dlg.innerHTML = `
+        <div class="vp-dialog-head">
+          <div class="pc-sv-title-block">
+            <h2>📖 完整剧本方案 · ${esc(proj.title || '')}</h2>
+          </div>
+          <div class="pc-sv-head-ops">
+            <button type="button" class="secondary" id="pc-sv-loading-close">关闭</button>
+          </div>
+        </div>
+        <div class="pc-sv-body">
+          <p class="pc-wf-text" role="status">正在按需加载完整剧本与多轨详情…</p>
+        </div>
+      `;
+      dlg.querySelector('#pc-sv-loading-close')?.addEventListener('click', () => dlg.close());
+      if (!dlg.open) dlg.showModal();
+      const fullProj = await ensureFullCanvasProject(proj.id);
+      if (!dlg.open) return;
+      if (fullProj) proj = fullProj;
+    }
+
     renderViewer();
     if (!dlg.open) dlg.showModal();
   }
@@ -3925,7 +4067,7 @@
           <div class="pc-bh-meta-sub">
             <span>ID: <code>${esc(proj.id)}</code></span>
             <span>阶段: ${esc(U.PHASE_LABELS?.[U.deriveWorkflowPhase(proj)] || proj.status || '待处理')}</span>
-            <span>剧本镜头: ${Array.isArray(proj.scriptTable) ? proj.scriptTable.length : 0} 镜</span>
+            <span>剧本镜头: ${Array.isArray(proj.scriptTable) ? proj.scriptTable.length : Number(proj.scriptTableCount || 0)} 镜</span>
           </div>
         </div>
         <div class="pc-bh-row">
@@ -3987,18 +4129,23 @@
         selectionNote: dlg.querySelector('#pc-sb-note').value.trim(),
         reviewedAt: new Date().toISOString()
       };
-      proj.selectionBrief = nextBrief;
-      proj.embedHiCreator = hcSel === 'true' ? true : (hcSel === 'false' ? false : null);
-      if (nextBrief.decision === 'preserve_script' && (Array.isArray(proj.scriptTable) && proj.scriptTable.length >= 6 || proj.gates?.scriptApproved)) {
-        proj.queueStatus = 'paused';
-        proj.status = '已暂停·剧本已保留';
-        proj.lastLog = '已按精细化选片归入剧本保留库，待后续人工立项进出片';
-      } else if (nextBrief.decision === 'hold' && U.deriveQueueStatus(proj) === 'queued') {
-        proj.queueStatus = 'paused';
-        proj.status = '已关停·待精细化选片';
+      let targetProj = proj;
+      if (targetProj._summary === true) {
+        targetProj = (await ensureFullCanvasProject(targetProj.id)) || targetProj;
+      }
+      targetProj.selectionBrief = nextBrief;
+      targetProj.embedHiCreator = hcSel === 'true' ? true : (hcSel === 'false' ? false : null);
+      const hasEnoughShots = (Array.isArray(targetProj.scriptTable) && targetProj.scriptTable.length >= 6) || Number(targetProj.scriptTableCount || 0) >= 6;
+      if (nextBrief.decision === 'preserve_script' && (hasEnoughShots || targetProj.gates?.scriptApproved)) {
+        targetProj.queueStatus = 'paused';
+        targetProj.status = '已暂停·剧本已保留';
+        targetProj.lastLog = '已按精细化选片归入剧本保留库，待后续人工立项进出片';
+      } else if (nextBrief.decision === 'hold' && U.deriveQueueStatus(targetProj) === 'queued') {
+        targetProj.queueStatus = 'paused';
+        targetProj.status = '已关停·待精细化选片';
       }
       try {
-        await saveProject(proj, `已保存精细化选片立项卡：${proj.title}`);
+        await saveProject(targetProj, `已保存精细化选片立项卡：${targetProj.title}`);
         dlg.close();
       } catch (err) {
         toast('保存失败：' + (err?.message || '请重试'));
@@ -4172,7 +4319,7 @@
               ? `🤖 ${getRunnerDisplayName(p.claimedBy)}`
               : (p.targetRunnerId ? `📌 指定 ${getRunnerDisplayName(p.targetRunnerId)}` : '');
             const sliceRule = U.computeSliceRule ? U.computeSliceRule(p?.sliceSpec?.totalDurationSec || 30) : { sliceSec: 5 };
-            const shotCount = Array.isArray(p.scriptTable) ? p.scriptTable.length : 0;
+            const shotCount = Array.isArray(p.scriptTable) ? p.scriptTable.length : Number(p.scriptTableCount || 0);
             const scriptBadge = tt === 'graphic'
               ? `小红书图文 ${p.graphicMeta?.variantCount || 3} 版 · 3:4`
               : (shotCount
@@ -4401,7 +4548,7 @@
               <div><span>规格标准</span><strong>${esc(project.aspect || '9:16')} · 背景层与动效层双分离 · 深色曜石 #06080F</strong></div>
             </div>
             ${md.benchmarkVisualLogic ? `<p class="pc-wf-text"><strong>对标画面与动效理解：</strong>${esc(md.benchmarkVisualLogic)}</p>` : ''}
-            ${globalThis.ScriptLayersStudio?.renderCompactSummary ? globalThis.ScriptLayersStudio.renderCompactSummary(project) : ''}
+            ${globalThis.ScriptLayersStudio?.renderCompactSummary ? globalThis.ScriptLayersStudio.renderCompactSummary(project._summary === true ? { ...project } : project) : ''}
             ${isExpanded ? `<p class="pc-wf-text">${esc(project.stepNote || '已对标拆解开场 3s 钩子、背景关键词图搜槽位与独立动效层级约束。')}</p>` : ''}
           </div>
         </div>`;
@@ -4419,10 +4566,10 @@
       <div class="pc-workflow-drawer pc-loop-workbench">
         <div class="pc-loop-pane">
           <div class="pc-loop-kv">
-            <div><span>6板块切片 + 双分离</span><strong>${esc(project?.sliceSpec?.label || sliceRule.label)} · ${scriptRows.length || 0} 镜 · 背景/动效双 P0</strong></div>
+            <div><span>6板块切片 + 双分离</span><strong>${esc(project?.sliceSpec?.label || sliceRule.label)} · ${scriptRows.length || Number(project.scriptTableCount || 0)} 镜 · 背景/动效双 P0</strong></div>
             <div><span>人物与音轨</span><strong>${esc(castLabel)} · ${esc(audioLabel)}</strong></div>
           </div>
-          ${globalThis.ScriptLayersStudio?.renderCompactSummary ? globalThis.ScriptLayersStudio.renderCompactSummary(project) : ''}
+          ${globalThis.ScriptLayersStudio?.renderCompactSummary ? globalThis.ScriptLayersStudio.renderCompactSummary(project._summary === true ? { ...project } : project) : ''}
           <p class="pc-wf-text">${esc(scriptText)}</p>
           <div class="pc-handoff-meta">
             <span>剧本交接包：<code>${esc(handoffFile)}</code>${convMeta ? ` · ${esc(convMeta)}` : ''}</span>
@@ -4586,7 +4733,7 @@
             const assigneeName = p.claimedBy ? getRunnerDisplayName(p.claimedBy) : (p.targetRunnerId ? `指定：${getRunnerDisplayName(p.targetRunnerId)}` : '待集群认领');
             const integrity = U.evaluateDispatchIntegrity ? U.evaluateDispatchIntegrity(p) : { hasSha: false, shortSha: '', label: '未签名' };
             const sliceRule = U.computeSliceRule ? U.computeSliceRule(p?.sliceSpec?.totalDurationSec || 30) : { sliceSec: 5 };
-            const shotCount = Array.isArray(p.scriptTable) ? p.scriptTable.length : 0;
+            const shotCount = Array.isArray(p.scriptTable) ? p.scriptTable.length : Number(p.scriptTableCount || 0);
             const castText = p?.characterSpec?.mode === 'dual' ? '双人对话' : '单人旁白';
             const projEst = estimateProjectCredits(p);
             const brief = U.normalizeSelectionBrief ? U.normalizeSelectionBrief(p.selectionBrief, p) : { tier: '', series: '' };
@@ -4762,14 +4909,29 @@
         const [pid, stepKey] = btn.dataset.sfRingStep.split(':');
         activeStepTabByProject.set(pid, stepKey);
         expandedScriptIds.add(pid);
+        const proj = projects.find(p => p.id === pid);
+        if (proj && proj._summary === true && !fullProjectFailedIds.has(pid)) {
+          void ensureFullCanvasProject(pid).then(full => {
+            if (full && full._summary !== true) renderScriptFactory();
+          });
+        }
         renderScriptFactory();
       };
     });
     scope.querySelectorAll('[data-sf-toggle-wf]').forEach(btn => {
       btn.onclick = () => {
         const pid = btn.dataset.sfToggleWf;
-        if (expandedScriptIds.has(pid)) expandedScriptIds.delete(pid);
-        else expandedScriptIds.add(pid);
+        const willExpand = !expandedScriptIds.has(pid);
+        if (willExpand) expandedScriptIds.add(pid);
+        else expandedScriptIds.delete(pid);
+        if (willExpand) {
+          const proj = projects.find(p => p.id === pid);
+          if (proj && proj._summary === true && !fullProjectFailedIds.has(pid)) {
+            void ensureFullCanvasProject(pid).then(full => {
+              if (full && full._summary !== true) renderScriptFactory();
+            });
+          }
+        }
         renderScriptFactory();
       };
     });
@@ -4790,8 +4952,9 @@
     });
     scope.querySelectorAll('[data-sf-advance]').forEach(btn => {
       btn.onclick = async () => {
-        const proj = projects.find(p => p.id === btn.dataset.sfAdvance);
+        let proj = projects.find(p => p.id === btn.dataset.sfAdvance);
         if (!proj) return;
+        if (proj._summary === true) proj = (await ensureFullCanvasProject(proj.id)) || proj;
         const tt = U.deriveTaskType ? U.deriveTaskType(proj) : 'video';
         const nextKey = tt === 'graphic' ? 'copy' : 'script';
         applyStepState(proj, nextKey);
@@ -4801,8 +4964,9 @@
     });
     scope.querySelectorAll('[data-pc-finish-stage1]').forEach(btn => {
       btn.onclick = async () => {
-        const proj = projects.find(p => p.id === btn.dataset.pcFinishStage1);
+        let proj = projects.find(p => p.id === btn.dataset.pcFinishStage1);
         if (!proj) return;
+        if (proj._summary === true) proj = (await ensureFullCanvasProject(proj.id)) || proj;
         const tt = U.deriveTaskType ? U.deriveTaskType(proj) : 'video';
         const g = proj.gates || (proj.gates = { scriptApproved: false, imagesApproved: false, videoReady: false });
         const stepKey = tt === 'graphic' ? 'copy' : 'script';
@@ -4843,8 +5007,9 @@
     });
     scope.querySelectorAll('[data-pc-copy-stage1]').forEach(btn => {
       btn.onclick = async () => {
-        const proj = projects.find(p => p.id === btn.dataset.pcCopyStage1);
+        let proj = projects.find(p => p.id === btn.dataset.pcCopyStage1);
         if (!proj) return;
+        if (proj._summary === true) proj = (await ensureFullCanvasProject(proj.id)) || proj;
         const cmd = (U.deriveTaskType && U.deriveTaskType(proj) === 'graphic' && U.buildGraphicInstruction)
           ? U.buildGraphicInstruction(proj)
           : U.buildStage1Instruction(proj);
@@ -4858,8 +5023,9 @@
     });
     scope.querySelectorAll('[data-pc-copy-stage2]').forEach(btn => {
       btn.onclick = async () => {
-        const proj = projects.find(p => p.id === btn.dataset.pcCopyStage2);
+        let proj = projects.find(p => p.id === btn.dataset.pcCopyStage2);
         if (!proj) return;
+        if (proj._summary === true) proj = (await ensureFullCanvasProject(proj.id)) || proj;
         const cmd = (U.deriveTaskType && U.deriveTaskType(proj) === 'graphic' && U.buildGraphicInstruction)
           ? U.buildGraphicInstruction(proj)
           : U.buildStage2Instruction(proj);
@@ -4872,7 +5038,12 @@
       };
     });
     scope.querySelectorAll('[data-pc-export-csv]').forEach(btn => {
-      btn.onclick = () => exportProjectScriptCsv(projects.find(p => p.id === btn.dataset.pcExportCsv));
+      btn.onclick = async () => {
+        let proj = projects.find(p => p.id === btn.dataset.pcExportCsv);
+        if (!proj) return;
+        if (proj._summary === true) proj = (await ensureFullCanvasProject(proj.id)) || proj;
+        exportProjectScriptCsv(proj);
+      };
     });
     scope.querySelectorAll('[data-pc-trace]').forEach(btn => {
       btn.onclick = () => void openDispatchTraceDialog(btn.dataset.pcTrace);
@@ -4933,6 +5104,14 @@
       return;
     }
     sfActiveEditorProjectId = proj.id;
+    const isHydratingFull = proj._summary === true && !fullProjectFailedIds.has(proj.id);
+    if (isHydratingFull) {
+      void ensureFullCanvasProject(proj.id).then(full => {
+        if (full && full._summary !== true && sfActiveTab === 'editor' && sfActiveEditorProjectId === proj.id) {
+          renderScriptFactory();
+        }
+      });
+    }
 
     const otherList = projects.filter(p => !scriptFactoryList.some(s => s.id === p.id));
     const sliceRule = U.computeSliceRule ? U.computeSliceRule(proj?.sliceSpec?.totalDurationSec || 30) : { sliceSec: 5, label: '5秒/镜' };
@@ -5014,7 +5193,7 @@
         <div class="vc-bitable-head" style="padding:10px 14px;">
           <div>
             <h3>📊 6板块 Excel 剧本工作台（${scriptRows.length} 镜 · 背景层 / 动效层双分离）</h3>
-            <p>固定顺序：①画面比例与时间裁剪 → ②每3秒截图 → ③纯背景层（文案关键词搜图 + 高优先级轮播） → ④口播/人物嘴型 → ⑤音乐 → ⑥独立动效层拆解（P0 优先 · 与背景分离）。</p>
+            <p>${isHydratingFull ? '⏳ 正在按需加载完整剧本表与多轨工程详情，加载完成后自动刷新…' : '固定顺序：①画面比例与时间裁剪 → ②每3秒截图 → ③纯背景层（文案关键词搜图 + 高优先级轮播） → ④口播/人物嘴型 → ⑤音乐 → ⑥独立动效层拆解（P0 优先 · 与背景分离）。'}</p>
           </div>
         </div>
 
@@ -5188,7 +5367,7 @@
     };
 
     const layersHost = editorPane.querySelector('#sf-layers-studio-host');
-    if (layersHost && globalThis.ScriptLayersStudio?.mountInto) {
+    if (layersHost && globalThis.ScriptLayersStudio?.mountInto && proj._summary !== true) {
       globalThis.ScriptLayersStudio.mountInto(layersHost, proj, {
         getVisualContext,
         onExportTimelineCsv: p => exportProjectPerSecondCsv(p),
@@ -5274,14 +5453,22 @@
       renderScriptFactory();
     });
     editorPane.querySelector('#sf-shot-save')?.addEventListener('click', async () => {
+      if (proj._summary === true) {
+        const full = await ensureFullCanvasProject(proj.id);
+        if (full && full._summary !== true) proj = full;
+      }
       collectEditorState();
       await saveProject(proj, `已保存 6 板块 Excel 剧本表（${proj.scriptTable.length} 镜）`);
     });
     editorPane.querySelector('#sf-view-full-plan')?.addEventListener('click', () => {
-      collectEditorState();
-      openScriptPlanViewerDialog(proj);
+      if (proj._summary !== true) collectEditorState();
+      void openScriptPlanViewerDialog(proj._summary === true ? proj.id : proj);
     });
     editorPane.querySelector('#sf-approve-ship-btn')?.addEventListener('click', async () => {
+      if (proj._summary === true) {
+        const full = await ensureFullCanvasProject(proj.id);
+        if (full && full._summary !== true) proj = full;
+      }
       collectEditorState();
       if (isAlreadyInVideo) {
         await saveProject(proj, `已更新剧本并同步视频加工厂：${proj.title}`);
@@ -6258,8 +6445,9 @@
     });
     root.querySelectorAll('[data-pc-copy-stage2]').forEach(btn => {
       btn.onclick = async () => {
-        const proj = projects.find(p => p.id === btn.dataset.pcCopyStage2);
+        let proj = projects.find(p => p.id === btn.dataset.pcCopyStage2);
         if (!proj) return;
+        if (proj._summary === true) proj = (await ensureFullCanvasProject(proj.id)) || proj;
         const tt = U.deriveTaskType ? U.deriveTaskType(proj) : 'video';
         const cmd = (tt === 'graphic' && U.buildGraphicInstruction)
           ? U.buildGraphicInstruction(proj)
@@ -6313,8 +6501,17 @@
     root.querySelectorAll('[data-pc-toggle-wf]').forEach(btn => {
       btn.onclick = () => {
         const pid = btn.dataset.pcToggleWf;
-        if (expandedCenterIds.has(pid)) expandedCenterIds.delete(pid);
-        else expandedCenterIds.add(pid);
+        const willExpand = !expandedCenterIds.has(pid);
+        if (willExpand) expandedCenterIds.add(pid);
+        else expandedCenterIds.delete(pid);
+        if (willExpand) {
+          const proj = projects.find(p => p.id === pid);
+          if (proj && proj._summary === true && !fullProjectFailedIds.has(pid)) {
+            void ensureFullCanvasProject(pid).then(full => {
+              if (full && full._summary !== true) renderCenter();
+            });
+          }
+        }
         renderCenter();
       };
     });
@@ -6323,6 +6520,12 @@
         const [pid, stepKey] = btn.dataset.pcRingStep.split(':');
         activeStepTabByProject.set(pid, stepKey);
         expandedCenterIds.add(pid);
+        const proj = projects.find(p => p.id === pid);
+        if (proj && proj._summary === true && !fullProjectFailedIds.has(pid)) {
+          void ensureFullCanvasProject(pid).then(full => {
+            if (full && full._summary !== true) renderCenter();
+          });
+        }
         renderCenter();
       };
     });
@@ -6331,6 +6534,12 @@
         const [pid, stepKey] = btn.dataset.pcLoopTab.split(':');
         activeStepTabByProject.set(pid, stepKey);
         expandedCenterIds.add(pid);
+        const proj = projects.find(p => p.id === pid);
+        if (proj && proj._summary === true && !fullProjectFailedIds.has(pid)) {
+          void ensureFullCanvasProject(pid).then(full => {
+            if (full && full._summary !== true) renderCenter();
+          });
+        }
         renderCenter();
       };
     });
@@ -6346,8 +6555,9 @@
     });
     root.querySelectorAll('[data-pc-bounce-qa]').forEach(btn => {
       btn.onclick = async () => {
-        const proj = projects.find(p => p.id === btn.dataset.pcBounceQa);
+        let proj = projects.find(p => p.id === btn.dataset.pcBounceQa);
         if (!proj) return;
+        if (proj._summary === true) proj = (await ensureFullCanvasProject(proj.id)) || proj;
         proj.queueStatus = 'processing';
         proj.stepNote = '盲审未达 88 分，已沿闭环打回 04 锁图重修';
         applyStepState(proj, 'image');
@@ -6375,11 +6585,12 @@
 
     root.querySelectorAll('[data-pc-start]').forEach(btn => {
       btn.onclick = async () => {
-        const proj = projects.find(p => p.id === btn.dataset.pcStart);
+        let proj = projects.find(p => p.id === btn.dataset.pcStart);
         if (!proj) return;
         if (U.deriveQueueStatus(proj) !== 'processing' && summary.activeConcurrency >= maxConcurrency) {
           if (!confirm(`当前并发已达 ${summary.activeConcurrency}/${maxConcurrency} 条上限，确定仍要继续吗？`)) return;
         }
+        if (proj._summary === true) proj = (await ensureFullCanvasProject(proj.id)) || proj;
         ensureDefaultMediaSpecs(proj);
         proj.queueStatus = 'processing';
         if (U.deriveStep(proj) === 'queued') applyStepState(proj, 'image');
@@ -6404,8 +6615,9 @@
 
     root.querySelectorAll('[data-pc-advance]').forEach(btn => {
       btn.onclick = async () => {
-        const proj = projects.find(p => p.id === btn.dataset.pcAdvance);
+        let proj = projects.find(p => p.id === btn.dataset.pcAdvance);
         if (!proj) return;
+        if (proj._summary === true) proj = (await ensureFullCanvasProject(proj.id)) || proj;
         const tt = U.deriveTaskType ? U.deriveTaskType(proj) : 'video';
         const cur = U.deriveStep(proj);
         const next = U.nextStepOf(cur, tt);
@@ -6432,8 +6644,9 @@
 
     root.querySelectorAll('[data-pc-complete]').forEach(btn => {
       btn.onclick = async () => {
-        const proj = projects.find(p => p.id === btn.dataset.pcComplete);
+        let proj = projects.find(p => p.id === btn.dataset.pcComplete);
         if (!proj) return;
+        if (proj._summary === true) proj = (await ensureFullCanvasProject(proj.id)) || proj;
         const finalNode = (proj.nodes || []).find(n => n.kind === 'final');
         if (finalNode?.driveId || finalNode?.videoUrl) {
           try {
@@ -6452,8 +6665,9 @@
 
     root.querySelectorAll('[data-pc-reopen]').forEach(btn => {
       btn.onclick = async () => {
-        const proj = projects.find(p => p.id === btn.dataset.pcReopen);
+        let proj = projects.find(p => p.id === btn.dataset.pcReopen);
         if (!proj) return;
+        if (proj._summary === true) proj = (await ensureFullCanvasProject(proj.id)) || proj;
         proj.queueStatus = 'processing';
         proj.status = '进行中';
         applyStepState(proj, 'post');
@@ -6520,6 +6734,7 @@
     openProjectByVideo,
     openScriptEditor,
     openScriptViewer: openScriptPlanViewerDialog,
+    ensureFullCanvasProject,
     getDefaultEmbedHiCreator,
     setDefaultEmbedHiCreator,
     switchToScriptFactory,

@@ -54,8 +54,10 @@ test('built online worker bundles repo-catalog, phone-control, expanded skills, 
     assert.equal(res.status, 200, `${path} bundled`);
   }
   const html = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/index.html`), {})).text();
-  assert.ok(html.indexOf('repo-catalog.js') < html.indexOf('projects.js'), 'repo-catalog loads before projects.js');
+  assert.ok(html.includes('href="app-bundle.css"') && html.includes('src="app-bundle.js"'));
   assert.ok(html.includes('手机操控'));
+  const bundleJs = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/app-bundle.js`), {})).text();
+  assert.ok(bundleJs.indexOf('globalThis.SyncedCatalog =') < bundleJs.indexOf("document.getElementById('projects')"), 'repo-catalog loads before projects.js');
   const accessJs = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/quota-access.js`), {})).text();
   assert.ok(accessJs.includes('蝉镜数字人'));
   assert.ok(accessJs.includes('Google Flow / Veo 3.1'));

@@ -15,8 +15,19 @@ test('scys deep link captures its initial intent before parent tabs normalize UR
 });
 test('online bundle serves scys assets in dependency order without exposing member articles',async()=>{
   const html=await (await worker.fetch(new Request('https://example.test/ip/index.html'),{})).text();
-  assert.ok(html.indexOf('src="scys-data.js"')<html.indexOf('src="data-workbench.js"'));
-  assert.ok(html.indexOf('src="data-workbench.js"')<html.indexOf('src="scys-workbench.js"'));
+  assert.ok(html.includes('href="app-bundle.css"'));
+  assert.ok(html.includes('src="app-bundle.js"'));
+  const bundleCssRes=await worker.fetch(new Request('https://example.test/ip/app-bundle.css'),{});
+  assert.equal(bundleCssRes.status,200);
+  const bundleJsRes=await worker.fetch(new Request('https://example.test/ip/app-bundle.js'),{});
+  assert.equal(bundleJsRes.status,200);
+  const bundleJs=await bundleJsRes.text();
+  const scysDataPos=bundleJs.indexOf('window.ScysResearch = {');
+  const dataWorkbenchPos=bundleJs.indexOf('/* Data-only composition; retains referencePosts');
+  const scysWorkbenchPos=bundleJs.indexOf("'personal-assistant.scys.public-notes.v1'");
+  assert.ok(scysDataPos!==-1&&dataWorkbenchPos!==-1&&scysWorkbenchPos!==-1);
+  assert.ok(scysDataPos<dataWorkbenchPos);
+  assert.ok(dataWorkbenchPos<scysWorkbenchPos);
   for(const asset of ['scys-data.js','scys-batches.js','scys-actions.js','scys-workbench.js','scys-workbench.css']){
     const response=await worker.fetch(new Request('https://example.test/ip/'+asset),{});
     assert.equal(response.status,200);assert.ok((await response.text()).length>100);

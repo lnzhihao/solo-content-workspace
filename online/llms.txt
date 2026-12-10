@@ -1,4 +1,4 @@
-# 随手记一键视频引擎 (suishouji.wang)
+# 视频生成引擎 (suishouji.wang)
 
 > 销售一键生成爆款短视频 Skill 与商业 MCP 服务（失败 0 扣费，支持 Stripe Checkout / 自动发票 / Stripe Tax）。
 

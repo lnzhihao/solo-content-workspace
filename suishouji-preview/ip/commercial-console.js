@@ -81,7 +81,7 @@
     const keyHint = activeApiKeyHint();
     const endpoint = location.origin + '/mcp/video';
     if (clientId === 'codex') {
-      return `# Codex CLI 一键接入随手记一键视频商业 MCP\ncodex mcp add suishouji-video --url ${endpoint} --bearer-token-env SSJ_API_KEY\n\n# 设置您的 API Key:\nexport SSJ_API_KEY="${keyHint}"`;
+      return `# Codex CLI 一键接入视频生成引擎\ncodex mcp add suishouji-video --url ${endpoint} --bearer-token-env SSJ_API_KEY\n\n# 设置您的 API Key:\nexport SSJ_API_KEY="${keyHint}"`;
     }
     if (clientId === 'claude_code') {
       return `claude mcp add --transport http suishouji-video ${endpoint} \\\n  --header "Authorization: Bearer ${keyHint}"`;
@@ -109,6 +109,8 @@
     const emailEl = document.getElementById('sb-user-email');
     const authCta = document.getElementById('top-auth-cta');
     const adminBtn = document.getElementById('nav-admin-btn');
+    const internalDesk = document.getElementById('nav-internal-desk');
+    if (internalDesk) internalDesk.hidden = !(u && u.role === 'admin');
 
     const dotEl = document.getElementById('ov-status-dot');
     const titleEl = document.getElementById('ov-status-title');

@@ -49,8 +49,18 @@ test('built data page serves all module dependencies and keeps site branding',as
  const worker=(await import('../build/online-worker.mjs?data-assets')).default;
  const html=await (await worker.fetch(new Request('https://preview.example/ip/index.html'),{})).text();
  assert.ok(html.includes('<title>内容中台</title>'));
+ assert.ok(html.includes('href="app-bundle.css"'));
+ assert.ok(html.includes('src="app-bundle.js"'));
+ const bundleCssRes=await worker.fetch(new Request('https://preview.example/ip/app-bundle.css'),{});
+ assert.equal(bundleCssRes.status,200);
+ assert.ok((await bundleCssRes.text()).length>100);
+ const bundleJsRes=await worker.fetch(new Request('https://preview.example/ip/app-bundle.js'),{});
+ assert.equal(bundleJsRes.status,200);
+ const bundleJs=await bundleJsRes.text();
+ const dataUtilsPos=bundleJs.indexOf('globalThis.DataWorkbenchUtils = (() => {');
+ const dataWorkbenchPos=bundleJs.indexOf('/* Data-only composition; retains referencePosts');
+ assert.ok(dataUtilsPos!==-1&&dataWorkbenchPos!==-1&&dataUtilsPos<dataWorkbenchPos);
  for(const asset of ['data-utils.js','data-workbench.js','data-workbench.css']) {
-  assert.ok(html.includes(asset));
   const response=await worker.fetch(new Request('https://preview.example/ip/'+asset),{});
   assert.equal(response.status,200);
   assert.ok((await response.text()).length>100);
