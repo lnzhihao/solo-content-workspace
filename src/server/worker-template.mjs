@@ -7693,6 +7693,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261210-13',
+    ts: '2026-12-10T17:50:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.10.13 · 移除看板无回读意义的账单/积分监控入口，改由每日 21:00 飞书汇报大概花费',
+    detail: '1) 移除顶栏 Google One 积分监控胶囊、单视频积分记实耗弹窗、内容预览积分实耗栏与 API 接口页 /api/credits/live 展示卡（替换为「每日花费简报 · 每日 21:00」），保留右上角 1/2/3 号机状态条与后端接口兼容；2) 每日 21:00 复盘自动化脚本升级为自动计算并私聊飞书汇报当日大概花费估算。'
+  },
+  {
     id: 'log-20261210-12',
     ts: '2026-12-10T16:50:00+08:00',
     category: '版本发布',
@@ -8001,7 +8008,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.10.12',
+    version: 'v2026.12.10.13',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -8016,7 +8023,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.10.12',
+      version: 'v2026.12.10.13',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',

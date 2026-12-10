@@ -6,14 +6,12 @@
   let loading = false;
   let probing = false;
   let statusData = null;
-  let creditsData = null;
   let catalogData = null;
   let probeResults = [];
   let lastLoadedAt = '';
 
   const LIVE_ENDPOINTS = [
     { method: 'GET', path: '/api/status', purpose: '核心服务密钥配置状态（everyinfra / gemini / storage）' },
-    { method: 'GET', path: '/api/credits/live', purpose: 'Google One 积分实时消耗与单视频扣分明细' },
     { method: 'GET', path: '/api/runner/status', purpose: '1/2/3 号机 Mac 分身集群心跳与槽位状态' },
     { method: 'GET', path: '/api/benchmarks/insights', purpose: '1.1 爆款素材榜强相关类目统计与过滤状态' },
     { method: 'GET', path: '/api/benchmarks?page=1&limit=1', purpose: '1.1 爆款素材库云端检索分页接口' },
@@ -39,13 +37,11 @@
     render();
     try {
       const headers = apiHeaders();
-      const [stRes, crRes, catRes] = await Promise.allSettled([
+      const [stRes, catRes] = await Promise.allSettled([
         fetch('/api/status', { cache: 'no-store', headers }),
-        fetch('/api/credits/live', { cache: 'no-store', headers }),
         fetch('/api/system/catalog', { cache: 'no-store', headers })
       ]);
       if (stRes.status === 'fulfilled' && stRes.value.ok) statusData = await stRes.value.json();
-      if (crRes.status === 'fulfilled' && crRes.value.ok) creditsData = await crRes.value.json();
       if (catRes.status === 'fulfilled' && catRes.value.ok) catalogData = await catRes.value.json();
       lastLoadedAt = new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
     } catch { /* ignore */ } finally {
@@ -128,15 +124,6 @@
     const probeSummary = probeResults.length
       ? `${passCount} / ${probeResults.length} 正常`
       : '待实测';
-    const crObj = creditsData?.credits || {};
-    const snap = globalThis.ProcessingUtils?.resolveGoogleCreditsSnapshot
-      ? globalThis.ProcessingUtils.resolveGoogleCreditsSnapshot(crObj)
-      : {
-          used: Math.max(0, Number(crObj?.monthlyUsed || 0)),
-          remaining: Number(crObj?.googleMeta?.remaining ?? 25000),
-          monthlyQuota: Number(crObj?.googleMeta?.monthlyQuota ?? 25000),
-          flowBurnToday: Number(crObj?.flowBurnToday || 0)
-        };
 
     root.innerHTML = `
       <section class="panel quota-panel api-modern-panel">
@@ -155,9 +142,9 @@
             <small>云端直连 · ${esc(lastLoadedAt || '加载中')}</small>
           </article>
           <article class="api-kpi-card">
-            <span>Google One 积分消耗</span>
-            <strong>已耗 ${snap.used.toLocaleString('en-US')} 分</strong>
-            <small>今日 -${snap.flowBurnToday} · 余 ${snap.remaining.toLocaleString('en-US')} / ${snap.monthlyQuota.toLocaleString('en-US')}</small>
+            <span>每日花费简报</span>
+            <strong>每日 21:00</strong>
+            <small>飞书自动汇报大概花费 · 不做页面回读</small>
           </article>
           <article class="api-kpi-card">
             <span>接口健康实测</span>
