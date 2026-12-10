@@ -25,7 +25,7 @@
     <div class="card" id="status-card">正在检测各核心组件运行状态...</div>
   </div>
   <script>
-    fetch('/api/health').then(r => r.json()).then(d => {
+    fetch('/api/commercial/health').then(r => r.json()).then(d => {
       const s = d.services || {};
       document.getElementById('status-card').innerHTML = `
         <h2 style="margin:0 0 6px;">所有核心服务监控</h2>
