@@ -132,9 +132,24 @@ function normalizeVideo(raw) {
     notes: raw.notes || '',
     sourcePath: raw.sourcePath || raw.videoPath || '',
     ...(raw.requester ? { requester: raw.requester } : {}),
+    ...(raw.actualCredits !== undefined ? { actualCredits: raw.actualCredits } : {}),
+    ...(raw.creditsSource ? { creditsSource: raw.creditsSource } : {}),
     ...(raw.estimatedCredits !== undefined ? { estimatedCredits: raw.estimatedCredits } : {}),
     ...(raw.estimatedCreditsNote ? { estimatedCreditsNote: raw.estimatedCreditsNote } : {}),
     ...(raw.productionTime ? { productionTime: raw.productionTime } : {}),
+    ...(raw.featured !== undefined ? { featured: Boolean(raw.featured) } : {}),
+    ...(raw.priorityLabel ? { priorityLabel: raw.priorityLabel } : {}),
+    ...(raw.bgmTrack ? { bgmTrack: raw.bgmTrack } : {}),
+    ...(raw.voiceTrack ? { voiceTrack: raw.voiceTrack } : {}),
+    ...(raw.reviewFeedback ? { reviewFeedback: raw.reviewFeedback } : {}),
+    ...(raw.approvedBy ? { approvedBy: raw.approvedBy } : {}),
+    ...(raw.approvedAt ? { approvedAt: raw.approvedAt } : {}),
+    ...(raw.publishPlatform ? { publishPlatform: raw.publishPlatform } : {}),
+    ...(raw.publishScheduleAt ? { publishScheduleAt: raw.publishScheduleAt } : {}),
+    ...(raw.publishAccount ? { publishAccount: raw.publishAccount } : {}),
+    ...(raw.publishedUrl ? { publishedUrl: raw.publishedUrl } : {}),
+    ...(raw.publishedAt ? { publishedAt: raw.publishedAt } : {}),
+    ...(raw.qaSummary ? { qaSummary: raw.qaSummary } : {}),
     createdAt: raw.createdAt || nowIso,
     updatedAt: raw.updatedAt || nowIso
   };
@@ -460,6 +475,7 @@ async function collectConversations() {
 async function main() {
   const pullLive = process.argv.includes('--pull-live');
   const benchmarksOnly = process.argv.includes('--benchmarks-only');
+  const skipBenchmarks = process.argv.includes('--skip-benchmarks');
   await fs.mkdir(OUT_DIR, { recursive: true });
   await fs.mkdir(dirname(CONFIG_PATH), { recursive: true });
 
@@ -468,7 +484,7 @@ async function main() {
     try { cfg = JSON.parse(await fs.readFile(CONFIG_PATH, 'utf8')); } catch {}
   }
 
-  const benchmarks = await collectBenchmarks();
+  const benchmarks = skipBenchmarks ? [] : await collectBenchmarks();
   if (benchmarksOnly) {
     const folderId = await ensureDbFolder(cfg.folderId);
     const { benchmarksV2Id, shardIds } = await syncBenchmarksCompactV2(folderId, benchmarks, cfg);
@@ -521,7 +537,9 @@ async function main() {
   }
 
   const folderId = await ensureDbFolder(cfg.folderId);
-  const { benchmarksV2Id, shardIds } = await syncBenchmarksCompactV2(folderId, benchmarks, cfg);
+  const { benchmarksV2Id, shardIds } = skipBenchmarks
+    ? { benchmarksV2Id: cfg.files?.benchmarksV2 || '', shardIds: cfg.files?.benchmarkShards || [] }
+    : await syncBenchmarksCompactV2(folderId, benchmarks, cfg);
 
   const filesToSync = [
     { key: 'videos', filename: 'db_media_videos.json', data: { updatedAt: new Date().toISOString(), videos } },
@@ -542,7 +560,7 @@ async function main() {
     counts: {
       videos: videos.length,
       canvas: projects.length,
-      benchmarks: benchmarks.length,
+      benchmarks: skipBenchmarks ? Number(cfg.counts?.benchmarks || 47002) : benchmarks.length,
       conversations: Array.isArray(conversations.items) ? conversations.items.length : 0
     }
   };

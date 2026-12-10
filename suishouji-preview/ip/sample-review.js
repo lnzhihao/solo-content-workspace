@@ -66,7 +66,10 @@
   async function patchVideo(id, payload, okMsg) {
     const res = await fetch(`/api/media/videos/${encodeURIComponent(id)}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001'
+      },
       body: JSON.stringify(payload)
     });
     const data = await res.json().catch(() => ({}));

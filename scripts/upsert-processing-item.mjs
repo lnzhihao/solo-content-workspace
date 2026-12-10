@@ -15,6 +15,7 @@
  */
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { mirrorToSecondaryTargets } from './dual-sync-targets.mjs';
 
 const BASE = (process.env.SOLO_PREVIEW_BASE || 'https://work.suishouji.wang').replace(/\/$/, '');
 const WORKSPACE_ID = process.env.SOLO_WORKSPACE_ID || 'a0000000-0000-4000-8000-000000000001';
@@ -256,6 +257,13 @@ export async function upsertProcessingItems(items, { base = BASE, workspaceId = 
     const text = await res.text();
     if (!res.ok) throw new Error(`POST /api/canvas/projects (${id}) ${res.status}: ${text}`);
     const saved = JSON.parse(text).project;
+    await mirrorToSecondaryTargets({
+      primaryBase: base,
+      path: '/api/canvas/projects',
+      method: 'POST',
+      body: saved,
+      workspaceId
+    });
     byId.set(saved.id, saved);
     if (saved.sourceUrl) byUrl.set(normalizeUrl(saved.sourceUrl), saved);
     results.push({ id: saved.id, title: saved.title, queueStatus: saved.queueStatus, updated: Boolean(matched) });

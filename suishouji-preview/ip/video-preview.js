@@ -880,7 +880,10 @@
     }
     const res = await fetch('/api/media/videos/' + encodeURIComponent(video.id), {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001'
+      },
       body: JSON.stringify(payload)
     });
     const data = await res.json();
@@ -1229,7 +1232,10 @@
     const persistVideoVoice = async nextVoice => {
       const res = await fetch('/api/media/videos/' + encodeURIComponent(video.id), {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001'
+        },
         body: JSON.stringify({ voiceTrack: nextVoice })
       });
       const data = await res.json();
@@ -1250,7 +1256,10 @@
     const persistVideoBgm = async nextTrack => {
       const res = await fetch('/api/media/videos/' + encodeURIComponent(video.id), {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001'
+        },
         body: JSON.stringify({ bgmTrack: nextTrack })
       });
       const data = await res.json();
@@ -1407,7 +1416,10 @@
       const nextFeatured = !video.featured;
       const res = await fetch('/api/media/videos/' + encodeURIComponent(video.id), {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001'
+        },
         body: JSON.stringify({
           featured: nextFeatured,
           priorityLabel: nextFeatured ? (video.priorityLabel || '重点查看') : ''
@@ -1446,7 +1458,12 @@
 
     reviewEl.querySelector('#vp-review-delete').onclick = async () => {
       if (!confirm(`确定删除成片「${video.title}」？`)) return;
-      const res = await fetch('/api/media/videos/' + encodeURIComponent(video.id), { method: 'DELETE' });
+      const res = await fetch('/api/media/videos/' + encodeURIComponent(video.id), {
+        method: 'DELETE',
+        headers: {
+          'x-workspace-id': globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001'
+        }
+      });
       if (!res.ok) { toast('删除失败'); return; }
       playerDialog.close();
       videos = videos.filter(v => v.id !== video.id);

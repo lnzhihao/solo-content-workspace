@@ -23,9 +23,10 @@ function initializeKnowledge(){
  renderKnowledge();
 }
 function renderKnowledge(){
- const options=state.projects.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');for(const selector of ['#item-project']){const el=$(selector),previous=el.value;el.innerHTML=options;if(state.projects.some(x=>x.id===previous))el.value=previous;}
- $('#project-list').innerHTML=state.projects.map(x=>`<div class="row"><div><div class="row-title">${esc(x.name)}</div><small>ID: ${esc(x.id)}</small></div></div>`).join('')||'<div class="empty">暂无项目</div>';
- $('#item-list').innerHTML=state.projectItems.map(x=>`<div class="row"><div><div class="row-title">${esc(x.label)} <span class="muted">· ${esc(x.kind)}</span></div><small>${esc(x.value)}</small><br><small>项目: ${esc(state.projects.find(p=>p.id===x.projectId)?.name||'未知')}</small></div><div class="row-actions"><button class="secondary" data-edit-item="${esc(x.id)}">编辑</button><button class="secondary" data-delete-item="${esc(x.id)}">删除</button></div></div>`).join('')||'<div class="empty">暂无资料</div>';
+ const options=state.projects.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');for(const selector of ['#item-project']){const el=$(selector);if(!el)continue;const previous=el.value;el.innerHTML=options;if(state.projects.some(x=>x.id===previous))el.value=previous;}
+ const projectList=$('#project-list'),itemList=$('#item-list');
+ if(projectList)projectList.innerHTML=state.projects.map(x=>`<div class="row"><div><div class="row-title">${esc(x.name)}</div><small>ID: ${esc(x.id)}</small></div></div>`).join('')||'<div class="empty">暂无项目</div>';
+ if(itemList)itemList.innerHTML=state.projectItems.map(x=>`<div class="row"><div><div class="row-title">${esc(x.label)} <span class="muted">· ${esc(x.kind)}</span></div><small>${esc(x.value)}</small><br><small>项目: ${esc(state.projects.find(p=>p.id===x.projectId)?.name||'未知')}</small></div><div class="row-actions"><button class="secondary" data-edit-item="${esc(x.id)}">编辑</button><button class="secondary" data-delete-item="${esc(x.id)}">删除</button></div></div>`).join('')||'<div class="empty">暂无资料</div>';
  renderHandoffs();
 }
 $('#project-form').onsubmit=e=>{e.preventDefault();const name=$('#project-name').value.trim();if(unsafeKnowledge(name)){toast('请勿填写密钥或密码');return;}state.projects.push({id:id(),name,createdAt:new Date().toISOString()});save();e.target.reset();renderKnowledge();toast('项目已保存');};

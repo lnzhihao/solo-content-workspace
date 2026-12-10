@@ -1,4 +1,26 @@
 const $ = s => document.querySelector(s);
+if (!globalThis.workspaceId) globalThis.workspaceId = 'a0000000-0000-4000-8000-000000000001';
+if (typeof globalThis.fetch === 'function' && !globalThis.__paWorkspaceFetchPatched) {
+  const rawFetch = globalThis.fetch.bind(globalThis);
+  globalThis.__paWorkspaceFetchPatched = true;
+  globalThis.fetch = (input, init) => {
+    try {
+      const rawUrl = typeof input === 'string' ? input : (input && typeof input.url === 'string' ? input.url : '');
+      const origin = typeof globalThis.location?.origin === 'string' ? globalThis.location.origin : '';
+      const isSameOriginApi = rawUrl.startsWith('/api/') || (origin && rawUrl.startsWith(origin + '/api/'));
+      if (isSameOriginApi) {
+        const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
+        if (!headers.has('x-workspace-id')) {
+          headers.set('x-workspace-id', globalThis.workspaceId || 'a0000000-0000-4000-8000-000000000001');
+        }
+        return rawFetch(input, { ...(init || {}), headers });
+      }
+    } catch {
+      /* fallback to original fetch */
+    }
+    return rawFetch(input, init);
+  };
+}
 if(new URLSearchParams(location.search).get('shell')==='1')document.body.classList.add('light-workspace');
 const key = 'cantonese-ip-prototype-v1';
 let state;
