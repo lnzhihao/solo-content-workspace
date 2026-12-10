@@ -12,6 +12,15 @@ import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { mirrorToSecondaryTargets } from '../dual-sync-targets.mjs';
+import {
+  cleanDisplayCaption,
+  normalizeOralText,
+  splitCaptionChunks,
+  buildCleanCoverCopy,
+  buildCleanHeadline,
+  isDirtyBackgroundUrl,
+  computeHonestSampleScore
+} from './video_factory_utils.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -130,49 +139,8 @@ async function fetchJson(url, opts = {}) {
   return { ok: res.ok, status: res.status, data };
 }
 
-function normalizeOralText(raw) {
-  return String(raw || '')
-    .replace(/hiCreator/gi, 'Hi Creator')
-    .replace(/(?<![A-Za-z])AI(?![A-Za-z])/g, ' A I ')
-    .replace(/(?<![A-Za-z])ROI(?![A-Za-z])/g, ' R O I ')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-}
-
-function splitCaptionChunks(text, segStart, segEnd) {
-  const clean = String(text || '')
-    .replace(/<#[\d.]+#>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  const rawParts = clean
-    .split(/[。！？!?；;，,\n]+/)
-    .map(s => s.trim())
-    .filter(Boolean);
-  const chunks = [];
-  for (const part of rawParts) {
-    if (part.length <= 15) {
-      chunks.push(part);
-    } else {
-      for (let i = 0; i < part.length; i += 13) {
-        chunks.push(part.slice(i, i + 13));
-      }
-    }
-  }
-  if (!chunks.length) return [];
-  const totalChars = chunks.reduce((s, c) => s + Math.max(1, c.length), 0);
-  const dur = Math.max(0.2, segEnd - segStart);
-  let cursor = segStart;
-  return chunks.map((txt, idx) => {
-    const share = idx === chunks.length - 1 ? (segEnd - cursor) : dur * (Math.max(1, txt.length) / totalChars);
-    const st = Number(cursor.toFixed(3));
-    const ed = Number(Math.min(segEnd, cursor + share).toFixed(3));
-    cursor = ed;
-    return { start: st, end: ed, text: txt };
-  });
-}
-
 function safeTextCut(raw, maxUnits = 16) {
-  const s = String(raw || '').trim();
+  const s = cleanDisplayCaption(raw);
   const toks = s.match(/[A-Za-z0-9.%+-]+|[\u4e00-\u9fff]|[^\s]/g) || [];
   let out = '';
   let u = 0;
@@ -182,7 +150,7 @@ function safeTextCut(raw, maxUnits = 16) {
     out += tk;
     u += w;
   }
-  return out || s.slice(0, maxUnits);
+  return cleanDisplayCaption(out) || s.slice(0, maxUnits);
 }
 
 function resolveEmbedHiCreator({ dispatch, customPlan, args }) {
@@ -408,7 +376,7 @@ function buildSmartScriptPlan({ taskId, dispatch, sourceDetail, handoff, customP
       sectionLabel: '01 · 开场钩子',
       archetype: 'hero_hook',
       kicker: 'CRITICAL SHIFT',
-      headline: safeTextCut(cleanTitle, 16),
+      headline: buildCleanHeadline(cleanTitle, 11),
       subhead: `${author} 爆款实战 1:1 拆解`,
       metricValue: 4.8,
       metricSuffix: 'x',
@@ -470,11 +438,10 @@ function buildSmartScriptPlan({ taskId, dispatch, sourceDetail, handoff, customP
   }));
 
   const plan = buildPlanMetadata(taskId, cleanTitle, rawTitle, segments, transcript, { embedHiCreator, musicProfile });
-  plan.cover = {
-    eyebrow: embedHiCreator ? 'AI 反向实战' : '1:1 爆款复刻',
-    line1: coverL1,
-    line2: coverL2
-  };
+  plan.cover = buildCleanCoverCopy(cleanTitle, {
+    embedHiCreator,
+    eyebrow: embedHiCreator ? 'AI 反向实战' : '1:1 爆款复刻'
+  });
   return plan;
 }
 
@@ -487,11 +454,10 @@ function buildPlanMetadata(taskId, cleanTitle, rawTitle, segments, transcript, o
     cleanTitle,
     embedHiCreator,
     musicProfile,
-    cover: {
-      eyebrow: embedHiCreator ? 'AI 反向破局' : '1:1 爆款复刻',
-      line1: cleanTitle.slice(0, 6),
-      line2: (cleanTitle.slice(6, 14) || '核心方法论')
-    },
+    cover: buildCleanCoverCopy(cleanTitle, {
+      embedHiCreator,
+      eyebrow: embedHiCreator ? 'AI 反向破局' : '1:1 爆款复刻'
+    }),
     hiCreatorFeatures: embedHiCreator ? ['海外达人精准筛选', '多邮箱自动建联', 'ROI 追踪'] : [],
     segments,
     douyinTitle: embedHiCreator
@@ -638,44 +604,84 @@ function convertToRgbJpeg(srcPath, destPath) {
 }
 
 function createFallbackBackdrop(destPath, idx) {
-  const colors = ['0x0A1020', '0x11182C', '0x0E1422', '0x141A2E'];
-  const c = colors[idx % colors.length];
+  // Smooth cinematic dark obsidian atmospheric glow with warm champagne-gold & deep sapphire accents (rendered at 270x480 then bicubic-upscaled for speed and zero banding)
+  const presets = [
+    { gx: 68, gy: 96, bx: 210, by: 330, rA: 22, gA: 17, bA: 9, rB: 8, gB: 14, bB: 32 },
+    { gx: 200, gy: 120, bx: 70, by: 360, rA: 18, gA: 14, bA: 8, rB: 10, gB: 16, bB: 36 },
+    { gx: 135, gy: 150, bx: 195, by: 390, rA: 20, gA: 15, bA: 7, rB: 9, gB: 15, bB: 30 },
+    { gx: 85, gy: 240, bx: 185, by: 110, rA: 16, gA: 13, bA: 8, rB: 11, gB: 17, bB: 34 }
+  ];
+  const p = presets[idx % presets.length];
+  const geqExpr = `geq=r='clip(6+${p.rA}*exp(-((X-${p.gx})*(X-${p.gx})+(Y-${p.gy})*(Y-${p.gy}))/16000)+${p.rB}*exp(-((X-${p.bx})*(X-${p.bx})+(Y-${p.by})*(Y-${p.by}))/22000),0,255)':g='clip(8+${p.gA}*exp(-((X-${p.gx})*(X-${p.gx})+(Y-${p.gy})*(Y-${p.gy}))/16000)+${p.gB}*exp(-((X-${p.bx})*(X-${p.bx})+(Y-${p.by})*(Y-${p.by}))/22000),0,255)':b='clip(15+${p.bA}*exp(-((X-${p.gx})*(X-${p.gx})+(Y-${p.gy})*(Y-${p.gy}))/16000)+${p.bB}*exp(-((X-${p.bx})*(X-${p.bx})+(Y-${p.by})*(Y-${p.by}))/22000),0,255)'`;
   runCmd('ffmpeg', [
-    '-y', '-f', 'lavfi', '-i', `color=c=${c}:s=1080x1920:d=1`,
+    '-y', '-f', 'lavfi', '-i', 'color=c=0x06080F:s=270x480:d=1',
+    '-vf', `${geqExpr},scale=1080:1920:flags=bicubic,noise=alls=3:allf=t`,
     '-frames:v', '1', '-q:v', '3', destPath
   ], { stdio: 'ignore' });
 }
 
-async function prepareBackgrounds({ base, keywords, coverImageUrl, workdir }) {
+async function prepareBackgrounds({ base, keywords, coverImageUrl, workdir, refMp4 = '' }) {
   const bgDir = path.join(workdir, 'bg');
   const bgRawDir = path.join(workdir, 'bg_raw');
   fs.mkdirSync(bgDir, { recursive: true });
   fs.mkdirSync(bgRawDir, { recursive: true });
 
-  const candidateUrls = [];
-  if (coverImageUrl) candidateUrls.push(coverImageUrl);
+  const savedRelPaths = [];
+  let dirtyFilteredCount = 0;
 
-  const uniqueKws = Array.from(new Set(keywords.filter(Boolean))).slice(0, 4);
-  for (const kw of uniqueKws) {
+  // 1. Prefer mid-video frames from source_ref.mp4 (skipping 0s cover text frame), softly blurred & darkened
+  if (refMp4 && fs.existsSync(refMp4) && fs.statSync(refMp4).size > 20000) {
     try {
-      const res = await fetchJson(`${base}/api/materials/search-images`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ keyword: kw, query: kw, count: 6 })
-      });
-      const list = res.data?.images || res.data?.results || res.data?.items || [];
-      for (const item of list) {
-        const u = typeof item === 'string' ? item : (item.url || item.imageUrl || item.thumbUrl || '');
-        if (u && /^https?:\/\//i.test(u) && !candidateUrls.includes(u)) {
-          candidateUrls.push(u);
+      const info = ffprobeInfo(refMp4);
+      const dur = Math.max(4, info.duration || 10);
+      const stamps = [0.25, 0.52, 0.78].map(r => (dur * r).toFixed(2));
+      for (let i = 0; i < stamps.length; i++) {
+        const jpgFile = path.join(bgDir, `bg_${String(savedRelPaths.length + 1).padStart(2, '0')}.jpg`);
+        runCmd('ffmpeg', [
+          '-y', '-ss', stamps[i], '-i', refMp4,
+          '-vf', 'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=16:2,eq=brightness=-0.16:saturation=0.72,format=yuvj420p',
+          '-frames:v', '1', '-q:v', '3', jpgFile
+        ], { stdio: 'ignore' });
+        if (fs.existsSync(jpgFile) && fs.statSync(jpgFile).size > 4096) {
+          savedRelPaths.push(`bg/${path.basename(jpgFile)}`);
         }
       }
-    } catch { /* fallback seamlessly */ }
+    } catch { /* fall back to clean search / obsidian backdrops */ }
   }
 
-  const savedRelPaths = [];
-  let idx = 0;
-  for (const url of candidateUrls.slice(0, 12)) {
+  // 2. Never pull scraped text-heavy social cover thumbnails into backgrounds (they leave giant text ghosting behind dark UI)
+  if (coverImageUrl && isDirtyBackgroundUrl(coverImageUrl)) {
+    dirtyFilteredCount++;
+  }
+  const candidateUrls = [];
+  if (process.env.ALLOW_SEARCH_BACKGROUNDS === '1') {
+    const uniqueKws = Array.from(new Set(keywords.filter(Boolean))).slice(0, 4);
+    for (const kw of uniqueKws) {
+      try {
+        const res = await fetchJson(`${base}/api/materials/search-images`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ keyword: kw, query: kw, count: 6 })
+        });
+        const list = res.data?.images || res.data?.results || res.data?.items || [];
+        for (const item of list) {
+          const u = typeof item === 'string' ? item : (item.url || item.imageUrl || item.thumbUrl || '');
+          if (!u || !/^https?:\/\//i.test(u)) continue;
+          if (isDirtyBackgroundUrl(u)) {
+            dirtyFilteredCount++;
+            continue;
+          }
+          if (!candidateUrls.includes(u)) {
+            candidateUrls.push(u);
+          }
+        }
+      } catch { /* fallback seamlessly */ }
+    }
+  }
+
+  let idx = savedRelPaths.length;
+  for (const url of candidateUrls.slice(0, 8)) {
+    if (savedRelPaths.length >= 4) break;
     const rawFile = path.join(bgRawDir, `raw_${idx}`);
     const jpgFile = path.join(bgDir, `bg_${String(idx + 1).padStart(2, '0')}.jpg`);
     try {
@@ -686,70 +692,99 @@ async function prepareBackgrounds({ base, keywords, coverImageUrl, workdir }) {
       if (fs.existsSync(jpgFile) && fs.statSync(jpgFile).size > 4096) {
         savedRelPaths.push(`bg/bg_${String(idx + 1).padStart(2, '0')}.jpg`);
         idx++;
-        if (savedRelPaths.length >= 6) break;
       }
     } catch { /* skip broken URL / HEIC failure cleanly */ }
   }
 
-  while (savedRelPaths.length < 3) {
+  // 3. Fill up to 4 slots with clean cinematic obsidian gradient backdrops (zero text ghosting)
+  while (savedRelPaths.length < 4) {
     const k = savedRelPaths.length;
     const jpgFile = path.join(bgDir, `bg_${String(k + 1).padStart(2, '0')}.jpg`);
     createFallbackBackdrop(jpgFile, k);
     savedRelPaths.push(`bg/bg_${String(k + 1).padStart(2, '0')}.jpg`);
   }
-  return savedRelPaths;
+  return { backgrounds: savedRelPaths, dirtyFilteredCount };
 }
 
 function alignSegmentsToSubtitles(segments, subtitleList, totalAudioDur) {
   const segCount = segments.length;
   const usable = Array.isArray(subtitleList) ? subtitleList.filter(s => Number(s.time_end) > Number(s.time_begin)) : [];
+  const hasSegIndexed = usable.length === segCount && usable.every((s, idx) => Number(s.segIndex) === idx);
 
-  // Build exact non-overlapping [start, end] per segment
   let cursor = 0.08;
-  const charWeights = segments.map(s => Math.max(10, String(s.vo_text || '').length));
+  const charWeights = segments.map(s => Math.max(10, cleanDisplayCaption(s.vo_text || '').length));
   const totalWeight = charWeights.reduce((a, b) => a + b, 0);
 
   const alignedSegs = segments.map((seg, i) => {
     let start = i === 0 ? 0 : cursor;
     let end;
-    if (usable.length >= segCount) {
+    let spokenStart = start + 0.04;
+    let spokenEnd;
+
+    if (hasSegIndexed) {
+      const sub = usable[i];
+      const sb = Number(sub.time_begin) / 1000;
+      const se = Number(sub.time_end) / 1000;
+      start = i === 0 ? 0 : Math.max(cursor, Number((sb - 0.08).toFixed(3)));
+      spokenStart = Number(sb.toFixed(3));
+      spokenEnd = Number(se.toFixed(3));
+      end = i === segCount - 1
+        ? totalAudioDur
+        : Number(Math.max(spokenEnd + 0.09, start + 1.8).toFixed(3));
+    } else if (usable.length >= segCount) {
       const startSubIdx = Math.floor((i * usable.length) / segCount);
       const nextSubIdx = Math.floor(((i + 1) * usable.length) / segCount);
       if (i > 0) start = Math.max(cursor, Number(usable[startSubIdx].time_begin) / 1000 - 0.06);
       end = i === segCount - 1
         ? totalAudioDur
         : Math.max(start + 1.8, Number(usable[Math.min(usable.length - 1, nextSubIdx)].time_begin) / 1000 - 0.06);
+      spokenStart = start + 0.04;
+      spokenEnd = Math.max(spokenStart + 0.4, end - 0.08);
     } else {
       const span = i === segCount - 1
         ? (totalAudioDur - start)
         : Math.max(2.4, (totalAudioDur - 0.08) * (charWeights[i] / totalWeight));
       end = i === segCount - 1 ? totalAudioDur : Math.min(totalAudioDur - 1.5, start + span);
+      spokenStart = start + 0.04;
+      spokenEnd = Math.max(spokenStart + 0.4, end - 0.08);
     }
+
     start = Number(start.toFixed(3));
     end = Number(end.toFixed(3));
     cursor = end;
     const dur = end - start;
     const beat2Time = Number((start + dur * 0.45).toFixed(3));
-    return { ...seg, start, end, beat2Time };
+    return {
+      ...seg,
+      displayText: cleanDisplayCaption(seg.displayText || seg.vo_text || ''),
+      spokenStart,
+      spokenEnd,
+      start,
+      end,
+      beat2Time
+    };
   });
 
-  // Build caption strip directly from MiniMax subtitle timestamps when available (or proportional split)
+  // Build clean display captions strictly synced to spoken windows (never using spaced TTS text like "A I")
   let captions = [];
-  if (usable.length) {
+  if (hasSegIndexed) {
+    for (const seg of alignedSegs) {
+      captions.push(...splitCaptionChunks(seg.displayText, seg.spokenStart, seg.spokenEnd));
+    }
+  } else if (usable.length) {
     for (const item of usable) {
       const st = Number((Number(item.time_begin) / 1000).toFixed(3));
       const ed = Number((Number(item.time_end) / 1000).toFixed(3));
-      const txt = String(item.text || '').trim();
+      const txt = cleanDisplayCaption(item.displayText || item.text || '');
       if (!txt || ed <= st) continue;
       captions.push(...splitCaptionChunks(txt, st, ed));
     }
   } else {
     for (const seg of alignedSegs) {
-      captions.push(...splitCaptionChunks(seg.vo_text, seg.start + 0.05, Math.max(seg.start + 0.4, seg.end - 0.08)));
+      captions.push(...splitCaptionChunks(seg.displayText, seg.spokenStart, seg.spokenEnd));
     }
   }
 
-  // Strictly prevent caption overlap
   for (let i = 0; i < captions.length - 1; i++) {
     if (captions[i].end > captions[i + 1].start) {
       captions[i].end = Number(Math.max(captions[i].start + 0.12, captions[i + 1].start - 0.01).toFixed(3));
@@ -888,11 +923,13 @@ async function main() {
     const plan = buildSmartScriptPlan({ taskId, dispatch, sourceDetail: detail, handoff, customPlan, embedHiCreator });
     const allKw = plan.segments.flatMap(s => s.keywords || []);
     const coverImgUrl = detail?.results?.cover_image_url || dispatch?.sourceCoverUrl || '';
-    const bgRelPaths = await prepareBackgrounds({ base, keywords: allKw, coverImageUrl: coverImgUrl, workdir });
-    plan.backgrounds = bgRelPaths;
+    const refMp4Path = path.join(workdir, 'source_ref.mp4');
+    const bgRes = await prepareBackgrounds({ base, keywords: allKw, coverImageUrl: coverImgUrl, workdir, refMp4: refMp4Path });
+    plan.backgrounds = bgRes.backgrounds;
+    plan.dirtyBackgroundFilteredCount = bgRes.dirtyFilteredCount;
     writeJson(scriptPlanPath, plan);
 
-    state.steps.script = { done: true, bgCount: bgRelPaths.length, title: plan.title, embedHiCreator };
+    state.steps.script = { done: true, bgCount: bgRes.backgrounds.length, dirtyBackgroundFilteredCount: bgRes.dirtyFilteredCount, title: plan.title, embedHiCreator };
     saveState();
   }
   const plan = readJson(scriptPlanPath);
@@ -921,6 +958,7 @@ async function main() {
     const voRawPath = path.join(workdir, 'vo_raw.mp3');
     const voMasterInputPath = path.join(workdir, 'vo_eq.mp3');
     const voSubPath = path.join(workdir, 'vo_subtitles.json');
+    let usedSegmentProxy = false;
     try {
       runCmd('python3', [
         MINIMAX_TTS_CLI, 'tts',
@@ -933,14 +971,55 @@ async function main() {
       ]);
     } catch (pyErr) {
       if (!fs.existsSync(NODE_TTS_PROXY_CLI)) throw pyErr;
-      logStep(`python3 MiniMax TTS 异常，切换 Node tts-proxy.mjs 代理直出: ${pyErr?.message || pyErr}`);
-      runCmd('node', [
-        NODE_TTS_PROXY_CLI,
-        '--text-file', path.join(workdir, 'vo_script.txt'),
-        '--voice-id', pickedVoiceId,
-        '--speed', String(pickedSpeed),
-        '--out', voRawPath
-      ]);
+      logStep(`python3 MiniMax TTS 异常，切换 Node tts-proxy.mjs 分段精确时长直出: ${pyErr?.message || pyErr}`);
+      usedSegmentProxy = true;
+      const segAudioDir = path.join(workdir, 'vo_segs');
+      fs.mkdirSync(segAudioDir, { recursive: true });
+      const gapSec = 0.18;
+      const segFiles = [];
+      const segSubEntries = [];
+      let cursorSec = 0;
+
+      for (let i = 0; i < plan.segments.length; i++) {
+        const seg = plan.segments[i];
+        const oral = normalizeOralText(seg.vo_text || seg.displayText || `第 ${i + 1} 步`);
+        const segTxtFile = path.join(segAudioDir, `seg_${i}.txt`);
+        const segMp3File = path.join(segAudioDir, `seg_${i}.mp3`);
+        fs.writeFileSync(segTxtFile, oral + '\n', 'utf8');
+        runCmd('node', [
+          NODE_TTS_PROXY_CLI,
+          '--text-file', segTxtFile,
+          '--voice-id', pickedVoiceId,
+          '--speed', String(pickedSpeed),
+          '--out', segMp3File
+        ]);
+        const segInfo = ffprobeInfo(segMp3File);
+        const segDurSec = Math.max(0.4, segInfo.duration || 2.0);
+        segSubEntries.push({
+          segIndex: i,
+          time_begin: Math.round(cursorSec * 1000),
+          time_end: Math.round((cursorSec + segDurSec) * 1000),
+          text: cleanDisplayCaption(seg.displayText || seg.vo_text || '')
+        });
+        segFiles.push(segMp3File);
+        cursorSec += segDurSec + gapSec;
+      }
+
+      // Concatenate per-segment MP3s with exact 0.18s silence pads
+      const ffArgs = ['-y'];
+      for (const f of segFiles) {
+        ffArgs.push('-i', f);
+      }
+      const filterParts = [];
+      for (let i = 0; i < segFiles.length; i++) {
+        const padFilter = i < segFiles.length - 1 ? `,apad=pad_dur=${gapSec}` : '';
+        filterParts.push(`[${i}:a]aresample=48000,aformat=channel_layouts=mono${padFilter}[a${i}]`);
+      }
+      const concatInputs = segFiles.map((_, i) => `[a${i}]`).join('');
+      const filterComplex = `${filterParts.join(';')};${concatInputs}concat=n=${segFiles.length}:v=0:a=1[outa]`;
+      ffArgs.push('-filter_complex', filterComplex, '-map', '[outa]', '-c:a', 'libmp3lame', '-b:a', '192k', voRawPath);
+      runCmd('ffmpeg', ffArgs, { stdio: 'ignore' });
+      writeJson(voSubPath, { subtitles: segSubEntries, source: 'node-tts-proxy-segmented' });
     }
 
     let voForMix = voRawPath;
@@ -1035,6 +1114,7 @@ async function main() {
     const timingsDoc = {
       taskId,
       title: plan.title,
+      visualEngine: 'kinetic_stage_v2',
       fps,
       resolution: '1080x1920',
       duration: Number(Math.max(totalDur, masterInfo.duration).toFixed(3)),
@@ -1042,9 +1122,10 @@ async function main() {
       hiCreatorFeatures: plan.hiCreatorFeatures,
       cover: plan.cover,
       backgrounds: plan.backgrounds,
+      dirtyBackgroundFilteredCount: Number(plan.dirtyBackgroundFilteredCount || 0),
       segments: alignedSegs,
       captions,
-      voiceTrack: { id: pickedVoiceId, name: pickedVoiceName, gender: isFemaleVoice ? '女声' : '男声', speed: pickedSpeed, singleTake: true, studioEq: isFemaleVoice ? 'nana-v6' : 'standard' },
+      voiceTrack: { id: pickedVoiceId, name: pickedVoiceName, gender: isFemaleVoice ? '女声' : '男声', speed: pickedSpeed, singleTake: !usedSegmentProxy, segmentedSync: usedSegmentProxy, studioEq: isFemaleVoice ? 'nana-v6' : 'standard' },
       bgmTrack: bgmPick.track,
       beatSyncSpec: measuredBeats || dispatch?.beatSyncSpec || null,
       rollArchitecture: dispatch?.rollArchitecture || { standard: 'jianying_multi_track_v2', trackCount: 10 },
@@ -1080,7 +1161,7 @@ async function main() {
       '--width', '1080',
       '--height', '1920',
       '--fps', String(fps),
-      '--crf', '16',
+      '--crf', '19',
       '--workers', String(workers),
       '--duration', String(timingsDoc.duration),
       '--cover-out', coverPng,
@@ -1141,44 +1222,9 @@ async function main() {
       throw new Error(`技术质检 P0 未通过: ${JSON.stringify(item.p0_flags || qaSummaryObj)}`);
     }
 
-function computeSampleScore(item, planObj, timingsObj) {
-  const w = Number(item.width || 0);
-  const h = Number(item.height || 0);
-  const fpsVal = Number(item.fps || 0);
-  const techDim = (w === 1080 && h === 1920 ? 13 : 6) + (fpsVal >= 58 ? 12 : 6);
-
-  const lufs = Number(item.audio_lufs ?? -99);
-  const tp = Number(item.audio_true_peak_db ?? 0);
-  const lufsErr = Math.abs(lufs - (-14.8));
-  const silMax = Number(item.max_silence_sec || 0);
-  const audioDim = Math.max(8, Math.round(
-    (lufs >= -17 && lufs <= -12.5 ? Math.max(8, 15 - lufsErr * 2.5) : 7) +
-    (tp <= -0.3 ? 5 : 1) +
-    (silMax <= 0.9 ? 5 : 2)
-  ));
-
-  const segs = Array.isArray(timingsObj?.segments) ? timingsObj.segments.length : 0;
-  const bgs = Array.isArray(timingsObj?.backgrounds) ? timingsObj.backgrounds.length : 0;
-  const paceDim = Math.min(20, (segs >= 6 ? 12 : segs * 2) + (bgs >= 3 ? 8 : bgs * 2));
-
-  const hc = item.script_hicreator_audit || {};
-  const hcDim = planObj?.embedHiCreator === false
-    ? (segs >= 6 ? 15 : 11)
-    : ((hc.has_brand ? 8 : 0) + (hc.has_feature_points ? 7 : 0));
-
-  const hasCover916 = /^\d+x\d+$/.test(String(item.cover_dimensions || '')) && !String(item.p0_flags || '').includes('COVER');
-  const zeroBlk = Number(item.black_segments || 0) === 0 && Number(item.stage_roi_void_segments || 0) === 0;
-  const coverVoidDim = (hasCover916 ? 8 : 3) + (zeroBlk ? 7 : 2);
-
-  const total = Math.max(0, Math.min(100, techDim + audioDim + paceDim + hcDim + coverVoidDim));
-  return {
-    total,
-    breakdown: `规格${techDim}/25 · 音混${audioDim}/25 · 节奏${paceDim}/20 · ${planObj?.embedHiCreator === false ? '1:1结构' : 'hiCreator'}${hcDim}/15 · 封面与零黑屏${coverVoidDim}/15`
-  };
-}
-
-    const scoreInfo = computeSampleScore(item, plan, timingsDoc);
-    const qaSummaryText = `自评 ${scoreInfo.total}/100 · PASS · ${item.width}x${item.height} ${Math.round(item.fps)}fps · ${item.audio_lufs} LUFS · ${requireHi ? 'hiCreator植入PASS' : '原文1:1复刻PASS'} · 待你终审`;
+    const scoreInfo = computeHonestSampleScore(item, plan, timingsDoc);
+    const warnTag = Array.isArray(item.warnings) && item.warnings.length ? ` · Warnings:${item.warnings.length}` : '';
+    const qaSummaryText = `自评 ${scoreInfo.total}/100 · PASS${warnTag} · ${item.width}x${item.height} ${Math.round(item.fps)}fps · ${item.audio_lufs} LUFS · ${requireHi ? 'hiCreator植入PASS' : '原文1:1复刻PASS'} · 待你终审`;
     state.steps.qa = {
       done: true,
       passHardGates: true,

@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { buildCleanCoverCopy, buildCleanHeadline, cleanDisplayCaption } from './video_factory_utils.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -69,11 +70,23 @@ async function mcpRpc(mcpUrl, apiKey, id, method, params = {}) {
   return data;
 }
 
-function buildCommercialPlan(jobId, rawTopic, aspectRatio = '9:16') {
+export function buildCommercialPlan(jobId, rawTopic, aspectRatio = '9:16') {
   const topic = String(rawTopic || '视频生成引擎接入MCP，AI三步3分钟自动出60FPS爆款片').trim();
-  const cleanTitle = topic.replace(/https?:\/\/\S+/g, '').replace(/#[^\s#]+/g, '').trim().slice(0, 36) || '视频生成引擎MCP全自动出片';
-  const coverLine1 = cleanTitle.slice(0, 6) || 'MCP直出';
-  const coverLine2 = (cleanTitle.slice(6, 12) || '60FPS片').replace(/^[，,、\s]+/, '') || '60FPS片';
+  const cleanTitle = cleanDisplayCaption(topic.replace(/https?:\/\/\S+/g, '').replace(/#[^\s#]+/g, '')).slice(0, 36) || '视频生成引擎MCP全自动出片';
+  const coverCopy = buildCleanCoverCopy(cleanTitle, {
+    embedHiCreator: true,
+    eyebrow: 'MCP 实测成片',
+    visualCard: {
+      badge: '60FPS · MCP 闭环',
+      metric: '3 步直出',
+      metricLabel: '剧本拆解 → 演播室混音 → 动效交付',
+      nodes: [
+        { code: '01', title: '6 板块逐秒语义对齐', tag: '无断词' },
+        { code: '02', title: '精英男声 -14.8 LUFS', tag: '鼓点卡点' },
+        { code: '03', title: 'Hi Creator 海外达人增长', tag: 'ROI 追踪' }
+      ]
+    }
+  });
 
   const musicProfile = {
     key: 'tech_workflow',
@@ -89,7 +102,7 @@ function buildCommercialPlan(jobId, rawTopic, aspectRatio = '9:16') {
       sectionLabel: '01 · 钩子开场',
       archetype: 'hero_hook',
       kicker: 'MCP VIDEO ENGINE',
-      headline: cleanTitle.slice(0, 14),
+      headline: buildCleanHeadline(cleanTitle, 11),
       subhead: '一句提示词触发端到端 60FPS 成片',
       metricValue: 3,
       metricSuffix: '步',
@@ -166,7 +179,7 @@ function buildCommercialPlan(jobId, rawTopic, aspectRatio = '9:16') {
       vo_text: '跑完的视频自动回传工作台样片审核，并在 MCP 状态工具返回高清流媒体直链，快在你的对话里试试。',
       items: [
         { title: 'Cloudflare 高速流直链', desc: 'Range 分片秒开播放，免传大文件' },
-        { title: '工作台 + 商业控制台双同步', desc: '内部样片审核与 /app 任务中心实时可播' }
+        { title: '工作台 + 商业控制台双同步', desc: '内部样片审核与 app.suishouji.wang 实时可播' }
       ],
       keywords: ['minimalist obsidian podium', 'dark spotlight technology']
     }
@@ -186,11 +199,7 @@ function buildCommercialPlan(jobId, rawTopic, aspectRatio = '9:16') {
     aspectRatio,
     embedHiCreator: true,
     musicProfile,
-    cover: {
-      eyebrow: 'MCP 实测成片',
-      line1: coverLine1,
-      line2: coverLine2
-    },
+    cover: coverCopy,
     hiCreatorFeatures: ['海外达人精准筛选', '多邮箱自动建联', 'ROI 追踪'],
     segments,
     douyinTitle: `${cleanTitle}｜MCP 一键跑出 60FPS 爆款片`,
@@ -341,7 +350,9 @@ async function main() {
   }, null, 2));
 }
 
-main().catch(err => {
-  console.error('❌ run_commercial_mcp_video failed:', err?.stack || err?.message || err);
-  process.exit(1);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  main().catch(err => {
+    console.error('❌ run_commercial_mcp_video failed:', err?.stack || err?.message || err);
+    process.exit(1);
+  });
+}

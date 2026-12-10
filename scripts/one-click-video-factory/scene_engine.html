@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=1080,height=1920,initial-scale=1">
-<title>One-Click Obsidian 60FPS Engine</title>
+<title>Kinetic Obsidian 60FPS Engine v2</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
@@ -20,8 +20,9 @@
     width: 1080px;
     height: 1920px;
     background:
-      radial-gradient(circle at 26% 18%, rgba(229, 198, 126, 0.14) 0%, transparent 48%),
-      radial-gradient(circle at 76% 62%, rgba(92, 134, 214, 0.11) 0%, transparent 52%),
+      radial-gradient(circle at 24% 16%, rgba(229, 198, 126, 0.16) 0%, transparent 46%),
+      radial-gradient(circle at 80% 58%, rgba(76, 126, 224, 0.14) 0%, transparent 50%),
+      radial-gradient(circle at 50% 88%, rgba(229, 198, 126, 0.08) 0%, transparent 44%),
       #06080F;
   }
   .bg-carousel {
@@ -32,11 +33,11 @@
   }
   .bg-photo {
     position: absolute;
-    inset: -30px;
-    width: calc(100% + 60px);
-    height: calc(100% + 60px);
+    inset: -36px;
+    width: calc(100% + 72px);
+    height: calc(100% + 72px);
     object-fit: cover;
-    filter: saturate(0.75) contrast(1.08) brightness(0.68);
+    filter: saturate(0.78) contrast(1.08) brightness(0.76);
     opacity: 0;
     transform-origin: center center;
     will-change: opacity, transform;
@@ -46,18 +47,18 @@
     inset: 0;
     z-index: 2;
     background:
-      linear-gradient(180deg, rgba(6,8,15,0.84) 0%, rgba(6,8,15,0.58) 28%, rgba(6,8,15,0.68) 65%, rgba(6,8,15,0.92) 100%),
-      radial-gradient(circle at 50% 44%, rgba(6,8,15,0.22) 0%, rgba(6,8,15,0.72) 100%);
+      linear-gradient(180deg, rgba(6,8,15,0.78) 0%, rgba(6,8,15,0.44) 30%, rgba(6,8,15,0.52) 66%, rgba(6,8,15,0.88) 100%),
+      radial-gradient(circle at 50% 42%, rgba(6,8,15,0.12) 0%, rgba(6,8,15,0.68) 100%);
   }
   .grid-overlay {
     position: absolute;
     inset: 0;
     z-index: 3;
     background-image:
-      linear-gradient(rgba(229, 198, 126, 0.045) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(229, 198, 126, 0.045) 1px, transparent 1px);
-    background-size: 72px 72px;
-    mask-image: radial-gradient(circle at 46% 42%, black 22%, transparent 78%);
+      linear-gradient(rgba(229, 198, 126, 0.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(229, 198, 126, 0.05) 1px, transparent 1px);
+    background-size: 68px 68px;
+    mask-image: radial-gradient(circle at 48% 42%, black 25%, transparent 80%);
   }
   canvas#particle-canvas {
     position: absolute;
@@ -66,7 +67,7 @@
     pointer-events: none;
   }
 
-  /* Cover Mode (guizang 9:16 minimalist obsidian: strictly <= 2 text groups, clean bottom safe zone) */
+  /* Cover Mode (guizang 9:16 minimalist obsidian: strictly <= 2 header text groups + 1 hero visual card inside 3:4 safe zone y:260..1620) */
   .cover-layer {
     position: absolute;
     inset: 0;
@@ -75,30 +76,128 @@
     flex-direction: column;
     justify-content: center;
     align-items: center;
-    padding: 200px 88px 420px;
+    padding: 270px 76px 320px;
     text-align: center;
-    gap: 44px;
+    gap: 40px;
+  }
+  .cover-header {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 22px;
+    width: 100%;
   }
   .cover-eyebrow {
-    font-size: 38px;
-    font-weight: 700;
+    font-size: 30px;
+    font-weight: 800;
     letter-spacing: 0.22em;
     color: #E5C67E;
     text-transform: uppercase;
+    padding-left: 18px;
+    border-left: 4px solid #E5C67E;
   }
   .cover-title {
-    font-size: 98px;
+    font-size: 92px;
     font-weight: 900;
     line-height: 1.18;
     letter-spacing: -0.02em;
     color: #FFFFFF;
-    text-shadow: 0 18px 48px rgba(0, 0, 0, 0.85);
-    word-break: keep-all;
+    text-shadow: 0 18px 48px rgba(0, 0, 0, 0.88);
+    text-wrap: balance;
+    max-width: 900px;
   }
   .cover-title .gold {
     color: #E5C67E;
     display: block;
-    margin-top: 12px;
+    margin-top: 10px;
+  }
+  .cover-hero-card {
+    width: 100%;
+    max-width: 860px;
+    border-radius: 30px;
+    padding: 34px 36px;
+    background: linear-gradient(155deg, rgba(20, 27, 46, 0.92) 0%, rgba(10, 14, 24, 0.96) 100%);
+    border: 1.5px solid rgba(229, 198, 126, 0.45);
+    box-shadow: 0 32px 72px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    text-align: left;
+    display: grid;
+    gap: 24px;
+  }
+  .cover-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid rgba(229, 198, 126, 0.18);
+  }
+  .cover-card-metric {
+    font-size: 54px;
+    font-weight: 900;
+    background: linear-gradient(135deg, #FFF5D6 0%, #E5C67E 60%, #C79A3B 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    line-height: 1.08;
+  }
+  .cover-card-sub {
+    font-size: 24px;
+    color: #CBD5E1;
+    margin-top: 6px;
+    font-weight: 600;
+  }
+  .cover-card-badge {
+    padding: 10px 20px;
+    border-radius: 999px;
+    background: rgba(229, 198, 126, 0.14);
+    border: 1px solid rgba(229, 198, 126, 0.42);
+    color: #F5DC9B;
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+  }
+  .cover-nodes {
+    display: grid;
+    gap: 14px;
+  }
+  .cover-node-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 18px 22px;
+    border-radius: 18px;
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+  }
+  .cover-node-left {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .cover-node-code {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    background: rgba(229, 198, 126, 0.18);
+    color: #E5C67E;
+    font-size: 22px;
+    font-weight: 900;
+  }
+  .cover-node-title {
+    font-size: 28px;
+    font-weight: 800;
+    color: #F8FAFC;
+  }
+  .cover-node-tag {
+    font-size: 21px;
+    font-weight: 700;
+    color: #E5C67E;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: rgba(229, 198, 126, 0.12);
   }
 
   /* Video Mode Layers (Strict 9:16 Douyin/XHS Safe Zones) */
@@ -110,13 +209,13 @@
   .topbar {
     position: absolute;
     top: 72px;
-    left: 56px;
-    right: 206px;
-    height: 44px;
+    left: 52px;
+    right: 176px;
+    height: 48px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 18px;
+    gap: 16px;
   }
   .top-pill {
     display: inline-flex;
@@ -124,75 +223,108 @@
     gap: 10px;
     padding: 8px 20px;
     border-radius: 999px;
-    background: rgba(14, 19, 32, 0.82);
-    border: 1px solid rgba(229, 198, 126, 0.34);
-    font-size: 23px;
-    font-weight: 700;
+    background: rgba(14, 19, 32, 0.86);
+    border: 1px solid rgba(229, 198, 126, 0.36);
+    font-size: 22px;
+    font-weight: 800;
     letter-spacing: 0.06em;
     color: #E5C67E;
     backdrop-filter: blur(8px);
+    white-space: nowrap;
   }
   .progress-wrap {
     flex: 1;
     height: 6px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.11);
+    background: rgba(255, 255, 255, 0.12);
     overflow: hidden;
   }
   .progress-fill {
     height: 100%;
     width: 0%;
-    background: linear-gradient(90deg, #C7A354 0%, #F5DC9B 100%);
+    background: linear-gradient(90deg, #C7A354 0%, #FFF2B2 100%);
     border-radius: 999px;
+  }
+  .eq-bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    height: 24px;
+  }
+  .eq-bar {
+    width: 4px;
+    border-radius: 99px;
+    background: #E5C67E;
   }
 
   .main-stage {
     position: absolute;
-    top: 158px;
+    top: 146px;
     left: 52px;
-    right: 176px;
-    height: 1180px;
+    right: 168px;
+    height: 1210px;
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 24px;
+    gap: 22px;
   }
 
+  .seg-kicker-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .seg-kicker-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #E5C67E;
+    box-shadow: 0 0 12px #E5C67E;
+  }
   .seg-kicker {
-    font-size: 27px;
-    font-weight: 700;
+    font-size: 25px;
+    font-weight: 800;
     letter-spacing: 0.14em;
     color: #E5C67E;
     text-transform: uppercase;
   }
   .seg-headline {
-    font-size: 64px;
+    font-size: 58px;
     font-weight: 900;
     line-height: 1.22;
     color: #FFFFFF;
-    text-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+    text-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+    text-wrap: balance;
   }
+  .seg-headline.compact { font-size: 50px; }
   .seg-headline .gold { color: #E5C67E; }
   .seg-subhead {
-    font-size: 31px;
-    line-height: 1.48;
+    font-size: 29px;
+    line-height: 1.45;
     color: #CBD5E1;
     font-weight: 500;
+    text-wrap: balance;
   }
 
   .obsidian-card {
-    background: linear-gradient(145deg, rgba(19, 25, 42, 0.90) 0%, rgba(11, 15, 27, 0.94) 100%);
-    border: 1px solid rgba(229, 198, 126, 0.24);
+    background: linear-gradient(150deg, rgba(19, 26, 45, 0.92) 0%, rgba(10, 14, 25, 0.96) 100%);
+    border: 1.5px solid rgba(229, 198, 126, 0.28);
     border-radius: 26px;
-    padding: 34px 36px;
-    box-shadow: 0 24px 56px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    padding: 30px 32px;
+    box-shadow: 0 24px 56px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.09);
     backdrop-filter: blur(12px);
   }
 
+  .hero-split {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 24px;
+  }
   .kpi-giant {
-    font-size: 132px;
+    font-size: 120px;
     font-weight: 900;
-    line-height: 1.05;
+    line-height: 1.02;
     font-variant-numeric: tabular-nums;
     background: linear-gradient(135deg, #FFF5D6 0%, #E5C67E 55%, #C99D44 100%);
     -webkit-background-clip: text;
@@ -200,155 +332,247 @@
     letter-spacing: -0.02em;
   }
   .kpi-caption {
-    margin-top: 12px;
-    font-size: 32px;
+    margin-top: 10px;
+    font-size: 29px;
     font-weight: 700;
     color: #E2E8F0;
+    text-wrap: balance;
+  }
+
+  /* Mock Terminal / Workflow Graphic */
+  .window-shell {
+    border-radius: 24px;
+    overflow: hidden;
+    border: 1.5px solid rgba(229, 198, 126, 0.36);
+    background: linear-gradient(160deg, rgba(14, 20, 35, 0.96) 0%, rgba(8, 12, 22, 0.98) 100%);
+    box-shadow: 0 26px 60px rgba(0, 0, 0, 0.56);
+  }
+  .window-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 24px;
+    background: rgba(255, 255, 255, 0.04);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .window-dots {
+    display: flex;
+    gap: 8px;
+  }
+  .window-dots span {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.25);
+  }
+  .window-dots span:nth-child(1) { background: #F87171; }
+  .window-dots span:nth-child(2) { background: #FBBF24; }
+  .window-dots span:nth-child(3) { background: #34D399; }
+  .window-title {
+    font-size: 20px;
+    font-weight: 700;
+    color: #94A3B8;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .window-status {
+    font-size: 19px;
+    font-weight: 800;
+    color: #34D399;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(52, 211, 153, 0.14);
   }
 
   .compare-stack {
     display: grid;
-    gap: 20px;
+    gap: 16px;
   }
   .compare-card {
     border-radius: 22px;
-    padding: 26px 30px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    background: rgba(16, 22, 36, 0.9);
+    padding: 24px 28px;
+    border: 1.5px solid rgba(255, 255, 255, 0.12);
+    background: rgba(16, 22, 36, 0.92);
   }
   .compare-card.is-pain {
-    border-color: rgba(248, 113, 113, 0.36);
-    background: linear-gradient(145deg, rgba(44, 18, 24, 0.84) 0%, rgba(16, 18, 28, 0.92) 100%);
+    border-color: rgba(248, 113, 113, 0.42);
+    background: linear-gradient(145deg, rgba(46, 18, 26, 0.88) 0%, rgba(16, 18, 28, 0.94) 100%);
   }
   .compare-card.is-win {
-    border-color: rgba(229, 198, 126, 0.48);
-    background: linear-gradient(145deg, rgba(35, 31, 20, 0.88) 0%, rgba(14, 19, 32, 0.94) 100%);
+    border-color: rgba(229, 198, 126, 0.56);
+    background: linear-gradient(145deg, rgba(38, 33, 20, 0.92) 0%, rgba(14, 19, 32, 0.96) 100%);
+    box-shadow: 0 18px 40px rgba(229, 198, 126, 0.14);
   }
   .compare-tag {
-    font-size: 23px;
+    font-size: 21px;
     font-weight: 800;
     letter-spacing: 0.08em;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
   }
   .compare-card.is-pain .compare-tag { color: #FCA5A5; }
   .compare-card.is-win .compare-tag { color: #E5C67E; }
-  .compare-text { font-size: 34px; font-weight: 700; line-height: 1.38; color: #F8FAFC; }
+  .compare-text { font-size: 32px; font-weight: 800; line-height: 1.35; color: #F8FAFC; }
+
+  .vs-bridge {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 4px 0;
+  }
+  .vs-line {
+    flex: 1;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, rgba(229, 198, 126, 0.7), transparent);
+  }
+  .vs-pill {
+    padding: 6px 18px;
+    border-radius: 999px;
+    background: rgba(229, 198, 126, 0.16);
+    border: 1px solid rgba(229, 198, 126, 0.55);
+    color: #F5DC9B;
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+  }
 
   .node-list {
     display: grid;
-    gap: 18px;
+    gap: 15px;
   }
   .node-item {
     display: flex;
     align-items: center;
-    gap: 22px;
-    padding: 24px 28px;
-    border-radius: 22px;
-    background: rgba(17, 23, 38, 0.92);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    transition: border-color 0.2s, transform 0.2s;
+    gap: 20px;
+    padding: 20px 24px;
+    border-radius: 20px;
+    background: rgba(17, 23, 38, 0.9);
+    border: 1px solid rgba(255, 255, 255, 0.1);
   }
   .node-item.is-active {
     border-color: #E5C67E;
-    background: linear-gradient(135deg, rgba(38, 32, 18, 0.92), rgba(15, 20, 34, 0.95));
-    box-shadow: 0 12px 32px rgba(229, 198, 126, 0.15);
+    background: linear-gradient(135deg, rgba(42, 35, 19, 0.95), rgba(15, 20, 34, 0.96));
+    box-shadow: 0 12px 32px rgba(229, 198, 126, 0.18);
+  }
+  .node-item.is-done {
+    border-color: rgba(52, 211, 153, 0.42);
   }
   .node-num {
-    width: 56px;
-    height: 56px;
-    border-radius: 16px;
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
     display: grid;
     place-items: center;
-    font-size: 28px;
+    font-size: 25px;
     font-weight: 900;
     background: rgba(229, 198, 126, 0.16);
     color: #E5C67E;
     flex-shrink: 0;
   }
-  .node-title { font-size: 33px; font-weight: 800; color: #FFFFFF; }
-  .node-desc { font-size: 25px; color: #A9B8CC; margin-top: 4px; }
+  .node-item.is-done .node-num {
+    background: rgba(52, 211, 153, 0.16);
+    color: #34D399;
+  }
+  .node-title { font-size: 30px; font-weight: 800; color: #FFFFFF; }
+  .node-desc { font-size: 23px; color: #A9B8CC; margin-top: 4px; line-height: 1.38; }
 
-  .hub-box {
-    border-radius: 28px;
-    padding: 32px;
-    background: radial-gradient(circle at 50% 0%, rgba(229, 198, 126, 0.20) 0%, rgba(14, 19, 32, 0.95) 68%);
-    border: 1.5px solid rgba(229, 198, 126, 0.56);
+  /* Hi Creator SaaS Mockup Rows */
+  .kol-row {
     display: grid;
-    gap: 18px;
-  }
-  .hub-brand {
-    display: flex;
+    grid-template-columns: auto 1fr auto;
     align-items: center;
-    justify-content: space-between;
+    gap: 18px;
+    padding: 18px 22px;
+    border-radius: 18px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.09);
   }
-  .hub-name {
-    font-size: 48px;
-    font-weight: 900;
-    letter-spacing: 0.03em;
-    color: #E5C67E;
+  .kol-row.is-active {
+    border-color: rgba(229, 198, 126, 0.72);
+    background: rgba(229, 198, 126, 0.09);
   }
-  .hub-badge {
-    padding: 8px 18px;
-    border-radius: 999px;
-    background: rgba(229, 198, 126, 0.16);
-    border: 1px solid rgba(229, 198, 126, 0.45);
-    color: #FFF4D4;
+  .kol-avatar {
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+    display: grid;
+    place-items: center;
     font-size: 22px;
-    font-weight: 700;
+    font-weight: 900;
+    color: #06080F;
+    background: linear-gradient(135deg, #FFF2B2, #C99D44);
+  }
+  .kol-status {
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 20px;
+    font-weight: 800;
+    background: rgba(52, 211, 153, 0.16);
+    color: #34D399;
+    border: 1px solid rgba(52, 211, 153, 0.35);
+    white-space: nowrap;
   }
 
   .quote-card {
-    border-radius: 28px;
-    padding: 36px 38px;
-    background: radial-gradient(circle at 18% 0%, rgba(229, 198, 126, 0.18) 0%, rgba(14, 19, 32, 0.94) 70%);
-    border: 1.5px solid rgba(229, 198, 126, 0.44);
-    box-shadow: 0 26px 60px rgba(0, 0, 0, 0.52);
+    border-radius: 26px;
+    padding: 32px 34px;
+    background: radial-gradient(circle at 18% 0%, rgba(229, 198, 126, 0.2) 0%, rgba(14, 19, 32, 0.95) 70%);
+    border: 1.5px solid rgba(229, 198, 126, 0.46);
+    box-shadow: 0 26px 60px rgba(0, 0, 0, 0.54);
     display: grid;
-    gap: 20px;
+    gap: 16px;
   }
   .quote-mark {
-    font-size: 62px;
+    font-size: 56px;
     line-height: 0.7;
     color: #E5C67E;
     font-weight: 900;
   }
   .quote-body {
-    font-size: 36px;
+    font-size: 34px;
     font-weight: 800;
     line-height: 1.44;
     color: #F8FAFC;
+    text-wrap: balance;
   }
   .sweep-fx {
     position: absolute;
     inset: 0;
     pointer-events: none;
     z-index: 15;
-    background: linear-gradient(108deg, transparent 36%, rgba(229, 198, 126, 0.22) 50%, transparent 64%);
+    background: linear-gradient(108deg, transparent 36%, rgba(229, 198, 126, 0.24) 50%, transparent 64%);
     opacity: 0;
   }
 
-  /* Fixed 9:16 caption zone y:1410..1540 */
+  /* Fixed 9:16 caption zone y:1405..1545 */
   .caption-zone {
     position: absolute;
     left: 44px;
-    right: 176px;
-    top: 1412px;
-    height: 124px;
+    right: 168px;
+    top: 1404px;
+    height: 136px;
     display: flex;
     align-items: center;
     justify-content: center;
     text-align: center;
     z-index: 20;
   }
+  .caption-pill {
+    display: inline-block;
+    max-width: 840px;
+    padding: 12px 26px;
+    border-radius: 18px;
+    background: rgba(6, 8, 15, 0.72);
+    border: 1px solid rgba(229, 198, 126, 0.24);
+    backdrop-filter: blur(8px);
+  }
   .caption-text {
-    font-size: 46px;
+    font-size: 44px;
     font-weight: 900;
     line-height: 1.28;
     color: #FFFFFF;
-    text-shadow:
-      0 4px 16px rgba(0, 0, 0, 0.95),
-      0 0 28px rgba(6, 8, 15, 0.9);
-    letter-spacing: 0.02em;
+    text-shadow: 0 4px 14px rgba(0, 0, 0, 0.95);
+    letter-spacing: 0.015em;
+    text-wrap: balance;
   }
   .caption-text .gold { color: #E5C67E; }
 </style>
@@ -361,19 +585,25 @@
   <canvas id="particle-canvas" width="1080" height="1920"></canvas>
 
   <div class="cover-layer" id="cover-layer">
-    <div class="cover-eyebrow" id="cover-eyebrow">AI 实战拆解</div>
-    <div class="cover-title" id="cover-title">核心方法论</div>
+    <div class="cover-header">
+      <div class="cover-eyebrow" id="cover-eyebrow">AI 自动化实战</div>
+      <div class="cover-title" id="cover-title">核心方法论</div>
+    </div>
+    <div class="cover-hero-card" id="cover-hero-card"></div>
   </div>
 
   <div class="video-layer" id="video-layer">
     <div class="topbar">
       <div class="top-pill" id="top-pill">01 · 核心拆解</div>
       <div class="progress-wrap"><div class="progress-fill" id="progress-fill"></div></div>
+      <div class="eq-bars" id="eq-bars"></div>
     </div>
     <div class="main-stage" id="main-stage"></div>
     <div class="sweep-fx" id="sweep-fx"></div>
     <div class="caption-zone">
-      <div class="caption-text" id="caption-text"></div>
+      <div class="caption-pill" id="caption-pill">
+        <div class="caption-text" id="caption-text"></div>
+      </div>
     </div>
   </div>
 </div>
@@ -400,7 +630,7 @@
   }
   function highlightGold(text) {
     return esc(text)
-      .replace(/(Hi\s*Creator|hiCreator|AI|R\s*O\s*I|ROI)/gi, '<span class="gold">$1</span>')
+      .replace(/(Hi\s*Creator|hiCreator|MCP|AI|ROI)/gi, '<span class="gold">$1</span>')
       .replace(/(\d+(?:\.\d+)?[%万xX倍+]*)/g, '<span class="gold">$1</span>');
   }
 
@@ -427,7 +657,7 @@
     const bs = specData?.beatSyncSpec;
     if (!bs) {
       const synthBeat = Math.max(0, 1 - ((t % 0.55) / 0.24));
-      return { downbeatPulse: synthBeat * 0.65, beatPulse: synthBeat * 0.5, secEnergy: 0.6 };
+      return { downbeatPulse: synthBeat * 0.65, beatPulse: synthBeat * 0.5, secEnergy: 0.65 };
     }
     const downbeats = Array.isArray(bs.downbeats) ? bs.downbeats : [];
     const beats = Array.isArray(bs.beats) ? bs.beats : [];
@@ -449,7 +679,7 @@
     const beatPulse = calcPulse(beats, 0.20);
     const secIdx = Math.max(0, Math.floor(t));
     const peakItem = energyPeaks.find(e => Number(e.sec) === secIdx) || energyPeaks[Math.min(energyPeaks.length - 1, secIdx)];
-    const secEnergy = peakItem ? clamp(Number(peakItem.energy || 0.6), 0.25, 1.0) : 0.6;
+    const secEnergy = peakItem ? clamp(Number(peakItem.energy || 0.65), 0.25, 1.0) : 0.65;
     return { downbeatPulse, beatPulse, secEnergy };
   }
 
@@ -457,131 +687,183 @@
     const canvas = document.getElementById('particle-canvas');
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, 1080, 1920);
-    const count = 26;
-    const speedBoost = 1 + (beatEnv.secEnergy || 0.5) * 0.55 + (beatEnv.downbeatPulse || 0) * 0.35;
+    const count = 32;
+    const speedBoost = 1 + (beatEnv.secEnergy || 0.5) * 0.65 + (beatEnv.downbeatPulse || 0) * 0.4;
     for (let i = 0; i < count; i++) {
       const seed = (i * 9301 + 49297) % 233280;
       const r1 = seed / 233280;
       const r2 = ((seed * 7 + 13) % 233280) / 233280;
-      const x = 60 + r1 * 960 + Math.sin(t * 0.7 + i) * 18;
-      const speed = (26 + r2 * 38) * speedBoost;
+      const x = 50 + r1 * 980 + Math.sin(t * 0.85 + i) * 24;
+      const speed = (28 + r2 * 44) * speedBoost;
       const y = ((1920 - ((t * speed + r2 * 1920) % 1920)) + 1920) % 1920;
-      const rad = (1.6 + (i % 4) * 0.85) * (1 + (beatEnv.downbeatPulse || 0) * 0.35);
-      const alpha = (0.14 + 0.18 * (0.5 + 0.5 * Math.sin(t * 1.4 + i * 1.7))) + (beatEnv.downbeatPulse || 0) * 0.16;
-      ctx.fillStyle = `rgba(229, 198, 126, ${clamp(alpha, 0.08, 0.65).toFixed(3)})`;
+      const rad = (1.8 + (i % 4) * 0.95) * (1 + (beatEnv.downbeatPulse || 0) * 0.4);
+      const alpha = (0.16 + 0.22 * (0.5 + 0.5 * Math.sin(t * 1.6 + i * 1.7))) + (beatEnv.downbeatPulse || 0) * 0.18;
+      ctx.fillStyle = `rgba(229, 198, 126, ${clamp(alpha, 0.08, 0.72).toFixed(3)})`;
       ctx.beginPath();
       ctx.arc(x, y, rad, 0, Math.PI * 2);
       ctx.fill();
     }
   }
 
+  function renderEqBars(t, beatEnv) {
+    const wrap = document.getElementById('eq-bars');
+    if (!wrap) return;
+    const heights = [0, 1, 2, 3, 4].map(i => {
+      const wave = 0.35 + 0.65 * Math.abs(Math.sin(t * (5.2 + i * 1.3) + i * 0.9));
+      const h = Math.round(6 + wave * (12 + (beatEnv.downbeatPulse || 0) * 8));
+      return `<div class="eq-bar" style="height:${h}px;opacity:${(0.55 + wave * 0.45).toFixed(2)};"></div>`;
+    });
+    wrap.innerHTML = heights.join('');
+  }
+
   function renderBackgroundCarousel(t, beatEnv = { downbeatPulse: 0, beatPulse: 0 }) {
     if (!bgEls.length) return;
-    const totalSegs = Math.max(1, Math.ceil((spec?.duration || 36) / 3.8));
+    const totalSegs = Math.max(1, Math.ceil((spec?.duration || 36) / 3.6));
     const slotDur = (spec?.duration || 36) / totalSegs;
     const curSlot = Math.min(totalSegs - 1, Math.floor(Math.max(0, t) / slotDur));
     const slotProgress = (Math.max(0, t) - curSlot * slotDur) / slotDur;
     const curIdx = curSlot % bgEls.length;
     const prevIdx = curSlot > 0 ? (curSlot - 1) % bgEls.length : -1;
-    const fadeWindow = 0.45 / slotDur;
+    const fadeWindow = 0.5 / slotDur;
     const fadeIn = clamp(slotProgress / fadeWindow);
-    const beatScale = (beatEnv.beatPulse || 0) * 0.016 + (beatEnv.downbeatPulse || 0) * 0.014;
-    const panX = Math.sin(t * 0.45 + curSlot) * 12;
+    const beatScale = (beatEnv.beatPulse || 0) * 0.018 + (beatEnv.downbeatPulse || 0) * 0.016;
+    const panX = Math.sin(t * 0.5 + curSlot) * 16;
 
     bgEls.forEach((img, idx) => {
       if (idx === curIdx) {
-        const scale = 1.0 + 0.065 * slotProgress + beatScale;
-        img.style.opacity = String(((0.18 + (beatEnv.downbeatPulse || 0) * 0.05) * (curSlot === 0 ? 1 : fadeIn)).toFixed(3));
+        const scale = 1.0 + 0.075 * slotProgress + beatScale;
+        img.style.opacity = String(((0.46 + (beatEnv.downbeatPulse || 0) * 0.08) * (curSlot === 0 ? 1 : fadeIn)).toFixed(3));
         img.style.transform = `translateX(${panX.toFixed(1)}px) scale(${scale.toFixed(4)})`;
       } else if (idx === prevIdx && slotProgress < fadeWindow) {
-        img.style.opacity = String((0.18 * (1 - fadeIn)).toFixed(3));
-        img.style.transform = 'scale(1.065)';
+        img.style.opacity = String((0.46 * (1 - fadeIn)).toFixed(3));
+        img.style.transform = 'scale(1.075)';
       } else {
         img.style.opacity = '0';
       }
     });
   }
 
+  function renderCoverVisualCard(cov) {
+    const vc = cov.visualCard || {
+      badge: '60FPS · HI CREATOR',
+      metric: '3 步',
+      metricLabel: '剧本拆解 → 混音对齐 → 动效直出',
+      nodes: [
+        { code: '01', title: '6 板块逐秒语义拆解', tag: '无断词' },
+        { code: '02', title: '演播室 -14.8 LUFS 混音', tag: '鼓点对齐' },
+        { code: '03', title: 'Hi Creator 出海达人引擎', tag: '全自动' }
+      ]
+    };
+    const nodes = Array.isArray(vc.nodes) ? vc.nodes.slice(0, 3) : [];
+    return `
+      <div class="cover-card-top">
+        <div>
+          <div class="cover-card-metric">${esc(vc.metric || '3 步')}</div>
+          <div class="cover-card-sub">${esc(vc.metricLabel || '')}</div>
+        </div>
+        <div class="cover-card-badge">${esc(vc.badge || '60FPS')}</div>
+      </div>
+      <div class="cover-nodes">
+        ${nodes.map(n => `
+          <div class="cover-node-row">
+            <div class="cover-node-left">
+              <div class="cover-node-code">${esc(n.code || '01')}</div>
+              <div class="cover-node-title">${esc(n.title || '')}</div>
+            </div>
+            ${n.tag ? `<div class="cover-node-tag">${esc(n.tag)}</div>` : ''}
+          </div>
+        `).join('')}
+      </div>`;
+  }
+
   function renderSegmentHtml(seg, localT, segDur, beatEnv = { downbeatPulse: 0, beatPulse: 0 }) {
-    const beat2At = Math.max(0.4, (Number(seg.beat2Time || (seg.start + segDur * 0.48)) - seg.start));
-    const b2 = clamp((localT - beat2At) / 0.45);
+    const progress = clamp(localT / Math.max(0.5, segDur));
+    const beatIdx = progress < 0.34 ? 0 : (progress < 0.68 ? 1 : 2);
     const enterAnim = seg?.motionSpec?.enterAnim || 'spring_drop';
     const pulseAmt = Number(seg?.motionSpec?.pulseIntensity || 0.022);
     const beatScale = 1 + (beatEnv.downbeatPulse || 0) * pulseAmt;
-    const enterProg = easeOutCubic(clamp(localT / 0.34));
-    const enterBack = easeOutBack(clamp(localT / 0.40));
-    const enterY = enterAnim === 'slide_split' ? 0 : (1 - enterProg) * 28;
-    const enterX = enterAnim === 'slide_split' ? (1 - enterProg) * -36 : 0;
-    const headerScale = enterAnim === 'zoom_punch' ? (0.9 + 0.1 * enterBack) : 1;
-    const enterOp = easeOutCubic(clamp(localT / 0.26));
+    const enterProg = easeOutCubic(clamp(localT / 0.32));
+    const enterBack = easeOutBack(clamp(localT / 0.38));
+    const enterY = enterAnim === 'slide_split' ? 0 : (1 - enterProg) * 26;
+    const enterX = enterAnim === 'slide_split' ? (1 - enterProg) * -32 : 0;
+    const headerScale = enterAnim === 'zoom_punch' ? (0.91 + 0.09 * enterBack) : 1;
+    const enterOp = easeOutCubic(clamp(localT / 0.24));
     const arch = seg.archetype || 'process_pipeline';
-    const cardGlow = `rgba(229, 198, 126, ${(0.24 + (beatEnv.downbeatPulse || 0) * 0.42).toFixed(3)})`;
+    const cardGlow = `rgba(229, 198, 126, ${(0.28 + (beatEnv.downbeatPulse || 0) * 0.45).toFixed(3)})`;
+    const headlineStr = String(seg.headline || '');
+    const headlineCls = headlineStr.length > 11 ? 'seg-headline compact' : 'seg-headline';
 
     const items = Array.isArray(seg.items) ? seg.items : [];
     const header = `
-      <div style="transform:translate(${enterX.toFixed(1)}px,${enterY.toFixed(1)}px) scale(${headerScale.toFixed(4)});opacity:${enterOp.toFixed(3)};display:grid;gap:14px;">
-        <div class="seg-kicker">${esc(seg.kicker || seg.sectionLabel || 'CORE INSIGHT')}</div>
-        <div class="seg-headline">${highlightGold(seg.headline || '')}</div>
+      <div style="transform:translate(${enterX.toFixed(1)}px,${enterY.toFixed(1)}px) scale(${headerScale.toFixed(4)});opacity:${enterOp.toFixed(3)};display:grid;gap:12px;">
+        <div class="seg-kicker-row">
+          <div class="seg-kicker-dot"></div>
+          <div class="seg-kicker">${esc(seg.kicker || seg.sectionLabel || 'CORE INSIGHT')}</div>
+        </div>
+        <div class="${headlineCls}">${highlightGold(headlineStr)}</div>
         ${seg.subhead ? `<div class="seg-subhead">${esc(seg.subhead)}</div>` : ''}
       </div>`;
 
     if (arch === 'hero_hook') {
-      const targetNum = Number(seg.metricValue || 100);
-      const countProg = easeOutCubic(clamp(localT / 1.15));
+      const targetNum = Number(seg.metricValue || 3);
+      const countProg = easeOutCubic(clamp(localT / 1.1));
       const curVal = Number.isInteger(targetNum) ? Math.round(targetNum * countProg) : (targetNum * countProg).toFixed(1);
-      const s2Scale = easeOutBack(clamp((localT - 0.15) / 0.42)) * beatScale;
-      return `
-        ${header}
-        <div class="obsidian-card" style="border-color:${cardGlow};transform:scale(${(0.92 + 0.08 * s2Scale).toFixed(4)});opacity:${clamp(localT / 0.25).toFixed(3)};">
-          <div class="kpi-giant">${esc(String(curVal))}${esc(seg.metricSuffix || '')}</div>
-          <div class="kpi-caption">${esc(seg.metricLabel || '')}</div>
-          <div style="margin-top:24px;height:10px;border-radius:999px;background:rgba(255,255,255,0.1);overflow:hidden;">
-            <div style="height:100%;width:${(countProg * 100).toFixed(1)}%;background:linear-gradient(90deg,#D4AF37,#FFF2B2);border-radius:999px;"></div>
-          </div>
-        </div>
-        ${b2 > 0 && items[0] ? `
-          <div class="node-item is-active" style="opacity:${b2.toFixed(3)};transform:translateY(${((1 - b2) * 18).toFixed(1)}px) scale(${(1 + (beatEnv.beatPulse || 0) * 0.015).toFixed(4)});">
-            <div class="node-num">⚡</div>
-            <div><div class="node-title">${esc(items[0].title)}</div><div class="node-desc">${esc(items[0].desc || '')}</div></div>
-          </div>` : ''}`;
-    }
+      const ringPct = clamp(0.18 + 0.78 * easeOutCubic(clamp(localT / Math.max(1.6, segDur * 0.65))));
+      const circ = 2 * Math.PI * 66;
+      const dashOff = (circ * (1 - ringPct)).toFixed(1);
+      const s2Scale = easeOutBack(clamp((localT - 0.12) / 0.4)) * beatScale;
+      const activeIdx = Math.min(Math.max(0, items.length - 1), beatIdx);
 
-    if (arch === 'quote_spotlight') {
-      const qScale = (0.94 + 0.06 * easeOutBack(clamp((localT - 0.12) / 0.42))) * beatScale;
-      const list = items.slice(0, 2);
       return `
         ${header}
-        <div class="quote-card" style="border-color:${cardGlow};transform:scale(${qScale.toFixed(4)});opacity:${clamp(localT / 0.25).toFixed(3)};">
-          <div class="quote-mark">“</div>
-          <div class="quote-body">${highlightGold(seg.quoteText || seg.subhead || seg.headline || '')}</div>
+        <div class="obsidian-card hero-split" style="border-color:${cardGlow};transform:scale(${(0.93 + 0.07 * s2Scale).toFixed(4)});">
+          <div>
+            <div class="kpi-giant">${esc(String(curVal))}${esc(seg.metricSuffix || '')}</div>
+            <div class="kpi-caption">${esc(seg.metricLabel || '')}</div>
+          </div>
+          <svg width="164" height="164" viewBox="0 0 164 164">
+            <circle cx="82" cy="82" r="66" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="12"/>
+            <circle cx="82" cy="82" r="66" fill="none" stroke="#E5C67E" stroke-width="12" stroke-linecap="round"
+              stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${dashOff}" transform="rotate(-90 82 82)"/>
+            <text x="82" y="88" text-anchor="middle" fill="#FFF5D6" font-size="30" font-weight="900">${Math.round(ringPct * 100)}%</text>
+          </svg>
         </div>
-        ${list.length ? `
+        ${items.length ? `
           <div class="node-list">
-            ${list.map((it, idx) => {
-              const p = easeOutCubic(clamp((localT - (0.35 + idx * 0.35)) / 0.36));
+            ${items.slice(0, 2).map((it, idx) => {
+              const p = easeOutCubic(clamp((localT - (0.35 + idx * 0.45)) / 0.35));
+              const isCur = idx === activeIdx;
               return `
-                <div class="node-item ${b2 > 0.3 && idx === 1 ? 'is-active' : ''}" style="opacity:${p.toFixed(3)};transform:translateY(${((1 - p) * 18).toFixed(1)}px);">
-                  <div class="node-num">0${idx + 1}</div>
-                  <div><div class="node-title">${esc(it.title)}</div>${it.desc ? `<div class="node-desc">${esc(it.desc)}</div>` : ''}</div>
+                <div class="node-item ${isCur ? 'is-active' : ''}" style="opacity:${p.toFixed(3)};transform:translateY(${((1 - p) * 18).toFixed(1)}px) scale(${(isCur ? 1.015 : 0.99).toFixed(4)});">
+                  <div class="node-num">${isCur ? '⚡' : `0${idx + 1}`}</div>
+                  <div><div class="node-title">${esc(it.title)}</div><div class="node-desc">${esc(it.desc || '')}</div></div>
                 </div>`;
             }).join('')}
           </div>` : ''}`;
     }
 
     if (arch === 'dual_compare') {
-      const painOp = easeOutCubic(clamp(localT / 0.35));
-      const winOp = easeOutCubic(b2);
-      const left = items[0] || { title: '传统做法低效内耗', desc: '手工筛人耗时长、回复率不足 3%' };
-      const right = items[1] || { title: '反向 AI 闭环加速', desc: '自动化筛选建联、数据直追转化' };
+      const painOp = easeOutCubic(clamp(localT / 0.32));
+      const bridgeOp = easeOutCubic(clamp((localT - segDur * 0.25) / 0.35));
+      const winOp = easeOutCubic(clamp((localT - segDur * 0.34) / 0.4));
+      const winLift = beatIdx >= 1 ? 1.02 : 0.98;
+      const painDim = beatIdx >= 2 ? 0.68 : 1;
+      const left = items[0] || { title: '传统拼接低效内耗', desc: '样式割裂、字幕断词、画质发虚' };
+      const right = items[1] || { title: '动效闭环确定出片', desc: '60FPS 光影舞台与真实语义对齐' };
       return `
         ${header}
         <div class="compare-stack">
-          <div class="compare-card is-pain" style="opacity:${painOp.toFixed(3)};transform:translateX(${((1 - painOp) * -28).toFixed(1)}px);">
-            <div class="compare-tag">❌ 传统误区</div>
+          <div class="compare-card is-pain" style="opacity:${(painOp * painDim).toFixed(3)};transform:translateX(${((1 - painOp) * -26).toFixed(1)}px);">
+            <div class="compare-tag">✕ 传统痛点</div>
             <div class="compare-text">${esc(left.title)}</div>
             <div class="node-desc">${esc(left.desc || '')}</div>
           </div>
-          <div class="compare-card is-win" style="opacity:${winOp.toFixed(3)};transform:translateX(${((1 - winOp) * 28).toFixed(1)}px);">
+          <div class="vs-bridge" style="opacity:${bridgeOp.toFixed(3)};">
+            <div class="vs-line"></div>
+            <div class="vs-pill">▼ 架构跃迁 · BEAT ${beatIdx + 1}/3</div>
+            <div class="vs-line"></div>
+          </div>
+          <div class="compare-card is-win" style="opacity:${winOp.toFixed(3)};border-color:${cardGlow};transform:translateX(${((1 - winOp) * 26).toFixed(1)}px) scale(${(winLift * beatScale).toFixed(4)});">
             <div class="compare-tag">✦ 破局正解</div>
             <div class="compare-text">${esc(right.title)}</div>
             <div class="node-desc">${esc(right.desc || '')}</div>
@@ -591,79 +873,168 @@
 
     if (arch === 'metric_trend') {
       const bars = items.length ? items.slice(0, 4) : [
-        { title: '传统人工', value: 22 },
-        { title: '模板群发', value: 41 },
-        { title: 'AI 赋能', value: 78 },
-        { title: 'Hi Creator 闭环', value: 96 }
+        { title: '静态铺图', value: 24 },
+        { title: '常规模板', value: 52 },
+        { title: 'AI 动效引擎', value: 88 },
+        { title: '全链路闭环', value: 96 }
       ];
-      return `
-        ${header}
-        <div class="obsidian-card" style="display:grid;gap:22px;">
-          ${bars.map((bar, bi) => {
-            const delay = bi * 0.22;
-            const bp = easeOutCubic(clamp((localT - delay) / 0.65));
-            const val = Math.min(100, Math.max(10, Number(bar.value || (25 + bi * 22))));
-            const isTop = bi === bars.length - 1;
-            return `
-              <div style="display:grid;gap:8px;opacity:${clamp((localT - delay * 0.7) / 0.25).toFixed(3)};">
-                <div style="display:flex;justify-content:space-between;font-size:28px;font-weight:700;color:${isTop ? '#E5C67E' : '#E2E8F0'};">
-                  <span>${esc(bar.title)}</span><span>${Math.round(val * bp)}%</span>
-                </div>
-                <div style="height:18px;border-radius:999px;background:rgba(255,255,255,0.08);overflow:hidden;">
-                  <div style="height:100%;width:${(val * bp).toFixed(1)}%;border-radius:999px;background:${isTop ? 'linear-gradient(90deg,#D4AF37,#FFE89E)' : 'linear-gradient(90deg,#3B82F6,#60A5FA)'};"></div>
-                </div>
-              </div>`;
-          }).join('')}
-        </div>`;
-    }
+      const curveProg = easeOutCubic(clamp(localT / Math.max(1.8, segDur * 0.72)));
+      const pts = bars.map((b, i) => {
+        const x = 40 + (i * 680) / Math.max(1, bars.length - 1);
+        const y = 170 - (Math.min(100, Math.max(10, Number(b.value || 30))) / 100) * 135;
+        return { x, y, val: Number(b.value || 30) };
+      });
+      const pathD = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+      const areaD = `${pathD} L${pts[pts.length - 1].x.toFixed(1)},185 L${pts[0].x.toFixed(1)},185 Z`;
+      const pathLen = 900;
 
-    if (arch === 'hicreator_hub') {
-      const feats = items.length ? items.slice(0, 3) : [
-        { title: '海外达人精准筛选', desc: '按类目 / 互动率 / 受众国家秒级锁定真粉博主' },
-        { title: '多邮箱全自动建联', desc: '个性化开发信自动触达与跟进，告别手工表格' },
-        { title: 'ROI 数据全链路追踪', desc: '实时监控建联回复、样品寄出与带货 GMV 回报' }
-      ];
       return `
         ${header}
-        <div class="hub-box">
-          <div class="hub-brand">
-            <span class="hub-name">Hi Creator</span>
-            <span class="hub-badge">自动化出海达人引擎</span>
+        <div class="window-shell" style="border-color:${cardGlow};">
+          <div class="window-bar">
+            <div class="window-dots"><span></span><span></span><span></span></div>
+            <div class="window-title">TELEMETRY_CURVE.svg</div>
+            <div class="window-status">LIVE · 60FPS</div>
           </div>
-          <div class="node-list">
-            ${feats.map((ft, fi) => {
-              const fp = easeOutCubic(clamp((localT - fi * 0.38) / 0.36));
-              const active = localT >= fi * (segDur / feats.length);
+          <div style="padding:20px 26px 10px;">
+            <svg width="100%" height="196" viewBox="0 0 760 196">
+              <defs>
+                <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#E5C67E" stop-opacity="0.42"/>
+                  <stop offset="100%" stop-color="#E5C67E" stop-opacity="0.02"/>
+                </linearGradient>
+              </defs>
+              <line x1="20" y1="185" x2="740" y2="185" stroke="rgba(255,255,255,0.12)" stroke-width="1.5"/>
+              <line x1="20" y1="95" x2="740" y2="95" stroke="rgba(255,255,255,0.06)" stroke-dasharray="6 6"/>
+              <path d="${areaD}" fill="url(#areaGrad)" opacity="${curveProg.toFixed(3)}"/>
+              <path d="${pathD}" fill="none" stroke="#E5C67E" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"
+                stroke-dasharray="${pathLen}" stroke-dashoffset="${(pathLen * (1 - curveProg)).toFixed(1)}"/>
+              ${pts.map((p, idx) => {
+                const show = curveProg >= idx / Math.max(1, pts.length - 1) - 0.05;
+                return show ? `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${idx === pts.length - 1 ? 9 : 6}" fill="#FFF5D6" stroke="#E5C67E" stroke-width="3"/>` : '';
+              }).join('')}
+            </svg>
+          </div>
+          <div style="padding:8px 26px 26px;display:grid;gap:14px;">
+            ${bars.map((bar, bi) => {
+              const bp = easeOutCubic(clamp((localT - bi * 0.18) / 0.6));
+              const val = Math.min(100, Math.max(10, Number(bar.value || 30)));
+              const isTop = bi === bars.length - 1;
               return `
-                <div class="node-item ${active ? 'is-active' : ''}" style="opacity:${fp.toFixed(3)};transform:translateY(${((1 - fp) * 20).toFixed(1)}px);">
-                  <div class="node-num">0${fi + 1}</div>
-                  <div><div class="node-title">${esc(ft.title)}</div><div class="node-desc">${esc(ft.desc || '')}</div></div>
+                <div style="display:grid;gap:6px;">
+                  <div style="display:flex;justify-content:space-between;font-size:24px;font-weight:700;color:${isTop ? '#E5C67E' : '#E2E8F0'};">
+                    <span>${esc(bar.title)}</span><span>${Math.round(val * bp)}%</span>
+                  </div>
+                  <div style="height:12px;border-radius:999px;background:rgba(255,255,255,0.08);overflow:hidden;">
+                    <div style="height:100%;width:${(val * bp).toFixed(1)}%;border-radius:999px;background:${isTop ? 'linear-gradient(90deg,#D4AF37,#FFF2B2)' : 'linear-gradient(90deg,#3B82F6,#60A5FA)'};"></div>
+                  </div>
                 </div>`;
             }).join('')}
           </div>
         </div>`;
     }
 
-    // Default: process_pipeline / checklist_reveal / cta_closer
+    if (arch === 'hicreator_hub') {
+      const feats = items.length ? items.slice(0, 3) : [
+        { title: '海外达人精准筛选', desc: '按类目 / 互动率 / 国家秒级锁真粉' },
+        { title: '多邮箱全自动建联', desc: '个性化开发信自动触达与跟进' },
+        { title: 'ROI 全链路转化追踪', desc: '回复、寄样与 GMV 归因一屏盯紧' }
+      ];
+      const activeIdx = Math.min(feats.length - 1, beatIdx);
+      const tags = ['US · 4.8% ER', 'Auto-DM Sent', 'ROI 4.6x'];
+      return `
+        ${header}
+        <div class="window-shell" style="border-color:${cardGlow};transform:scale(${(1 + (beatEnv.downbeatPulse || 0) * 0.012).toFixed(4)});">
+          <div class="window-bar">
+            <div class="window-dots"><span></span><span></span><span></span></div>
+            <div class="window-title">app.hicreator.io · 自动化达人引擎</div>
+            <div class="window-status">ONLINE · ${activeIdx + 1}/3</div>
+          </div>
+          <div style="padding:24px;display:grid;gap:14px;">
+            ${feats.map((ft, fi) => {
+              const fp = easeOutCubic(clamp((localT - fi * 0.28) / 0.34));
+              const isCur = fi === activeIdx;
+              return `
+                <div class="kol-row ${isCur ? 'is-active' : ''}" style="opacity:${fp.toFixed(3)};transform:translateY(${((1 - fp) * 16).toFixed(1)}px) scale(${(isCur ? 1.015 : 0.99).toFixed(4)});">
+                  <div class="kol-avatar">0${fi + 1}</div>
+                  <div>
+                    <div class="node-title">${esc(ft.title)}</div>
+                    <div class="node-desc">${esc(ft.desc || '')}</div>
+                  </div>
+                  <div class="kol-status">${esc(tags[fi % tags.length])}</div>
+                </div>`;
+            }).join('')}
+          </div>
+        </div>`;
+    }
+
+    if (arch === 'quote_spotlight') {
+      const qScale = (0.94 + 0.06 * easeOutBack(clamp((localT - 0.1) / 0.38))) * beatScale;
+      const list = items.slice(0, 2);
+      return `
+        ${header}
+        <div class="quote-card" style="border-color:${cardGlow};transform:scale(${qScale.toFixed(4)});">
+          <div class="quote-mark">“</div>
+          <div class="quote-body">${highlightGold(seg.quoteText || seg.subhead || seg.headline || '')}</div>
+        </div>
+        ${list.length ? `
+          <div class="node-list">
+            ${list.map((it, idx) => {
+              const p = easeOutCubic(clamp((localT - (0.3 + idx * 0.32)) / 0.34));
+              return `
+                <div class="node-item ${beatIdx >= idx + 1 ? 'is-active' : ''}" style="opacity:${p.toFixed(3)};transform:translateY(${((1 - p) * 16).toFixed(1)}px);">
+                  <div class="node-num">0${idx + 1}</div>
+                  <div><div class="node-title">${esc(it.title)}</div>${it.desc ? `<div class="node-desc">${esc(it.desc)}</div>` : ''}</div>
+                </div>`;
+            }).join('')}
+          </div>` : ''}`;
+    }
+
+    // process_pipeline / checklist_reveal / cta_closer -> Interactive Pipeline Graph + Active Step Spotlight
     const list = items.length ? items.slice(0, 3) : [
-      { title: '拆解爆款反向逻辑', desc: '先看终局再倒推核心节点' },
-      { title: '自动化工具提效', desc: '用确定性流程代替低效重复' }
+      { title: '逐镜拆解上下文语义', desc: '锁定核心画面与情绪钩子' },
+      { title: '动态舞台匹配鼓点', desc: '每 2-3 秒切出真实视觉焦点' }
     ];
+    const activeIdx = Math.min(list.length - 1, beatIdx);
+    const pulseX = 72 + (activeIdx / Math.max(1, list.length - 1)) * 596;
+
     return `
       ${header}
-      <div class="node-list">
-        ${list.map((it, idx) => {
-          const itemProg = easeOutCubic(clamp((localT - idx * 0.32) / 0.35));
-          const active = localT >= (idx === 0 ? 0.1 : beat2At * (idx / Math.max(1, list.length - 1)));
-          return `
-            <div class="node-item ${active ? 'is-active' : ''}" style="opacity:${itemProg.toFixed(3)};transform:translateY(${((1 - itemProg) * 22).toFixed(1)}px);">
-              <div class="node-num">${arch === 'cta_closer' ? '★' : `0${idx + 1}`}</div>
-              <div>
-                <div class="node-title">${esc(it.title)}</div>
-                ${it.desc ? `<div class="node-desc">${esc(it.desc)}</div>` : ''}
-              </div>
-            </div>`;
-        }).join('')}
+      <div class="window-shell" style="border-color:${cardGlow};">
+        <div class="window-bar">
+          <div class="window-dots"><span></span><span></span><span></span></div>
+          <div class="window-title">${arch === 'cta_closer' ? 'DELIVERY_PIPELINE.flow' : 'WORKFLOW_ENGINE.flow'}</div>
+          <div class="window-status">STAGE 0${activeIdx + 1}/0${list.length}</div>
+        </div>
+        <div style="padding:18px 24px 8px;">
+          <svg width="100%" height="92" viewBox="0 0 740 92">
+            <line x1="72" y1="46" x2="668" y2="46" stroke="rgba(255,255,255,0.14)" stroke-width="4" stroke-linecap="round"/>
+            <line x1="72" y1="46" x2="${pulseX.toFixed(1)}" y2="46" stroke="#E5C67E" stroke-width="5" stroke-linecap="round"/>
+            ${list.map((_, i) => {
+              const cx = 72 + (i / Math.max(1, list.length - 1)) * 596;
+              const isAct = i === activeIdx;
+              const isDone = i < activeIdx;
+              return `
+                <circle cx="${cx.toFixed(1)}" cy="46" r="${isAct ? 22 : 16}" fill="${isDone ? '#10B981' : (isAct ? '#E5C67E' : '#1E293B')}" stroke="${isAct ? '#FFF5D6' : 'rgba(255,255,255,0.28)'}" stroke-width="3"/>
+                <text x="${cx.toFixed(1)}" y="53" text-anchor="middle" fill="${isAct || isDone ? '#06080F' : '#CBD5E1'}" font-size="18" font-weight="900">0${i + 1}</text>`;
+            }).join('')}
+          </svg>
+        </div>
+        <div style="padding:6px 24px 24px;" class="node-list">
+          ${list.map((it, idx) => {
+            const itemProg = easeOutCubic(clamp((localT - idx * 0.24) / 0.32));
+            const isAct = idx === activeIdx;
+            const isDone = idx < activeIdx;
+            return `
+              <div class="node-item ${isAct ? 'is-active' : (isDone ? 'is-done' : '')}" style="opacity:${itemProg.toFixed(3)};transform:translateY(${((1 - itemProg) * 18).toFixed(1)}px) scale(${(isAct ? 1.015 : 0.99).toFixed(4)});">
+                <div class="node-num">${isDone ? '✓' : (arch === 'cta_closer' ? '★' : `0${idx + 1}`)}</div>
+                <div>
+                  <div class="node-title">${esc(it.title)}</div>
+                  ${it.desc ? `<div class="node-desc">${esc(it.desc)}</div>` : ''}
+                </div>
+              </div>`;
+          }).join('')}
+        </div>
       </div>`;
   }
 
@@ -676,12 +1047,16 @@
       coverLayer.style.display = 'flex';
       videoLayer.style.display = 'none';
       const cov = data.cover || {};
-      document.getElementById('cover-eyebrow').textContent = cov.eyebrow || 'AI 商业实战';
-      const line1 = cov.line1 || '告别低效盲干';
-      const line2 = cov.line2 || 'AI 反向破局';
-      document.getElementById('cover-title').innerHTML = `${esc(line1)}<span class="gold">${esc(line2)}</span>`;
-      renderBackgroundCarousel(0.5);
-      renderParticles(0.5);
+      document.getElementById('cover-eyebrow').textContent = cov.eyebrow || 'AI 自动化实战';
+      const line1 = cov.line1 || 'AI 效率引擎';
+      const line2 = cov.line2 || '60FPS 自动出片';
+      const maxLen = Math.max(line1.length, line2.length);
+      const titleEl = document.getElementById('cover-title');
+      titleEl.style.fontSize = maxLen >= 10 ? '78px' : (maxLen >= 8 ? '86px' : '94px');
+      titleEl.innerHTML = `${esc(line1)}<span class="gold">${esc(line2)}</span>`;
+      document.getElementById('cover-hero-card').innerHTML = renderCoverVisualCard(cov);
+      renderBackgroundCarousel(0.6);
+      renderParticles(0.6);
       return;
     }
 
@@ -691,6 +1066,7 @@
     const clampedT = clamp(t, 0, dur - 0.001);
     const beatEnv = getBeatEnvelope(clampedT, data);
     document.getElementById('progress-fill').style.width = `${(clamp(t / dur) * 100).toFixed(2)}%`;
+    renderEqBars(clampedT, beatEnv);
 
     const segs = Array.isArray(data.segments) ? data.segments : [];
     const activeSeg = segs.find(s => clampedT >= s.start && clampedT < s.end) || segs[segs.length - 1];
@@ -718,7 +1094,15 @@
 
     const caps = Array.isArray(data.captions) ? data.captions : [];
     const cap = caps.find(c => t >= c.start && t < c.end);
-    document.getElementById('caption-text').innerHTML = cap ? highlightGold(cap.text) : '';
+    const capEl = document.getElementById('caption-text');
+    const pillEl = document.getElementById('caption-pill');
+    if (cap && cap.text) {
+      pillEl.style.display = 'inline-block';
+      capEl.innerHTML = highlightGold(cap.text);
+    } else {
+      pillEl.style.display = 'none';
+      capEl.innerHTML = '';
+    }
 
     renderBackgroundCarousel(t, beatEnv);
     renderParticles(t, beatEnv);

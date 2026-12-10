@@ -29,12 +29,12 @@ async function runGdrive(args, retries = 5) {
   let lastErr;
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
-      const { stdout, stderr } = await execFileAsync('gdrive', args, { maxBuffer: 10 * 1024 * 1024, timeout: 180000 });
+      const { stdout, stderr } = await execFileAsync('gdrive', args, { maxBuffer: 10 * 1024 * 1024, timeout: 300000 });
       return { stdout, stderr };
     } catch (err) {
       lastErr = err;
       const msg = (err.stderr || err.message || '');
-      const isRate = /rateLimitExceeded|RATE_LIMIT_EXCEEDED|defaultPerMinutePerProject|403|429|500|502|503/i.test(msg);
+      const isRate = err.killed || /rateLimitExceeded|RATE_LIMIT_EXCEEDED|defaultPerMinutePerProject|ETIMEDOUT|ECONNRESET|403|429|500|502|503/i.test(msg);
       if ((msg.includes('storageQuotaExceeded') || msg.includes('dailyLimitExceeded')) && !isRate) {
         throw err;
       }
