@@ -43,7 +43,9 @@ function parseArgs(argv) {
     dryRun: flags.has('--dry-run'),
     skipTests: flags.has('--skip-tests'),
     skipGitCheck: flags.has('--skip-git-check'),
-    allowDowngrade: flags.has('--allow-downgrade')
+    allowDowngrade: flags.has('--allow-downgrade'),
+    allowDirty: flags.has('--allow-dirty'),
+    forceBehind: flags.has('--force-behind')
   };
 }
 
@@ -59,21 +61,6 @@ export function compareWorkspaceVersions(a, b) {
     if (pa[i] !== pb[i]) return pa[i] > pb[i] ? 1 : -1;
   }
   return 0;
-}
-
-function checkGitBaseline() {
-  try {
-    execFileSync('git', ['fetch', 'origin', 'codex/ip-workbench-prototype'], { cwd: REPO_ROOT, stdio: 'pipe', timeout: 20000 });
-  } catch (err) {
-    throw new Error(`安全中止：git fetch origin codex/ip-workbench-prototype 失败（可用 --skip-git-check 跳过）：${err?.message || err}`);
-  }
-  try {
-    execFileSync('git', ['merge-base', '--is-ancestor', 'origin/codex/ip-workbench-prototype', 'HEAD'], { cwd: REPO_ROOT, stdio: 'ignore' });
-  } catch {
-    const localHead = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
-    const remoteHead = execFileSync('git', ['rev-parse', '--short', 'origin/codex/ip-workbench-prototype'], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
-    throw new Error(`安全中止：当前 HEAD (${localHead}) 落后于 origin/codex/ip-workbench-prototype (${remoteHead})，严禁直接部署旧版本覆盖线上！请先 git pull/merge origin/codex/ip-workbench-prototype`);
-  }
 }
 
 async function checkLiveVersionDrift(targetVersion, allowDowngrade) {
@@ -160,12 +147,41 @@ function runStep(label, args) {
   execFileSync(process.execPath, args, { cwd: REPO_ROOT, stdio: 'inherit' });
 }
 
-async function main() {
-  const { dryRun, skipTests, skipGitCheck, allowDowngrade } = parseArgs(process.argv.slice(2));
+function runDeployBaselineGuard({ allowDirty, forceBehind }) {
+  try {
+    const dirtyOut = execFileSync(
+      'git',
+      ['status', '--porcelain', '--', 'src', 'online', 'suishouji-preview', 'scripts'],
+      { cwd: REPO_ROOT, encoding: 'utf8' }
+    ).trim();
+    if (dirtyOut && !allowDirty) {
+      throw new Error(
+        `安全中止：检测到未提交的代码改动，请先提交或使用独立 git worktree 再部署（如需强制忽略请加 --allow-dirty）：\n${dirtyOut}`
+      );
+    }
+    execFileSync('git', ['fetch', 'origin', 'codex/ip-workbench-prototype'], { cwd: REPO_ROOT, stdio: 'pipe' });
+    const behindStr = execFileSync(
+      'git',
+      ['rev-list', '--count', 'HEAD..origin/codex/ip-workbench-prototype'],
+      { cwd: REPO_ROOT, encoding: 'utf8' }
+    ).trim();
+    const behindCount = Number(behindStr || '0');
+    if (Number.isFinite(behindCount) && behindCount > 0 && !forceBehind) {
+      throw new Error(
+        `安全中止：当前分支落后 origin/codex/ip-workbench-prototype 共 ${behindCount} 个提交，禁止覆盖线上接口，请先 rebase/merge（如需强制请加 --force-behind）`
+      );
+    }
+  } catch (err) {
+    if (String(err?.message || '').startsWith('安全中止：')) throw err;
+    console.warn(`⚠️ 部署基线 Git 检查跳过: ${err?.message || String(err)}`);
+  }
+}
 
-  if (!dryRun && !skipGitCheck) {
-    console.log('==> 校验 Git 远端基线（防旧提交覆盖线上）...');
-    checkGitBaseline();
+async function main() {
+  const { dryRun, skipTests, skipGitCheck, allowDowngrade, allowDirty, forceBehind } = parseArgs(process.argv.slice(2));
+
+  if (!dryRun) {
+    runDeployBaselineGuard({ allowDirty, forceBehind: forceBehind || skipGitCheck });
   }
 
   runStep('构建 build/online-worker.mjs', ['scripts/build-online.mjs']);

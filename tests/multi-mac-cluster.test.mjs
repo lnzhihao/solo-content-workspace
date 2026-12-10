@@ -1014,7 +1014,7 @@ test('POST /api/runner/drive/* enforces token auth, creates subpath, issues resu
   assert.equal(unconfRes.status, 503);
   const unconfData = await unconfRes.json();
   assert.equal(unconfData.configured, false);
-  assert.ok(unconfData.missingEnv.includes('GOOGLE_DRIVE_REFRESH_TOKEN'));
+  assert.ok(unconfData.missingEnv.includes('GDRIVE_OAUTH_REFRESH_TOKEN'));
 
   const env = {
     ...baseEnv,
@@ -1111,4 +1111,61 @@ test('POST /api/runner/drive/* enforces token auth, creates subpath, issues resu
   assert.equal(listFolderData.ok, true);
   assert.equal(listFolderData.files[0].id, '1FakeVideoFileId123456');
   assert.ok(driveCalls.some(c => c.url.includes('/permissions?')));
+});
+
+test('POST /api/runner/drive/init-upload & /finalize enforce auth via RUNNER_TTS_TOKEN fallback and GDRIVE_OAUTH_* secrets', async () => {
+  const { default: worker } = await import(`../build/online-worker.mjs?drive_proxy_compat=${Date.now()}`);
+  const baseEnv = {
+    ...makeGdriveEnv([]),
+    RUNNER_TTS_TOKEN: 'secret-proxy-token-test-1234'
+  };
+  const unconf = await worker.fetch(new Request(`${BASE}/api/runner/drive/init-upload`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'x-runner-token': 'secret-proxy-token-test-1234', 'content-type': 'application/json' },
+    body: JSON.stringify({ fileName: 'demo.mp4' })
+  }), baseEnv);
+  assert.equal(unconf.status, 503);
+  const unconfData = await unconf.json();
+  assert.equal(unconfData.error, 'DRIVE_PROXY_NOT_CONFIGURED');
+  assert.deepEqual(unconfData.missing, ['GDRIVE_OAUTH_CLIENT_ID', 'GDRIVE_OAUTH_CLIENT_SECRET', 'GDRIVE_OAUTH_REFRESH_TOKEN']);
+
+  const fullEnv = {
+    ...baseEnv,
+    GDRIVE_OAUTH_CLIENT_ID: 'client-id-123',
+    GDRIVE_OAUTH_CLIENT_SECRET: 'client-sec-456',
+    GDRIVE_OAUTH_REFRESH_TOKEN: 'refresh-tok-789',
+    DRIVE_FETCH: async (url) => {
+      if (String(url).startsWith('https://oauth2.googleapis.com/token')) {
+        return new Response(JSON.stringify({ access_token: 'ya29.mock-access', expires_in: 3600 }), { status: 200 });
+      }
+      if (String(url).startsWith('https://www.googleapis.com/upload/drive/v3/files')) {
+        return new Response('', {
+          status: 200,
+          headers: { Location: 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=abc123' }
+        });
+      }
+      if (String(url).includes('/permissions')) {
+        return new Response(JSON.stringify({ id: 'anyoneWithLink', role: 'reader', type: 'anyone' }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ id: '1AbCdEfGhIjKlMnOpQrStUvWxYz', name: 'v1_final.mp4', size: '123456', mimeType: 'video/mp4' }), { status: 200 });
+    }
+  };
+  const initRes = await worker.fetch(new Request(`${BASE}/api/runner/drive/init-upload`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'x-runner-token': 'secret-proxy-token-test-1234', 'content-type': 'application/json' },
+    body: JSON.stringify({ fileName: 'v1_final.mp4', mimeType: 'video/mp4', sizeBytes: 123456 })
+  }), fullEnv);
+  assert.equal(initRes.status, 200);
+  const initData = await initRes.json();
+  assert.equal(initData.folderId, '1ltcdd4og1PctipggHrzv5RxlTThfjbzi');
+
+  const finRes = await worker.fetch(new Request(`${BASE}/api/runner/drive/finalize`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'x-runner-token': 'secret-proxy-token-test-1234', 'content-type': 'application/json' },
+    body: JSON.stringify({ fileId: '1AbCdEfGhIjKlMnOpQrStUvWxYz' })
+  }), fullEnv);
+  assert.equal(finRes.status, 200);
+  const finData = await finRes.json();
+  assert.equal(finData.publicReadable, true);
+  assert.equal(finData.fileId, '1AbCdEfGhIjKlMnOpQrStUvWxYz');
 });

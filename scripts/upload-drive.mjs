@@ -2,20 +2,21 @@
 /**
  * 随手记内容中台 · 受鉴权 Google Drive Resumable 上传客户端（零 Worker 流量/CPU）
  *
- * 读取配置（优先级：环境变量 > ~/.config/suishouji-runner/drive-proxy.json）：
- *   - RUNNER_DRIVE_ENDPOINT / driveEndpoint (默认 https://work.suishouji.wang)
- *   - RUNNER_DRIVE_TOKEN / driveToken
+ * 读取配置（优先级：环境变量 > ~/.config/suishouji-runner/drive-proxy.json > tts-proxy.json）：
+ *   - RUNNER_DRIVE_ENDPOINT / driveEndpoint / apiBase (默认 https://work.suishouji.wang)
+ *   - RUNNER_DRIVE_TOKEN / driveToken / ttsToken
  *   - SOLO_WORKSPACE_ID / workspaceId
  *
  * 所有对 work.suishouji.wang 的请求统一携带 User-Agent: suishouji-runner/1.0，
  * 避免 Cloudflare Browser Integrity Check 对脚本默认 UA 返回 1010/403。
  */
 import fs from 'node:fs';
-import { readFile, stat, open } from 'node:fs/promises';
+import { stat, open } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
 export const DEFAULT_DRIVE_PROXY_CONFIG = path.join(os.homedir(), '.config', 'suishouji-runner', 'drive-proxy.json');
+export const DEFAULT_TTS_PROXY_CONFIG = path.join(os.homedir(), '.config', 'suishouji-runner', 'tts-proxy.json');
 export const DEFAULT_RUNNER_UA = 'suishouji-runner/1.0';
 const DEFAULT_WORKSPACE_ID = 'a0000000-0000-4000-8000-000000000001';
 const DEFAULT_API_BASE = 'https://work.suishouji.wang';
@@ -43,22 +44,37 @@ export function inferMimeType(filePath) {
   return table[ext] || 'application/octet-stream';
 }
 
-export function loadDriveProxyConfig(configPath = process.env.RUNNER_DRIVE_CONFIG || DEFAULT_DRIVE_PROXY_CONFIG) {
+export function loadDriveProxyConfig(configPath = process.env.RUNNER_DRIVE_CONFIG || '') {
   let fileCfg = {};
-  if (configPath && fs.existsSync(configPath)) {
-    try {
-      fileCfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-    } catch {
-      fileCfg = {};
+  const candidates = configPath
+    ? [configPath]
+    : [DEFAULT_DRIVE_PROXY_CONFIG, DEFAULT_TTS_PROXY_CONFIG];
+  let usedPath = candidates[0];
+  for (const p of candidates) {
+    if (p && fs.existsSync(p)) {
+      try {
+        fileCfg = JSON.parse(fs.readFileSync(p, 'utf8'));
+        usedPath = p;
+        break;
+      } catch {
+        fileCfg = {};
+      }
     }
   }
-  const rawEndpoint = (process.env.RUNNER_DRIVE_ENDPOINT || fileCfg.driveEndpoint || process.env.SOLO_PREVIEW_BASE || DEFAULT_API_BASE).trim().replace(/\/+$/, '');
-  const apiBase = rawEndpoint.replace(/\/api\/runner\/drive.*$/, '');
-  const driveToken = (process.env.RUNNER_DRIVE_TOKEN || fileCfg.driveToken || '').trim();
+  const rawEndpoint = (
+    process.env.RUNNER_DRIVE_ENDPOINT ||
+    fileCfg.driveEndpoint ||
+    fileCfg.apiBase ||
+    fileCfg.ttsEndpoint ||
+    process.env.SOLO_PREVIEW_BASE ||
+    DEFAULT_API_BASE
+  ).trim().replace(/\/+$/, '');
+  const apiBase = rawEndpoint.replace(/\/api\/runner\/(?:drive|tts).*$/, '');
+  const driveToken = (process.env.RUNNER_DRIVE_TOKEN || fileCfg.driveToken || fileCfg.ttsToken || '').trim();
   const workspaceId = (process.env.SOLO_WORKSPACE_ID || fileCfg.workspaceId || DEFAULT_WORKSPACE_ID).trim();
   return {
     configured: Boolean(apiBase && driveToken),
-    configPath,
+    configPath: usedPath,
     apiBase,
     driveToken,
     workspaceId,
@@ -69,7 +85,7 @@ export function loadDriveProxyConfig(configPath = process.env.RUNNER_DRIVE_CONFI
 
 export async function driveProxyRequest(cfg, route, body = {}, timeoutMs = 25000) {
   if (!cfg?.driveToken) {
-    throw new Error('DRIVE_PROXY_TOKEN_MISSING: 请先配置 ~/.config/suishouji-runner/drive-proxy.json 或 RUNNER_DRIVE_TOKEN');
+    throw new Error('DRIVE_PROXY_TOKEN_MISSING: 请先配置 ~/.config/suishouji-runner/drive-proxy.json 或 tts-proxy.json');
   }
   const url = `${cfg.apiBase.replace(/\/+$/, '')}/api/runner/drive${route}`;
   const res = await fetch(url, {
@@ -78,7 +94,8 @@ export async function driveProxyRequest(cfg, route, body = {}, timeoutMs = 25000
       'Content-Type': 'application/json',
       'User-Agent': DEFAULT_RUNNER_UA,
       'X-Workspace-Id': cfg.workspaceId || DEFAULT_WORKSPACE_ID,
-      'X-Runner-Drive-Token': cfg.driveToken
+      'X-Runner-Drive-Token': cfg.driveToken,
+      'X-Runner-Token': cfg.driveToken
     },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(timeoutMs)
@@ -204,7 +221,7 @@ export async function uploadFileViaProxy(cfg, filePath, options = {}) {
       name: uploaded.name || fileName,
       sizeBytes: st.size,
       mimeType,
-      targetFolderId: initData.targetFolderId
+      targetFolderId: initData.targetFolderId || initData.folderId
     };
   }
   const fin = await driveProxyRequest(cfg, '/finalize', {
@@ -214,10 +231,10 @@ export async function uploadFileViaProxy(cfg, filePath, options = {}) {
   });
   return {
     ...fin,
-    id: fin.driveFileId || uploaded.id,
+    id: fin.driveFileId || fin.fileId || uploaded.id,
     name: fileName,
     sizeBytes: fin.fileSizeBytes || st.size,
-    targetFolderId: initData.targetFolderId
+    targetFolderId: initData.targetFolderId || initData.folderId
   };
 }
 
@@ -251,10 +268,11 @@ function parseCliArgs(argv) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const args = parseCliArgs(process.argv.slice(2));
-  const cmd = args._[0] || 'health';
+  const cmd = args._[0] || (args.file ? 'upload' : 'health');
   const cfg = loadDriveProxyConfig(args.config);
 
-  if (args.base) cfg.apiBase = args.base.replace(/\/+$/, '');
+  const rawBase = args['api-base'] || args.base;
+  if (rawBase) cfg.apiBase = rawBase.replace(/\/+$/, '');
   if (args.token) cfg.driveToken = args.token.trim();
 
   if (cmd === 'health') {
@@ -262,14 +280,16 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log(JSON.stringify(res, null, 2));
   } else if (cmd === 'upload') {
     if (!args.file) {
-      console.error('Usage: node scripts/upload-drive.mjs upload --file <path> [--folder-id <id>] [--subpath runtime-tasks/<id>] [--no-share]');
+      console.error('Usage: node scripts/upload-drive.mjs [upload] --file <path> [--name <name>] [--mime <type>] [--folder-id <id>] [--subpath runtime-tasks/<id>] [--private|--no-share]');
       process.exit(1);
     }
     const res = await uploadFileViaProxy(cfg, args.file, {
+      fileName: args.name || '',
+      mimeType: args.mime || '',
       folderId: args['folder-id'] || '',
       parentFolderId: args['parent-folder-id'] || '',
       subpath: args.subpath || '',
-      shareAnyoneReader: args['no-share'] !== 'true'
+      shareAnyoneReader: args['no-share'] !== 'true' && args.private !== 'true'
     });
     console.log(JSON.stringify(res, null, 2));
   } else if (cmd === 'list') {

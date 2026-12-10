@@ -4030,6 +4030,7 @@ async function handleRunner(request, env, url) {
   if (authError) return authError;
 
   if (route === '/tts' && request.method === 'POST') return handleRunnerTtsProxy(request, env);
+  if (route === '/tts' && request.method === 'POST') return handleRunnerTtsProxy(request, env);
   if (route.startsWith('/drive/') && request.method === 'POST') return handleRunnerDriveProxy(request, env, route);
 
   if (route === '/config' && request.method === 'POST') {
@@ -4629,10 +4630,24 @@ function driveBase64UrlEncode(input) {
 }
 
 function resolveDriveCredentialConfig(env) {
-  const expectedToken = typeof env?.RUNNER_DRIVE_TOKEN === 'string' ? env.RUNNER_DRIVE_TOKEN.trim() : '';
-  const clientId = typeof env?.GOOGLE_DRIVE_CLIENT_ID === 'string' ? env.GOOGLE_DRIVE_CLIENT_ID.trim() : '';
-  const clientSecret = typeof env?.GOOGLE_DRIVE_CLIENT_SECRET === 'string' ? env.GOOGLE_DRIVE_CLIENT_SECRET.trim() : '';
-  const refreshToken = typeof env?.GOOGLE_DRIVE_REFRESH_TOKEN === 'string' ? env.GOOGLE_DRIVE_REFRESH_TOKEN.trim() : '';
+  const driveTok = typeof env?.RUNNER_DRIVE_TOKEN === 'string' ? env.RUNNER_DRIVE_TOKEN.trim() : '';
+  const ttsTok = typeof env?.RUNNER_TTS_TOKEN === 'string' ? env.RUNNER_TTS_TOKEN.trim() : '';
+  const expectedToken = driveTok || ttsTok;
+  const clientId = (
+    (typeof env?.GDRIVE_OAUTH_CLIENT_ID === 'string' && env.GDRIVE_OAUTH_CLIENT_ID.trim()) ||
+    (typeof env?.GOOGLE_DRIVE_CLIENT_ID === 'string' && env.GOOGLE_DRIVE_CLIENT_ID.trim()) ||
+    ''
+  );
+  const clientSecret = (
+    (typeof env?.GDRIVE_OAUTH_CLIENT_SECRET === 'string' && env.GDRIVE_OAUTH_CLIENT_SECRET.trim()) ||
+    (typeof env?.GOOGLE_DRIVE_CLIENT_SECRET === 'string' && env.GOOGLE_DRIVE_CLIENT_SECRET.trim()) ||
+    ''
+  );
+  const refreshToken = (
+    (typeof env?.GDRIVE_OAUTH_REFRESH_TOKEN === 'string' && env.GDRIVE_OAUTH_REFRESH_TOKEN.trim()) ||
+    (typeof env?.GOOGLE_DRIVE_REFRESH_TOKEN === 'string' && env.GOOGLE_DRIVE_REFRESH_TOKEN.trim()) ||
+    ''
+  );
 
   let saEmail = typeof env?.GOOGLE_SERVICE_ACCOUNT_EMAIL === 'string' ? env.GOOGLE_SERVICE_ACCOUNT_EMAIL.trim() : '';
   let saKey = typeof env?.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY === 'string' ? env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY.replace(/\\n/g, '\n').trim() : '';
@@ -4650,9 +4665,9 @@ function resolveDriveCredentialConfig(env) {
   const missingEnv = [];
   if (!expectedToken) missingEnv.push('RUNNER_DRIVE_TOKEN');
   if (!hasOauth && !hasServiceAccount) {
-    if (!clientId) missingEnv.push('GOOGLE_DRIVE_CLIENT_ID');
-    if (!clientSecret) missingEnv.push('GOOGLE_DRIVE_CLIENT_SECRET');
-    if (!refreshToken) missingEnv.push('GOOGLE_DRIVE_REFRESH_TOKEN');
+    if (!clientId) missingEnv.push('GDRIVE_OAUTH_CLIENT_ID');
+    if (!clientSecret) missingEnv.push('GDRIVE_OAUTH_CLIENT_SECRET');
+    if (!refreshToken) missingEnv.push('GDRIVE_OAUTH_REFRESH_TOKEN');
   }
   return {
     expectedToken,
@@ -4793,7 +4808,12 @@ async function handleRunnerDriveProxy(request, env, route) {
       missingEnv: credCfg.missingEnv
     }, 503);
   }
-  const headerToken = (request.headers.get('x-runner-drive-token') || '').trim();
+  const headerToken = (
+    request.headers.get('x-runner-drive-token') ||
+    request.headers.get('x-runner-token') ||
+    request.headers.get('x-runner-tts-token') ||
+    ''
+  ).trim();
   const authHeader = (request.headers.get('authorization') || '').trim();
   const bearerToken = /^Bearer\s+(.+)$/i.test(authHeader) ? authHeader.replace(/^Bearer\s+/i, '').trim() : '';
   const providedToken = headerToken || bearerToken;
@@ -4810,6 +4830,7 @@ async function handleRunnerDriveProxy(request, env, route) {
       ok: credCfg.configured,
       configured: credCfg.configured,
       mode: credCfg.mode,
+      missing: credCfg.missingEnv,
       missingEnv: credCfg.missingEnv,
       defaultPreviewFolderId: DEFAULT_PREVIEW_DRIVE_FOLDER_ID,
       defaultStudioFolderId: DEFAULT_STUDIO_DRIVE_FOLDER_ID
@@ -4839,7 +4860,9 @@ async function handleRunnerDriveProxy(request, env, route) {
       error: 'DRIVE_PROXY_NOT_CONFIGURED',
       message: '云端 Drive 上传代理尚未配置 Google OAuth Refresh Token 或 Service Account 密钥',
       mode: credCfg.mode,
-      missingEnv: credCfg.missingEnv
+      missing: credCfg.missingEnv,
+      missingEnv: credCfg.missingEnv,
+      setupHint: '需写入 Worker Secrets: GDRIVE_OAUTH_CLIENT_ID / GDRIVE_OAUTH_CLIENT_SECRET / GDRIVE_OAUTH_REFRESH_TOKEN'
     }, 503);
   }
 
@@ -4851,14 +4874,15 @@ async function handleRunnerDriveProxy(request, env, route) {
   }
 
   if (route === '/drive/init-upload') {
-    const fileName = typeof body?.fileName === 'string' ? body.fileName.trim().slice(0, 200) : '';
-    if (!fileName || /[\/\\\0]/.test(fileName)) {
-      return response({ error: 'INVALID_FILE_NAME', message: 'fileName 不能为空且不能包含路径分隔符' }, 400);
+    const fileName = typeof body?.fileName === 'string' ? body.fileName.replace(/[\r\n\x00-\x1f/\\]/g, '_').trim().slice(0, 200) : '';
+    if (!fileName) {
+      return response({ error: 'INVALID_FILE_NAME', message: 'fileName 不能为空' }, 400);
     }
     const mimeType = typeof body?.mimeType === 'string' && body.mimeType.trim()
       ? body.mimeType.trim().slice(0, 120)
       : 'application/octet-stream';
-    const rawSize = body?.fileSizeBytes !== undefined ? Number(body.fileSizeBytes) : 0;
+    const rawSizeVal = body?.fileSizeBytes !== undefined ? body.fileSizeBytes : body?.sizeBytes;
+    const rawSize = rawSizeVal !== undefined ? Number(rawSizeVal) : 0;
     const fileSizeBytes = Number.isFinite(rawSize) && rawSize > 0 ? Math.floor(rawSize) : 0;
     const rawFolderId = typeof body?.folderId === 'string' ? body.folderId.trim() : '';
     const rawParentId = typeof body?.parentFolderId === 'string' ? body.parentFolderId.trim() : '';
@@ -4870,7 +4894,9 @@ async function handleRunnerDriveProxy(request, env, route) {
       return response({ error: 'INVALID_PARENT_FOLDER_ID', message: 'parentFolderId 格式无效' }, 400);
     }
 
-    let targetFolderId = rawFolderId || DEFAULT_PREVIEW_DRIVE_FOLDER_ID;
+    const defaultFolder = (typeof env?.GDRIVE_UPLOAD_DEFAULT_FOLDER_ID === 'string' && env.GDRIVE_UPLOAD_DEFAULT_FOLDER_ID.trim())
+      || DEFAULT_PREVIEW_DRIVE_FOLDER_ID;
+    let targetFolderId = rawFolderId || defaultFolder;
     if (subpath && !rawFolderId) {
       try {
         const resolved = await resolveDriveFolderBySubpath(
@@ -4915,6 +4941,7 @@ async function handleRunnerDriveProxy(request, env, route) {
     return response({
       ok: true,
       uploadUrl,
+      folderId: targetFolderId,
       targetFolderId,
       fileName,
       mimeType,
@@ -4932,7 +4959,7 @@ async function handleRunnerDriveProxy(request, env, route) {
     if (!targetIds.length || targetIds.some(id => !GDRIVE_ID_RE.test(id))) {
       return response({ error: 'INVALID_DRIVE_ID', message: '请提供有效的 fileId / videoFileId' }, 400);
     }
-    const shareAnyoneReader = body?.shareAnyoneReader !== false;
+    const shareAnyoneReader = body?.shareAnyoneReader !== false && body?.makePublic !== false;
     const fileDetails = {};
     for (const id of targetIds) {
       if (shareAnyoneReader) {
@@ -5003,11 +5030,14 @@ async function handleRunnerDriveProxy(request, env, route) {
 
     return response({
       ok: true,
+      fileId: primaryId,
       driveFileId: primaryId,
       coverDriveId: coverFileId || '',
+      publicReadable: shareAnyoneReader,
       sharedAnyoneReader: shareAnyoneReader,
       streamUrl: `/api/media/gdrive-stream/${encodeURIComponent(primaryId)}`,
       thumbUrl: `/api/media/gdrive-thumb/${encodeURIComponent(coverFileId || primaryId)}`,
+      driveUrl: `https://drive.google.com/file/d/${encodeURIComponent(primaryId)}/view`,
       externalVideoUrl,
       externalDownloadUrl,
       externalCoverUrl,
@@ -6435,6 +6465,7 @@ async function handleRunnerGdrive(request, env, url) {
   const authError = mediaAuthorizeWrite(request, url);
   if (authError) return authError;
 
+  if (route === '/tts' && request.method === 'POST') return handleRunnerTtsProxy(request, env);
   if (route === '/tts' && request.method === 'POST') return handleRunnerTtsProxy(request, env);
   if (route.startsWith('/drive/') && request.method === 'POST') return handleRunnerDriveProxy(request, env, route);
 
