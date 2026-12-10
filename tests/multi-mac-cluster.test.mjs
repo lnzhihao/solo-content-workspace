@@ -994,6 +994,109 @@ test('POST /api/runner/tts enforces token auth, blocks deprecated voice, and pro
   assert.equal(seenCalls[0].headers.Authorization, 'Bearer mm-test-secret-key');
   assert.equal(seenCalls[0].body.voice_setting.voice_id, 'male-qn-jingying-jingpin');
   assert.equal(seenCalls[0].body.voice_setting.speed, 1.14);
+
+  // Also test subtitleEnable + subtitleFile forwarding
+  const subEnv = {
+    ...env,
+    TTS_FETCH: async (url, init) => {
+      seenCalls.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({
+        base_resp: { status_code: 0, status_msg: 'success' },
+        data: { audio: sampleMp3Hex, subtitle_file: 'https://cdn.minimaxi.com/sub/test.json' },
+        extra_info: { audio_length: 2345 }
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+  };
+  const subRes = await worker.fetch(new Request(`${BASE}/api/runner/tts`, {
+    method: 'POST',
+    headers: {
+      'x-workspace-id': WORKSPACE_ID,
+      'x-runner-tts-token': 'secret-proxy-token-test-1234',
+      'content-type': 'application/json'
+    },
+    body: JSON.stringify({ text: '带字幕时间轴测试', subtitleEnable: true, responseFormat: 'json' })
+  }), subEnv);
+  assert.equal(subRes.status, 200);
+  const subJson = await subRes.json();
+  assert.equal(subJson.subtitleFile, 'https://cdn.minimaxi.com/sub/test.json');
+  assert.equal(seenCalls[2].body.subtitle_enable, true);
+});
+
+test('heartbeat revokedDetails prevents completed/handoff tasks from writing .revoked and waiting_credentials skips claim loop', async () => {
+  const os = await import('node:os');
+  const { default: worker } = await import(`../build/online-worker.mjs?rev_detail=${Date.now()}`);
+  const { markRevokedTasks, writeLosslessTaskPackage, getActiveTaskIds } = await import('../scripts/mac-runner/mac-runner.mjs');
+
+  const baseEnv = makeGdriveEnv([]);
+  const env = {
+    ...baseEnv,
+    GDRIVE_FETCH_OVERRIDE: {
+      ...baseEnv.GDRIVE_FETCH_OVERRIDE,
+      canvas: {
+        projects: [
+          {
+            id: 'proj-done-race-1',
+            title: '已完成误杀防护测试',
+            taskType: 'video',
+            queueStatus: 'completed',
+            stage: 'done',
+            currentStep: 'done',
+            claimedBy: '',
+            leaseEpoch: 4,
+            nodes: [],
+            edges: []
+          },
+          {
+            id: 'proj-wait-cred-1',
+            title: '缺凭据防重抢测试',
+            taskType: 'video',
+            queueStatus: 'processing',
+            stage: 'voice',
+            currentStep: 'voice',
+            runnerState: 'waiting_credentials',
+            claimedBy: '',
+            leaseEpoch: 2,
+            nodes: [],
+            edges: []
+          }
+        ]
+      }
+    }
+  };
+
+  // 1. /claim MUST skip waiting_credentials project so Mac runner does not burn epochs
+  const claimRes = await worker.fetch(apiReq('/api/runner/claim', 'POST', {
+    runnerId: 'macdeMacBook-Pro.local',
+    acceptedTypes: ['video', 'graphic']
+  }), env);
+  assert.equal(claimRes.status, 200);
+  assert.equal((await claimRes.json()).claimed.length, 0);
+
+  // 2. Heartbeat reports revokedDetails.reason = already_completed
+  const hbRes = await worker.fetch(apiReq('/api/runner/heartbeat', 'POST', {
+    runnerId: 'linzhihaodeMacBook-Air.local',
+    activeIds: ['proj-done-race-1']
+  }), env);
+  assert.equal(hbRes.status, 200);
+  const hbData = await hbRes.json();
+  assert.ok(hbData.revokedIds.includes('proj-done-race-1'));
+  assert.equal(hbData.revokedDetails['proj-done-race-1'].reason, 'already_completed');
+
+  // 3. markRevokedTasks writes .done (NOT .revoked) when reason is already_completed
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-rev-detail-'));
+  try {
+    const cfg = { workdir: path.join(tmpRoot, 'work'), runnerId: 'linzhihaodeMacBook-Air.local', runnerAlias: '1号', rcloneRemote: '' };
+    fs.mkdirSync(path.join(cfg.workdir, 'inbox'), { recursive: true });
+    const t = { id: 'proj-done-race-1', title: '已完成测试', taskType: 'video', leaseEpoch: 4 };
+    const w = writeLosslessTaskPackage(cfg, { task: t, dispatchEnvelope: t, leaseEpoch: 4 });
+    assert.equal(w.shaOk, true);
+    markRevokedTasks(cfg.workdir, hbData.revokedIds, 'server_revoked_on_heartbeat', hbData.revokedDetails);
+    assert.equal(fs.existsSync(path.join(w.taskDir, '.done')), true);
+    assert.equal(fs.existsSync(path.join(w.taskDir, '.revoked')), false);
+    assert.deepEqual(getActiveTaskIds(cfg.workdir), []);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
 });
 
 test('POST /api/runner/drive/* enforces token auth, creates subpath, issues resumable upload URL, shares & registers preview video', async () => {

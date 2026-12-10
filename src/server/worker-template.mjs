@@ -376,7 +376,7 @@ const MEDIA_PREFIX = '/api/media';
 const MEDIA_CHUNK_SIZE = 307200;
 const MEDIA_MAX_BYTES = 100 * 1024 * 1024;
 const MEDIA_MAX_CHUNK_B64 = 600000;
-const MEDIA_STATUSES = new Set(['待审片', '已通过', '需修改', '已发布', '已淘汰']);
+const MEDIA_STATUSES = new Set(['待审片', '审核通过', '已通过', '需修改', '已排期', '已发布', '已淘汰']);
 const MEDIA_MIME_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime', 'image/png', 'image/jpeg', 'image/webp']);
 const MEDIA_ID_RE = /^[a-z0-9_-]{3,80}$/i;
 const MEDIA_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -539,7 +539,16 @@ async function mediaSchema(db) {
     ['estimated_credits_note', "ALTER TABLE media_videos ADD COLUMN estimated_credits_note TEXT NOT NULL DEFAULT ''"],
     ['actual_credits', 'ALTER TABLE media_videos ADD COLUMN actual_credits INTEGER'],
     ['credits_source', "ALTER TABLE media_videos ADD COLUMN credits_source TEXT NOT NULL DEFAULT ''"],
-    ['production_time', "ALTER TABLE media_videos ADD COLUMN production_time TEXT NOT NULL DEFAULT ''"]
+    ['production_time', "ALTER TABLE media_videos ADD COLUMN production_time TEXT NOT NULL DEFAULT ''"],
+    ['review_feedback', "ALTER TABLE media_videos ADD COLUMN review_feedback TEXT NOT NULL DEFAULT ''"],
+    ['approved_by', "ALTER TABLE media_videos ADD COLUMN approved_by TEXT NOT NULL DEFAULT ''"],
+    ['approved_at', "ALTER TABLE media_videos ADD COLUMN approved_at TEXT NOT NULL DEFAULT ''"],
+    ['publish_platform', "ALTER TABLE media_videos ADD COLUMN publish_platform TEXT NOT NULL DEFAULT ''"],
+    ['publish_schedule_at', "ALTER TABLE media_videos ADD COLUMN publish_schedule_at TEXT NOT NULL DEFAULT ''"],
+    ['publish_account', "ALTER TABLE media_videos ADD COLUMN publish_account TEXT NOT NULL DEFAULT ''"],
+    ['published_url', "ALTER TABLE media_videos ADD COLUMN published_url TEXT NOT NULL DEFAULT ''"],
+    ['published_at', "ALTER TABLE media_videos ADD COLUMN published_at TEXT NOT NULL DEFAULT ''"],
+    ['qa_summary', "ALTER TABLE media_videos ADD COLUMN qa_summary TEXT NOT NULL DEFAULT ''"]
   ];
   for (const [name, sql] of migrations) {
     if (!colNames.has(name)) {
@@ -609,6 +618,15 @@ function mediaFormatVideo(row) {
     estimatedCredits: creditInfo.estimatedCredits,
     estimatedCreditsNote: creditInfo.estimatedCreditsNote,
     productionTime: mediaFormatProductionTime(row),
+    reviewFeedback: row.review_feedback || '',
+    approvedBy: row.approved_by || '',
+    approvedAt: row.approved_at || '',
+    publishPlatform: row.publish_platform || '',
+    publishScheduleAt: row.publish_schedule_at || '',
+    publishAccount: row.publish_account || '',
+    publishedUrl: row.published_url || '',
+    publishedAt: row.published_at || '',
+    qaSummary: row.qa_summary || '',
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
@@ -1062,9 +1080,10 @@ async function handleMedia(request, env, url) {
     }
 
     const id = typeof body.id === 'string' && MEDIA_ID_RE.test(body.id) ? body.id : 'vid-' + crypto.randomUUID();
-    const prevRow = await env.DB.prepare('SELECT video_file_id, cover_file_id, bgm_track_json, voice_track_json, featured, priority_label, requester, estimated_credits, estimated_credits_note, actual_credits, credits_source, production_time, created_at FROM media_videos WHERE id=?').bind(id).first();
+    const prevRow = await env.DB.prepare('SELECT video_file_id, cover_file_id, bgm_track_json, voice_track_json, featured, priority_label, requester, estimated_credits, estimated_credits_note, actual_credits, credits_source, production_time, review_feedback, approved_by, approved_at, publish_platform, publish_schedule_at, publish_account, published_url, published_at, qa_summary, created_at FROM media_videos WHERE id=?').bind(id).first();
     const workDate = mediaDeriveWorkDate(body.workDate, id, null);
     const str = (v, max = 8000) => typeof v === 'string' ? v.slice(0, max) : '';
+    const keepOrStr = (val, prevVal, max = 2000) => val !== undefined ? str(val, max) : (typeof prevVal === 'string' ? prevVal.slice(0, max) : '');
     let nextBgmJson = prevRow?.bgm_track_json || '';
     if (body.bgmTrack !== undefined) {
       const sanitizedBgm = canvasSanitizeBgmTrack(body.bgmTrack);
@@ -1101,9 +1120,20 @@ async function handleMedia(request, env, url) {
       productionTime: body.productionTime !== undefined ? str(body.productionTime, 32) : (prevRow?.production_time || ''),
       createdAt: prevRow?.created_at || new Date().toISOString()
     });
+    const nextReviewFeedback = keepOrStr(body.reviewFeedback, prevRow?.review_feedback, 2000);
+    const nextApprovedBy = keepOrStr(body.approvedBy, prevRow?.approved_by, 80);
+    const nextApprovedAt = keepOrStr(body.approvedAt, prevRow?.approved_at, 40)
+      || ((status === '审核通过' || status === '已通过') ? new Date().toISOString() : '');
+    const nextPublishPlatform = keepOrStr(body.publishPlatform, prevRow?.publish_platform, 40);
+    const nextPublishScheduleAt = keepOrStr(body.publishScheduleAt, prevRow?.publish_schedule_at, 40);
+    const nextPublishAccount = keepOrStr(body.publishAccount, prevRow?.publish_account, 80);
+    const nextPublishedUrl = keepOrStr(body.publishedUrl, prevRow?.published_url, 500);
+    const nextPublishedAt = keepOrStr(body.publishedAt, prevRow?.published_at, 40)
+      || (status === '已发布' ? new Date().toISOString() : '');
+    const nextQaSummary = keepOrStr(body.qaSummary, prevRow?.qa_summary, 2000);
     await env.DB.prepare(
-      'INSERT INTO media_videos(id,title,group_name,status,video_file_id,cover_file_id,duration_text,spec_text,douyin_title,douyin_body,douyin_tags,xhs_title,xhs_body,xhs_tags,notes,source_path,work_date,storage_provider,external_video_url,external_cover_url,external_download_url,file_size_bytes,bgm_track_json,voice_track_json,featured,priority_label,requester,estimated_credits,estimated_credits_note,actual_credits,credits_source,production_time) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
-      'ON CONFLICT(id) DO UPDATE SET title=excluded.title,group_name=excluded.group_name,status=excluded.status,video_file_id=excluded.video_file_id,cover_file_id=excluded.cover_file_id,duration_text=excluded.duration_text,spec_text=excluded.spec_text,douyin_title=excluded.douyin_title,douyin_body=excluded.douyin_body,douyin_tags=excluded.douyin_tags,xhs_title=excluded.xhs_title,xhs_body=excluded.xhs_body,xhs_tags=excluded.xhs_tags,notes=excluded.notes,source_path=excluded.source_path,work_date=excluded.work_date,storage_provider=excluded.storage_provider,external_video_url=excluded.external_video_url,external_cover_url=excluded.external_cover_url,external_download_url=excluded.external_download_url,file_size_bytes=excluded.file_size_bytes,bgm_track_json=excluded.bgm_track_json,voice_track_json=excluded.voice_track_json,featured=excluded.featured,priority_label=excluded.priority_label,requester=excluded.requester,estimated_credits=excluded.estimated_credits,estimated_credits_note=excluded.estimated_credits_note,actual_credits=excluded.actual_credits,credits_source=excluded.credits_source,production_time=excluded.production_time,updated_at=CURRENT_TIMESTAMP'
+      'INSERT INTO media_videos(id,title,group_name,status,video_file_id,cover_file_id,duration_text,spec_text,douyin_title,douyin_body,douyin_tags,xhs_title,xhs_body,xhs_tags,notes,source_path,work_date,storage_provider,external_video_url,external_cover_url,external_download_url,file_size_bytes,bgm_track_json,voice_track_json,featured,priority_label,requester,estimated_credits,estimated_credits_note,actual_credits,credits_source,production_time,review_feedback,approved_by,approved_at,publish_platform,publish_schedule_at,publish_account,published_url,published_at,qa_summary) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
+      'ON CONFLICT(id) DO UPDATE SET title=excluded.title,group_name=excluded.group_name,status=excluded.status,video_file_id=excluded.video_file_id,cover_file_id=excluded.cover_file_id,duration_text=excluded.duration_text,spec_text=excluded.spec_text,douyin_title=excluded.douyin_title,douyin_body=excluded.douyin_body,douyin_tags=excluded.douyin_tags,xhs_title=excluded.xhs_title,xhs_body=excluded.xhs_body,xhs_tags=excluded.xhs_tags,notes=excluded.notes,source_path=excluded.source_path,work_date=excluded.work_date,storage_provider=excluded.storage_provider,external_video_url=excluded.external_video_url,external_cover_url=excluded.external_cover_url,external_download_url=excluded.external_download_url,file_size_bytes=excluded.file_size_bytes,bgm_track_json=excluded.bgm_track_json,voice_track_json=excluded.voice_track_json,featured=excluded.featured,priority_label=excluded.priority_label,requester=excluded.requester,estimated_credits=excluded.estimated_credits,estimated_credits_note=excluded.estimated_credits_note,actual_credits=excluded.actual_credits,credits_source=excluded.credits_source,production_time=excluded.production_time,review_feedback=excluded.review_feedback,approved_by=excluded.approved_by,approved_at=excluded.approved_at,publish_platform=excluded.publish_platform,publish_schedule_at=excluded.publish_schedule_at,publish_account=excluded.publish_account,published_url=excluded.published_url,published_at=excluded.published_at,qa_summary=excluded.qa_summary,updated_at=CURRENT_TIMESTAMP'
     ).bind(
       id, title, groupName, status, videoFileId, coverFileId,
       str(body.durationText, 40), str(body.specText, 120),
@@ -1111,7 +1141,8 @@ async function handleMedia(request, env, url) {
       str(body.xhsTitle, 300), str(body.xhsBody, 4000), str(body.xhsTags, 500),
       str(body.notes, 4000), str(body.sourcePath, 400), workDate,
       storageProvider, str(externalVideoUrl, 500), str(externalCoverUrl, 500), str(externalDownloadUrl, 500), fileSizeBytes, nextBgmJson, nextVoiceJson, nextFeatured, nextPriorityLabel,
-      nextRequester, creditInfo.estimatedCredits, creditInfo.estimatedCreditsNote, creditInfo.actualCredits, creditInfo.creditsSource, nextProductionTime
+      nextRequester, creditInfo.estimatedCredits, creditInfo.estimatedCreditsNote, creditInfo.actualCredits, creditInfo.creditsSource, nextProductionTime,
+      nextReviewFeedback, nextApprovedBy, nextApprovedAt, nextPublishPlatform, nextPublishScheduleAt, nextPublishAccount, nextPublishedUrl, nextPublishedAt, nextQaSummary
     ).run();
 
     if (prevRow) {
@@ -1181,14 +1212,24 @@ async function handleMedia(request, env, url) {
         productionTime: body.productionTime !== undefined ? strOr(body.productionTime, existing.production_time || '', 32) : (existing.production_time || ''),
         createdAt: existing.created_at
       });
+      const nextReviewFeedback = body.reviewFeedback !== undefined ? strOr(body.reviewFeedback, existing.review_feedback || '', 2000) : (existing.review_feedback || '');
+      const nextApprovedBy = body.approvedBy !== undefined ? strOr(body.approvedBy, existing.approved_by || '', 80) : ((nextStatus === '审核通过' || nextStatus === '已通过') ? (existing.approved_by || '我') : (existing.approved_by || ''));
+      const nextApprovedAt = body.approvedAt !== undefined ? strOr(body.approvedAt, existing.approved_at || '', 40) : ((nextStatus === '审核通过' || nextStatus === '已通过') ? (existing.approved_at || new Date().toISOString()) : (existing.approved_at || ''));
+      const nextPublishPlatform = body.publishPlatform !== undefined ? strOr(body.publishPlatform, existing.publish_platform || '', 40) : (existing.publish_platform || '');
+      const nextPublishScheduleAt = body.publishScheduleAt !== undefined ? strOr(body.publishScheduleAt, existing.publish_schedule_at || '', 40) : (existing.publish_schedule_at || '');
+      const nextPublishAccount = body.publishAccount !== undefined ? strOr(body.publishAccount, existing.publish_account || '', 80) : (existing.publish_account || '');
+      const nextPublishedUrl = body.publishedUrl !== undefined ? strOr(body.publishedUrl, existing.published_url || '', 500) : (existing.published_url || '');
+      const nextPublishedAt = body.publishedAt !== undefined ? strOr(body.publishedAt, existing.published_at || '', 40) : (nextStatus === '已发布' ? (existing.published_at || new Date().toISOString()) : (existing.published_at || ''));
+      const nextQaSummary = body.qaSummary !== undefined ? strOr(body.qaSummary, existing.qa_summary || '', 2000) : (existing.qa_summary || '');
       await env.DB.prepare(
-        'UPDATE media_videos SET title=?,group_name=?,status=?,work_date=?,notes=?,douyin_title=?,douyin_body=?,douyin_tags=?,xhs_title=?,xhs_body=?,xhs_tags=?,bgm_track_json=?,voice_track_json=?,featured=?,priority_label=?,requester=?,estimated_credits=?,estimated_credits_note=?,actual_credits=?,credits_source=?,production_time=?,updated_at=CURRENT_TIMESTAMP WHERE id=?'
+        'UPDATE media_videos SET title=?,group_name=?,status=?,work_date=?,notes=?,douyin_title=?,douyin_body=?,douyin_tags=?,xhs_title=?,xhs_body=?,xhs_tags=?,bgm_track_json=?,voice_track_json=?,featured=?,priority_label=?,requester=?,estimated_credits=?,estimated_credits_note=?,actual_credits=?,credits_source=?,production_time=?,review_feedback=?,approved_by=?,approved_at=?,publish_platform=?,publish_schedule_at=?,publish_account=?,published_url=?,published_at=?,qa_summary=?,updated_at=CURRENT_TIMESTAMP WHERE id=?'
       ).bind(
         nextTitle, nextGroup, nextStatus, nextWorkDate, nextNotes,
         strOr(body.douyinTitle, existing.douyin_title, 300), strOr(body.douyinBody, existing.douyin_body), strOr(body.douyinTags, existing.douyin_tags, 500),
         strOr(body.xhsTitle, existing.xhs_title, 300), strOr(body.xhsBody, existing.xhs_body), strOr(body.xhsTags, existing.xhs_tags, 500),
         nextBgmJson, nextVoiceJson, nextFeatured, nextPriorityLabel,
-        nextRequester, creditInfo.estimatedCredits, creditInfo.estimatedCreditsNote, creditInfo.actualCredits, creditInfo.creditsSource, nextProductionTime, id
+        nextRequester, creditInfo.estimatedCredits, creditInfo.estimatedCreditsNote, creditInfo.actualCredits, creditInfo.creditsSource, nextProductionTime,
+        nextReviewFeedback, nextApprovedBy, nextApprovedAt, nextPublishPlatform, nextPublishScheduleAt, nextPublishAccount, nextPublishedUrl, nextPublishedAt, nextQaSummary, id
       ).run();
       let credits = null;
       if (body.syncGoogleOneLedger === true && creditInfo.actualCredits !== null && creditInfo.actualCredits > 0) {
@@ -3863,6 +3904,9 @@ function buildBoardClaimFields(current, body) {
 
 function evaluateRunnerClaimEligibility(p, runnerId, nowMs, reclaim = false, runnerCfg = null) {
   if (!p || p.queueStatus !== 'processing' || p.needsApproval) return { ok: false, reason: 'not_eligible' };
+  if (p.runnerState === 'waiting_credentials' || p.runnerState === 'stalled') {
+    return { ok: false, reason: p.runnerState };
+  }
   const cfg = runnerCfg || { paused: false, acceptedTypes: ['video', 'graphic'] };
   if (cfg.paused) return { ok: false, reason: 'runner_paused' };
   const tt = canvasNormalizeTaskType(p.taskType);
@@ -3942,6 +3986,30 @@ function buildReleasedProjectUpdate(current, nextEpoch, logMsg, options = {}) {
     runnerState: options.runnerState || (keepTarget ? 'handoff_ready' : 'released'),
     claimedStep: '',
     lastLog: logMsg
+  };
+}
+
+function classifyHeartbeatRevokeReason(proj, runnerId) {
+  if (!proj) return { reason: 'not_found', queueStatus: '', currentStep: '', runnerState: '', claimedBy: '', leaseEpoch: 0 };
+  let reason = 'queue_changed';
+  if (proj.queueStatus === 'completed' || proj.currentStep === 'done' || proj.stage === 'done') {
+    reason = 'already_completed';
+  } else if (!proj.claimedBy && proj.runnerState === 'handoff_ready') {
+    reason = 'handoff_completed';
+  } else if (proj.runnerState === 'waiting_credentials') {
+    reason = 'waiting_credentials';
+  } else if (proj.claimedBy && proj.claimedBy !== runnerId) {
+    reason = 'reassigned_to_other';
+  } else if (proj.runnerState === 'stale_released' || proj.runnerState === 'released') {
+    reason = proj.runnerState;
+  }
+  return {
+    reason,
+    queueStatus: proj.queueStatus || '',
+    currentStep: proj.currentStep || '',
+    runnerState: proj.runnerState || '',
+    claimedBy: proj.claimedBy || '',
+    leaseEpoch: Number(proj.leaseEpoch || 0)
   };
 }
 
@@ -4094,18 +4162,21 @@ async function handleRunner(request, env, url) {
     ).run();
 
     const revokedIds = [];
+    const revokedDetails = {};
     const nowMs = Date.now();
     const nextLeaseIso = new Date(nowMs + 300 * 1000).toISOString();
     for (const aid of activeIds) {
       const row = await env.DB.prepare('SELECT * FROM canvas_projects WHERE id=?').bind(aid).first();
       if (!row) {
         revokedIds.push(aid);
+        revokedDetails[aid] = classifyHeartbeatRevokeReason(null, runnerId);
         continue;
       }
       const proj = canvasFormatProject(row);
       const leaseAct = evaluateHeartbeatLeaseAction(proj, runnerId, nowMs);
       if (leaseAct.action === 'revoke') {
         revokedIds.push(aid);
+        revokedDetails[aid] = classifyHeartbeatRevokeReason(proj, runnerId);
       } else if (leaseAct.action === 'stale_release') {
         const nextEpoch = Number(proj.leaseEpoch || 0) + 1;
         const staleMinutes = Math.round(leaseAct.timeoutMs / 60000);
@@ -4127,6 +4198,7 @@ async function handleRunner(request, env, url) {
           payload: { reason: 'stale_released', hasConv: leaseAct.hasConv }
         });
         revokedIds.push(aid);
+        revokedDetails[aid] = classifyHeartbeatRevokeReason(released, runnerId);
       } else {
         const renewed = {
           ...proj,
@@ -4143,7 +4215,8 @@ async function handleRunner(request, env, url) {
       runnerId,
       serverTime: nowIso,
       serverConfig: { displayName, paused, maxConcurrency, acceptedTypes },
-      revokedIds
+      revokedIds,
+      revokedDetails
     });
   }
 
@@ -4426,7 +4499,7 @@ const _runnerMemHeartbeats = new Map();
 const _lastRunnerKvPersistById = new Map();
 const _kvOverlayMemCache = new Map();
 const _testStateByEnv = new WeakMap();
-const _KV_CACHE_KEYS = new Set(['canvas_overlay', 'runner_configs', 'runner_heartbeats']);
+const _KV_CACHE_KEYS = new Set(['runner_heartbeats']);
 const KV_OVERLAY_CACHE_TTL_MS = 10_000;
 const RUNNER_TTS_ALLOWED_MODELS = new Set(['speech-2.8-turbo', 'speech-2.8-hd', 'speech-2.6-turbo', 'speech-2.6-hd']);
 const RUNNER_TTS_ALLOWED_FORMATS = new Set(['mp3', 'wav', 'pcm']);
@@ -4532,6 +4605,7 @@ async function handleRunnerTtsProxy(request, env) {
   const languageBoost = typeof body?.language_boost === 'string' && body.language_boost.trim()
     ? body.language_boost.trim().slice(0, 32)
     : '';
+  const subtitleEnable = Boolean(body?.subtitleEnable ?? body?.subtitle_enable);
   const responseFormat = body?.responseFormat === 'json' ? 'json' : 'binary';
 
   const baseUrl = (typeof env?.MINIMAX_BASE_URL === 'string' && env.MINIMAX_BASE_URL.trim()
@@ -4541,6 +4615,7 @@ async function handleRunnerTtsProxy(request, env) {
     model,
     text,
     stream: false,
+    ...(subtitleEnable ? { subtitle_enable: true } : {}),
     voice_setting: {
       voice_id: rawVoiceId,
       speed,
@@ -4566,7 +4641,7 @@ async function handleRunnerTtsProxy(request, env) {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(25000)
+      signal: AbortSignal.timeout(45000)
     });
   } catch (err) {
     return response({ error: 'TTS_UPSTREAM_TIMEOUT', message: err?.message || '上游 TTS 请求异常' }, 502);
@@ -4580,6 +4655,7 @@ async function handleRunnerTtsProxy(request, env) {
   }
 
   const audioHex = typeof mmJson?.data?.audio === 'string' ? mmJson.data.audio.trim() : '';
+  const subtitleFile = typeof mmJson?.data?.subtitle_file === 'string' ? mmJson.data.subtitle_file.trim() : '';
   const baseResp = mmJson?.base_resp || null;
   if (!mmRes.ok || !audioHex) {
     return response({
@@ -4596,6 +4672,7 @@ async function handleRunnerTtsProxy(request, env) {
       voiceId: rawVoiceId,
       format,
       audioHex,
+      ...(subtitleFile ? { subtitleFile } : {}),
       extraInfo: mmJson?.extra_info || null
     });
   }
@@ -4613,7 +4690,8 @@ async function handleRunnerTtsProxy(request, env) {
       'Cache-Control': 'no-store',
       'X-TTS-Voice-Id': rawVoiceId,
       'X-TTS-Model': model,
-      ...(durationMs ? { 'X-TTS-Duration-Ms': durationMs } : {})
+      ...(durationMs ? { 'X-TTS-Duration-Ms': durationMs } : {}),
+      ...(subtitleFile ? { 'X-TTS-Subtitle-File': subtitleFile } : {})
     }
   });
 }
@@ -5143,23 +5221,39 @@ async function kvD1Ensure(db) {
 }
 
 async function kvD1ReadOverlay(db, fullKey) {
-  if (!db) return { found: false, value: null };
+  if (!db) return { found: false, value: null, updatedAt: '' };
   try {
     await kvD1Ensure(db);
-    const row = await db.prepare('SELECT v_json FROM kv_overlay_store WHERE k=?').bind(fullKey).first();
+    const row = await db.prepare('SELECT v_json, updated_at FROM kv_overlay_store WHERE k=?').bind(fullKey).first();
     if (row && typeof row.v_json === 'string') {
-      return { found: true, value: JSON.parse(row.v_json) };
+      return { found: true, value: JSON.parse(row.v_json), updatedAt: row.updated_at || '' };
     }
   } catch { /* ignore D1 fallback read error */ }
-  return { found: false, value: null };
+  return { found: false, value: null, updatedAt: '' };
 }
 
-async function kvD1WriteOverlay(db, fullKey, encoded) {
+async function kvD1WriteOverlay(db, fullKey, encoded, expectedUpdatedAt = undefined) {
   await kvD1Ensure(db);
+  const nextStamp = `${new Date().toISOString()}_${crypto.randomUUID().slice(0, 8)}`;
+  if (expectedUpdatedAt === null) {
+    const res = await db.prepare(
+      'INSERT OR IGNORE INTO kv_overlay_store(k, v_json, updated_at) VALUES(?, ?, ?)'
+    ).bind(fullKey, encoded, nextStamp).run();
+    if (Number(res?.meta?.changes || 0) === 0) return { ok: false, conflict: true };
+    return { ok: true, updatedAt: nextStamp };
+  }
+  if (typeof expectedUpdatedAt === 'string') {
+    const res = await db.prepare(
+      'UPDATE kv_overlay_store SET v_json=?, updated_at=? WHERE k=? AND updated_at=?'
+    ).bind(encoded, nextStamp, fullKey, expectedUpdatedAt).run();
+    if (Number(res?.meta?.changes || 0) === 0) return { ok: false, conflict: true };
+    return { ok: true, updatedAt: nextStamp };
+  }
   await db.prepare(
-    'INSERT INTO kv_overlay_store(k, v_json, updated_at) VALUES(?, ?, CURRENT_TIMESTAMP) ' +
+    'INSERT INTO kv_overlay_store(k, v_json, updated_at) VALUES(?, ?, ?) ' +
     'ON CONFLICT(k) DO UPDATE SET v_json=excluded.v_json, updated_at=excluded.updated_at'
-  ).bind(fullKey, encoded).run();
+  ).bind(fullKey, encoded, nextStamp).run();
+  return { ok: true, updatedAt: nextStamp };
 }
 
 async function kvD1DeleteOverlay(db, fullKey, env = null) {
@@ -5227,33 +5321,57 @@ async function kvWriteJson(env, key, value) {
 }
 
 async function writeCanvasOverlayMonotonic(env, mutatedUpserts = {}, mutatedDeletes = [], options = {}) {
-  let latest = null;
-  if (env?.DB) {
-    const d1Res = await kvD1ReadOverlay(env.DB, 'v2db:canvas_overlay');
-    if (d1Res.found) latest = d1Res.value;
-  }
-  if (!latest) {
-    latest = await kvReadJson(env, 'canvas_overlay', { upserts: {}, deletes: [] });
-  }
-  const next = {
-    upserts: { ...(latest?.upserts && typeof latest.upserts === 'object' ? latest.upserts : {}) },
-    deletes: Array.isArray(latest?.deletes) ? [...latest.deletes] : []
-  };
   const allowDowngrade = Boolean(options?.allowEpochDowngrade);
-  for (const [pid, incoming] of Object.entries(mutatedUpserts || {})) {
-    if (!pid || !incoming) continue;
-    const existing = next.upserts[pid];
-    if (existing && !allowDowngrade && Number(incoming?.leaseEpoch || 0) < Number(existing?.leaseEpoch || 0)) {
-      continue;
+  const mergePayload = latest => {
+    const next = {
+      upserts: { ...(latest?.upserts && typeof latest.upserts === 'object' ? latest.upserts : {}) },
+      deletes: Array.isArray(latest?.deletes) ? [...latest.deletes] : []
+    };
+    for (const [pid, incoming] of Object.entries(mutatedUpserts || {})) {
+      if (!pid || !incoming) continue;
+      const existing = next.upserts[pid];
+      if (existing && !allowDowngrade && Number(incoming?.leaseEpoch || 0) < Number(existing?.leaseEpoch || 0)) {
+        continue;
+      }
+      next.upserts[pid] = incoming;
+      next.deletes = next.deletes.filter(x => x !== pid);
     }
-    next.upserts[pid] = incoming;
-    next.deletes = next.deletes.filter(x => x !== pid);
+    for (const delId of (Array.isArray(mutatedDeletes) ? mutatedDeletes : [])) {
+      if (!delId) continue;
+      delete next.upserts[delId];
+      if (!next.deletes.includes(delId)) next.deletes.push(delId);
+    }
+    return next;
+  };
+
+  if (env?.DB) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const d1Res = await kvD1ReadOverlay(env.DB, 'v2db:canvas_overlay');
+      const expectedStamp = d1Res.found ? d1Res.updatedAt : null;
+      const base = d1Res.found ? d1Res.value : await kvReadJson(env, 'canvas_overlay', { upserts: {}, deletes: [] });
+      const next = mergePayload(base);
+      try {
+        const wr = await kvD1WriteOverlay(env.DB, 'v2db:canvas_overlay', JSON.stringify(next), expectedStamp);
+        if (wr.ok) return next;
+      } catch (err) {
+        if (!env?.STATE_KV) throw err;
+        break;
+      }
+    }
+    const d1Final = await kvD1ReadOverlay(env.DB, 'v2db:canvas_overlay');
+    if (d1Final.found) {
+      const next = mergePayload(d1Final.value);
+      try {
+        await kvD1WriteOverlay(env.DB, 'v2db:canvas_overlay', JSON.stringify(next));
+        return next;
+      } catch (err) {
+        if (!env?.STATE_KV) throw err;
+      }
+    }
   }
-  for (const delId of (Array.isArray(mutatedDeletes) ? mutatedDeletes : [])) {
-    if (!delId) continue;
-    delete next.upserts[delId];
-    if (!next.deletes.includes(delId)) next.deletes.push(delId);
-  }
+
+  const latest = await kvReadJson(env, 'canvas_overlay', { upserts: {}, deletes: [] });
+  const next = mergePayload(latest);
   await kvWriteJson(env, 'canvas_overlay', next);
   return next;
 }
@@ -5311,6 +5429,15 @@ function formatGdriveVideoItem(v) {
     estimatedCredits: creditInfo.estimatedCredits,
     estimatedCreditsNote: creditInfo.estimatedCreditsNote,
     productionTime: mediaFormatProductionTime(v),
+    reviewFeedback: typeof v.reviewFeedback === 'string' ? v.reviewFeedback : '',
+    approvedBy: typeof v.approvedBy === 'string' ? v.approvedBy : '',
+    approvedAt: typeof v.approvedAt === 'string' ? v.approvedAt : '',
+    publishPlatform: typeof v.publishPlatform === 'string' ? v.publishPlatform : '',
+    publishScheduleAt: typeof v.publishScheduleAt === 'string' ? v.publishScheduleAt : '',
+    publishAccount: typeof v.publishAccount === 'string' ? v.publishAccount : '',
+    publishedUrl: typeof v.publishedUrl === 'string' ? v.publishedUrl : '',
+    publishedAt: typeof v.publishedAt === 'string' ? v.publishedAt : '',
+    qaSummary: typeof v.qaSummary === 'string' ? v.qaSummary : '',
     createdAt: v.createdAt || new Date().toISOString(),
     updatedAt: v.updatedAt || new Date().toISOString()
   };
@@ -5380,6 +5507,15 @@ async function upsertGdriveVideoRecord(env, body = {}) {
     estimatedCredits: body.estimatedCredits !== undefined ? body.estimatedCredits : prev?.estimatedCredits,
     estimatedCreditsNote: body.estimatedCreditsNote !== undefined ? str(body.estimatedCreditsNote, 120) : (prev?.estimatedCreditsNote || ''),
     productionTime: body.productionTime !== undefined ? str(body.productionTime, 32) : (prev?.productionTime || ''),
+    reviewFeedback: body.reviewFeedback !== undefined ? str(body.reviewFeedback, 2000) : (prev?.reviewFeedback || ''),
+    approvedBy: body.approvedBy !== undefined ? str(body.approvedBy, 80) : (prev?.approvedBy || ''),
+    approvedAt: body.approvedAt !== undefined ? str(body.approvedAt, 40) : ((status === '审核通过' || status === '已通过') ? (prev?.approvedAt || new Date().toISOString()) : (prev?.approvedAt || '')),
+    publishPlatform: body.publishPlatform !== undefined ? str(body.publishPlatform, 40) : (prev?.publishPlatform || ''),
+    publishScheduleAt: body.publishScheduleAt !== undefined ? str(body.publishScheduleAt, 40) : (prev?.publishScheduleAt || ''),
+    publishAccount: body.publishAccount !== undefined ? str(body.publishAccount, 80) : (prev?.publishAccount || ''),
+    publishedUrl: body.publishedUrl !== undefined ? str(body.publishedUrl, 500) : (prev?.publishedUrl || ''),
+    publishedAt: body.publishedAt !== undefined ? str(body.publishedAt, 40) : (status === '已发布' ? (prev?.publishedAt || new Date().toISOString()) : (prev?.publishedAt || '')),
+    qaSummary: body.qaSummary !== undefined ? str(body.qaSummary, 2000) : (prev?.qaSummary || ''),
     createdAt: prev?.createdAt || nowIso,
     updatedAt: nowIso
   });
@@ -5472,6 +5608,15 @@ async function handleMediaGdrive(request, env, url, route) {
         estimatedCredits: body.estimatedCredits !== undefined ? body.estimatedCredits : existing.estimatedCredits,
         estimatedCreditsNote: body.estimatedCreditsNote !== undefined ? strOr(body.estimatedCreditsNote, existing.estimatedCreditsNote || '', 120) : (hasActualBody && nextActualCredits !== null ? '' : (existing.estimatedCreditsNote || '')),
         productionTime: body.productionTime !== undefined ? strOr(body.productionTime, existing.productionTime || '', 32) : (existing.productionTime || ''),
+        reviewFeedback: body.reviewFeedback !== undefined ? strOr(body.reviewFeedback, existing.reviewFeedback || '', 2000) : (existing.reviewFeedback || ''),
+        approvedBy: body.approvedBy !== undefined ? strOr(body.approvedBy, existing.approvedBy || '', 80) : ((nextStatus === '审核通过' || nextStatus === '已通过') ? (existing.approvedBy || '我') : (existing.approvedBy || '')),
+        approvedAt: body.approvedAt !== undefined ? strOr(body.approvedAt, existing.approvedAt || '', 40) : ((nextStatus === '审核通过' || nextStatus === '已通过') ? (existing.approvedAt || new Date().toISOString()) : (existing.approvedAt || '')),
+        publishPlatform: body.publishPlatform !== undefined ? strOr(body.publishPlatform, existing.publishPlatform || '', 40) : (existing.publishPlatform || ''),
+        publishScheduleAt: body.publishScheduleAt !== undefined ? strOr(body.publishScheduleAt, existing.publishScheduleAt || '', 40) : (existing.publishScheduleAt || ''),
+        publishAccount: body.publishAccount !== undefined ? strOr(body.publishAccount, existing.publishAccount || '', 80) : (existing.publishAccount || ''),
+        publishedUrl: body.publishedUrl !== undefined ? strOr(body.publishedUrl, existing.publishedUrl || '', 500) : (existing.publishedUrl || ''),
+        publishedAt: body.publishedAt !== undefined ? strOr(body.publishedAt, existing.publishedAt || '', 40) : (nextStatus === '已发布' ? (existing.publishedAt || new Date().toISOString()) : (existing.publishedAt || '')),
+        qaSummary: body.qaSummary !== undefined ? strOr(body.qaSummary, existing.qaSummary || '', 2000) : (existing.qaSummary || ''),
         updatedAt: new Date().toISOString().replace('T', ' ').slice(0, 19)
       });
       overlay.upserts[id] = updated;
@@ -6541,6 +6686,7 @@ async function handleRunnerGdrive(request, env, url) {
     memHeartbeats.set(runnerId, entry);
 
     const revokedIds = [];
+    const revokedDetails = {};
     const nowMs = Date.now();
     const nextLeaseIso = new Date(nowMs + 360 * 1000).toISOString();
     const hbUpserts = {};
@@ -6551,11 +6697,13 @@ async function handleRunnerGdrive(request, env, url) {
         const p = projById.get(aid);
         if (!p) {
           revokedIds.push(aid);
+          revokedDetails[aid] = classifyHeartbeatRevokeReason(null, runnerId);
           continue;
         }
         const leaseAct = evaluateHeartbeatLeaseAction(p, runnerId, nowMs);
         if (leaseAct.action === 'revoke') {
           revokedIds.push(aid);
+          revokedDetails[aid] = classifyHeartbeatRevokeReason(p, runnerId);
         } else if (leaseAct.action === 'stale_release') {
           const nextEpoch = Number(p.leaseEpoch || 0) + 1;
           const staleMinutes = Math.round(leaseAct.timeoutMs / 60000);
@@ -6580,6 +6728,7 @@ async function handleRunnerGdrive(request, env, url) {
             payload: { reason: 'stale_released', hasConv: leaseAct.hasConv }
           });
           revokedIds.push(aid);
+          revokedDetails[aid] = classifyHeartbeatRevokeReason(released, runnerId);
         } else {
           const expMs = Date.parse(p.leaseExpiresAt || '');
           if (leaseAct.stampClaimedAt || !Number.isFinite(expMs) || expMs < nowMs + 90_000) {
@@ -6625,7 +6774,8 @@ async function handleRunnerGdrive(request, env, url) {
       serverTime: nowIso,
       kvPersisted,
       serverConfig: { displayName, paused, maxConcurrency, acceptedTypes },
-      revokedIds
+      revokedIds,
+      revokedDetails
     });
   }
 
@@ -6844,7 +6994,7 @@ async function handleRunnerGdrive(request, env, url) {
     try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
     const id = typeof body?.id === 'string' ? body.id.trim() : '';
     if (!MEDIA_ID_RE.test(id)) return response({ error: 'INVALID_ID' }, 400);
-    const { projects, overlay } = await loadMergedCanvasGdrive(env);
+    const { projects } = await loadMergedCanvasGdrive(env);
     const current = projects.find(p => p.id === id);
     if (!current) return response({ error: 'NOT_FOUND' }, 404);
     const nextEpoch = Number(current.leaseEpoch || 0) + 1;
@@ -6862,8 +7012,7 @@ async function handleRunnerGdrive(request, env, url) {
       }),
       current
     );
-    overlay.upserts[id] = updated;
-    await kvWriteJson(env, 'canvas_overlay', overlay);
+    await writeCanvasOverlayMonotonic(env, { [id]: updated });
     await appendDispatchEventGdrive(env, {
       projectId: id, eventType: 'RELEASED', runnerId: prevOwner, leaseEpoch: nextEpoch,
       stepKey: current.currentStep, envelopeSha256: updated.envelopeSha256, payload: { prevOwner, keepTarget, reason }
@@ -6920,6 +7069,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 }
 
 const DEFAULT_SYSTEM_LOGS = [
+  {
+    id: 'log-20261210-05',
+    ts: '2026-12-10T12:55:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.10.05 · 集群租约零误杀 CAS 自愈 + 「样片审核 / 排期发布」双板块 + 一键成片引擎',
+    detail: '1) 彻底清除 _KV_CACHE_KEYS 中的 canvas_overlay/runner_configs 跨请求缓存，升级 writeCanvasOverlayMonotonic 为 D1 updated_at 乐观锁 CAS 重试，修复 /release 覆盖写与 waiting_credentials 重复抢单，heartbeat 新增 revokedDetails 防止已完成任务误写 .revoked；2) /api/runner/tts 新增 subtitleEnable/subtitleFile 精确句级时间轴透传；3) 侧栏数据看板新增「样片审核」（人工终审通过/退回修改/淘汰）与「排期发布」（仅审核通过成片可排期分发），取代机器盲审拦截；4) 配套一键端到端成片工具 make_video.mjs。'
+  },
   {
     id: 'log-20261210-04',
     ts: '2026-12-10T12:45:00+08:00',
@@ -7173,7 +7329,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.10.04',
+    version: 'v2026.12.10.05',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -7188,7 +7344,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.10.04',
+      version: 'v2026.12.10.05',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',

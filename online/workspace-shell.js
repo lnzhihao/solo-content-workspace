@@ -28,6 +28,8 @@
       ['script-factory', '剧本加工厂'],
       ['processing-center', '视频加工厂'],
       ['video-preview', '内容预览'],
+      ['sample-review', '样片审核'],
+      ['publish-schedule', '排期发布'],
       ['materials', '手机操控']
     ])}
     ${group('skills', '技能中心', [
@@ -39,7 +41,7 @@
       ['updates', '系统日志'],
       ['profile', '我的画像']
     ])}
-    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.10.04</small></div>`;
+    </div><div class="pa-nav-footer"><small class="pa-nav-group">v2026.12.10.05</small></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';
@@ -410,14 +412,14 @@
         <span class="pa-portal-cta">进入林志豪作品集 →</span>
       </button>
     </div>
-    <div class="pa-portal-foot">v2026.12.10.04 · 直达作品集链接：suishouji.wang/portfolio</div>
+    <div class="pa-portal-foot">v2026.12.10.05 · 直达作品集链接：suishouji.wang/portfolio</div>
   </div>`;
   const initialHash = location.hash;
   portal.hidden = initialHash !== '#portal';
   document.body.append(portal);
 
   const views = new Set([...navigation.querySelectorAll('[data-workspace-view]')].map(b=>b.dataset.workspaceView));
-  for (const v of ['data', 'processing-backlog', 'script-factory', 'processing-center', 'video-preview', 'materials', 'portfolio']) views.add(v);
+  for (const v of ['data', 'processing-backlog', 'script-factory', 'processing-center', 'video-preview', 'sample-review', 'publish-schedule', 'materials', 'portfolio']) views.add(v);
   const dateViews = new Set([...oldNav.querySelectorAll('button[data-tab]')].map(b=>b.dataset.tab));
   const {open:select,back} = createWorkspaceNavigation({frame,origin,views,display,defaultView:'data',
     legacy:view=>view==='schedule'||dateViews.has(view),
