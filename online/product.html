@@ -267,7 +267,7 @@
       applyLang();
 
       const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-      fetch('/api/market/catalog').then(r => r.json()).then(d => {
+      const renderCatalog = d => {
         document.getElementById('prod-skills').innerHTML = (d.skills || []).map(s => `
           <article class="card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
@@ -283,7 +283,9 @@
           </article>
         `).join('');
         document.getElementById('prod-clients').innerHTML = (d.clients || []).map(c => `<span class="client-chip">${esc(c.name)}</span>`).join('');
-      }).catch(() => {});
+      };
+      if (window.__SSJ_CATALOG__) renderCatalog(window.__SSJ_CATALOG__);
+      else fetch('/api/market/catalog').then(r => r.json()).then(renderCatalog).catch(() => {});
 
       document.getElementById('pv-run').addEventListener('click', async () => {
         const out = document.getElementById('pv-output');

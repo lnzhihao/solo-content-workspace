@@ -201,7 +201,7 @@
       applyLang();
 
       const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-      fetch('/api/market/catalog').then(r => r.json()).then(d => {
+      const renderCatalog = d => {
         document.getElementById('packs-grid').innerHTML = (d.packs || []).map(p => {
           const usdAmount = Math.round(Number(p.amountCents || 0) / 100).toLocaleString('en-US');
           const isFeatured = p.id === 'pro_monthly';
@@ -228,7 +228,9 @@
             </article>
           `;
         }).join('');
-      });
+      };
+      if (window.__SSJ_CATALOG__) renderCatalog(window.__SSJ_CATALOG__);
+      else fetch('/api/market/catalog').then(r => r.json()).then(renderCatalog).catch(() => {});
 
       document.getElementById('pv-run-btn').addEventListener('click', async () => {
         const box = document.getElementById('pv-output-box');

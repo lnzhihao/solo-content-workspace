@@ -1,19 +1,34 @@
 const ASSETS = __ASSET_MAP__;
 const GDRIVE_DB = (/*__GDRIVE_DB_CONFIG__*/{});
+const ASSET_ETAG = 'W/"v2026.12.10.20"';
+let _legacyHtmlCache = { html: '', expiresAt: 0 };
 const response = (value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
 const empty=()=>({accounts:[],drafts:[],jobs:[],resources:[],notes:[],projects:[],projectItems:[],handoffs:[],referencePosts:[]});
-function serveAsset(request,asset){
+function getEdgeCache() {
+  return (typeof caches !== 'undefined' && caches && caches.default) ? caches.default : null;
+}
+function defaultAssetCacheControl(type) {
+  if (type === 'image/webp') return 'public, max-age=600, stale-while-revalidate=86400';
+  if (String(type || '').startsWith('text/html')) return 'no-cache';
+  return 'public, max-age=300, stale-while-revalidate=86400';
+}
+function serveAsset(request, asset, options = {}) {
   if(!asset)return new Response('Not found',{status:404});
+  const cacheControl = options.cacheControl || defaultAssetCacheControl(asset.type);
   const headers = new Headers({
-    'content-type':asset.type,'cache-control':asset.type==='image/webp'?'public, max-age=600':'no-store',
+    'content-type':asset.type,'cache-control':cacheControl,'etag':ASSET_ETAG,
     'x-content-type-options':'nosniff','referrer-policy':'no-referrer',
   });
-  if(asset.encoding!=='base64')return new Response(request.method==='HEAD'?null:asset.body,{headers});
-  const bytes = Uint8Array.from(atob(asset.body),char=>char.charCodeAt(0));
+  const range=request.headers.get('range');
+  if(!range && request.method==='GET' && request.headers.get('if-none-match')===ASSET_ETAG){
+    return new Response(null,{status:304,headers:{'etag':ASSET_ETAG,'cache-control':cacheControl,'x-content-type-options':'nosniff'}});
+  }
+  const body = options.bodyOverride !== undefined ? options.bodyOverride : asset.body;
+  if(asset.encoding!=='base64')return new Response(request.method==='HEAD'?null:body,{headers});
+  const bytes = Uint8Array.from(atob(body),char=>char.charCodeAt(0));
   headers.set('accept-ranges','bytes');
   headers.set('content-length',String(bytes.length));
   if(request.method==='HEAD')return new Response(null,{headers});
-  const range=request.headers.get('range');
   if(!range)return new Response(bytes,{headers});
   const match=/^bytes=(\d*)-(\d*)$/.exec(range);
   const start=match?.[1] ? Number(match[1]) : Math.max(0,bytes.length-Number(match?.[2]));
@@ -27,25 +42,66 @@ function serveAsset(request,asset){
   headers.set('content-range',`bytes ${start}-${end}/${bytes.length}`);
   return new Response(bytes.slice(start,end+1),{status:206,headers});
 }
-export default {async fetch(request,env){
+function serveCommercialPage(request, asset, { inlineCss = false, cacheControl = 'public, max-age=60, stale-while-revalidate=600' } = {}) {
+  if (!asset) return new Response('Not found', { status: 404 });
+  if (request.method === 'GET' && request.headers.get('if-none-match') === ASSET_ETAG) {
+    return new Response(null, { status: 304, headers: { 'etag': ASSET_ETAG, 'cache-control': cacheControl, 'x-content-type-options': 'nosniff' } });
+  }
+  let html = String(asset.body || '');
+  if (inlineCss && ASSETS['/ip/commercial-console.css']?.body) {
+    html = html.replace(
+      '<link rel="stylesheet" href="/ip/commercial-console.css">',
+      () => `<style>${ASSETS['/ip/commercial-console.css'].body}</style>`
+    );
+  }
+  if (typeof cBuildPublicCatalog === 'function') {
+    const payload = JSON.stringify(cBuildPublicCatalog()).replace(/</g, '\\u003c');
+    html = html.replace('</body>', () => `<script>window.__SSJ_CATALOG__=${payload};</script></body>`);
+  }
+  return serveAsset(request, asset, { cacheControl, bodyOverride: html });
+}
+async function withEdgeCache(request, pathname, ctx, producer) {
+  const edge = getEdgeCache();
+  if (!edge || request.method !== 'GET' || request.headers.get('range') || request.headers.get('if-none-match')) {
+    return await producer();
+  }
+  const cacheReq = new Request('https://edge-cache.suishouji.wang/v2026.12.10.20' + pathname, { method: 'GET' });
+  try {
+    const hit = await edge.match(cacheReq);
+    if (hit) return hit;
+  } catch { /* ignore cache read error */ }
+  const res = await producer();
+  if (res && res.status === 200) {
+    try {
+      const p = edge.put(cacheReq, res.clone()).catch(() => {});
+      if (ctx?.waitUntil) ctx.waitUntil(p);
+    } catch { /* ignore cache put error */ }
+  }
+  return res;
+}
+export default {async fetch(request,env,ctx){
   const url=new URL(request.url);
   if (url.pathname === "/mcp") return serveAssistant(request);
   if (url.pathname === "/mcp/handoff") return serveHandoffMcp(request);
   if (url.pathname === "/mcp/video" && typeof handleCommercialMcp === 'function') return handleCommercialMcp(request, env, url);
   if ((url.pathname === '/product' || url.pathname === '/home') && ASSETS['/product.html']) {
-    return serveAsset(request, ASSETS['/product.html']);
+    return withEdgeCache(request, '/product', ctx, () => serveCommercialPage(request, ASSETS['/product.html']));
   }
   if ((url.pathname === '/app' || url.pathname === '/console' || url.pathname === '/billing') && ASSETS['/console.html']) {
-    return serveAsset(request, ASSETS['/console.html']);
+    return serveCommercialPage(request, ASSETS['/console.html'], { inlineCss: true, cacheControl: 'no-cache' });
   }
   if ((url.pathname === '/login' || url.pathname === '/register' || url.pathname === '/sign-in') && ASSETS['/login.html']) {
-    return serveAsset(request, ASSETS['/login.html']);
+    return serveAsset(request, ASSETS['/login.html'], { cacheControl: 'public, max-age=60, stale-while-revalidate=600' });
   }
-  if (url.pathname === '/pricing' && ASSETS['/pricing.html']) return serveAsset(request, ASSETS['/pricing.html']);
-  if (url.pathname === '/docs' && ASSETS['/docs.html']) return serveAsset(request, ASSETS['/docs.html']);
-  if (url.pathname === '/status' && ASSETS['/status.html']) return serveAsset(request, ASSETS['/status.html']);
+  if (url.pathname === '/pricing' && ASSETS['/pricing.html']) {
+    return withEdgeCache(request, '/pricing', ctx, () => serveCommercialPage(request, ASSETS['/pricing.html']));
+  }
+  if (url.pathname === '/docs' && ASSETS['/docs.html']) {
+    return withEdgeCache(request, '/docs', ctx, () => serveAsset(request, ASSETS['/docs.html'], { cacheControl: 'public, max-age=60, stale-while-revalidate=600' }));
+  }
+  if (url.pathname === '/status' && ASSETS['/status.html']) return serveAsset(request, ASSETS['/status.html'], { cacheControl: 'no-cache' });
   if ((url.pathname === '/legal/terms' || url.pathname === '/legal/privacy' || url.pathname === '/legal/refund') && ASSETS['/legal.html']) {
-    return serveAsset(request, ASSETS['/legal.html']);
+    return withEdgeCache(request, url.pathname, ctx, () => serveAsset(request, ASSETS['/legal.html'], { cacheControl: 'public, max-age=60, stale-while-revalidate=600' }));
   }
   if (request.method === 'GET' && url.pathname === '/portfolio') {
     return new Response(null, { status: 302, headers: { location: url.origin + '/#portfolio', 'cache-control': 'no-store' } });
@@ -65,10 +121,23 @@ export default {async fetch(request,env){
   }
   if(request.method==='GET'&&url.hostname==='suishouji.wang'&&url.pathname==='/'){
     let html;
-    try {
-      const old = await fetch('https://suishouji.duibiao-ads.workers.dev/', {signal: AbortSignal.timeout(8000)});
-      if (old.ok) html = await old.text();
-    } catch { /* The standalone site can open independently of the legacy homepage. */ }
+    const edge = getEdgeCache();
+    if (edge && _legacyHtmlCache.html && Date.now() < _legacyHtmlCache.expiresAt) {
+      html = _legacyHtmlCache.html;
+    } else {
+      try {
+        const fetchOpts = edge
+          ? { signal: AbortSignal.timeout(8000), cf: { cacheTtl: 600, cacheEverything: true } }
+          : { signal: AbortSignal.timeout(8000) };
+        const old = await fetch('https://suishouji.duibiao-ads.workers.dev/', fetchOpts);
+        if (old.ok) {
+          html = await old.text();
+          if (edge && html.includes('</body>')) {
+            _legacyHtmlCache = { html, expiresAt: Date.now() + 300_000 };
+          }
+        }
+      } catch { /* The standalone site can open independently of the legacy homepage. */ }
+    }
     if (!html?.includes('</body>')) {
       return new Response(null,{status:302,headers:{location:'https://work.suishouji.wang/','cache-control':'no-store'}});
     }
@@ -78,11 +147,14 @@ export default {async fetch(request,env){
       .replace(/<title>[^<]*<\/title>/i, '<title>内容中台</title>')
       .replace('</head>', () => '<style id="workspace-sidebar-style">'+styles+'</style></head>')
       .replace('</body>', () => '<script data-workspace-origin="'+WORKSPACE_FRAME_ORIGIN+'">'+script+'</script></body>');
-    return new Response(page,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
+    return new Response(page,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-cache','etag':ASSET_ETAG,'x-content-type-options':'nosniff'}});
   }
   if(!url.pathname.startsWith('/api/')){
-    const asset = ASSETS[url.pathname==='/'?'/index.html':url.pathname];
-    if (asset) return serveAsset(request, asset);
+    const assetKey = url.pathname==='/'?'/index.html':url.pathname;
+    const asset = ASSETS[assetKey];
+    if (asset) {
+      return withEdgeCache(request, assetKey, ctx, () => serveAsset(request, asset));
+    }
     if (url.hostname === 'suishouji.wang' && !url.pathname.startsWith('/mcp')) {
       try {
         const upstreamUrl = new URL(url.pathname + url.search, 'https://suishouji.duibiao-ads.workers.dev');
@@ -91,12 +163,20 @@ export default {async fetch(request,env){
           const v = request.headers.get(h);
           if (v) fwdHeaders.set(h, v);
         }
-        return await fetch(upstreamUrl.href, {
+        const isStaticGet = (request.method === 'GET' || request.method === 'HEAD') && /\.(js|css|png|webp|svg|ico|woff2?)$/i.test(url.pathname);
+        const upstreamRes = await fetch(upstreamUrl.href, {
           method: request.method,
           headers: fwdHeaders,
           body: (request.method === 'GET' || request.method === 'HEAD') ? undefined : request.body,
+          ...(isStaticGet ? { cf: { cacheTtl: 3600, cacheEverything: true } } : {}),
           signal: AbortSignal.timeout(8000)
         });
+        if (isStaticGet && upstreamRes.ok) {
+          const outHeaders = new Headers(upstreamRes.headers);
+          outHeaders.set('cache-control', 'public, max-age=3600, stale-while-revalidate=86400');
+          return new Response(upstreamRes.body, { status: upstreamRes.status, headers: outHeaders });
+        }
+        return upstreamRes;
       } catch { /* fall through to 404 */ }
     }
     return serveAsset(request, null);
@@ -118,6 +198,9 @@ export default {async fetch(request,env){
     url.pathname.startsWith('/api/admin/') ||
     url.pathname === '/api/stripe/webhook'
   )) {
+    if (url.pathname === '/api/market/catalog' && request.method === 'GET') {
+      return withEdgeCache(request, '/api/market/catalog', ctx, () => handleCommercialApi(request, env, url));
+    }
     return handleCommercialApi(request, env, url);
   }
   if(!env.DB && !useGdriveStore(env))return response({error:'STORAGE_NOT_CONFIGURED',message:'云端数据库尚未接入'},503);
@@ -7810,6 +7893,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261210-20',
+    ts: '2026-12-10T23:10:00+08:00',
+    category: '性能优化',
+    title: 'v2026.12.10.20 · 全站边缘缓存 + ETag/304 + SSR 预注入 + 零 D1 快速通道极速优化',
+    detail: '1) serveAsset 分级启用 Cache-Control (JS/CSS 300s、公开页 60s、stale-while-revalidate) 与版本级 ETag/304，叠加 Cloudflare caches.default 边缘 PoP 缓存；2) /pricing、/product、/app 服务端 SSR 预注入 window.__SSJ_CATALOG__ 且 /app 内联 CSS，消除首屏串行瀑布；3) /api/auth/me 与未登录商业接口跳过 D1 DDL 零查询快返，登录后 /api/billing/overview 单次带回 keys/jobs/tickets；4) suishouji.wang/ 旧壳 HTML 边缘与实例缓存提速。'
+  },
+  {
     id: 'log-20261210-19',
     ts: '2026-12-10T22:55:00+08:00',
     category: '版本发布',
@@ -8167,7 +8257,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.10.19',
+    version: 'v2026.12.10.20',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -8182,7 +8272,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.10.19',
+      version: 'v2026.12.10.20',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',

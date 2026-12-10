@@ -420,24 +420,22 @@
   }
 
   async function refreshAll() {
-    const [catRes, meRes] = await Promise.all([
-      api('/api/market/catalog'),
-      api('/api/auth/me')
+    const needCatalog = !(state.catalog?.skills?.length);
+    const [ovRes, catRes] = await Promise.all([
+      api('/api/billing/overview'),
+      needCatalog ? api('/api/market/catalog') : Promise.resolve(null)
     ]);
-    if (catRes.ok) state.catalog = catRes.data;
-    state.user = meRes.data?.authenticated ? meRes.data.user : null;
+    if (catRes?.ok) state.catalog = catRes.data;
 
-    if (state.user) {
-      const [ovRes, keyRes] = await Promise.all([api('/api/billing/overview'), api('/api/keys')]);
-      if (ovRes.ok) {
-        state.overview = ovRes.data;
-        state.user = ovRes.data.user || state.user;
-        state.jobs = ovRes.data.jobs || [];
-        state.tickets = ovRes.data.tickets || [];
-      }
-      if (keyRes.ok) state.keys = keyRes.data.keys || [];
+    if (ovRes.ok) {
+      state.overview = ovRes.data;
+      state.user = ovRes.data.user || null;
+      state.keys = ovRes.data.keys || [];
+      state.jobs = ovRes.data.jobs || [];
+      state.tickets = ovRes.data.tickets || [];
     } else {
       state.overview = null;
+      state.user = null;
       state.keys = [];
       state.jobs = [];
       state.tickets = [];
@@ -720,6 +718,13 @@
     showBanner(`已为您定位到套餐「${buyPack}」，点击下方 Stripe 结算按钮即可完成充值。`, 'ok');
   }
   const initialTab = location.hash.slice(1) || (buyPack ? 'billing' : 'overview');
+  if (typeof window !== 'undefined' && window.__SSJ_CATALOG__) {
+    state.catalog = window.__SSJ_CATALOG__;
+    renderOverview();
+    renderMarket();
+    renderConnect();
+    renderBillingAndUsage();
+  }
   switchTab(initialTab);
   refreshAll();
 })();

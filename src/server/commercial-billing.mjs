@@ -1133,6 +1133,17 @@ async function handleCommercialMcp(request, env, url) {
   }, 200, { ...cors, 'x-ratelimit-remaining': String(rate.remaining) });
 }
 
+function cBuildPublicCatalog() {
+  return {
+    ok: true,
+    skills: COMMERCIAL_SKILLS_CATALOG,
+    clients: COMMERCIAL_AI_CLIENTS,
+    packs: COMMERCIAL_PACKS.map(({ id, name, badge, mode, interval, amountCents, creditCents, currency, summary, features, discountRate }) => ({
+      id, name, badge, mode, interval: interval || null, amountCents, creditCents, currency, summary, features, discountRate: discountRate || null
+    }))
+  };
+}
+
 async function handleCommercialApi(request, env, url) {
   const path = url.pathname;
   const method = request.method;
@@ -1141,7 +1152,7 @@ async function handleCommercialApi(request, env, url) {
     const readiness = cReadiness(env);
     return cJson({
       ok: true,
-      version: 'v2026.12.10.19',
+      version: 'v2026.12.10.20',
       timestamp: new Date().toISOString(),
       skillsCount: COMMERCIAL_SKILLS_CATALOG.length,
       readiness,
@@ -1157,14 +1168,7 @@ async function handleCommercialApi(request, env, url) {
   }
 
   if (path === '/api/market/catalog' && method === 'GET') {
-    return cJson({
-      ok: true,
-      skills: COMMERCIAL_SKILLS_CATALOG,
-      clients: COMMERCIAL_AI_CLIENTS,
-      packs: COMMERCIAL_PACKS.map(({ id, name, badge, mode, interval, amountCents, creditCents, currency, summary, features, discountRate }) => ({
-        id, name, badge, mode, interval: interval || null, amountCents, creditCents, currency, summary, features, discountRate: discountRate || null
-      }))
-    });
+    return cJson(cBuildPublicCatalog(), 200, { 'cache-control': 'public, max-age=300, stale-while-revalidate=3600' });
   }
 
   if (path === '/api/market/preview' && method === 'POST') {
@@ -1198,6 +1202,21 @@ async function handleCommercialApi(request, env, url) {
       skill: { code: skill.code, name: skill.name, unitCostCents: skill.unitCostCents, unitLabel: skill.unitLabel },
       preview
     });
+  }
+
+  // Fast-path unauthenticated checks BEFORE touching D1 DDL/queries
+  const sessionCookie = cParseCookies(request)[COMMERCIAL_SESSION_COOKIE];
+  if (path === '/api/auth/me' && method === 'GET' && !sessionCookie) {
+    return cJson({ authenticated: false, user: null });
+  }
+  const isPublicOrAuthEntry =
+    (path === '/api/stripe/webhook' && method === 'POST') ||
+    path === '/api/auth/me' ||
+    path === '/api/auth/register' ||
+    path === '/api/auth/login' ||
+    path === '/api/auth/logout';
+  if (!isPublicOrAuthEntry && !sessionCookie) {
+    return cJson({ error: 'UNAUTHENTICATED', message: '请先登录账号' }, 401);
   }
 
   if (!env?.DB) {
@@ -1588,7 +1607,10 @@ async function handleCommercialApi(request, env, url) {
     ).bind(user.id).all();
     const invitedRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM commercial_users WHERE referred_by_user_id=?').bind(user.id).first();
     const grantsRow = await env.DB.prepare("SELECT COALESCE(SUM(amount_cents),0) AS total FROM commercial_credit_grants WHERE user_id=? AND granted_by='system:referral'").bind(user.id).first();
-    const keysRow = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM commercial_api_keys WHERE user_id=? AND status='active'").bind(user.id).first();
+    const keysListRows = await env.DB.prepare(
+      'SELECT id, name, key_prefix, status, last_used_at, created_at FROM commercial_api_keys WHERE user_id=? ORDER BY created_at DESC'
+    ).bind(user.id).all();
+    const keysList = keysListRows?.results || [];
     const jobsStat = await env.DB.prepare(
       "SELECT COUNT(*) AS total, SUM(CASE WHEN status='succeeded' THEN 1 ELSE 0 END) AS succeeded, SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed FROM commercial_jobs WHERE user_id=?"
     ).bind(user.id).first();
@@ -1607,7 +1629,8 @@ async function handleCommercialApi(request, env, url) {
       stripeWebhookConfigured: readiness.stripeWebhookSecret,
       readiness,
       skillsCount: COMMERCIAL_SKILLS_CATALOG.length,
-      activeKeysCount: Number(keysRow?.cnt || 0),
+      activeKeysCount: keysList.filter(k => k.status === 'active').length,
+      keys: keysList,
       jobsSummary: {
         total: Number(jobsStat?.total || 0),
         succeeded: Number(jobsStat?.succeeded || 0),

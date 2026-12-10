@@ -720,6 +720,42 @@ test('market preview, commercial_jobs + MCP video_job_status, tickets, and admin
   assert.equal(admJson.recentTickets.length, 1);
 });
 
+test('performance: SSR __SSJ_CATALOG__ injection, inline console CSS, zero-D1 unauth fast-path & ETag 304 caching', async () => {
+  const throwDb = {
+    prepare() { throw new Error('D1 should not be queried for unauthenticated fast-path'); },
+    batch() { throw new Error('D1 should not be queried for unauthenticated fast-path'); }
+  };
+
+  for (const path of ['/pricing', '/product', '/app']) {
+    const res = await worker.fetch(new Request(`https://suishouji.wang${path}`), { DB: throwDb });
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.ok(html.includes('window.__SSJ_CATALOG__='), `${path} should inline catalog`);
+    if (path === '/app') {
+      assert.ok(html.includes('.ei-shell{') || html.includes('.ei-shell {'), '/app should inline commercial-console.css');
+    }
+  }
+
+  const meRes = await worker.fetch(new Request('https://suishouji.wang/api/auth/me'), { DB: throwDb });
+  assert.equal(meRes.status, 200);
+  assert.deepEqual(await meRes.json(), { authenticated: false, user: null });
+
+  const ovRes = await worker.fetch(new Request('https://suishouji.wang/api/billing/overview'), { DB: throwDb });
+  assert.equal(ovRes.status, 401);
+
+  const jsRes = await worker.fetch(new Request('https://work.suishouji.wang/ip/commercial-console.js'), {});
+  assert.equal(jsRes.status, 200);
+  const cc = jsRes.headers.get('cache-control') || '';
+  const etag = jsRes.headers.get('etag') || '';
+  assert.ok(cc.includes('public, max-age=300'));
+  assert.ok(etag.includes('v2026.12.10.20'));
+
+  const notMod = await worker.fetch(new Request('https://work.suishouji.wang/ip/commercial-console.js', {
+    headers: { 'if-none-match': etag }
+  }), {});
+  assert.equal(notMod.status, 304);
+});
+
 test('suishouji.wang /app console, /app.js origin asset fallback, and /portfolio redirect', async () => {
   const env = { DB: createInMemoryD1() };
 
@@ -823,4 +859,40 @@ test('market preview, commercial_jobs + MCP video_job_status, tickets, and admin
   assert.equal(admJson.readiness.stripeSecretKey, false);
   assert.equal(admJson.metrics.openTicketsCount, 1);
   assert.equal(admJson.recentTickets.length, 1);
+});
+
+test('performance: SSR __SSJ_CATALOG__ injection, inline console CSS, zero-D1 unauth fast-path & ETag 304 caching', async () => {
+  const throwDb = {
+    prepare() { throw new Error('D1 should not be queried for unauthenticated fast-path'); },
+    batch() { throw new Error('D1 should not be queried for unauthenticated fast-path'); }
+  };
+
+  for (const path of ['/pricing', '/product', '/app']) {
+    const res = await worker.fetch(new Request(`https://suishouji.wang${path}`), { DB: throwDb });
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.ok(html.includes('window.__SSJ_CATALOG__='), `${path} should inline catalog`);
+    if (path === '/app') {
+      assert.ok(html.includes('.ei-shell{') || html.includes('.ei-shell {'), '/app should inline commercial-console.css');
+    }
+  }
+
+  const meRes = await worker.fetch(new Request('https://suishouji.wang/api/auth/me'), { DB: throwDb });
+  assert.equal(meRes.status, 200);
+  assert.deepEqual(await meRes.json(), { authenticated: false, user: null });
+
+  const ovRes = await worker.fetch(new Request('https://suishouji.wang/api/billing/overview'), { DB: throwDb });
+  assert.equal(ovRes.status, 401);
+
+  const jsRes = await worker.fetch(new Request('https://work.suishouji.wang/ip/commercial-console.js'), {});
+  assert.equal(jsRes.status, 200);
+  const cc = jsRes.headers.get('cache-control') || '';
+  const etag = jsRes.headers.get('etag') || '';
+  assert.ok(cc.includes('public, max-age=300'));
+  assert.ok(etag.includes('v2026.12.10.20'));
+
+  const notMod = await worker.fetch(new Request('https://work.suishouji.wang/ip/commercial-console.js', {
+    headers: { 'if-none-match': etag }
+  }), {});
+  assert.equal(notMod.status, 304);
 });
