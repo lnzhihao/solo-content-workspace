@@ -865,21 +865,31 @@ async function main() {
 
     if (!dryBoard && args.id) {
       try {
-        await fetchJson(`${base}/api/canvas/projects`, {
+        const latestDisp = await fetchJson(`${base}/api/canvas/projects/${encodeURIComponent(taskId)}/dispatch`);
+        const latestProj = latestDisp.ok ? (latestDisp.data?.task || latestDisp.data?.project || dispatch) : dispatch;
+        const curEpoch = Number(latestProj?.leaseEpoch ?? dispatch?.leaseEpoch ?? 0);
+        await fetchJson(`${base}/api/runner/report`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             id: taskId,
-            title: dispatch?.title || plan.title,
+            runnerId: 'human:one-click-factory',
+            boardOverride: true,
+            leaseEpoch: curEpoch,
             queueStatus: 'completed',
             stage: 'done',
             currentStep: 'done',
-            status: '待我审片',
-            linkedVideoId: uploadedRecord?.id || vidId,
+            status: '待审片',
+            dispatchMode: 'auto',
+            targetRunnerId: '',
             claimedBy: '',
+            claimedAlias: '',
+            claimedConvId: '',
+            claimedConvTitle: '',
             leaseExpiresAt: '',
             runnerState: 'done',
             gates: { scriptApproved: true, imagesApproved: true, videoReady: true },
+            artifactManifest: { linkedVideoId: uploadedRecord?.id || vidId, videoUrl: uploadedRecord?.videoUrl || '', coverUrl: uploadedRecord?.coverUrl || '' },
             lastLog: `[一键成片引擎] 60FPS 成片与 9:16 封面已出炉并送入「样片审核」（videoId=${uploadedRecord?.id || vidId}，流校验=${streamHttp || 200}）`
           })
         });
