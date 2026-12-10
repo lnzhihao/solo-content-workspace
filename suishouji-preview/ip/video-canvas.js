@@ -884,6 +884,10 @@
           ${renderInspector(project, selectedNode)}
         </div>
 
+        <section class="vc-handoff-readonly vc-grid-canvas-section" id="vc-grid-canvas-host" aria-label="多宫格提示词图画布">
+          ${globalThis.ScriptLayersStudio?.renderStoryboardCanvasHtml ? globalThis.ScriptLayersStudio.renderStoryboardCanvasHtml(project) : ''}
+        </section>
+
         <section class="vc-handoff-readonly" id="vc-handoff-readonly">
           <div class="vc-handoff-head">
             <div>
@@ -958,6 +962,15 @@
     hostEl.querySelector('#vc-arrange-btn').onclick = () => { autoArrangeNodes(project); fitCanvas(project); render(); };
     hostEl.querySelector('#vc-save-btn').onclick = () => void saveActiveProject(false);
     hostEl.querySelector('#vc-copy-all-btn').onclick = () => void copyText(buildAgentWorkflowMarkdown(project), '已复制完整画布流程指令');
+
+    const gridHost = hostEl.querySelector('#vc-grid-canvas-host');
+    if (gridHost && globalThis.ScriptLayersStudio?.bindStoryboardCanvasEvents) {
+      globalThis.ScriptLayersStudio.bindStoryboardCanvasEvents(gridHost, project, {
+        onChange: () => { dirty = true; },
+        onToast: msg => toast(msg),
+        onRerender: () => render()
+      });
+    }
 
     hostEl.querySelector('#vc-goto-script-editor')?.addEventListener('click', () => {
       if (globalThis.ProcessingCenter?.openScriptEditor) {
