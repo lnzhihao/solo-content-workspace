@@ -40,6 +40,10 @@ files['/docs/three-mac-consensus.md'] = {body:consensusDoc,type:'text/markdown; 
 const coverSkillDoc = await read('docs/xhs-viral-cover-lab-skill.md');
 files['/skills/xhs-viral-cover-lab/SKILL.md'] = {body:coverSkillDoc,type:'text/markdown; charset=utf-8'};
 files['/docs/xhs-viral-cover-lab.md'] = {body:coverSkillDoc,type:'text/markdown; charset=utf-8'};
+files['/runner/install.sh'] = {body:await read('scripts/mac-runner/bootstrap-online.sh'),type:'text/x-shellscript; charset=utf-8'};
+files['/runner/mac-runner.mjs'] = {body:await read('scripts/mac-runner/mac-runner.mjs'),type:'text/javascript; charset=utf-8'};
+files['/runner/com.suishouji.mac-runner.plist.template'] = {body:await read('scripts/mac-runner/com.suishouji.mac-runner.plist.template'),type:'application/xml; charset=utf-8'};
+files['/runner/slot3.md'] = {body:await read('docs/slot3-agent-connect.md'),type:'text/markdown; charset=utf-8'};
 let gdriveDbConfig = {};
 try {
   gdriveDbConfig = JSON.parse(await read('config/gdrive-db.json'));

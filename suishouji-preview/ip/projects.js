@@ -63,7 +63,7 @@
           <div>
             <h2 id="projects-heading">代码与数据资产</h2>
             <p id="projects-count" role="status">
-              ${esc(catalog?.version || 'v2026.12.10.01')} · ${esc(catalog?.storageBackend || '正在探测…')} · ${esc(checkedTime)}
+              ${esc(catalog?.version || 'v2026.12.10.02')} · ${esc(catalog?.storageBackend || '正在探测…')} · ${esc(checkedTime)}
               ${catalog ? ` · 爆款 ${Number(counts.benchmarksExecutable || 0).toLocaleString('zh-CN')} · BGM ${Number(counts.bgm || 2000).toLocaleString('zh-CN')} · 成片 ${counts.videos || 0}` : ''}
             </p>
           </div>
@@ -125,7 +125,7 @@
 
         ${blueprintLayers.length ? `
           <details class="arch-blueprint-fold">
-            <summary>展开运行架构详情 <span class="badge">${esc(blueprint.version || 'v2026.12.10.01')}</span></summary>
+            <summary>展开运行架构详情 <span class="badge">${esc(blueprint.version || 'v2026.12.10.02')}</span></summary>
             <div class="arch-blueprint-grid">
               ${blueprintLayers.map(layer => `
                 <article class="arch-blueprint-card">

@@ -647,3 +647,41 @@ for (const mode of ['gdrive', 'd1']) {
     assert.match(dRelKeep.project.lastLog, /cleanup_agentapi_zombie/);
   });
 }
+
+test('built worker serves /runner/* zero-clone bootstrap assets, /runner/slot3.md, and updated /connect AI prompt UI', async () => {
+  const { default: builtWorker } = await import('../build/online-worker.mjs');
+
+  const installRes = await builtWorker.fetch(new Request(`${BASE}/runner/install.sh`), {});
+  assert.equal(installRes.status, 200);
+  const installText = await installRes.text();
+  assert.ok(installText.includes('RUNNER_SLOT'));
+  assert.ok(installText.includes('/runner/mac-runner.mjs'));
+
+  const runnerRes = await builtWorker.fetch(new Request(`${BASE}/runner/mac-runner.mjs`), {});
+  assert.equal(runnerRes.status, 200);
+  const runnerText = await runnerRes.text();
+  assert.ok(runnerText.includes('detectRunnerIdentity'));
+
+  const plistRes = await builtWorker.fetch(new Request(`${BASE}/runner/com.suishouji.mac-runner.plist.template`), {});
+  assert.equal(plistRes.status, 200);
+  const plistText = await plistRes.text();
+  assert.ok(plistText.includes('com.suishouji.mac-runner'));
+
+  const slot3DocRes = await builtWorker.fetch(new Request(`${BASE}/runner/slot3.md`), {});
+  assert.equal(slot3DocRes.status, 200);
+  const slot3DocText = await slot3DocRes.text();
+  assert.ok(slot3DocText.includes('视频分身 3 号'));
+
+  const connectRes = await builtWorker.fetch(new Request(`${BASE}/connect`), {});
+  assert.equal(connectRes.status, 200);
+  const connectHtml = await connectRes.text();
+  assert.ok(connectHtml.includes('复制给 AI'));
+  assert.ok(connectHtml.includes('/runner/install.sh'));
+});
+
+test('processing-center.js includes zero-clone RUNNER_SLOT=3 command and Copy-to-AI prompt hooks', async () => {
+  const pcCode = fs.readFileSync(path.resolve('suishouji-preview/ip/processing-center.js'), 'utf8');
+  assert.ok(pcCode.includes('MAC_RUNNER_SLOT3_AI_PROMPT'));
+  assert.ok(pcCode.includes('curl -fsSL https://work.suishouji.wang/runner/install.sh | RUNNER_SLOT=3 bash'));
+  assert.ok(pcCode.includes('data-pc-copy-slot3-ai'));
+});

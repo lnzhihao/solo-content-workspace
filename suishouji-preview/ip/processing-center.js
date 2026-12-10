@@ -8,8 +8,26 @@
   const CONCURRENCY_KEY = 'pa-processing-max-concurrency';
   const ACCEL_BASE = 'http://127.0.0.1:8769';
   const CONSENSUS_SYNC_CMD = 'mkdir -p ~/.gemini/config/skills/suishouji-three-mac-cluster && curl -fsSL https://work.suishouji.wang/skills/three-mac-cluster/SKILL.md -o ~/.gemini/config/skills/suishouji-three-mac-cluster/SKILL.md';
-  const MAC_RUNNER_INSTALL_CMD = 'git clone -b codex/ip-workbench-prototype https://github.com/lnzhihao/solo-content-workspace.git ~/solo-content-workspace 2>/dev/null || git -C ~/solo-content-workspace pull --ff-only origin codex/ip-workbench-prototype; bash ~/solo-content-workspace/scripts/mac-runner/install.sh';
-  const MAC_RUNNER_SLOT3_CMD = 'git clone -b codex/ip-workbench-prototype https://github.com/lnzhihao/solo-content-workspace.git ~/solo-content-workspace 2>/dev/null || git -C ~/solo-content-workspace pull --ff-only origin codex/ip-workbench-prototype; RUNNER_SLOT=3 bash ~/solo-content-workspace/scripts/mac-runner/install.sh';
+  const MAC_RUNNER_INSTALL_CMD = 'curl -fsSL https://work.suishouji.wang/runner/install.sh | bash';
+  const MAC_RUNNER_SLOT3_CMD = 'curl -fsSL https://work.suishouji.wang/runner/install.sh | RUNNER_SLOT=3 bash';
+  const MAC_RUNNER_SLOT3_AI_PROMPT = [
+    '我要把这台 Mac 接入随手记内容中台（work.suishouji.wang）作为「视频分身 3 号 · Ruby 电脑」，24 小时持续接收网站排产消息并自动拉起对话开跑。请按下面四步执行：',
+    '',
+    '第一步：先读接入规范与三机共识',
+    '- 读取 https://work.suishouji.wang/runner/slot3.md',
+    '- 读取 https://work.suishouji.wang/skills/three-mac-cluster/SKILL.md',
+    '',
+    '第二步：检查本机环境（只读）',
+    '- 检查 node、ffmpeg、rclone 是否已安装，确认当前对话已注入 ANTIGRAVITY_LS_ADDRESS / ANTIGRAVITY_CSRF_TOKEN，并检查是否已有旧的 com.suishouji.mac-runner LaunchAgent。',
+    '',
+    '第三步：在当前 AI 对话的终端内执行免 clone 一键接入（自动捕获 ls-env.json 并注册开机常驻守护）',
+    'curl -fsSL https://work.suishouji.wang/runner/install.sh | RUNNER_SLOT=3 bash',
+    '',
+    '第四步：核验上线与排产链路后汇报',
+    '- 检查 launchctl print gui/$(id -u)/com.suishouji.mac-runner、~/.config/suishouji-runner/ls-env.json，以及 curl -fsS https://work.suishouji.wang/api/runner/status 中的 mac-home-2.local 状态；',
+    '- 用一句话汇报是否上线成功、并发槽位、自动拉起对话（ls-env.json）是否打通、以及缺少的依赖（如 ffmpeg/rclone）；',
+    '- 严格遵守 3 号机铁律：严禁开启飞书巡检或直回飞书群，严禁私自调用 LibTV 付费生图/视频，遇 409 LEASE_LOST 立刻停机。'
+  ].join('\n');
 
   let projects = [];
   let videos = [];
@@ -1176,40 +1194,108 @@
     if (!dlg) {
       dlg = document.createElement('dialog');
       dlg.id = 'pc-connect-mac-dialog';
-      dlg.className = 'vp-dialog';
-      dlg.style.cssText = 'width:min(740px,92vw);';
+      dlg.className = 'vp-dialog pc-connect-dialog';
+      dlg.style.cssText = 'width:min(780px,94vw);max-height:88vh;';
       dlg.innerHTML = `
         <div class="vp-dialog-head">
-          <h2>＋ 接入新 Mac（3 机通用执行器 · 自动同步共识）</h2>
-          <button type="button" class="secondary" id="pc-cm-close">关闭</button>
+          <div>
+            <h2>⚡ 接入视频分身 3 号（Ruby 电脑）· 持续收单自动排产</h2>
+            <p class="pc-connect-sub">免 git clone · 25s 常驻心跳抢单 · 自动同步三机共识 Skill</p>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="pc-btn primary" id="pc-cm-copy-ai-top">📋 复制给 AI（推荐）</button>
+            <button type="button" class="secondary" id="pc-cm-close">关闭</button>
+          </div>
         </div>
-        <div style="padding:16px 18px;display:flex;flex-direction:column;gap:12px;font-size:13px;color:#1b3927;">
-          <p style="margin:0;line-height:1.6;">三台 Mac 运行同一份通用脚本（零硬编码路径），安装时会自动从网站同步三机共识 Skill 并注册 LaunchAgent 开机自启：</p>
-          <div style="display:grid;gap:6px;">
-            <strong>步骤 1A · 家里 1 号 / 公司 2 号更新并接入（Mac 终端执行）：</strong>
-            <pre id="pc-cm-cmd1" style="margin:0;padding:10px 12px;border-radius:10px;background:#f4f9f6;border:1px solid #d4e4da;overflow:auto;font-size:12px;">${esc(MAC_RUNNER_INSTALL_CMD)}</pre>
-            <div><button type="button" class="pc-btn primary" id="pc-cm-copy1">📋 复制通用/2号接入命令</button></div>
-          </div>
-          <div style="display:grid;gap:6px;">
-            <strong>步骤 1B · 视频分身 3 号（Ruby 电脑）一键接入（固定 <code>RUNNER_SLOT=3</code>）：</strong>
-            <pre id="pc-cm-cmd3" style="margin:0;padding:10px 12px;border-radius:10px;background:#f4f9f6;border:1px solid #d4e4da;overflow:auto;font-size:12px;">${esc(MAC_RUNNER_SLOT3_CMD)}</pre>
-            <div><button type="button" class="pc-btn primary" id="pc-cm-copy3">📋 复制 3 号机一键接入命令</button></div>
-          </div>
-          <div style="display:grid;gap:6px;">
-            <strong>步骤 2 · 只同步三机共识 Skill 到任意 Mac 的 AI 对话目录：</strong>
-            <pre id="pc-cm-cmd2" style="margin:0;padding:10px 12px;border-radius:10px;background:#f4f9f6;border:1px solid #d4e4da;overflow:auto;font-size:12px;">${esc(CONSENSUS_SYNC_CMD)}</pre>
-            <div><button type="button" class="pc-btn" id="pc-cm-copy2">📋 复制 Skill 同步命令</button></div>
-          </div>
-          <p style="margin:0;font-size:12px;color:#536b5c;">分工铁律：<b>视频分身 1 号（家里 Air）</b>负责飞书单口收发 + <code>home-publish</code> 发布；<b>视频分身 2 号（公司 MBP）</b>与<b>视频分身 3 号（Ruby 电脑）</b>不开飞书巡检、不直接发飞书，只在线上统一抢单并通过本机 <code>agentapi</code> 自动拉起对话干活。</p>
+        <div class="pc-connect-body">
+          <section class="pc-connect-block is-featured">
+            <div class="pc-connect-block-head">
+              <div>
+                <span class="pc-connect-badge">推荐 · 一步打通自动拉起</span>
+                <h3>方式一：直接发给 3 号机的 Antigravity AI</h3>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <a class="pc-connect-link" href="/runner/slot3.md" target="_blank" rel="noopener">查看接入规范 ↗</a>
+                <button type="button" class="pc-btn primary" id="pc-cm-copy-ai">📋 复制给 AI</button>
+              </div>
+            </div>
+            <p class="pc-connect-note">直接粘贴到 3 号机的 Antigravity 对话框，AI 会自动安装 25s 常驻守护 + 捕获对话凭据（<code>ls-env.json</code>）打通自动拉起新对话排产 + 同步三机共识。</p>
+            <pre class="pc-connect-pre is-tall" id="pc-cm-ai-prompt">${esc(MAC_RUNNER_SLOT3_AI_PROMPT)}</pre>
+          </section>
+
+          <section class="pc-connect-block">
+            <div class="pc-connect-block-head">
+              <div>
+                <span class="pc-connect-badge is-soft">终端单行 · 免 git clone</span>
+                <h3>方式二：在 3 号机终端直接运行</h3>
+              </div>
+              <button type="button" class="pc-btn" id="pc-cm-copy3">📋 复制终端命令</button>
+            </div>
+            <pre class="pc-connect-pre" id="pc-cm-cmd3">${esc(MAC_RUNNER_SLOT3_CMD)}</pre>
+            <p class="pc-connect-note">在系统终端运行可立即 24h 常驻收单落盘到 <code>~/suishouji-runner-work/inbox/</code>；若要自动拉起 Antigravity 新对话排产，推荐用方式一或在 Antigravity 对话内补跑一次 <code>node ~/.local/share/suishouji-runner/mac-runner.mjs --sync-ls-env</code>。</p>
+          </section>
+
+          <section class="pc-connect-grid" aria-label="快捷工具卡片">
+            <div class="pc-connect-tool-card">
+              <div class="pc-connect-tool-top">
+                <strong>Antigravity（推荐）</strong>
+                <span class="pc-connect-chip">自动拉起</span>
+              </div>
+              <p>一步打通持续收单 + 自动拉起新对话排产</p>
+              <button type="button" class="pc-btn primary" id="pc-cm-card-ai">📋 复制给 AI</button>
+            </div>
+            <div class="pc-connect-tool-card">
+              <div class="pc-connect-tool-top">
+                <strong>Mac 终端（免 clone）</strong>
+                <span class="pc-connect-chip">开机自启</span>
+              </div>
+              <p>单行 curl 安装开机自启常驻守护</p>
+              <button type="button" class="pc-btn" id="pc-cm-card-term">📋 复制命令</button>
+            </div>
+            <div class="pc-connect-tool-card">
+              <div class="pc-connect-tool-top">
+                <strong>1 / 2 号机更新</strong>
+                <span class="pc-connect-chip">保留配置</span>
+              </div>
+              <p>通用在线覆盖更新，不丢失本地身份配置</p>
+              <button type="button" class="pc-btn" id="pc-cm-copy1">📋 复制更新命令</button>
+            </div>
+            <div class="pc-connect-tool-card">
+              <div class="pc-connect-tool-top">
+                <strong>三机共识 Skill</strong>
+                <span class="pc-connect-chip">SOP 同步</span>
+              </div>
+              <p>仅同步全站红线与岗前培训 5 步规范</p>
+              <button type="button" class="pc-btn" id="pc-cm-copy2">📋 复制同步命令</button>
+            </div>
+          </section>
         </div>
       `;
       document.body.append(dlg);
-      dlg.querySelector('#pc-cm-close').onclick = () => dlg.close();
-      dlg.querySelector('#pc-cm-copy1').onclick = async () => {
-        try { await navigator.clipboard.writeText(MAC_RUNNER_INSTALL_CMD); toast('已复制通用/2号接入命令'); } catch { toast('复制失败'); }
+      const copyAiPrompt = async () => {
+        try {
+          await navigator.clipboard.writeText(MAC_RUNNER_SLOT3_AI_PROMPT);
+          toast('已复制 3 号机 AI 一键接入指令，直接粘贴给 3 号机 Antigravity');
+        } catch {
+          toast('复制失败');
+        }
       };
-      dlg.querySelector('#pc-cm-copy3').onclick = async () => {
-        try { await navigator.clipboard.writeText(MAC_RUNNER_SLOT3_CMD); toast('已复制 3 号机一键接入命令'); } catch { toast('复制失败'); }
+      const copySlot3Cmd = async () => {
+        try {
+          await navigator.clipboard.writeText(MAC_RUNNER_SLOT3_CMD);
+          toast('已复制 3 号机单行终端命令');
+        } catch {
+          toast('复制失败');
+        }
+      };
+      dlg.querySelector('#pc-cm-close').onclick = () => dlg.close();
+      dlg.querySelector('#pc-cm-copy-ai-top').onclick = copyAiPrompt;
+      dlg.querySelector('#pc-cm-copy-ai').onclick = copyAiPrompt;
+      dlg.querySelector('#pc-cm-card-ai').onclick = copyAiPrompt;
+      dlg.querySelector('#pc-cm-copy3').onclick = copySlot3Cmd;
+      dlg.querySelector('#pc-cm-card-term').onclick = copySlot3Cmd;
+      dlg.querySelector('#pc-cm-copy1').onclick = async () => {
+        try { await navigator.clipboard.writeText(MAC_RUNNER_INSTALL_CMD); toast('已复制通用/1-2号机在线更新命令'); } catch { toast('复制失败'); }
       };
       dlg.querySelector('#pc-cm-copy2').onclick = async () => {
         try { await navigator.clipboard.writeText(CONSENSUS_SYNC_CMD); toast('已复制共识 Skill 同步命令'); } catch { toast('复制失败'); }
@@ -1796,6 +1882,7 @@
             <div class="pc-hdr-runner-row-ops">
               <span class="pc-node-state ${stateCls}">${esc(stateText)}</span>
               <span class="pc-hdr-slot-badge">${activeCnt}/${maxConc}</span>
+              ${r._slot === 3 && (!r._registered || !r.online) ? `<button type="button" class="pc-btn primary" data-pc-hdr-copy-slot3-ai="1">📋 复制给 AI</button>` : ''}
               ${r._registered ? `<button type="button" class="pc-btn" data-pc-hdr-runner-pause="${esc(r.runnerId)}">${r.paused ? '▶ 恢复' : '⏸ 暂停'}</button>` : ''}
             </div>
           </div>
@@ -1813,6 +1900,7 @@
             <span class="pc-conv-pill">${runnerCloudState.loaded ? `${runnerCloudState.onlineCount || 0}/3 在线` : '检测中…'}</span>
           </div>
           <div class="pc-conv-panel-actions">
+            <button type="button" class="pc-btn primary" data-pc-hdr-open-connect="1">⚡ 接入 3 号机</button>
             <button type="button" class="pc-btn" data-pc-hdr-runner-refresh="1">刷新心跳</button>
             <button type="button" class="pc-btn" data-pc-runner-pop-close="1">关闭</button>
           </div>
@@ -2051,6 +2139,21 @@
       syncConvProgressMount();
     });
     runnersWrap.querySelector('[data-pc-hdr-runner-refresh]')?.addEventListener('click', () => void pollRunnerCloudStatus(true));
+    runnersWrap.querySelector('[data-pc-hdr-open-connect]')?.addEventListener('click', () => {
+      runnerPopOpen = false;
+      syncConvProgressMount();
+      openConnectMacDialog();
+    });
+    runnersWrap.querySelectorAll('[data-pc-hdr-copy-slot3-ai]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(MAC_RUNNER_SLOT3_AI_PROMPT);
+          toast('已复制 3 号机 AI 一键接入指令，直接粘贴给 3 号机 Antigravity');
+        } catch {
+          openConnectMacDialog();
+        }
+      });
+    });
     runnersWrap.querySelectorAll('[data-pc-hdr-runner-pause]').forEach(btn => {
       btn.addEventListener('click', () => {
         const rid = btn.dataset.pcHdrRunnerPause;
@@ -2235,6 +2338,16 @@
         const r = (runnerCloudState.runners || []).find(x => x.runnerId === rid);
         if (!r) return;
         void updateRunnerConfig(rid, { paused: !r.paused });
+      };
+    });
+    scope.querySelectorAll('[data-pc-copy-slot3-ai]').forEach(btn => {
+      btn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(MAC_RUNNER_SLOT3_AI_PROMPT);
+          toast('已复制 3 号机 AI 一键接入指令，直接粘贴给 3 号机 Antigravity');
+        } catch {
+          openConnectMacDialog();
+        }
       };
     });
     scope.querySelectorAll('[data-pc-copy-slot3]').forEach(btn => {
@@ -2534,11 +2647,12 @@
                 <button type="button" data-pc-runner-conc="${esc(r.runnerId)}::-1" title="减少并发">－</button>
                 <button type="button" data-pc-runner-conc="${esc(r.runnerId)}::1" title="增加并发">＋</button>
               </span>
+              ${r._slot === 3 && !r.online ? `<button type="button" class="pc-node-toggle is-on" data-pc-copy-slot3-ai="1">📋 复制给 AI</button>` : ''}
             </div>
           ` : `
             <div class="pc-node-controls">
               ${r._slot === 3
-                ? `<button type="button" class="pc-node-toggle is-on" data-pc-copy-slot3="1">复制 Ruby 接入命令</button>`
+                ? `<button type="button" class="pc-node-toggle is-on" data-pc-copy-slot3-ai="1">📋 复制给 AI</button><button type="button" class="pc-node-toggle" data-pc-copy-slot3="1">⚡ 终端命令</button><button type="button" class="pc-node-toggle" data-pc-open-connect="1">接入指南</button>`
                 : `<button type="button" class="pc-node-toggle is-on" data-pc-open-connect="1">复制接入命令</button>`}
             </div>
           `}

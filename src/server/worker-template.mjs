@@ -6053,6 +6053,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261210-02',
+    ts: '2026-12-10T11:50:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.10.02 · 视频分身 3 号（Ruby 电脑）免 clone 单行接入 + 复制给 AI 一键排产',
+    detail: '1) 网站新增托管 /runner/install.sh、/runner/mac-runner.mjs、/runner/com.suishouji.mac-runner.plist.template 与 /runner/slot3.md，支持 3 号机免 git clone 单行命令常驻后台（每 25s 持续收单落盘）；2) 顶栏 1/2/3 号机状态浮层、加工厂接入弹窗与 /connect 页面均上线「复制给 AI（推荐）」一键提示词，粘贴到 3 号机 Antigravity 即可一步捕获 ls-env.json 打通自动拉起新对话排产；3) 保持全站白绿浅色圆润卡片与弹窗风格。'
+  },
+  {
     id: 'log-20261210-01',
     ts: '2026-12-10T00:38:00+08:00',
     category: '版本发布',
@@ -6284,7 +6291,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.10.01',
+    version: 'v2026.12.10.02',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -6299,7 +6306,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.10.01',
+      version: 'v2026.12.10.02',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',

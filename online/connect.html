@@ -1,5 +1,113 @@
 <!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>连接个人助理 MCP</title>
-<style>*{box-sizing:border-box}body{margin:0;background:#f4f7f5;color:#203629;font:16px/1.7 system-ui,sans-serif}main{max-width:48rem;margin:clamp(1rem,8vh,5rem) auto;padding:clamp(1.25rem,5vw,3rem);background:white;border:1px solid #dce6df;border-radius:20px}h1{margin:0;font-size:clamp(1.6rem,4vw,2.1rem)}h2{margin-top:2rem;font-size:1.15rem}code{display:block;padding:.8rem;border-radius:.65rem;background:#edf5ef;overflow-wrap:anywhere}button,a{color:#196236}button{margin-top:.6rem;padding:.5rem .9rem;background:white;border:1px solid #bdd6c4;border-radius:8px;font:inherit;cursor:pointer}</style>
-<main><h1>连接个人助理 MCP</h1><p>连接后，直接说出目标。对话助手会按任务选用 Skill 和工作流，再结合你提供的材料执行。</p><h2>远程连接</h2><p>在支持 Streamable HTTP 的客户端添加以下服务地址。</p><code id="endpoint"></code><button type="button" id="copy">复制地址</button><span id="feedback" role="status"></span><h2>本机连接</h2><p>下载脚本，在支持 stdio 的客户端中将命令设为 <b>node</b>，参数填脚本的完整路径。</p><a href="/personal-assistant.mjs" download>下载个人助理 MCP</a><h2>试着这样调用</h2><p>「用个人助理，先帮我确定小红书账号定位，再根据定位写三篇互动笔记。」</p></main>
-<script>const address=new URL('/mcp',location.href).href;document.querySelector('#endpoint').textContent=address;document.querySelector('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(address);document.querySelector('#feedback').textContent=' 已复制';}catch{document.querySelector('#feedback').textContent=' 请选中上方地址复制';}};</script></html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>接入 3 号机与个人助理 MCP</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f4f7f5; color: #193226; font: 15px/1.65 system-ui, sans-serif; }
+    main { max-width: 52rem; margin: clamp(1rem, 5vh, 3.5rem) auto; padding: clamp(1.25rem, 4vw, 2.5rem); background: #ffffff; border: 1px solid #dce6df; border-radius: 22px; box-shadow: 0 8px 28px rgba(20, 62, 37, 0.05); }
+    h1 { margin: 0; font-size: clamp(1.45rem, 3.5vw, 1.95rem); color: #143622; }
+    h2 { margin: 1.5rem 0 0.5rem; font-size: 1.08rem; color: #143622; }
+    p { margin: 0.4rem 0 0.8rem; color: #4a6354; }
+    .card { margin-top: 1.25rem; padding: 1.15rem 1.25rem; border: 1px solid #cde4d4; border-radius: 16px; background: linear-gradient(180deg, #f5fbf7 0%, #ffffff 100%); }
+    .card h2 { margin-top: 0; }
+    .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; background: #dcfce7; color: #166534; font-size: 12px; font-weight: 700; margin-bottom: 6px; }
+    code, pre { display: block; margin: 0.5rem 0; padding: 0.75rem 0.9rem; border-radius: 12px; background: #f2f8f4; border: 1px solid #d4e4da; color: #163824; font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 0.65rem; }
+    button, a.btn-link { padding: 0.5rem 1rem; border-radius: 999px; border: 1px solid #bdd6c4; background: #ffffff; color: #166534; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; text-decoration: none; }
+    button.primary { background: #166534; border-color: #166534; color: #ffffff; }
+    button:hover, a.btn-link:hover { filter: brightness(0.97); }
+    a { color: #196236; }
+    .status { font-size: 13px; color: #166534; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>接入视频分身 3 号（Ruby 电脑）与个人助理 MCP</h1>
+    <p>支持免 <code>git clone</code> 一步接入 3 号机常驻后台（每 25 秒自动接收网站排产任务），或直接复制指令发给 3 号机 Antigravity AI。</p>
+
+    <section class="card">
+      <span class="badge">推荐 · 一步打通自动拉起</span>
+      <h2>⚡ 视频分身 3 号（Ruby 电脑）一键接入</h2>
+      <p>将指令复制发给 3 号机的 Antigravity 对话框，AI 会自动安装 25 秒常驻守护、捕获对话凭据（<code>ls-env.json</code>）打通自动拉起排产，并同步三机共识规范。</p>
+      <pre id="slot3-term"></pre>
+      <div class="actions">
+        <button type="button" class="primary" id="copy-slot3-ai">📋 复制给 AI（推荐）</button>
+        <button type="button" id="copy-slot3-cmd">⚡ 复制终端单行命令</button>
+        <a class="btn-link" href="/runner/slot3.md" target="_blank" rel="noopener">AI 接入规范 ↗</a>
+        <a class="btn-link" href="/skills/three-mac-cluster/SKILL.md" target="_blank" rel="noopener">三机共识 Skill ↗</a>
+        <span class="status" id="slot3-feedback" role="status"></span>
+      </div>
+    </section>
+
+    <h2>个人助理 MCP · 远程连接</h2>
+    <p>在支持 Streamable HTTP 的客户端添加以下服务地址。</p>
+    <code id="endpoint"></code>
+    <div class="actions">
+      <button type="button" id="copy">复制地址</button>
+      <span class="status" id="feedback" role="status"></span>
+    </div>
+
+    <h2>个人助理 MCP · 本机连接</h2>
+    <p>下载脚本，在支持 stdio 的客户端中将命令设为 <b>node</b>，参数填脚本的完整路径。</p>
+    <a href="/personal-assistant.mjs" download>下载个人助理 MCP</a>
+
+    <h2>试着这样调用</h2>
+    <p>「用个人助理，先帮我确定小红书账号定位，再根据定位写三篇互动笔记。」</p>
+  </main>
+
+  <script>
+    const origin = location.origin;
+    const address = new URL('/mcp', location.href).href;
+    const slot3Cmd = `curl -fsSL ${origin}/runner/install.sh | RUNNER_SLOT=3 bash`;
+    const slot3AiPrompt = [
+      '我要把这台 Mac 接入随手记内容中台（work.suishouji.wang）作为「视频分身 3 号 · Ruby 电脑」，24 小时持续接收网站排产消息并自动拉起对话开跑。请按下面四步执行：',
+      '',
+      '第一步：先读接入规范与三机共识',
+      `- 读取 ${origin}/runner/slot3.md`,
+      `- 读取 ${origin}/skills/three-mac-cluster/SKILL.md`,
+      '',
+      '第二步：检查本机环境（只读）',
+      '- 检查 node、ffmpeg、rclone 是否已安装，确认当前对话已注入 ANTIGRAVITY_LS_ADDRESS / ANTIGRAVITY_CSRF_TOKEN，并检查是否已有旧的 com.suishouji.mac-runner LaunchAgent。',
+      '',
+      '第三步：在当前 AI 对话的终端内执行免 clone 一键接入（自动捕获 ls-env.json 并注册开机常驻守护）',
+      slot3Cmd,
+      '',
+      '第四步：核验上线与排产链路后汇报',
+      `- 检查 launchctl print gui/$(id -u)/com.suishouji.mac-runner、~/.config/suishouji-runner/ls-env.json，以及 curl -fsS ${origin}/api/runner/status 中的 mac-home-2.local 状态；`,
+      '- 用一句话汇报是否上线成功、并发槽位、自动拉起对话（ls-env.json）是否打通、以及缺少的依赖（如 ffmpeg/rclone）；',
+      '- 严格遵守 3 号机铁律：严禁开启飞书巡检或直回飞书群，严禁私自调用 LibTV 付费生图/视频，遇 409 LEASE_LOST 立刻停机。'
+    ].join('\n');
+
+    document.querySelector('#slot3-term').textContent = slot3Cmd;
+    document.querySelector('#endpoint').textContent = address;
+
+    document.querySelector('#copy-slot3-ai').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(slot3AiPrompt);
+        document.querySelector('#slot3-feedback').textContent = '已复制给 AI（直接粘贴到 3 号机 Antigravity）';
+      } catch {
+        document.querySelector('#slot3-feedback').textContent = '复制失败，请手动查看 /runner/slot3.md';
+      }
+    };
+    document.querySelector('#copy-slot3-cmd').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(slot3Cmd);
+        document.querySelector('#slot3-feedback').textContent = '已复制终端单行命令';
+      } catch {
+        document.querySelector('#slot3-feedback').textContent = '请选中上方命令复制';
+      }
+    };
+    document.querySelector('#copy').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(address);
+        document.querySelector('#feedback').textContent = ' 已复制';
+      } catch {
+        document.querySelector('#feedback').textContent = ' 请选中上方地址复制';
+      }
+    };
+  </script>
+</body>
+</html>
