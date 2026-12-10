@@ -1539,12 +1539,12 @@ function canvasSanitizeRollArchitecture(raw) {
   const kn = raw.keyNodes && typeof raw.keyNodes === 'object' ? raw.keyNodes : {};
   const toSecs = arr => (Array.isArray(arr) ? arr.slice(0, 120).map(n => Number(n)).filter(n => Number.isFinite(n) && n >= 0) : []);
   return {
-    standard: str(raw.standard, 40) || 'jianying_multi_track_v1',
+    standard: str(raw.standard, 40) || 'jianying_multi_track_v2',
     granularitySec: 1,
     durationSec: Math.max(1, Math.min(120, Number(raw.durationSec || 30))),
     tracks,
     continuousTracks: Array.isArray(raw.continuousTracks) ? raw.continuousTracks.slice(0, 10).map(x => str(String(x || ''), 24)) : ['A-Roll', 'E-Roll', 'F-Roll', 'VO', 'BGM'],
-    triggerTracks: Array.isArray(raw.triggerTracks) ? raw.triggerTracks.slice(0, 10).map(x => str(String(x || ''), 24)) : ['B-Roll', 'C-Roll', 'D-Roll', 'SFX'],
+    triggerTracks: Array.isArray(raw.triggerTracks) ? raw.triggerTracks.slice(0, 10).map(x => str(String(x || ''), 24)) : ['B-Roll', 'C-Roll', 'D-Roll', 'R-Roll', 'SFX'],
     keyNodes: {
       sfxTriggerSecs: toSecs(kn.sfxTriggerSecs),
       carouselFlipSecs: toSecs(kn.carouselFlipSecs),
@@ -1591,19 +1591,23 @@ function canvasSanitizeBeatSyncSpec(raw) {
 
 function canvasSanitizeSecondTimeline(rows) {
   if (!Array.isArray(rows)) return [];
-  const str = (v, max = 240) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const str = (v, max = 280) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
   return rows.slice(0, 120).map((t, idx) => ({
     sec: Number.isFinite(Number(t?.sec)) ? Math.max(0, Math.min(120, Number(t.sec))) : idx,
     timeRange: str(t?.timeRange, 24),
     shotNo: str(t?.shotNo, 20) || 'S01',
     beatCue: str(t?.beatCue, 160),
+    frameComposition: str(t?.frameComposition, 280),
     visualElements: str(t?.visualElements, 220),
+    animationSpec: str(t?.animationSpec, 240),
+    motionSpec: str(t?.motionSpec, 260),
     aRoll: str(t?.aRoll, 220),
     bRoll: str(t?.bRoll, 220),
     cRoll: str(t?.cRoll, 220),
     dRoll: str(t?.dRoll, 220),
     eRoll: str(t?.eRoll, 160),
     fRoll: str(t?.fRoll, 160),
+    rRoll: str(t?.rRoll, 180),
     audioVO: str(t?.audioVO, 220),
     audioBGM: str(t?.audioBGM, 200),
     audioSFX: str(t?.audioSFX, 200),
