@@ -3945,6 +3945,8 @@ async function handleRunner(request, env, url) {
   const authError = mediaAuthorizeWrite(request, url);
   if (authError) return authError;
 
+  if (route === '/tts' && request.method === 'POST') return handleRunnerTtsProxy(request, env);
+
   if (route === '/config' && request.method === 'POST') {
     let body = {};
     try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
@@ -4316,7 +4318,200 @@ async function handleRunner(request, env, url) {
 // ============================================================================
 const _gdriveJsonCache = new Map();
 const _runnerMemHeartbeats = new Map();
-let _lastRunnerKvPersistMs = 0;
+const _lastRunnerKvPersistById = new Map();
+const _kvOverlayMemCache = new Map();
+const _testStateByEnv = new WeakMap();
+const _KV_CACHE_KEYS = new Set(['canvas_overlay', 'runner_configs', 'runner_heartbeats']);
+const KV_OVERLAY_CACHE_TTL_MS = 10_000;
+const RUNNER_TTS_ALLOWED_MODELS = new Set(['speech-2.8-turbo', 'speech-2.8-hd', 'speech-2.6-turbo', 'speech-2.6-hd']);
+const RUNNER_TTS_ALLOWED_FORMATS = new Set(['mp3', 'wav', 'pcm']);
+
+function resolveRunnerStateMaps(env) {
+  if (env?.GDRIVE_FETCH_OVERRIDE) {
+    const scope = env.DB || env.STATE_KV || env;
+    let state = _testStateByEnv.get(scope);
+    if (!state) {
+      state = {
+        memHeartbeats: new Map(),
+        lastPersistById: new Map(),
+        kvCache: null
+      };
+      _testStateByEnv.set(scope, state);
+    }
+    return state;
+  }
+  return {
+    memHeartbeats: _runnerMemHeartbeats,
+    lastPersistById: _lastRunnerKvPersistById,
+    kvCache: _kvOverlayMemCache
+  };
+}
+
+function constantTimeEqual(a, b) {
+  const bytesA = new TextEncoder().encode(String(a || ''));
+  const bytesB = new TextEncoder().encode(String(b || ''));
+  const maxLen = Math.max(bytesA.length, bytesB.length, 1);
+  let diff = bytesA.length ^ bytesB.length;
+  for (let i = 0; i < maxLen; i++) {
+    const ba = i < bytesA.length ? bytesA[i] : 0;
+    const bb = i < bytesB.length ? bytesB[i] : 0;
+    diff |= (ba ^ bb);
+  }
+  return diff === 0;
+}
+
+function hexToUint8Array(hexStr) {
+  const clean = String(hexStr || '').trim();
+  if (!clean || clean.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(clean)) return null;
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+async function handleRunnerTtsProxy(request, env) {
+  const expectedToken = typeof env?.RUNNER_TTS_TOKEN === 'string' ? env.RUNNER_TTS_TOKEN.trim() : '';
+  const minimaxKey = typeof env?.MINIMAX_API_KEY === 'string' ? env.MINIMAX_API_KEY.trim() : '';
+  if (!expectedToken || !minimaxKey) {
+    return response({ error: 'TTS_PROXY_NOT_CONFIGURED', message: '云端 TTS 代理尚未配置密钥或访问令牌' }, 503);
+  }
+
+  const headerToken = (request.headers.get('x-runner-tts-token') || '').trim();
+  const authHeader = (request.headers.get('authorization') || '').trim();
+  const bearerToken = /^Bearer\s+(.+)$/i.test(authHeader) ? authHeader.replace(/^Bearer\s+/i, '').trim() : '';
+  const providedToken = headerToken || bearerToken;
+  if (!providedToken || !constantTimeEqual(providedToken, expectedToken)) {
+    return response({ error: 'INVALID_TTS_TOKEN', message: 'TTS 代理令牌无效或缺失' }, 401);
+  }
+
+  let body = {};
+  try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+
+  const text = typeof body?.text === 'string' ? body.text.trim() : '';
+  if (!text || text.length > 8000) {
+    return response({ error: 'INVALID_TEXT', message: 'text 不能为空且长度不可超过 8000 字符' }, 400);
+  }
+
+  const rawVoiceId = typeof body?.voiceId === 'string' && body.voiceId.trim()
+    ? body.voiceId.trim()
+    : (typeof body?.voice_id === 'string' && body.voice_id.trim() ? body.voice_id.trim() : 'male-qn-jingying-jingpin');
+  if (rawVoiceId.toLowerCase() === 'xisha_ip_20261208') {
+    return response({ error: 'VOICE_DEPRECATED', message: '音色 xisha_ip_20261208 已停用，请改用 male-qn-jingying-jingpin' }, 400);
+  }
+  if (!/^[A-Za-z0-9_(). -]{2,90}$/.test(rawVoiceId)) {
+    return response({ error: 'INVALID_VOICE_ID', message: 'voiceId 格式不合法' }, 400);
+  }
+
+  const model = typeof body?.model === 'string' && body.model.trim() ? body.model.trim() : 'speech-2.8-turbo';
+  if (!RUNNER_TTS_ALLOWED_MODELS.has(model)) {
+    return response({ error: 'INVALID_MODEL', message: `不支持的 TTS 模型: ${model}` }, 400);
+  }
+
+  const format = typeof body?.format === 'string' && body.format.trim() ? body.format.trim().toLowerCase() : 'mp3';
+  if (!RUNNER_TTS_ALLOWED_FORMATS.has(format)) {
+    return response({ error: 'INVALID_FORMAT', message: `不支持的音频格式: ${format}` }, 400);
+  }
+
+  const rawSpeed = body?.speed !== undefined ? Number(body.speed) : 1.14;
+  const speed = Number.isFinite(rawSpeed) ? Math.min(2.0, Math.max(0.5, rawSpeed)) : 1.14;
+  const rawVol = body?.vol !== undefined ? Number(body.vol) : 1.0;
+  const vol = Number.isFinite(rawVol) ? Math.min(5.0, Math.max(0.1, rawVol)) : 1.0;
+  const rawPitch = body?.pitch !== undefined ? Number(body.pitch) : 0;
+  const pitch = Number.isFinite(rawPitch) ? Math.min(12, Math.max(-12, Math.round(rawPitch))) : 0;
+  const rawSampleRate = body?.sample_rate !== undefined ? Number(body.sample_rate) : 32000;
+  const sampleRate = [16000, 22050, 24000, 32000, 44100].includes(rawSampleRate) ? rawSampleRate : 32000;
+  const rawBitrate = body?.bitrate !== undefined ? Number(body.bitrate) : 128000;
+  const bitrate = [32000, 64000, 128000, 256000].includes(rawBitrate) ? rawBitrate : 128000;
+  const channel = Number(body?.channel) === 2 ? 2 : 1;
+  const languageBoost = typeof body?.language_boost === 'string' && body.language_boost.trim()
+    ? body.language_boost.trim().slice(0, 32)
+    : '';
+  const responseFormat = body?.responseFormat === 'json' ? 'json' : 'binary';
+
+  const baseUrl = (typeof env?.MINIMAX_BASE_URL === 'string' && env.MINIMAX_BASE_URL.trim()
+    ? env.MINIMAX_BASE_URL.trim()
+    : 'https://api.minimaxi.com/v1').replace(/\/+$/, '');
+  const payload = {
+    model,
+    text,
+    stream: false,
+    voice_setting: {
+      voice_id: rawVoiceId,
+      speed,
+      vol,
+      pitch
+    },
+    audio_setting: {
+      sample_rate: sampleRate,
+      bitrate,
+      format,
+      channel
+    },
+    ...(languageBoost ? { language_boost: languageBoost } : {})
+  };
+
+  const fetcher = typeof env?.TTS_FETCH === 'function' ? env.TTS_FETCH : fetch;
+  let mmRes;
+  try {
+    mmRes = await fetcher(`${baseUrl}/t2a_v2`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${minimaxKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(25000)
+    });
+  } catch (err) {
+    return response({ error: 'TTS_UPSTREAM_TIMEOUT', message: err?.message || '上游 TTS 请求异常' }, 502);
+  }
+
+  let mmJson = null;
+  try {
+    mmJson = await mmRes.json();
+  } catch {
+    return response({ error: 'TTS_UPSTREAM_INVALID_JSON', status: mmRes.status }, 502);
+  }
+
+  const audioHex = typeof mmJson?.data?.audio === 'string' ? mmJson.data.audio.trim() : '';
+  const baseResp = mmJson?.base_resp || null;
+  if (!mmRes.ok || !audioHex) {
+    return response({
+      error: 'TTS_UPSTREAM_FAILED',
+      status: mmRes.status,
+      baseResp: baseResp ? { statusCode: baseResp.status_code ?? null, statusMsg: String(baseResp.status_msg || '').slice(0, 160) } : null
+    }, 502);
+  }
+
+  if (responseFormat === 'json') {
+    return response({
+      ok: true,
+      model,
+      voiceId: rawVoiceId,
+      format,
+      audioHex,
+      extraInfo: mmJson?.extra_info || null
+    });
+  }
+
+  const audioBytes = hexToUint8Array(audioHex);
+  if (!audioBytes) {
+    return response({ error: 'TTS_INVALID_AUDIO_HEX' }, 502);
+  }
+  const contentType = format === 'wav' ? 'audio/wav' : (format === 'pcm' ? 'audio/pcm' : 'audio/mpeg');
+  const durationMs = mmJson?.extra_info?.audio_length ? String(mmJson.extra_info.audio_length) : '';
+  return new Response(audioBytes, {
+    status: 200,
+    headers: {
+      'Content-Type': contentType,
+      'Cache-Control': 'no-store',
+      'X-TTS-Voice-Id': rawVoiceId,
+      'X-TTS-Model': model,
+      ...(durationMs ? { 'X-TTS-Duration-Ms': durationMs } : {})
+    }
+  });
+}
 
 function useGdriveStore(env) {
   return Boolean(env && env.STATE_KV && GDRIVE_DB && GDRIVE_DB.files && GDRIVE_DB.files.videos);
@@ -4379,7 +4574,9 @@ async function kvD1WriteOverlay(db, fullKey, encoded) {
   ).bind(fullKey, encoded).run();
 }
 
-async function kvD1DeleteOverlay(db, fullKey) {
+async function kvD1DeleteOverlay(db, fullKey, env = null) {
+  const cache = env ? resolveRunnerStateMaps(env).kvCache : _kvOverlayMemCache;
+  if (cache) cache.delete(fullKey);
   if (!db) return;
   try {
     await kvD1Ensure(db);
@@ -4389,13 +4586,24 @@ async function kvD1DeleteOverlay(db, fullKey) {
 
 async function kvReadJson(env, key, fallback) {
   const fullKey = 'v2db:' + key;
+  const cache = _KV_CACHE_KEYS.has(key) ? resolveRunnerStateMaps(env).kvCache : null;
+  if (cache) {
+    const hit = cache.get(fullKey);
+    if (hit && hit.expiresAt > Date.now()) return hit.value;
+  }
   if (env?.DB) {
     const d1Res = await kvD1ReadOverlay(env.DB, fullKey);
-    if (d1Res.found) return d1Res.value;
+    if (d1Res.found) {
+      if (cache) cache.set(fullKey, { value: d1Res.value, expiresAt: Date.now() + KV_OVERLAY_CACHE_TTL_MS });
+      return d1Res.value;
+    }
   }
   if (env?.STATE_KV) {
     const kvVal = await env.STATE_KV.get(fullKey, 'json').catch(() => null);
-    if (kvVal !== null && kvVal !== undefined) return kvVal;
+    if (kvVal !== null && kvVal !== undefined) {
+      if (cache) cache.set(fullKey, { value: kvVal, expiresAt: Date.now() + KV_OVERLAY_CACHE_TTL_MS });
+      return kvVal;
+    }
   }
   return fallback;
 }
@@ -4404,13 +4612,15 @@ async function kvWriteJson(env, key, value) {
   const fullKey = 'v2db:' + key;
   const encoded = JSON.stringify(value);
   const kv = env?.STATE_KV;
+  const cache = _KV_CACHE_KEYS.has(key) ? resolveRunnerStateMaps(env).kvCache : null;
   const now = Date.now();
   const blockedUntil = kv ? (_kvWriteBlockedUntilByKv.get(kv) || 0) : Number.MAX_SAFE_INTEGER;
 
   if (kv && now >= blockedUntil) {
     try {
       await kv.put(fullKey, encoded);
-      if (env?.DB) await kvD1DeleteOverlay(env.DB, fullKey);
+      if (env?.DB) await kvD1DeleteOverlay(env.DB, fullKey, env);
+      if (cache) cache.set(fullKey, { value, expiresAt: Date.now() + KV_OVERLAY_CACHE_TTL_MS });
       return { backend: 'kv' };
     } catch (err) {
       _kvWriteBlockedUntilByKv.set(kv, now + 300_000);
@@ -4420,6 +4630,7 @@ async function kvWriteJson(env, key, value) {
 
   if (env?.DB) {
     await kvD1WriteOverlay(env.DB, fullKey, encoded);
+    if (cache) cache.set(fullKey, { value, expiresAt: Date.now() + KV_OVERLAY_CACHE_TTL_MS });
     return { backend: 'd1-overlay' };
   }
   throw new Error('STATE_KV write failed and DB fallback unavailable');
@@ -5584,8 +5795,9 @@ async function handleRunnerGdrive(request, env, url) {
       kvReadJson(env, 'runner_configs', {}),
       loadMergedCanvasGdrive(env, { lightweight: true })
     ]);
+    const { memHeartbeats } = resolveRunnerStateMaps(env);
     const combined = { ...(kvRunners || {}) };
-    for (const [k, v] of _runnerMemHeartbeats.entries()) {
+    for (const [k, v] of memHeartbeats.entries()) {
       if (!combined[k] || Date.parse(v.lastSeenAt || '') >= Date.parse(combined[k].lastSeenAt || '')) {
         combined[k] = v;
       }
@@ -5629,12 +5841,14 @@ async function handleRunnerGdrive(request, env, url) {
   const authError = mediaAuthorizeWrite(request, url);
   if (authError) return authError;
 
+  if (route === '/tts' && request.method === 'POST') return handleRunnerTtsProxy(request, env);
+
   if (route === '/config' && request.method === 'POST') {
     let body = {};
     try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
     const runnerId = typeof body?.runnerId === 'string' && body.runnerId.trim() ? body.runnerId.trim().slice(0, 80) : '';
     if (!runnerId) return response({ error: 'INVALID_RUNNER', message: '缺少 runnerId' }, 400);
-    const existingConfigs = (await kvReadJson(env, 'runner_configs', {})) || {};
+    const existingConfigs = { ...((await kvReadJson(env, 'runner_configs', {})) || {}) };
     const prevCfg = existingConfigs[runnerId] || {};
     const nextCfg = sanitizeRunnerConfig({
       runnerId,
@@ -5646,9 +5860,10 @@ async function handleRunnerGdrive(request, env, url) {
     }, runnerId);
     existingConfigs[runnerId] = nextCfg;
     await kvWriteJson(env, 'runner_configs', existingConfigs);
-    const mem = _runnerMemHeartbeats.get(runnerId);
+    const { memHeartbeats } = resolveRunnerStateMaps(env);
+    const mem = memHeartbeats.get(runnerId);
     if (mem) {
-      _runnerMemHeartbeats.set(runnerId, {
+      memHeartbeats.set(runnerId, {
         ...mem,
         displayName: nextCfg.displayName || mem.displayName,
         maxConcurrency: nextCfg.maxConcurrency,
@@ -5664,17 +5879,19 @@ async function handleRunnerGdrive(request, env, url) {
     try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
     const runnerId = typeof body?.runnerId === 'string' && body.runnerId.trim() ? body.runnerId.trim().slice(0, 80) : '';
     if (!runnerId) return response({ error: 'INVALID_RUNNER', message: '缺少 runnerId' }, 400);
-    const [existingConfigs, { projects, overlay }] = await Promise.all([
-      kvReadJson(env, 'runner_configs', {}),
-      loadMergedCanvasGdrive(env, { lightweight: true })
-    ]);
+    const activeIds = Array.isArray(body.activeIds) ? body.activeIds.slice(0, 20).map(String) : [];
+    const existingConfigs = await kvReadJson(env, 'runner_configs', {});
+    let projects = [];
+    let overlay = null;
+    if (activeIds.length > 0) {
+      ({ projects, overlay } = await loadMergedCanvasGdrive(env, { lightweight: true }));
+    }
     const cloudCfg = existingConfigs?.[runnerId] || null;
     const hostname = typeof body.hostname === 'string' ? body.hostname.trim().slice(0, 80) : runnerId;
     const displayName = (cloudCfg?.displayName) || (typeof body.displayName === 'string' ? body.displayName.trim().slice(0, 60) : '') || hostname;
     const paused = cloudCfg ? Boolean(cloudCfg.paused) : Boolean(body.paused);
     const maxConcurrency = cloudCfg ? Number(cloudCfg.maxConcurrency || 3) : Math.max(1, Math.min(8, Number(body.maxConcurrency || 3) || 3));
     const acceptedTypes = cloudCfg ? sanitizeAcceptedTypes(cloudCfg.acceptedTypes) : sanitizeAcceptedTypes(body.acceptedTypes);
-    const activeIds = Array.isArray(body.activeIds) ? body.activeIds.slice(0, 20).map(String) : [];
     const nowIso = new Date().toISOString();
     const entry = {
       runnerId,
@@ -5694,55 +5911,59 @@ async function handleRunnerGdrive(request, env, url) {
       lastLog: typeof body.lastLog === 'string' ? body.lastLog.slice(0, 300) : '',
       lastSeenAt: nowIso
     };
-    _runnerMemHeartbeats.set(runnerId, entry);
+    const { memHeartbeats, lastPersistById } = resolveRunnerStateMaps(env);
+    memHeartbeats.set(runnerId, entry);
 
     const revokedIds = [];
     const nowMs = Date.now();
-    const nextLeaseIso = new Date(nowMs + 300 * 1000).toISOString();
+    const nextLeaseIso = new Date(nowMs + 360 * 1000).toISOString();
     let leaseRenewed = false;
-    for (const aid of activeIds) {
-      const p = projects.find(x => x.id === aid);
-      if (!p) {
-        revokedIds.push(aid);
-        continue;
-      }
-      const leaseAct = evaluateHeartbeatLeaseAction(p, runnerId, nowMs);
-      if (leaseAct.action === 'revoke') {
-        revokedIds.push(aid);
-      } else if (leaseAct.action === 'stale_release') {
-        const nextEpoch = Number(p.leaseEpoch || 0) + 1;
-        const staleMinutes = Math.round(leaseAct.timeoutMs / 60000);
-        const logMsg = `[看板自愈] 原认领(${runnerId}) ${leaseAct.hasConv ? '对话停滞' : '无对话孤儿'}占槽超 ${staleMinutes} 分钟，僵尸占槽超时自动释放 (epoch #${nextEpoch})`;
-        const formattedBase = formatGdriveCanvasItem(p);
-        const released = await stampDispatchEnvelope(
-          {
-            ...buildReleasedProjectUpdate(formattedBase, nextEpoch, logMsg, { keepTarget: true, runnerState: 'stale_released' }),
-            updatedAt: nowIso
-          },
-          formattedBase
-        );
-        overlay.upserts[aid] = released;
-        leaseRenewed = true;
-        await appendDispatchEventGdrive(env, {
-          projectId: aid,
-          eventType: 'RELEASED',
-          runnerId,
-          leaseEpoch: nextEpoch,
-          stepKey: p.currentStep,
-          envelopeSha256: released.envelopeSha256,
-          payload: { reason: 'stale_released', hasConv: leaseAct.hasConv }
-        });
-        revokedIds.push(aid);
-      } else {
-        const expMs = Date.parse(p.leaseExpiresAt || '');
-        if (leaseAct.stampClaimedAt || !Number.isFinite(expMs) || expMs < nowMs + 180_000) {
-          overlay.upserts[aid] = formatGdriveCanvasItem({
-            ...p,
-            leaseExpiresAt: nextLeaseIso,
-            ...(leaseAct.stampClaimedAt ? { claimedAt: nowIso } : {}),
-            updatedAt: nowIso
-          });
+    if (activeIds.length > 0) {
+      const projById = new Map(projects.map(x => [x.id, x]));
+      for (const aid of activeIds) {
+        const p = projById.get(aid);
+        if (!p) {
+          revokedIds.push(aid);
+          continue;
+        }
+        const leaseAct = evaluateHeartbeatLeaseAction(p, runnerId, nowMs);
+        if (leaseAct.action === 'revoke') {
+          revokedIds.push(aid);
+        } else if (leaseAct.action === 'stale_release') {
+          const nextEpoch = Number(p.leaseEpoch || 0) + 1;
+          const staleMinutes = Math.round(leaseAct.timeoutMs / 60000);
+          const logMsg = `[看板自愈] 原认领(${runnerId}) ${leaseAct.hasConv ? '对话停滞' : '无对话孤儿'}占槽超 ${staleMinutes} 分钟，僵尸占槽超时自动释放 (epoch #${nextEpoch})`;
+          const formattedBase = formatGdriveCanvasItem(p);
+          const released = await stampDispatchEnvelope(
+            {
+              ...buildReleasedProjectUpdate(formattedBase, nextEpoch, logMsg, { keepTarget: true, runnerState: 'stale_released' }),
+              updatedAt: nowIso
+            },
+            formattedBase
+          );
+          overlay.upserts[aid] = released;
           leaseRenewed = true;
+          await appendDispatchEventGdrive(env, {
+            projectId: aid,
+            eventType: 'RELEASED',
+            runnerId,
+            leaseEpoch: nextEpoch,
+            stepKey: p.currentStep,
+            envelopeSha256: released.envelopeSha256,
+            payload: { reason: 'stale_released', hasConv: leaseAct.hasConv }
+          });
+          revokedIds.push(aid);
+        } else {
+          const expMs = Date.parse(p.leaseExpiresAt || '');
+          if (leaseAct.stampClaimedAt || !Number.isFinite(expMs) || expMs < nowMs + 90_000) {
+            overlay.upserts[aid] = formatGdriveCanvasItem({
+              ...p,
+              leaseExpiresAt: nextLeaseIso,
+              ...(leaseAct.stampClaimedAt ? { claimedAt: nowIso } : {}),
+              updatedAt: nowIso
+            });
+            leaseRenewed = true;
+          }
         }
       }
     }
@@ -5750,18 +5971,25 @@ async function handleRunnerGdrive(request, env, url) {
       await kvWriteJson(env, 'canvas_overlay', overlay).catch(() => {});
     }
 
-    // Throttle KV persistence to once per 180s to preserve KV free-tier daily write budget
+    // Throttle KV persistence per runnerId (60s) and merge all in-memory runner heartbeats to prevent cross-Mac overwrite
     let kvPersisted = false;
-    if (nowMs - _lastRunnerKvPersistMs > 180000) {
+    const lastPersistMs = lastPersistById.get(runnerId) || 0;
+    if (nowMs - lastPersistMs > 60000) {
       try {
-        const existing = await kvReadJson(env, 'runner_heartbeats', {});
+        const prev = await kvReadJson(env, 'runner_heartbeats', {});
+        const existing = { ...(prev && typeof prev === 'object' ? prev : {}) };
+        for (const [rid, memEntry] of memHeartbeats.entries()) {
+          if (!existing[rid] || Date.parse(memEntry.lastSeenAt || '') >= Date.parse(existing[rid].lastSeenAt || '')) {
+            existing[rid] = memEntry;
+          }
+        }
         existing[runnerId] = entry;
         await kvWriteJson(env, 'runner_heartbeats', existing);
-        _lastRunnerKvPersistMs = nowMs;
+        lastPersistById.set(runnerId, nowMs);
         kvPersisted = true;
       } catch {
         // Never crash /heartbeat with 1101 if STATE_KV daily write quota or transient KV error occurs
-        _lastRunnerKvPersistMs = nowMs;
+        lastPersistById.set(runnerId, nowMs);
       }
     }
     return response({
