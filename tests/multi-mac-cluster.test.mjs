@@ -875,3 +875,123 @@ test('mac-runner acquireRunnerLock prevents duplicate live instances and reclaim
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('[gdrive] multi-runner /heartbeat persists per-runner independently without overwriting', async () => {
+  const { default: worker } = await import(`../build/online-worker.mjs?hb_persist=${Date.now()}`);
+  const env = makeGdriveEnv([]);
+
+  const hb1Res = await worker.fetch(apiReq('/api/runner/heartbeat', 'POST', {
+    runnerId: 'linzhihaodeMacBook-Air.local',
+    hostname: 'linzhihaodeMacBook-Air.local',
+    displayName: '视频分身 1 号 · 家里 Air',
+    runnerVersion: '2026.12.10.02',
+    activeIds: []
+  }), env);
+  assert.equal(hb1Res.status, 200);
+  const hb1Data = await hb1Res.json();
+  assert.equal(hb1Data.kvPersisted, true);
+
+  const hb2Res = await worker.fetch(apiReq('/api/runner/heartbeat', 'POST', {
+    runnerId: 'macdeMacBook-Pro.local',
+    hostname: 'macdeMacBook-Pro.local',
+    displayName: '视频分身 2 号 · 公司 MBP',
+    runnerVersion: '2026.12.10.02',
+    activeIds: []
+  }), env);
+  assert.equal(hb2Res.status, 200);
+  const hb2Data = await hb2Res.json();
+  assert.equal(hb2Data.kvPersisted, true);
+
+  const hbRow = await env.DB.prepare('SELECT v_json FROM kv_overlay_store WHERE k=?').bind('v2db:runner_heartbeats').first();
+  const persisted = hbRow ? JSON.parse(hbRow.v_json) : null;
+  assert.ok(persisted['linzhihaodeMacBook-Air.local']);
+  assert.ok(persisted['macdeMacBook-Pro.local']);
+  assert.equal(persisted['macdeMacBook-Pro.local'].runnerVersion, '2026.12.10.02');
+
+  const statusRes = await worker.fetch(new Request(`${BASE}/api/runner/status`), env);
+  assert.equal(statusRes.status, 200);
+  const statusData = await statusRes.json();
+  assert.equal(statusData.onlineCount, 2);
+});
+
+test('POST /api/runner/tts enforces token auth, blocks deprecated voice, and proxies binary/json MiniMax TTS', async () => {
+  const { default: worker } = await import(`../build/online-worker.mjs?tts_proxy=${Date.now()}`);
+  const sampleMp3Hex = Buffer.from('ID3\x04\x00\x00\x00\x00\x00\x00test-mp3-audio').toString('hex');
+  const seenCalls = [];
+  const env = {
+    ...makeGdriveEnv([]),
+    RUNNER_TTS_TOKEN: 'secret-proxy-token-test-1234',
+    MINIMAX_API_KEY: 'mm-test-secret-key',
+    MINIMAX_BASE_URL: 'https://api.minimaxi.com/v1',
+    TTS_FETCH: async (url, init) => {
+      seenCalls.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({
+        base_resp: { status_code: 0, status_msg: 'success' },
+        data: { audio: sampleMp3Hex },
+        extra_info: { audio_length: 1234 }
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+  };
+
+  const noTokRes = await worker.fetch(apiReq('/api/runner/tts', 'POST', { text: '测试' }), env);
+  assert.equal(noTokRes.status, 401);
+
+  const badTokReq = new Request(`${BASE}/api/runner/tts`, {
+    method: 'POST',
+    headers: {
+      'x-workspace-id': WORKSPACE_ID,
+      'x-runner-tts-token': 'wrong-token',
+      'content-type': 'application/json'
+    },
+    body: JSON.stringify({ text: '测试' })
+  });
+  const badTokRes = await worker.fetch(badTokReq, env);
+  assert.equal(badTokRes.status, 401);
+
+  const depVoiceReq = new Request(`${BASE}/api/runner/tts`, {
+    method: 'POST',
+    headers: {
+      'x-workspace-id': WORKSPACE_ID,
+      'x-runner-tts-token': 'secret-proxy-token-test-1234',
+      'content-type': 'application/json'
+    },
+    body: JSON.stringify({ text: '测试', voiceId: 'xisha_ip_20261208' })
+  });
+  const depVoiceRes = await worker.fetch(depVoiceReq, env);
+  assert.equal(depVoiceRes.status, 400);
+
+  const binReq = new Request(`${BASE}/api/runner/tts`, {
+    method: 'POST',
+    headers: {
+      'x-workspace-id': WORKSPACE_ID,
+      'x-runner-tts-token': 'secret-proxy-token-test-1234',
+      'content-type': 'application/json'
+    },
+    body: JSON.stringify({ text: 'Hi Creator 测试配音', language_boost: 'Chinese' })
+  });
+  const binRes = await worker.fetch(binReq, env);
+  assert.equal(binRes.status, 200);
+  assert.equal(binRes.headers.get('content-type'), 'audio/mpeg');
+  assert.equal(binRes.headers.get('x-tts-voice-id'), 'male-qn-jingying-jingpin');
+  const buf = Buffer.from(await binRes.arrayBuffer());
+  assert.equal(buf.toString('hex'), sampleMp3Hex);
+
+  const jsonReq = new Request(`${BASE}/api/runner/tts`, {
+    method: 'POST',
+    headers: {
+      'x-workspace-id': WORKSPACE_ID,
+      'authorization': 'Bearer secret-proxy-token-test-1234',
+      'content-type': 'application/json'
+    },
+    body: JSON.stringify({ text: 'Hi Creator JSON测试', responseFormat: 'json' })
+  });
+  const jsonRes = await worker.fetch(jsonReq, env);
+  assert.equal(jsonRes.status, 200);
+  const jsonData = await jsonRes.json();
+  assert.equal(jsonData.ok, true);
+  assert.equal(jsonData.audioHex, sampleMp3Hex);
+  assert.equal(seenCalls.length, 2);
+  assert.equal(seenCalls[0].headers.Authorization, 'Bearer mm-test-secret-key');
+  assert.equal(seenCalls[0].body.voice_setting.voice_id, 'male-qn-jingying-jingpin');
+  assert.equal(seenCalls[0].body.voice_setting.speed, 1.14);
+});
