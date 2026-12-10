@@ -676,7 +676,7 @@ test('relevant business filtering, BGM 2000 library, GitHub skills, leaderboard 
 
   const catRes = await (await worker.fetch(new Request(`${ORIGIN}/api/system/catalog`), env)).json();
   assert.equal(catRes.ok, true);
-  assert.equal(catRes.version, 'v2026.12.10.02');
+  assert.equal(catRes.version, 'v2026.12.10.03');
   assert.ok(Array.isArray(catRes.architectureBlueprint?.layers) && catRes.architectureBlueprint.layers.length >= 4);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.endToEndFlow) && catRes.architectureBlueprint.endToEndFlow.length >= 6);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.storageZones) && catRes.architectureBlueprint.storageZones.length === 4);
@@ -850,7 +850,7 @@ test('two-stage workflow phase derivation, handoff instructions, canvas persiste
   assert.equal(p2After.gates.scriptApproved, true);
 });
 
-test('kvWriteJson falls back to single-row D1 kv_overlay_store on KV quota error and runner prevents 25s duplicate claims', async () => {
+test('kvWriteJson writes D1-first strongly consistently when DB exists, falls back to STATE_KV when !DB, and runner prevents 25s duplicate claims', async () => {
   const builtWorker = (await import('../build/online-worker.mjs')).default;
   const db = createSqliteD1();
   const kvStore = new Map();
@@ -898,7 +898,7 @@ test('kvWriteJson falls back to single-row D1 kv_overlay_store on KV quota error
 
   const headers = { 'content-type': 'application/json', origin: ORIGIN, 'x-workspace-id': WORKSPACE_ID };
 
-  // 1. First claim succeeds (1 KV write)
+  // 1. First claim succeeds via D1 kv_overlay_store (0 KV writes, avoiding KV eventual consistency rollback)
   const claim1 = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/runner/claim`, {
     method: 'POST',
     headers,
@@ -909,9 +909,9 @@ test('kvWriteJson falls back to single-row D1 kv_overlay_store on KV quota error
   assert.equal(claim1.claimed[0].claimedBy, 'mac-mini-1');
   assert.equal(claim1.claimed[0].runnerState, 'claimed');
   assert.equal(claim1.claimed[0].claimedStep, 'image');
-  assert.equal(kvPutCount, 1);
+  assert.equal(kvPutCount, 0);
 
-  // 2. Immediate second claim (25s tick) by SAME runner returns [] and triggers ZERO KV writes
+  // 2. Immediate second claim (25s tick) by SAME runner returns []
   const claim2 = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/runner/claim`, {
     method: 'POST',
     headers,
@@ -919,12 +919,13 @@ test('kvWriteJson falls back to single-row D1 kv_overlay_store on KV quota error
   }), env)).json();
   assert.equal(claim2.ok, true);
   assert.equal(claim2.claimed.length, 0);
-  assert.equal(kvPutCount, 1);
+  assert.equal(kvPutCount, 0);
 
-  // 3. Even after lease expires, same runnerId at same claimedStep is NOT re-claimed (0 extra KV writes)
-  const overlayBefore = JSON.parse(kvStore.get('v2db:canvas_overlay'));
+  // 3. Even after lease expires in D1 kv_overlay_store, same runnerId at same claimedStep is NOT re-claimed
+  const rowBefore = await db.prepare('SELECT v_json FROM kv_overlay_store WHERE k=?').bind('v2db:canvas_overlay').first();
+  const overlayBefore = JSON.parse(rowBefore.v_json);
   overlayBefore.upserts['cp-kv-test-1'].leaseExpiresAt = '2020-01-01T00:00:00.000Z';
-  kvStore.set('v2db:canvas_overlay', JSON.stringify(overlayBefore));
+  await db.prepare('UPDATE kv_overlay_store SET v_json=? WHERE k=?').bind(JSON.stringify(overlayBefore), 'v2db:canvas_overlay').run();
 
   const claim3 = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/runner/claim`, {
     method: 'POST',
@@ -932,7 +933,6 @@ test('kvWriteJson falls back to single-row D1 kv_overlay_store on KV quota error
     body: JSON.stringify({ runnerId: 'mac-mini-1', hostname: 'mac-mini', maxSlots: 3, leaseSec: 240 })
   }), env)).json();
   assert.equal(claim3.claimed.length, 0);
-  assert.equal(kvPutCount, 1);
 
   // 4. Different runner CAN take over once lease expired
   const claimOther = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/runner/claim`, {
@@ -942,9 +942,8 @@ test('kvWriteJson falls back to single-row D1 kv_overlay_store on KV quota error
   }), env)).json();
   assert.equal(claimOther.claimed.length, 1);
   assert.equal(claimOther.claimed[0].claimedBy, 'mac-mini-2');
-  assert.equal(kvPutCount, 2);
 
-  // 5. Simulate KV daily write quota exhaustion -> writes degrade seamlessly to single-row D1 kv_overlay_store
+  // 5. Report succeeds strongly consistently even when KV puts fail
   failKvPut = true;
   const repRes = await builtWorker.fetch(new Request(`${ORIGIN}/api/runner/report`, {
     method: 'POST',
@@ -953,19 +952,31 @@ test('kvWriteJson falls back to single-row D1 kv_overlay_store on KV quota error
       id: 'cp-kv-test-1',
       currentStep: 'video',
       runnerState: 'running',
-      lastLog: 'D1降级写入成功'
+      lastLog: 'D1强一致写入成功'
     })
   }), env);
   assert.equal(repRes.status, 200);
   const repJson = await repRes.json();
   assert.equal(repJson.project.currentStep, 'video');
-  assert.equal(repJson.project.lastLog, 'D1降级写入成功');
+  assert.equal(repJson.project.lastLog, 'D1强一致写入成功');
 
-  // Reads MUST see the newer D1 overlay instead of stale pre-quota KV data
+  // Reads MUST see the newer D1 overlay immediately
   const listRes = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/canvas/projects`), env)).json();
   const updatedProj = listRes.projects.find(p => p.id === 'cp-kv-test-1');
   assert.equal(updatedProj.currentStep, 'video');
-  assert.equal(updatedProj.lastLog, 'D1降级写入成功');
+  assert.equal(updatedProj.lastLog, 'D1强一致写入成功');
+
+  // 6. When DB is omitted, kvWriteJson falls back cleanly to STATE_KV
+  failKvPut = false;
+  const kvOnlyEnv = { STATE_KV: kvBinding, GDRIVE_FETCH_OVERRIDE: env.GDRIVE_FETCH_OVERRIDE };
+  const kvClaim = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/runner/claim`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ runnerId: 'mac-kv-only', hostname: 'mac-kv', maxSlots: 3, leaseSec: 240 })
+  }), kvOnlyEnv)).json();
+  assert.equal(kvClaim.claimed.length, 1);
+  assert.ok(kvPutCount >= 1);
+  assert.ok(kvStore.has('v2db:canvas_overlay'));
 });
 
 test('ProcessingUtils adaptive slice rules, 6-part Excel CSV export, and canvas script framework persistence', async () => {
@@ -1535,8 +1546,8 @@ test('Jianying A-F Roll multi-track, 1fps token budget, beat sync engine, open v
   const studioCode = await readFile(new URL('../suishouji-preview/ip/script-layers-studio.js', import.meta.url), 'utf8');
   const indexHtml = await readFile(new URL('../online/index.html', import.meta.url), 'utf8');
   const shellJs = await readFile(new URL('../online/workspace-shell.js', import.meta.url), 'utf8');
-  assert.ok(indexHtml.includes('v2026.12.10.02') && !indexHtml.includes('v2026.12.09.11'));
-  assert.ok(shellJs.includes('v2026.12.10.02') && !shellJs.includes('v2026.12.09.11'));
+  assert.ok(indexHtml.includes('v2026.12.10.03') && !indexHtml.includes('v2026.12.09.11'));
+  assert.ok(shellJs.includes('v2026.12.10.03') && !shellJs.includes('v2026.12.09.11'));
 
   const sandbox = { globalThis: {} };
   runInNewContext(utilsCode, sandbox);
@@ -1910,5 +1921,5 @@ test('v2026.12.10.01: all-pages UI polish removes redundant controls/copy while 
   const catRes = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/system/catalog`), {
     DB: createSqliteD1()
   })).json();
-  assert.equal(catRes.version, 'v2026.12.10.02');
+  assert.equal(catRes.version, 'v2026.12.10.03');
 });

@@ -198,6 +198,64 @@ function ensureWorkDirs(workdir) {
   }
 }
 
+export function isProcessAlive(pid) {
+  const num = Number(pid);
+  if (!Number.isInteger(num) || num <= 0) return false;
+  try {
+    process.kill(num, 0);
+    return true;
+  } catch (err) {
+    return err?.code !== 'ESRCH';
+  }
+}
+
+export function acquireRunnerLock(workdir, pid = process.pid) {
+  ensureDir(workdir);
+  const lockPath = path.join(workdir, '.runner.lock.json');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (fs.existsSync(lockPath)) {
+      let existing = null;
+      try {
+        existing = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+      } catch {}
+      const holderPid = Number(existing?.pid || 0);
+      if (holderPid && holderPid !== pid && isProcessAlive(holderPid)) {
+        return { acquired: false, holderPid, lockPath };
+      }
+      try { fs.unlinkSync(lockPath); } catch {}
+    }
+    try {
+      fs.writeFileSync(
+        lockPath,
+        JSON.stringify({ pid, startedAt: new Date().toISOString() }, null, 2) + '\n',
+        { encoding: 'utf8', flag: 'wx' }
+      );
+      return { acquired: true, holderPid: pid, lockPath };
+    } catch (err) {
+      if (err?.code === 'EEXIST' && attempt === 0) continue;
+      try {
+        const raced = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+        return { acquired: false, holderPid: Number(raced?.pid || 0), lockPath };
+      } catch {
+        return { acquired: false, holderPid: 0, lockPath };
+      }
+    }
+  }
+  return { acquired: false, holderPid: 0, lockPath };
+}
+
+export function releaseRunnerLock(lockPath, pid = process.pid) {
+  if (!lockPath || !fs.existsSync(lockPath)) return false;
+  try {
+    const existing = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+    if (existing?.pid && Number(existing.pid) !== pid) return false;
+    fs.unlinkSync(lockPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function logLine(workdir, msg) {
   const line = `[${new Date().toISOString()}] ${msg}`;
   console.log(line);
@@ -851,12 +909,29 @@ async function main() {
   const cfg = loadConfig();
   ensureWorkDirs(cfg.workdir);
 
-  const skillRes = await syncConsensusSkill(cfg);
-  logLine(cfg.workdir, `🚀 [${cfg.runnerAlias}] (${cfg.runnerId}) 启动 · workdir=${cfg.workdir} · skillSync=${skillRes.ok ? (skillRes.changed ? 'updated' : 'ok') : 'skip'}`);
   if (flags.syncSkill) {
+    const skillRes = await syncConsensusSkill(cfg);
+    logLine(cfg.workdir, `🚀 [${cfg.runnerAlias}] (${cfg.runnerId}) 同步共识 · skillSync=${skillRes.ok ? (skillRes.changed ? 'updated' : 'ok') : 'skip'}`);
     console.log(JSON.stringify({ ok: skillRes.ok, skillRes }, null, 2));
     return;
   }
+
+  let lockPath = '';
+  if (!flags.dryRun) {
+    const lock = acquireRunnerLock(cfg.workdir);
+    if (!lock.acquired) {
+      logLine(cfg.workdir, `已有运行中的 mac-runner 实例 (pid=${lock.holderPid})，跳过重复启动`);
+      return;
+    }
+    lockPath = lock.lockPath;
+    const cleanupLock = () => { releaseRunnerLock(lockPath); };
+    process.once('exit', cleanupLock);
+    process.once('SIGINT', () => { cleanupLock(); process.exit(0); });
+    process.once('SIGTERM', () => { cleanupLock(); process.exit(0); });
+  }
+
+  const skillRes = await syncConsensusSkill(cfg);
+  logLine(cfg.workdir, `🚀 [${cfg.runnerAlias}] (${cfg.runnerId}) 启动 · workdir=${cfg.workdir} · skillSync=${skillRes.ok ? (skillRes.changed ? 'updated' : 'ok') : 'skip'}`);
 
   const first = await runCycle(cfg, flags);
   if (flags.once || flags.claimOnce) {

@@ -3841,3 +3841,24 @@ button.pc-chip-est:hover{filter:brightness(0.97);}
 @media (max-width:680px){
   .pc-connect-grid{grid-template-columns:minmax(0,1fr);}
 }
+
+/* v2026.12.10.03: 看板直领与结果回传弹窗（白绿浅色体系） */
+.pc-btn-handback{background:#eef8f1 !important;border-color:#86efac !important;color:#176334 !important;font-weight:650 !important;}
+.pc-btn-handback:hover{background:#dcfce7 !important;}
+.pc-bh-dialog{width:min(620px,94vw);background:#ffffff;color:#143622;border:1px solid #d5e6da;border-radius:20px;padding:0;}
+.pc-bh-dialog .vp-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 18px;border-bottom:1px solid #e4ece7;background:#f7fbf8;}
+.pc-bh-dialog .vp-dialog-head h2{margin:0;font-size:16.5px;color:#143622;}
+.pc-bh-body{padding:16px 18px 18px;display:flex;flex-direction:column;gap:12px;max-height:76vh;overflow-y:auto;background:#ffffff;}
+.pc-bh-meta{padding:10px 12px;border-radius:12px;border:1px solid #d5e6da;background:#f7fbf8;display:flex;flex-direction:column;gap:5px;font-size:13px;color:#143622;}
+.pc-bh-meta-sub{display:flex;flex-wrap:wrap;gap:8px 12px;font-size:11.5px;color:#4f6859;}
+.pc-bh-meta-sub code{background:#eef6f0;color:#176334;padding:1px 5px;border-radius:5px;}
+.pc-bh-tabs{display:inline-flex;gap:6px;padding:4px;border-radius:999px;background:#f2f8f4;border:1px solid #d5e6da;align-self:flex-start;}
+.pc-bh-tab{border:0;background:transparent;color:#4f6859;font-size:12.5px;font-weight:650;padding:6px 14px;border-radius:999px;cursor:pointer;transition:all .14s ease;}
+.pc-bh-tab.is-active{background:#176334;color:#ffffff;}
+.pc-bh-panel{display:flex;flex-direction:column;gap:12px;}
+.pc-bh-panel[hidden]{display:none;}
+.pc-bh-field{display:flex;flex-direction:column;gap:6px;font-size:12.5px;font-weight:600;color:#143622;}
+.pc-bh-field input,.pc-bh-field select,.pc-bh-field textarea{width:100%;box-sizing:border-box;padding:8px 11px;border:1px solid #cce0d2;border-radius:12px;background:#ffffff;color:#143622;font-size:13px;font-family:inherit;}
+.pc-bh-field input:focus,.pc-bh-field select:focus,.pc-bh-field textarea:focus{outline:none;border-color:#176334;box-shadow:0 0 0 3px rgba(23,99,52,0.12);}
+.pc-bh-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.pc-bh-row input,.pc-bh-row select{flex:1;min-width:160px;}

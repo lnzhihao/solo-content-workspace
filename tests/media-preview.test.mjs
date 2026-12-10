@@ -313,7 +313,7 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(shell.includes("'video-preview', '内容预览'"));
   assert.ok(shell.includes("'materials', '手机操控'"));
   assert.ok(shell.includes('pa-nav-section'));
-  assert.ok(shell.includes('v2026.12.10.02'));
+  assert.ok(shell.includes('v2026.12.10.03'));
 
   const coverSkillRes = await builtWorker.fetch(new Request(`${ORIGIN}/skills/xhs-viral-cover-lab/SKILL.md`), {});
   assert.equal(coverSkillRes.status, 200);

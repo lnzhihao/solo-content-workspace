@@ -293,6 +293,7 @@
   function getRunnerDisplayName(runnerId = '') {
     const rid = String(runnerId || '').trim();
     if (!rid) return '';
+    if (rid.startsWith('human:')) return '人工 · ' + rid.slice(6);
     const found = (runnerCloudState.runners || []).find(r => r.runnerId === rid);
     if (found?.displayName) return found.displayName;
     const low = rid.toLowerCase();
@@ -421,6 +422,326 @@
     } catch (err) {
       toast(err?.message || '释放租约失败');
     }
+  }
+
+  const BOARD_OPERATOR_KEY = 'suishouji_board_operator';
+  function getSavedBoardOperator() {
+    try {
+      const val = String(localStorage.getItem(BOARD_OPERATOR_KEY) || '').trim();
+      return val || 'xisha';
+    } catch {
+      return 'xisha';
+    }
+  }
+  function saveBoardOperator(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return;
+    try { localStorage.setItem(BOARD_OPERATOR_KEY, clean); } catch {}
+  }
+
+  async function boardClaimProject(project, { operatorName = '', runnerId = '', convTitle = '', forcePaid = false } = {}) {
+    const opName = String(operatorName || '').trim() || getSavedBoardOperator();
+    if (!runnerId) saveBoardOperator(opName);
+    const res = await fetch('/api/runner/board-claim', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: project.id,
+        operatorName: opName,
+        runnerId,
+        convTitle,
+        forcePaid
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 409 && data?.code === 'PAID_STEP_ACTIVE' && !forcePaid) {
+      if (confirm(`${data.message}\n\n确认原执行方已停止并强行在看板认领吗？`)) {
+        return await boardClaimProject(project, { operatorName: opName, runnerId, convTitle, forcePaid: true });
+      }
+      return null;
+    }
+    if (!res.ok || !data?.ok) {
+      if (res.status === 409) await loadProjects(true);
+      throw new Error(data?.message || `认领失败 (HTTP ${res.status})`);
+    }
+    const idx = projects.findIndex(x => x.id === project.id);
+    if (idx >= 0 && data.project) projects[idx] = data.project;
+    toast(`已锁定认领：${data.project?.claimedAlias || opName}`);
+    renderAll();
+    return data.project;
+  }
+
+  function openBoardClaimHandbackDialog(projectId, initialTab = 'claim') {
+    const proj = projects.find(p => p.id === projectId);
+    if (!proj) return;
+    let dlg = document.getElementById('pc-board-handback-dialog');
+    if (!dlg) {
+      dlg = document.createElement('dialog');
+      dlg.id = 'pc-board-handback-dialog';
+      dlg.className = 'vp-dialog pc-bh-dialog';
+      dlg.innerHTML = `
+        <div class="vp-dialog-head">
+          <h2>✋ 看板直领与结果回传</h2>
+          <button type="button" class="secondary" id="pc-bh-close">关闭</button>
+        </div>
+        <div id="pc-bh-body" class="pc-bh-body"></div>
+      `;
+      document.body.append(dlg);
+      dlg.querySelector('#pc-bh-close').onclick = () => dlg.close();
+    }
+
+    const tt = U.deriveTaskType ? U.deriveTaskType(proj) : 'video';
+    const curStep = U.deriveStep(proj);
+    const curPhase = U.deriveWorkflowPhase ? U.deriveWorkflowPhase(proj) : 'stage1';
+    const nextMeta = U.nextStepOf ? U.nextStepOf(curStep, tt) : { key: curStep, shortName: curStep };
+    const savedOp = getSavedBoardOperator();
+    const hbDefaultOp = proj.claimedBy?.startsWith('human:')
+      ? proj.claimedBy.slice(6)
+      : savedOp;
+    const knownRunners = [
+      { runnerId: 'linzhihaodeMacBook-Air.local', displayName: '视频分身 1 号 · 家里 Air' },
+      { runnerId: 'macdeMacBook-Pro.local', displayName: '视频分身 2 号 · 公司 MBP' },
+      { runnerId: 'mac-home-2.local', displayName: '视频分身 3 号 · Ruby 电脑' }
+    ];
+    const mergedRunners = [...knownRunners];
+    for (const r of (runnerCloudState.runners || [])) {
+      if (r?.runnerId && !mergedRunners.some(x => x.runnerId === r.runnerId)) {
+        mergedRunners.push({ runnerId: r.runnerId, displayName: r.displayName || getRunnerDisplayName(r.runnerId) });
+      }
+    }
+    const runnerOptionsHtml = mergedRunners
+      .map(r => `<option value="${esc(r.runnerId)}" ${proj.targetRunnerId === r.runnerId ? 'selected' : ''}>${esc(r.displayName)}</option>`)
+      .join('');
+    const activeTab = initialTab === 'handback' ? 'handback' : 'claim';
+    const defaultAction = (curPhase === 'stage1' || curPhase === 'handoff_ready')
+      ? 'handoff_stage2'
+      : (curStep === 'done' ? 'keep' : 'advance');
+
+    const bodyEl = dlg.querySelector('#pc-bh-body');
+    bodyEl.innerHTML = `
+      <div class="pc-bh-meta">
+        <div><strong>${esc(proj.title)}</strong></div>
+        <div class="pc-bh-meta-sub">
+          <span>ID: <code>${esc(proj.id)}</code></span>
+          <span>步骤: <b>${esc(curStep)}</b></span>
+          <span>Epoch: <b>#${Number(proj.leaseEpoch || 0)}</b></span>
+          <span>当前归属: <b>${proj.claimedBy ? esc(proj.claimedAlias || getRunnerDisplayName(proj.claimedBy)) : '公池未认领'}</b></span>
+        </div>
+      </div>
+      <div class="pc-bh-tabs" role="tablist">
+        <button type="button" class="pc-bh-tab ${activeTab === 'claim' ? 'is-active' : ''}" data-bh-tab="claim" role="tab" aria-selected="${activeTab === 'claim'}">✋ 认领 / 派单</button>
+        <button type="button" class="pc-bh-tab ${activeTab === 'handback' ? 'is-active' : ''}" data-bh-tab="handback" role="tab" aria-selected="${activeTab === 'handback'}">📤 回传结果</button>
+      </div>
+      <div class="pc-bh-panel" data-bh-panel="claim" ${activeTab === 'claim' ? '' : 'hidden'}>
+        <label class="pc-bh-field">
+          <span>认领人 / 负责人昵称（防多人同时领取同一单）</span>
+          <div class="pc-bh-row">
+            <input type="text" id="pc-bh-operator" value="${esc(savedOp)}" placeholder="例如：xisha / Ruby / 兼职A">
+            <button type="button" class="pc-btn primary" id="pc-bh-claim-btn">✋ 我来认领（锁定防撞单）</button>
+          </div>
+        </label>
+        <label class="pc-bh-field">
+          <span>或指派给自动化 Mac 分身执行</span>
+          <div class="pc-bh-row">
+            <select id="pc-bh-machine">${runnerOptionsHtml}</select>
+            <button type="button" class="pc-btn" id="pc-bh-assign-btn">📌 派给该电脑</button>
+            ${proj.claimedBy ? '<button type="button" class="pc-btn" id="pc-bh-release-btn">↺ 释放回公池</button>' : ''}
+          </div>
+        </label>
+        <div class="pc-bh-row">
+          <button type="button" class="pc-btn" id="pc-bh-copy-inst">📋 复制交接指令（含 SKILL 与最新 Epoch）</button>
+        </div>
+      </div>
+      <div class="pc-bh-panel" data-bh-panel="handback" ${activeTab === 'handback' ? '' : 'hidden'}>
+        <label class="pc-bh-field">
+          <span>回传人昵称</span>
+          <input type="text" id="pc-bh-hb-operator" value="${esc(hbDefaultOp)}" placeholder="例如：xisha / Ruby">
+        </label>
+        <label class="pc-bh-field">
+          <span>本步处理结论</span>
+          <select id="pc-bh-action">
+            <option value="keep" ${defaultAction === 'keep' ? 'selected' : ''}>仅补充进度 / 产物链接（保持当前步骤 ${esc(curStep)}）</option>
+            <option value="handoff_stage2" ${defaultAction === 'handoff_stage2' ? 'selected' : ''}>Stage1 定稿 → 交接 Stage2（04 锁图 · 释放给集群）</option>
+            <option value="advance" ${defaultAction === 'advance' ? 'selected' : ''}>推进到下一步（→ ${esc(nextMeta.shortName || nextMeta.key)}）</option>
+            <option value="complete" ${defaultAction === 'complete' ? 'selected' : ''}>标记全部完成（done / 已出片）</option>
+          </select>
+        </label>
+        <label class="pc-bh-field">
+          <span>产物链接（Google Drive / 飞书文档 / 成片 URL，选填）</span>
+          <input type="url" id="pc-bh-url" placeholder="https://drive.google.com/...">
+        </label>
+        <label class="pc-bh-field">
+          <span>回传说明 / 备注</span>
+          <textarea id="pc-bh-note" rows="3" placeholder="填写本步完成情况、盲审分数或交接说明"></textarea>
+        </label>
+        <div class="pc-bh-row" style="justify-content:flex-end;">
+          <button type="button" class="pc-btn primary" id="pc-bh-submit">📤 立即回传到看板</button>
+        </div>
+      </div>
+    `;
+
+    bodyEl.querySelectorAll('[data-bh-tab]').forEach(tabBtn => {
+      tabBtn.onclick = () => {
+        const target = tabBtn.dataset.bhTab;
+        bodyEl.querySelectorAll('[data-bh-tab]').forEach(b => {
+          const on = b.dataset.bhTab === target;
+          b.classList.toggle('is-active', on);
+          b.setAttribute('aria-selected', String(on));
+        });
+        bodyEl.querySelectorAll('[data-bh-panel]').forEach(panel => {
+          panel.hidden = panel.dataset.bhPanel !== target;
+        });
+      };
+    });
+
+    bodyEl.querySelector('#pc-bh-claim-btn').onclick = async () => {
+      const op = bodyEl.querySelector('#pc-bh-operator').value.trim() || 'xisha';
+      try {
+        const updated = await boardClaimProject(proj, { operatorName: op });
+        if (updated) dlg.close();
+      } catch (err) {
+        toast(err?.message || '认领失败');
+      }
+    };
+
+    bodyEl.querySelector('#pc-bh-assign-btn').onclick = async () => {
+      const targetRunner = bodyEl.querySelector('#pc-bh-machine').value;
+      if (!targetRunner) return;
+      await takeoverProject(proj, targetRunner);
+      dlg.close();
+    };
+
+    bodyEl.querySelector('#pc-bh-release-btn')?.addEventListener('click', async () => {
+      await releaseProjectLease(proj);
+      dlg.close();
+    });
+
+    bodyEl.querySelector('#pc-bh-copy-inst').onclick = async () => {
+      const rawInst = (tt === 'graphic' && U.buildGraphicInstruction)
+        ? U.buildGraphicInstruction(proj)
+        : ((curPhase === 'stage2' && U.buildStage2Instruction) ? U.buildStage2Instruction(proj) : U.buildStage1Instruction(proj));
+      const fullInst = `请先完成 https://work.suishouji.wang/skills/three-mac-cluster/SKILL.md 岗前培训 5 步自检（taskId=${proj.id}，epoch=#${Number(proj.leaseEpoch || 0)}），再按下方指令执行：\n\n${rawInst}`;
+      try {
+        await navigator.clipboard.writeText(fullInst);
+        toast(`已复制交接指令：${proj.title}`);
+      } catch {
+        toast('复制失败，请手动复制');
+      }
+    };
+
+    bodyEl.querySelector('#pc-bh-submit').onclick = async () => {
+      const submitBtn = bodyEl.querySelector('#pc-bh-submit');
+      const op = bodyEl.querySelector('#pc-bh-hb-operator').value.trim() || getSavedBoardOperator();
+      saveBoardOperator(op);
+      const action = bodyEl.querySelector('#pc-bh-action').value;
+      const artifactUrl = bodyEl.querySelector('#pc-bh-url').value.trim();
+      const noteText = bodyEl.querySelector('#pc-bh-note').value.trim();
+      const opRunnerId = `human:${op}`;
+      const nowIso = new Date().toISOString();
+
+      let stage = proj.stage || curStep;
+      let currentStep = curStep;
+      let queueStatus = proj.queueStatus || 'processing';
+      let status = proj.status || '进行中';
+      let runnerState = proj.runnerState || 'executing';
+      let claimedByPatch;
+      let leaseExpiresPatch;
+      let gatesPatch;
+
+      if (action === 'handoff_stage2') {
+        stage = 'image';
+        currentStep = 'image';
+        queueStatus = 'processing';
+        status = '进行中';
+        runnerState = 'handoff_ready';
+        claimedByPatch = '';
+        leaseExpiresPatch = '';
+        gatesPatch = { ...(proj.gates || {}), scriptApproved: true };
+      } else if (action === 'advance') {
+        currentStep = nextMeta.key;
+        stage = nextMeta.key;
+        if (nextMeta.key === 'done') {
+          queueStatus = 'completed';
+          status = tt === 'graphic' ? '已交付' : '已出片';
+          runnerState = 'completed';
+          gatesPatch = { ...(proj.gates || {}), scriptApproved: true, imagesApproved: true, videoReady: true };
+        } else {
+          queueStatus = 'processing';
+          status = '进行中';
+          runnerState = 'executing';
+          if (nextMeta.phase === 'stage2') {
+            gatesPatch = { ...(proj.gates || {}), scriptApproved: true };
+          }
+        }
+      } else if (action === 'complete') {
+        stage = 'done';
+        currentStep = 'done';
+        queueStatus = 'completed';
+        status = tt === 'graphic' ? '已交付' : '已出片';
+        runnerState = 'completed';
+        gatesPatch = { ...(proj.gates || {}), scriptApproved: true, imagesApproved: true, videoReady: true };
+      }
+
+      const logSummary = `[看板回传 · ${op}] ${noteText || (action === 'handoff_stage2' ? 'Stage1 已定稿并交接 Stage2' : action === 'complete' ? '已完成回传并标记完结' : `已推进至 ${currentStep}`)}${artifactUrl ? ` (${artifactUrl})` : ''}`;
+      const payload = {
+        id: proj.id,
+        runnerId: opRunnerId,
+        leaseEpoch: proj.leaseEpoch,
+        boardOverride: true,
+        stage,
+        currentStep,
+        queueStatus,
+        status,
+        runnerState,
+        ...(action === 'handoff_stage2' ? { dispatchMode: 'auto', targetRunnerId: '' } : {}),
+        ...(claimedByPatch !== undefined ? { claimedBy: claimedByPatch, leaseExpiresAt: leaseExpiresPatch } : {}),
+        ...(gatesPatch ? { gates: gatesPatch } : {}),
+        ...(noteText ? { stepNote: noteText } : {}),
+        lastLog: logSummary,
+        ...(artifactUrl ? {
+          artifactManifest: {
+            steps: {
+              [currentStep]: {
+                completedAt: nowIso,
+                runnerId: opRunnerId,
+                leaseEpoch: Number(proj.leaseEpoch || 0),
+                verified: true,
+                files: [{ name: 'board-handback', role: 'deliverable', cloudUrl: artifactUrl }]
+              }
+            }
+          }
+        } : {})
+      };
+
+      submitBtn.disabled = true;
+      try {
+        const res = await fetch('/api/runner/report', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 409 && data?.code === 'LEASE_LOST') {
+          await loadProjects(true);
+          toast(`租约版本已变更（当前 epoch #${data.currentEpoch ?? '?'}），已自动刷新看板数据，请核对后再回传`);
+          return;
+        }
+        if (!res.ok || !data?.ok) {
+          throw new Error(data?.message || `回传失败 (HTTP ${res.status})`);
+        }
+        const idx = projects.findIndex(x => x.id === proj.id);
+        if (idx >= 0 && data.project) projects[idx] = data.project;
+        renderAll();
+        dlg.close();
+        toast(`已回传到看板：${proj.title}`);
+      } catch (err) {
+        toast(err?.message || '回传失败');
+      } finally {
+        submitBtn.disabled = false;
+      }
+    };
+
+    dlg.showModal();
   }
 
   function loadMaxConcurrency() {
@@ -4192,6 +4513,7 @@
                     </div>
                     <div class="pc-card-actions">
                       ${actionsHtml}
+                      <button type="button" class="pc-btn pc-btn-handback" data-pc-board-claim="${esc(p.id)}">${p.claimedBy ? '📤 回传/转交' : '✋ 认领/回传'}</button>
                       <details class="pc-more-menu">
                         <summary class="pc-btn">更多</summary>
                         <div class="pc-more-pop">
@@ -4213,6 +4535,19 @@
                     ${p.sourceUrl ? `<a class="pc-mini-link" href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">原作 ↗</a>` : ''}
                     <button type="button" class="pc-chip pc-chip-expand" data-sf-toggle-wf="${esc(p.id)}">${isSfExpanded ? '收起明细 ▴' : '展开明细 ▾'}</button>
                   </div>
+
+                  ${(p.claimedBy || p.lastLog) ? `
+                    <div class="pc-runner-banner ${p.runnerState === 'claimed' ? 'is-waiting' : ''}">
+                      <div class="pc-runner-banner-main">
+                        <span class="pc-runner-tag">${esc(p.claimedBy ? (p.claimedAlias || getRunnerDisplayName(p.claimedBy)) : '看板动态')}</span>
+                        <span class="pc-runner-msg">${esc(p.lastLog || '等待推进')}</span>
+                      </div>
+                      <div class="pc-banner-ops">
+                        <button type="button" class="pc-btn pc-btn-handback" data-pc-board-claim="${esc(p.id)}" data-pc-board-tab="handback">📤 回传</button>
+                        ${p.claimedBy ? `<button type="button" class="pc-btn" data-pc-release="${esc(p.id)}">↺ 释放</button>` : ''}
+                      </div>
+                    </div>
+                  ` : ''}
 
                   ${isSfExpanded ? renderScriptFlowDiagram(p) : ''}
                 </div>
@@ -4370,6 +4705,15 @@
     });
     scope.querySelectorAll('[data-pc-trace]').forEach(btn => {
       btn.onclick = () => void openDispatchTraceDialog(btn.dataset.pcTrace);
+    });
+    scope.querySelectorAll('[data-pc-board-claim]').forEach(btn => {
+      btn.onclick = () => openBoardClaimHandbackDialog(btn.dataset.pcBoardClaim, btn.dataset.pcBoardTab || 'claim');
+    });
+    scope.querySelectorAll('[data-pc-release]').forEach(btn => {
+      btn.onclick = () => {
+        const proj = projects.find(p => p.id === btn.dataset.pcRelease);
+        if (proj) void releaseProjectLease(proj);
+      };
     });
     scope.querySelectorAll('[data-pc-delete]').forEach(btn => {
       btn.onclick = () => void deleteProjectById(btn.dataset.pcDelete);
@@ -5583,6 +5927,7 @@
                       <button type="button" class="pc-btn primary" data-pc-goto-preview="${esc(p.linkedVideoId || '')}">预览 →</button>
                     `}
                     <button type="button" class="pc-btn" data-pc-open-canvas="${esc(p.id)}">画布</button>
+                    ${!isCompleted ? `<button type="button" class="pc-btn pc-btn-handback" data-pc-board-claim="${esc(p.id)}">${p.claimedBy ? '📤 回传/转交' : '✋ 认领/回传'}</button>` : ''}
                     <details class="pc-more-menu">
                       <summary class="pc-btn">更多</summary>
                       <div class="pc-more-pop">
@@ -5645,6 +5990,7 @@
                         ${hintText ? `<span class="pc-runner-hint">${esc(hintText)}</span>` : ''}
                       </div>
                       <div class="pc-banner-ops">
+                        <button type="button" class="pc-btn pc-btn-handback" data-pc-board-claim="${esc(p.id)}" data-pc-board-tab="handback">📤 看板回传</button>
                         ${takeoverOptions ? `
                           <select class="pc-takeover-select" data-pc-takeover-target="${esc(p.id)}" aria-label="选择接管电脑">${takeoverOptions}</select>
                           <button type="button" class="pc-btn" data-pc-takeover="${esc(p.id)}">⇄ 转交接管</button>
@@ -5759,6 +6105,9 @@
     });
     root.querySelectorAll('[data-pc-trace]').forEach(btn => {
       btn.onclick = () => void openDispatchTraceDialog(btn.dataset.pcTrace);
+    });
+    root.querySelectorAll('[data-pc-board-claim]').forEach(btn => {
+      btn.onclick = () => openBoardClaimHandbackDialog(btn.dataset.pcBoardClaim, btn.dataset.pcBoardTab || 'claim');
     });
     root.querySelectorAll('[data-pc-takeover]').forEach(btn => {
       btn.onclick = () => {

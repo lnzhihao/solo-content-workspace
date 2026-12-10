@@ -56,11 +56,6 @@ function createSqliteD1() {
       last_log TEXT NOT NULL DEFAULT '',
       last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
-    CREATE TABLE IF NOT EXISTS kv_overlay_store (
-      kv_key TEXT PRIMARY KEY,
-      value_json TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
   `);
   const mig0011 = fs.readFileSync(path.resolve('migrations/0011_multi_mac_cluster.sql'), 'utf8');
   for (const stmt of mig0011.split(';').map(s => s.trim()).filter(Boolean)) {
@@ -684,4 +679,199 @@ test('processing-center.js includes zero-clone RUNNER_SLOT=3 command and Copy-to
   assert.ok(pcCode.includes('MAC_RUNNER_SLOT3_AI_PROMPT'));
   assert.ok(pcCode.includes('curl -fsSL https://work.suishouji.wang/runner/install.sh | RUNNER_SLOT=3 bash'));
   assert.ok(pcCode.includes('data-pc-copy-slot3-ai'));
+});
+
+test('stale STATE_KV snapshot cannot roll back D1 leaseEpoch during heartbeat and report succeeds with current epoch', async () => {
+  const { default: worker } = await import(`../build/online-worker.mjs?stale_kv=${Date.now()}`);
+  const env = makeGdriveEnv([
+    {
+      id: 'proj-stale-kv-1',
+      title: '租约防回滚测试',
+      taskType: 'video',
+      queueStatus: 'processing',
+      currentStep: 'deconstruct',
+      leaseEpoch: 5,
+      nodes: [],
+      edges: []
+    }
+  ]);
+
+  // Seed stale STATE_KV snapshot at epoch 6 while D1 advances to epoch 8
+  await env.STATE_KV.put('v2db:canvas_overlay', JSON.stringify({
+    upserts: {
+      'proj-stale-kv-1': {
+        id: 'proj-stale-kv-1',
+        title: '租约防回滚测试',
+        taskType: 'video',
+        queueStatus: 'processing',
+        currentStep: 'deconstruct',
+        claimedBy: 'linzhihaodeMacBook-Air.local',
+        leaseEpoch: 6,
+        leaseExpiresAt: '2026-12-10T03:11:00.000Z',
+        runnerState: 'claimed',
+        nodes: [],
+        edges: []
+      }
+    },
+    deletes: []
+  }));
+
+  // Claim -> epoch 7, release -> epoch 8 (via release), wait no: release gives epoch 7, second claim gives epoch 8
+  await worker.fetch(apiReq('/api/runner/release', 'POST', {
+    id: 'proj-stale-kv-1',
+    keepTarget: true
+  }), env); // epoch 7
+  const claim8 = await worker.fetch(apiReq('/api/runner/claim', 'POST', {
+    runnerId: 'linzhihaodeMacBook-Air.local',
+    acceptedTypes: ['video', 'graphic']
+  }), env); // epoch 8
+  const dClaim8 = await claim8.json();
+  assert.equal(dClaim8.claimed.length, 1);
+  assert.equal(dClaim8.claimed[0].leaseEpoch, 8);
+
+  // Heartbeat triggers renewal and reads D1-first, so epoch MUST remain 8 (never rolled back to stale KV epoch 6)
+  const hb = await worker.fetch(apiReq('/api/runner/heartbeat', 'POST', {
+    runnerId: 'linzhihaodeMacBook-Air.local',
+    activeIds: ['proj-stale-kv-1']
+  }), env);
+  assert.equal(hb.status, 200);
+
+  // Report with epoch 8 MUST succeed (200, not 409 LEASE_LOST)
+  const rep = await worker.fetch(apiReq('/api/runner/report', 'POST', {
+    id: 'proj-stale-kv-1',
+    runnerId: 'linzhihaodeMacBook-Air.local',
+    leaseEpoch: 8,
+    runnerState: 'executing',
+    claimedConvId: 'conv-16f83344',
+    lastLog: 'epoch 8 执行正常'
+  }), env);
+  assert.equal(rep.status, 200);
+  const dRep = await rep.json();
+  assert.equal(dRep.project.leaseEpoch, 8);
+});
+
+for (const mode of ['gdrive', 'd1']) {
+  test(`[${mode}] /api/runner/board-claim and boardOverride /report lock tasks for human operators and enforce paid-step & epoch checks`, async () => {
+    const { default: worker } = await import(`../build/online-worker.mjs?board_${mode}=${Date.now()}`);
+    const env = mode === 'gdrive' ? makeGdriveEnv([]) : { DB: createSqliteD1() };
+
+    const cRes = await worker.fetch(apiReq('/api/canvas/projects', 'POST', {
+      id: 'proj-board-001',
+      taskType: 'video',
+      title: '看板直领测试任务',
+      queueStatus: 'processing',
+      currentStep: 'deconstruct',
+      nodes: [],
+      edges: []
+    }), env);
+    assert.equal(cRes.status, 200);
+
+    // 1. Human board claim succeeds and pins task so Mac runners cannot steal it
+    const bcRes = await worker.fetch(apiReq('/api/runner/board-claim', 'POST', {
+      id: 'proj-board-001',
+      operatorName: 'xisha'
+    }), env);
+    assert.equal(bcRes.status, 200);
+    const dBc = await bcRes.json();
+    assert.equal(dBc.project.claimedBy, 'human:xisha');
+    assert.equal(dBc.project.claimedAlias, '人工 · xisha');
+    assert.equal(dBc.project.dispatchMode, 'pinned');
+    assert.equal(dBc.project.targetRunnerId, 'human:xisha');
+    assert.equal(dBc.project.leaseEpoch, 1);
+
+    const macClaim = await worker.fetch(apiReq('/api/runner/claim', 'POST', {
+      runnerId: 'macdeMacBook-Pro.local',
+      acceptedTypes: ['video', 'graphic']
+    }), env);
+    assert.equal((await macClaim.json()).claimed.length, 0);
+
+    // 2. Stale epoch rejected even with boardOverride=true
+    const staleRep = await worker.fetch(apiReq('/api/runner/report', 'POST', {
+      id: 'proj-board-001',
+      runnerId: 'human:ruby',
+      leaseEpoch: 0,
+      boardOverride: true,
+      lastLog: '旧epoch不应成功'
+    }), env);
+    assert.equal(staleRep.status, 409);
+    assert.equal((await staleRep.json()).code, 'LEASE_LOST');
+
+    // 3. Valid epoch with boardOverride=true hands off Stage1 -> Stage2 and marks scriptApproved=true
+    const handoffRep = await worker.fetch(apiReq('/api/runner/report', 'POST', {
+      id: 'proj-board-001',
+      runnerId: 'human:ruby',
+      leaseEpoch: 1,
+      boardOverride: true,
+      stage: 'image',
+      currentStep: 'image',
+      queueStatus: 'processing',
+      runnerState: 'handoff_ready',
+      dispatchMode: 'auto',
+      targetRunnerId: '',
+      claimedBy: '',
+      leaseExpiresAt: '',
+      gates: { scriptApproved: true },
+      lastLog: '[看板回传 · ruby] Stage1 已定稿并交接 Stage2'
+    }), env);
+    assert.equal(handoffRep.status, 200);
+    const dHandoff = await handoffRep.json();
+    assert.equal(dHandoff.project.currentStep, 'image');
+    assert.equal(dHandoff.project.gates.scriptApproved, true);
+    assert.ok(dHandoff.project.directorApprovedAt);
+
+    // 4. Paid-step protection: Mac runner claims image step -> board-claim by another operator returns 409 PAID_STEP_ACTIVE unless forcePaid=true
+    const macImgClaim = await worker.fetch(apiReq('/api/runner/claim', 'POST', {
+      runnerId: 'macdeMacBook-Pro.local',
+      acceptedTypes: ['video', 'graphic']
+    }), env);
+    assert.equal((await macImgClaim.json()).claimed.length, 1);
+
+    const blockedBc = await worker.fetch(apiReq('/api/runner/board-claim', 'POST', {
+      id: 'proj-board-001',
+      operatorName: 'xisha'
+    }), env);
+    assert.equal(blockedBc.status, 409);
+    assert.equal((await blockedBc.json()).code, 'PAID_STEP_ACTIVE');
+
+    const forcedBc = await worker.fetch(apiReq('/api/runner/board-claim', 'POST', {
+      id: 'proj-board-001',
+      operatorName: 'xisha',
+      forcePaid: true
+    }), env);
+    assert.equal(forcedBc.status, 200);
+    assert.equal((await forcedBc.json()).project.claimedBy, 'human:xisha');
+  });
+}
+
+test('processing-center.js includes board direct claim/handback dialog hooks', async () => {
+  const pcCode = fs.readFileSync(path.resolve('suishouji-preview/ip/processing-center.js'), 'utf8');
+  assert.ok(pcCode.includes('data-pc-board-claim'));
+  assert.ok(pcCode.includes('openBoardClaimHandbackDialog'));
+  assert.ok(pcCode.includes('/api/runner/board-claim'));
+  assert.ok(pcCode.includes('boardOverride'));
+});
+
+test('mac-runner acquireRunnerLock prevents duplicate live instances and reclaims stale dead-PID locks', async () => {
+  const os = await import('node:os');
+  const { acquireRunnerLock, releaseRunnerLock } = await import('../scripts/mac-runner/mac-runner.mjs');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-pid-lock-'));
+  try {
+    const first = acquireRunnerLock(tmpDir, process.pid);
+    assert.equal(first.acquired, true);
+
+    // Different PID while holder (process.pid) is alive -> blocked
+    const second = acquireRunnerLock(tmpDir, process.pid + 12345);
+    assert.equal(second.acquired, false);
+    assert.equal(second.holderPid, process.pid);
+
+    // Simulate stale lock with nonexistent dead PID -> reclaimed cleanly
+    fs.writeFileSync(first.lockPath, JSON.stringify({ pid: 9999999, startedAt: '2020-01-01T00:00:00Z' }), 'utf8');
+    const third = acquireRunnerLock(tmpDir, process.pid);
+    assert.equal(third.acquired, true);
+
+    assert.equal(releaseRunnerLock(third.lockPath, process.pid), true);
+    assert.equal(fs.existsSync(third.lockPath), false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

@@ -2460,8 +2460,8 @@ async function syncCreditsToProjectAndVideo(env, { projectId = '', videoId = '',
             creditsConfirmed: true,
             creditsNote: detail || prevU.creditsNote || 'Google One 实耗已确认'
           });
-          overlay.upserts[projectId] = formatGdriveCanvasItem({ ...target, usageMetrics: nextUsage, updatedAt: new Date().toISOString() });
-          await kvWriteJson(env, 'canvas_overlay', overlay);
+          const updatedProj = formatGdriveCanvasItem({ ...target, usageMetrics: nextUsage, updatedAt: new Date().toISOString() });
+          await writeCanvasOverlayMonotonic(env, { [projectId]: updatedProj });
         }
       } else if (env?.DB) {
         await canvasSchema(env.DB);
@@ -3684,6 +3684,8 @@ function sanitizeAcceptedTypes(raw, fallback = ['video', 'graphic']) {
 }
 
 function resolveDefaultRunnerAlias(runnerId = '', hostname = '') {
+  const rid = String(runnerId || '').trim();
+  if (rid.startsWith('human:')) return '人工 · ' + rid.slice(6);
   const hay = `${runnerId} ${hostname}`.toLowerCase();
   if (hay.includes('linzhihaodemacbook-air') || hay.includes('mac-home-air') || hay.includes('clone-1')) {
     return '视频分身 1 号 · 家里 Air';
@@ -3775,6 +3777,88 @@ function computeRunnerClusterStats(runners = [], projects = []) {
 
 function isPaidStepForProject(p) {
   return PAID_VIDEO_STEPS.has(p?.currentStep);
+}
+
+function validateRunnerReportAccess(current, body) {
+  const reqRunnerId = typeof body.runnerId === 'string' ? body.runnerId.trim().slice(0, 80) : '';
+  const boardOverride = Boolean(body.boardOverride);
+  if (body.leaseEpoch !== undefined && body.leaseEpoch !== null) {
+    const reqEpoch = Number(body.leaseEpoch);
+    if ((!boardOverride && reqRunnerId && current.claimedBy && current.claimedBy !== reqRunnerId) || reqEpoch !== Number(current.leaseEpoch || 0)) {
+      return {
+        ok: false,
+        err: { error: 'LEASE_LOST', code: 'LEASE_LOST', message: '任务已被其他电脑接管或租约已失效', currentEpoch: current.leaseEpoch, claimedBy: current.claimedBy }
+      };
+    }
+  } else if (!boardOverride && reqRunnerId && current.claimedBy && current.claimedBy !== reqRunnerId && Date.parse(current.leaseExpiresAt || '') > Date.now()) {
+    return {
+      ok: false,
+      err: { error: 'LEASE_LOST', code: 'LEASE_LOST', message: '任务已被其他电脑认领', currentEpoch: current.leaseEpoch, claimedBy: current.claimedBy }
+    };
+  }
+  if (typeof body.expectedEnvelopeSha256 === 'string' && body.expectedEnvelopeSha256 && current.envelopeSha256 && body.expectedEnvelopeSha256 !== current.envelopeSha256) {
+    return {
+      ok: false,
+      err: { error: 'ENVELOPE_CHANGED', code: 'ENVELOPE_CHANGED', message: '任务内容已更新，请重新拉取最新派单包', latestEnvelopeSha256: current.envelopeSha256 }
+    };
+  }
+  const baseGates = current.gates && typeof current.gates === 'object' ? current.gates : {};
+  const gatesIn = body.gates && typeof body.gates === 'object' ? body.gates : null;
+  const mergedGates = gatesIn ? {
+    scriptApproved: gatesIn.scriptApproved !== undefined ? Boolean(gatesIn.scriptApproved) : Boolean(baseGates.scriptApproved),
+    imagesApproved: gatesIn.imagesApproved !== undefined ? Boolean(gatesIn.imagesApproved) : Boolean(baseGates.imagesApproved),
+    videoReady: gatesIn.videoReady !== undefined ? Boolean(gatesIn.videoReady) : Boolean(baseGates.videoReady)
+  } : baseGates;
+  const directorApprovedAt = (mergedGates.scriptApproved && !current.directorApprovedAt)
+    ? new Date().toISOString()
+    : (typeof body.directorApprovedAt === 'string' ? body.directorApprovedAt.slice(0, 40) : current.directorApprovedAt);
+  return { ok: true, reqRunnerId, mergedGates, directorApprovedAt };
+}
+
+function buildBoardClaimFields(current, body) {
+  const reqRunner = typeof body.runnerId === 'string' ? body.runnerId.trim().slice(0, 80) : '';
+  const opName = typeof body.operatorName === 'string' && body.operatorName.trim() ? body.operatorName.trim().slice(0, 40) : '看板成员';
+  const claimantId = reqRunner || `human:${opName}`;
+  const claimantAlias = reqRunner ? resolveDefaultRunnerAlias(reqRunner, opName || reqRunner) : `人工 · ${opName}`;
+  const expMs = Date.parse(current.leaseExpiresAt || '');
+  const activeOther = Boolean(current.claimedBy && current.claimedBy !== claimantId && Number.isFinite(expMs) && expMs > Date.now());
+  if (activeOther && isPaidStepForProject(current) && !body.forcePaid) {
+    return {
+      ok: false,
+      err: { error: 'PAID_STEP_ACTIVE', code: 'PAID_STEP_ACTIVE', message: `任务正由 ${current.claimedAlias || current.claimedBy} 执行付费步骤(${current.currentStep})且租约未过期，确认强行认领请传 forcePaid=true` }
+    };
+  }
+  const prevEpoch = Number(current.leaseEpoch || 0);
+  const nextEpoch = prevEpoch + 1;
+  const leaseSecNum = Number(body.leaseSec);
+  const leaseSec = Number.isFinite(leaseSecNum) ? Math.max(300, Math.min(86400, Math.round(leaseSecNum))) : 21600;
+  const nowIso = new Date().toISOString();
+  const leaseExpiresAt = new Date(Date.now() + leaseSec * 1000).toISOString();
+  const convTitle = typeof body.convTitle === 'string' ? body.convTitle.trim().slice(0, 120) : '';
+  return {
+    ok: true,
+    prevEpoch,
+    nextEpoch,
+    claimantId,
+    claimantAlias,
+    fields: {
+      ...current,
+      dispatchMode: 'pinned',
+      targetRunnerId: claimantId,
+      claimedBy: claimantId,
+      claimedAlias: claimantAlias,
+      claimedConvId: '',
+      claimedConvTitle: convTitle,
+      claimedAt: nowIso,
+      leaseEpoch: nextEpoch,
+      leaseExpiresAt,
+      runnerState: 'executing',
+      claimedStep: current.currentStep || '',
+      queueStatus: current.queueStatus === 'queued' ? 'processing' : current.queueStatus,
+      lastLog: `[看板直领] ${claimantAlias} 已在看板认领任务 (epoch #${nextEpoch})`,
+      updatedAt: nowIso
+    }
+  };
 }
 
 function evaluateRunnerClaimEligibility(p, runnerId, nowMs, reclaim = false, runnerCfg = null) {
@@ -4045,8 +4129,8 @@ async function handleRunner(request, env, url) {
           leaseExpiresAt: nextLeaseIso,
           ...(leaseAct.stampClaimedAt ? { claimedAt: nowIso } : {})
         };
-        await env.DB.prepare('UPDATE canvas_projects SET payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?')
-          .bind(JSON.stringify(renewed), aid).run();
+        await env.DB.prepare('UPDATE canvas_projects SET payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_epoch=?')
+          .bind(JSON.stringify(renewed), aid, Number(proj.leaseEpoch || 0)).run();
       }
     }
 
@@ -4141,18 +4225,9 @@ async function handleRunner(request, env, url) {
     const row = await env.DB.prepare('SELECT * FROM canvas_projects WHERE id=?').bind(id).first();
     if (!row) return response({ error: 'NOT_FOUND' }, 404);
     const current = canvasFormatProject(row);
-    const reqRunnerId = typeof body.runnerId === 'string' ? body.runnerId.trim().slice(0, 80) : '';
-    if (body.leaseEpoch !== undefined && body.leaseEpoch !== null) {
-      const reqEpoch = Number(body.leaseEpoch);
-      if ((reqRunnerId && current.claimedBy && current.claimedBy !== reqRunnerId) || reqEpoch !== Number(current.leaseEpoch || 0)) {
-        return response({ error: 'LEASE_LOST', code: 'LEASE_LOST', message: '任务已被其他电脑接管或租约已失效', currentEpoch: current.leaseEpoch, claimedBy: current.claimedBy }, 409);
-      }
-    } else if (reqRunnerId && current.claimedBy && current.claimedBy !== reqRunnerId && Date.parse(current.leaseExpiresAt || '') > Date.now()) {
-      return response({ error: 'LEASE_LOST', code: 'LEASE_LOST', message: '任务已被其他电脑认领', currentEpoch: current.leaseEpoch, claimedBy: current.claimedBy }, 409);
-    }
-    if (typeof body.expectedEnvelopeSha256 === 'string' && body.expectedEnvelopeSha256 && current.envelopeSha256 && body.expectedEnvelopeSha256 !== current.envelopeSha256) {
-      return response({ error: 'ENVELOPE_CHANGED', code: 'ENVELOPE_CHANGED', message: '任务内容已更新，请重新拉取最新派单包', latestEnvelopeSha256: current.envelopeSha256 }, 409);
-    }
+    const access = validateRunnerReportAccess(current, body);
+    if (!access.ok) return response(access.err, 409);
+    const { reqRunnerId, mergedGates, directorApprovedAt } = access;
 
     const nextStep = typeof body.currentStep === 'string' && CANVAS_STEPS.has(body.currentStep) ? body.currentStep : current.currentStep;
     const nextStage = typeof body.stage === 'string' && CANVAS_STAGES.has(body.stage) ? body.stage : current.stage;
@@ -4185,6 +4260,8 @@ async function handleRunner(request, env, url) {
       : prevUsage;
     const updatedRaw = {
       ...current,
+      dispatchMode: body.dispatchMode !== undefined ? canvasNormalizeDispatchMode(body.dispatchMode) : current.dispatchMode,
+      targetRunnerId: typeof body.targetRunnerId === 'string' ? body.targetRunnerId.trim().slice(0, 80) : current.targetRunnerId,
       stage: nextStage,
       status: nextStatus,
       queueStatus: nextQueueStatus,
@@ -4202,6 +4279,8 @@ async function handleRunner(request, env, url) {
       claimedStep: body.claimedBy === '' ? '' : (typeof body.claimedStep === 'string' ? body.claimedStep.slice(0, 40) : current.claimedStep),
       lastLog: typeof body.lastLog === 'string' ? body.lastLog.slice(0, 400) : current.lastLog,
       needsApproval: body.needsApproval !== undefined ? Boolean(body.needsApproval) : current.needsApproval,
+      gates: mergedGates,
+      directorApprovedAt,
       embedHiCreator: body.embedHiCreator !== undefined ? canvasNormalizeEmbedHiCreator(body.embedHiCreator) : current.embedHiCreator,
       scriptPlan: body.scriptPlan !== undefined ? canvasSanitizeScriptPlan(body.scriptPlan) : current.scriptPlan,
       usageMetrics: nextUsageMetrics,
@@ -4211,9 +4290,9 @@ async function handleRunner(request, env, url) {
     };
     const updated = await stampDispatchEnvelope(updatedRaw, current);
     await env.DB.prepare(
-      'UPDATE canvas_projects SET stage=?, status=?, envelope_version=?, envelope_sha256=?, artifact_manifest_json=?, graphic_meta_json=?, payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?'
+      'UPDATE canvas_projects SET stage=?, status=?, dispatch_mode=?, target_runner_id=?, envelope_version=?, envelope_sha256=?, artifact_manifest_json=?, graphic_meta_json=?, payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?'
     ).bind(
-      nextStage, nextStatus, updated.envelopeVersion, updated.envelopeSha256,
+      nextStage, nextStatus, updated.dispatchMode, updated.targetRunnerId, updated.envelopeVersion, updated.envelopeSha256,
       JSON.stringify(updated.artifactManifest), JSON.stringify(updated.graphicMeta), JSON.stringify(updated), id
     ).run();
     await appendDispatchEventD1(env.DB, {
@@ -4303,6 +4382,30 @@ async function handleRunner(request, env, url) {
     await appendDispatchEventD1(env.DB, {
       projectId: id, eventType: 'RELEASED', runnerId: prevOwner, leaseEpoch: nextEpoch,
       stepKey: current.currentStep, envelopeSha256: updated.envelopeSha256, payload: { prevOwner, keepTarget, reason }
+    });
+    return response({ ok: true, project: updated });
+  }
+
+  if (route === '/board-claim' && request.method === 'POST') {
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const id = typeof body?.id === 'string' ? body.id.trim() : '';
+    if (!MEDIA_ID_RE.test(id)) return response({ error: 'INVALID_ID' }, 400);
+    const row = await env.DB.prepare('SELECT * FROM canvas_projects WHERE id=?').bind(id).first();
+    if (!row) return response({ error: 'NOT_FOUND' }, 404);
+    const current = canvasFormatProject(row);
+    const claimRes = buildBoardClaimFields(current, body);
+    if (!claimRes.ok) return response(claimRes.err, 409);
+    const updated = await stampDispatchEnvelope(claimRes.fields, current);
+    const casRes = await env.DB.prepare(
+      'UPDATE canvas_projects SET dispatch_mode=?, target_runner_id=?, lease_epoch=?, envelope_version=?, envelope_sha256=?, payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_epoch=?'
+    ).bind('pinned', claimRes.claimantId, claimRes.nextEpoch, updated.envelopeVersion, updated.envelopeSha256, JSON.stringify(updated), id, claimRes.prevEpoch).run();
+    if (casRes.meta?.changes !== 1) {
+      return response({ error: 'LEASE_LOST', code: 'LEASE_LOST', message: '任务已被其他人抢先认领或状态已变更，请刷新重试' }, 409);
+    }
+    await appendDispatchEventD1(env.DB, {
+      projectId: id, eventType: 'CLAIMED', runnerId: claimRes.claimantId, leaseEpoch: claimRes.nextEpoch,
+      stepKey: updated.currentStep, envelopeSha256: updated.envelopeSha256, payload: { boardClaim: true, hostLabel: claimRes.claimantAlias }
     });
     return response({ ok: true, project: updated });
   }
@@ -4403,26 +4506,53 @@ async function kvReadJson(env, key, fallback) {
 async function kvWriteJson(env, key, value) {
   const fullKey = 'v2db:' + key;
   const encoded = JSON.stringify(value);
-  const kv = env?.STATE_KV;
-  const now = Date.now();
-  const blockedUntil = kv ? (_kvWriteBlockedUntilByKv.get(kv) || 0) : Number.MAX_SAFE_INTEGER;
-
-  if (kv && now >= blockedUntil) {
+  if (env?.DB) {
     try {
-      await kv.put(fullKey, encoded);
-      if (env?.DB) await kvD1DeleteOverlay(env.DB, fullKey);
-      return { backend: 'kv' };
-    } catch (err) {
-      _kvWriteBlockedUntilByKv.set(kv, now + 300_000);
-      if (!env?.DB) throw err;
+      await kvD1WriteOverlay(env.DB, fullKey, encoded);
+      return { backend: 'd1-overlay' };
+    } catch (d1Err) {
+      if (!env?.STATE_KV) throw d1Err;
     }
   }
 
-  if (env?.DB) {
-    await kvD1WriteOverlay(env.DB, fullKey, encoded);
-    return { backend: 'd1-overlay' };
+  const kv = env?.STATE_KV;
+  const now = Date.now();
+  const blockedUntil = kv ? (_kvWriteBlockedUntilByKv.get(kv) || 0) : Number.MAX_SAFE_INTEGER;
+  if (kv && now >= blockedUntil) {
+    try {
+      await kv.put(fullKey, encoded);
+      return { backend: 'kv' };
+    } catch (err) {
+      _kvWriteBlockedUntilByKv.set(kv, now + 300_000);
+      throw err;
+    }
   }
-  throw new Error('STATE_KV write failed and DB fallback unavailable');
+  throw new Error('DB and STATE_KV write both unavailable');
+}
+
+async function writeCanvasOverlayMonotonic(env, mutatedUpserts = {}, mutatedDeletes = [], options = {}) {
+  const latest = await kvReadJson(env, 'canvas_overlay', { upserts: {}, deletes: [] });
+  const next = {
+    upserts: { ...(latest?.upserts && typeof latest.upserts === 'object' ? latest.upserts : {}) },
+    deletes: Array.isArray(latest?.deletes) ? [...latest.deletes] : []
+  };
+  const allowDowngrade = Boolean(options?.allowEpochDowngrade);
+  for (const [pid, incoming] of Object.entries(mutatedUpserts || {})) {
+    if (!pid || !incoming) continue;
+    const existing = next.upserts[pid];
+    if (existing && !allowDowngrade && Number(incoming?.leaseEpoch || 0) < Number(existing?.leaseEpoch || 0)) {
+      continue;
+    }
+    next.upserts[pid] = incoming;
+    next.deletes = next.deletes.filter(x => x !== pid);
+  }
+  for (const delId of (Array.isArray(mutatedDeletes) ? mutatedDeletes : [])) {
+    if (!delId) continue;
+    delete next.upserts[delId];
+    if (!next.deletes.includes(delId)) next.deletes.push(delId);
+  }
+  await kvWriteJson(env, 'canvas_overlay', next);
+  return next;
 }
 
 function mergeOverlayList(baseList, overlay) {
@@ -4653,7 +4783,8 @@ async function handleMediaGdrive(request, env, url, route) {
       }
       if (body.bgmTrack !== undefined || body.voiceTrack !== undefined) {
         try {
-          const { projects: cProjs, overlay: cOverlay } = await loadMergedCanvasGdrive(env);
+          const { projects: cProjs } = await loadMergedCanvasGdrive(env);
+          const cUpserts = {};
           let cDirty = false;
           for (const cp of cProjs) {
             if (cp.linkedVideoId === id) {
@@ -4662,11 +4793,11 @@ async function handleMediaGdrive(request, env, url, route) {
               const nextVoiceSpec = nextVoice
                 ? `MiniMax ${nextVoice.pinned ? '固定男声 ' : ''}${nextVoice.id}（${nextVoice.name}）· ${nextVoice.speed || 1}x`
                 : cp.voiceSpec;
-              cOverlay.upserts[cp.id] = formatGdriveCanvasItem({ ...cp, bgmTrack: nextBgm, voiceTrack: nextVoice, voiceSpec: nextVoiceSpec, updatedAt: new Date().toISOString() });
+              cUpserts[cp.id] = formatGdriveCanvasItem({ ...cp, bgmTrack: nextBgm, voiceTrack: nextVoice, voiceSpec: nextVoiceSpec, updatedAt: new Date().toISOString() });
               cDirty = true;
             }
           }
-          if (cDirty) await kvWriteJson(env, 'canvas_overlay', cOverlay);
+          if (cDirty) await writeCanvasOverlayMonotonic(env, cUpserts);
         } catch { /* non-blocking cross-sync */ }
       }
       return response({ ok: true, video: updated, ...(credits ? { credits } : {}) });
@@ -5093,9 +5224,7 @@ async function handleCanvasGdrive(request, env, url) {
       updatedAt: nowIso
     });
     const project = await stampDispatchEnvelope(formatted, prev);
-    overlay.upserts[id] = project;
-    overlay.deletes = overlay.deletes.filter(x => x !== id);
-    await kvWriteJson(env, 'canvas_overlay', overlay);
+    await writeCanvasOverlayMonotonic(env, { [id]: project });
     if (!prev || prev.envelopeSha256 !== project.envelopeSha256) {
       await appendDispatchEventGdrive(env, {
         projectId: id,
@@ -5113,11 +5242,9 @@ async function handleCanvasGdrive(request, env, url) {
   if (route.startsWith('/projects/') && request.method === 'DELETE') {
     const id = decodeURIComponent(route.slice('/projects/'.length));
     if (!MEDIA_ID_RE.test(id)) return response({ error: 'INVALID_ID' }, 400);
-    const { projects, overlay } = await loadMergedCanvasGdrive(env);
+    const { projects } = await loadMergedCanvasGdrive(env);
     if (!projects.some(x => x.id === id)) return response({ error: 'NOT_FOUND' }, 404);
-    delete overlay.upserts[id];
-    if (!overlay.deletes.includes(id)) overlay.deletes.push(id);
-    await kvWriteJson(env, 'canvas_overlay', overlay);
+    await writeCanvasOverlayMonotonic(env, {}, [id]);
     return response({ ok: true, id });
   }
 
@@ -5529,6 +5656,7 @@ async function handleBenchmarksGdrive(request, env, url) {
     const createdIds = [];
     const upgradedIds = [];
     const existingLocations = [];
+    const mutatedCanvasUpserts = {};
     const nowIso = new Date().toISOString();
     for (const bmId of ids) {
       const bm = bmMap.get(bmId);
@@ -5541,8 +5669,7 @@ async function handleBenchmarksGdrive(request, env, url) {
         if (exIsBacklog && (targetFactory === 'script' || targetFactory === 'video')) {
           const defaultBgm = existing.bgmTrack?.title ? existing.bgmTrack : pickDefaultBgmTrack(bgmDoc, `${existing.title || bm.title} ${bm.category || ''}`);
           const upgradedPayload = formatGdriveCanvasItem(buildUpgradedBenchmarkPayload(existing, bm, spec, defaultBgm, nowIso));
-          canvasOverlay.upserts[existing.id] = upgradedPayload;
-          canvasOverlay.deletes = canvasOverlay.deletes.filter(x => x !== existing.id);
+          mutatedCanvasUpserts[existing.id] = upgradedPayload;
           if (normUrl) existingByUrl.set(normUrl, upgradedPayload);
           existingById.set(existing.id, upgradedPayload);
           upgradedIds.push(existing.id);
@@ -5562,14 +5689,13 @@ async function handleBenchmarksGdrive(request, env, url) {
       const title = (bm.author ? `@${bm.author} · ${bm.title}` : bm.title).slice(0, 160);
       const defaultBgm = pickDefaultBgmTrack(bgmDoc, `${title} ${bm.category || ''}`);
       const payload = formatGdriveCanvasItem(buildBenchmarkCanvasPayload(pid, bm, spec, maxOrder, workDate, defaultBgm, nowIso));
-      canvasOverlay.upserts[pid] = payload;
-      canvasOverlay.deletes = canvasOverlay.deletes.filter(x => x !== pid);
+      mutatedCanvasUpserts[pid] = payload;
       if (normUrl) existingByUrl.set(normUrl, payload);
       existingById.set(pid, payload);
       createdIds.push(pid);
       enqueued++;
     }
-    if (enqueued || upgraded) await kvWriteJson(env, 'canvas_overlay', canvasOverlay);
+    if (enqueued || upgraded) await writeCanvasOverlayMonotonic(env, mutatedCanvasUpserts);
     return response({ ok: true, enqueued, upgraded, skipped, createdIds, upgradedIds, existingLocations });
   }
 
@@ -5699,6 +5825,7 @@ async function handleRunnerGdrive(request, env, url) {
     const revokedIds = [];
     const nowMs = Date.now();
     const nextLeaseIso = new Date(nowMs + 300 * 1000).toISOString();
+    const hbUpserts = {};
     let leaseRenewed = false;
     for (const aid of activeIds) {
       const p = projects.find(x => x.id === aid);
@@ -5721,7 +5848,7 @@ async function handleRunnerGdrive(request, env, url) {
           },
           formattedBase
         );
-        overlay.upserts[aid] = released;
+        hbUpserts[aid] = released;
         leaseRenewed = true;
         await appendDispatchEventGdrive(env, {
           projectId: aid,
@@ -5736,7 +5863,7 @@ async function handleRunnerGdrive(request, env, url) {
       } else {
         const expMs = Date.parse(p.leaseExpiresAt || '');
         if (leaseAct.stampClaimedAt || !Number.isFinite(expMs) || expMs < nowMs + 180_000) {
-          overlay.upserts[aid] = formatGdriveCanvasItem({
+          hbUpserts[aid] = formatGdriveCanvasItem({
             ...p,
             leaseExpiresAt: nextLeaseIso,
             ...(leaseAct.stampClaimedAt ? { claimedAt: nowIso } : {}),
@@ -5747,7 +5874,7 @@ async function handleRunnerGdrive(request, env, url) {
       }
     }
     if (leaseRenewed) {
-      await kvWriteJson(env, 'canvas_overlay', overlay).catch(() => {});
+      await writeCanvasOverlayMonotonic(env, hbUpserts).catch(() => {});
     }
 
     // Throttle KV persistence to once per 180s to preserve KV free-tier daily write budget
@@ -5814,6 +5941,7 @@ async function handleRunnerGdrive(request, env, url) {
     const claimed = [];
     const dispatchEnvelopes = {};
     const nowIso = new Date().toISOString();
+    const claimUpserts = {};
     let dirty = false;
     const remainingCap = Math.max(0, Math.min(maxSlots, runnerCfg.maxConcurrency - activeOwned));
 
@@ -5822,7 +5950,7 @@ async function handleRunnerGdrive(request, env, url) {
       const elig = evaluateRunnerClaimEligibility(p, runnerId, nowMs, reclaim, runnerCfg);
       if (!elig.ok) {
         if (elig.paidExpired && p.runnerState !== 'lease_expired_paid') {
-          overlay.upserts[p.id] = formatGdriveCanvasItem({
+          claimUpserts[p.id] = formatGdriveCanvasItem({
             ...p,
             runnerState: 'lease_expired_paid',
             lastLog: `[${p.claimedBy}] 付费步(${p.currentStep})租约已过期，等待人工确认后转交`,
@@ -5838,7 +5966,7 @@ async function handleRunnerGdrive(request, env, url) {
       }
       const formattedP = formatGdriveCanvasItem(p);
       const updated = await stampDispatchEnvelope(buildClaimedProjectUpdate(formattedP, runnerId, hostLabel, leaseExpiresAt, nowIso, convInfo));
-      overlay.upserts[p.id] = updated;
+      claimUpserts[p.id] = updated;
       dirty = true;
       claimed.push(updated);
       dispatchEnvelopes[updated.id] = buildCanonicalDispatchEnvelope(updated);
@@ -5847,7 +5975,7 @@ async function handleRunnerGdrive(request, env, url) {
         stepKey: updated.currentStep, envelopeSha256: updated.envelopeSha256, payload: { hostLabel }
       });
     }
-    if (dirty) await kvWriteJson(env, 'canvas_overlay', overlay);
+    if (dirty) await writeCanvasOverlayMonotonic(env, claimUpserts);
     return response({ ok: true, runnerId, claimed, dispatchEnvelopes });
   }
 
@@ -5856,21 +5984,12 @@ async function handleRunnerGdrive(request, env, url) {
     try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
     const id = typeof body?.id === 'string' ? body.id.trim() : '';
     if (!MEDIA_ID_RE.test(id)) return response({ error: 'INVALID_ID' }, 400);
-    const { projects, overlay } = await loadMergedCanvasGdrive(env);
+    const { projects } = await loadMergedCanvasGdrive(env);
     const current = projects.find(p => p.id === id);
     if (!current) return response({ error: 'NOT_FOUND' }, 404);
-    const reqRunnerId = typeof body.runnerId === 'string' ? body.runnerId.trim().slice(0, 80) : '';
-    if (body.leaseEpoch !== undefined && body.leaseEpoch !== null) {
-      const reqEpoch = Number(body.leaseEpoch);
-      if ((reqRunnerId && current.claimedBy && current.claimedBy !== reqRunnerId) || reqEpoch !== Number(current.leaseEpoch || 0)) {
-        return response({ error: 'LEASE_LOST', code: 'LEASE_LOST', message: '任务已被其他电脑接管或租约已失效', currentEpoch: current.leaseEpoch, claimedBy: current.claimedBy }, 409);
-      }
-    } else if (reqRunnerId && current.claimedBy && current.claimedBy !== reqRunnerId && Date.parse(current.leaseExpiresAt || '') > Date.now()) {
-      return response({ error: 'LEASE_LOST', code: 'LEASE_LOST', message: '任务已被其他电脑认领', currentEpoch: current.leaseEpoch, claimedBy: current.claimedBy }, 409);
-    }
-    if (typeof body.expectedEnvelopeSha256 === 'string' && body.expectedEnvelopeSha256 && current.envelopeSha256 && body.expectedEnvelopeSha256 !== current.envelopeSha256) {
-      return response({ error: 'ENVELOPE_CHANGED', code: 'ENVELOPE_CHANGED', message: '任务内容已更新，请重新拉取最新派单包', latestEnvelopeSha256: current.envelopeSha256 }, 409);
-    }
+    const access = validateRunnerReportAccess(current, body);
+    if (!access.ok) return response(access.err, 409);
+    const { reqRunnerId, mergedGates, directorApprovedAt } = access;
 
     const mergedManifest = body.artifactManifest !== undefined
       ? canvasMergeArtifactManifest(current.artifactManifest, body.artifactManifest)
@@ -5901,6 +6020,8 @@ async function handleRunnerGdrive(request, env, url) {
       : prevUsage;
     const formatted = formatGdriveCanvasItem({
       ...current,
+      dispatchMode: body.dispatchMode !== undefined ? canvasNormalizeDispatchMode(body.dispatchMode) : current.dispatchMode,
+      targetRunnerId: typeof body.targetRunnerId === 'string' ? body.targetRunnerId.trim().slice(0, 80) : current.targetRunnerId,
       stage: typeof body.stage === 'string' && CANVAS_STAGES.has(body.stage) ? body.stage : current.stage,
       status: typeof body.status === 'string' && body.status.trim() ? body.status.trim().slice(0, 40) : current.status,
       queueStatus: nextQueueStatus,
@@ -5918,6 +6039,8 @@ async function handleRunnerGdrive(request, env, url) {
       claimedStep: body.claimedBy === '' ? '' : (typeof body.claimedStep === 'string' ? body.claimedStep.slice(0, 40) : current.claimedStep),
       lastLog: typeof body.lastLog === 'string' ? body.lastLog.slice(0, 400) : current.lastLog,
       needsApproval: body.needsApproval !== undefined ? Boolean(body.needsApproval) : current.needsApproval,
+      gates: mergedGates,
+      directorApprovedAt,
       embedHiCreator: body.embedHiCreator !== undefined ? canvasNormalizeEmbedHiCreator(body.embedHiCreator) : current.embedHiCreator,
       scriptPlan: body.scriptPlan !== undefined ? canvasSanitizeScriptPlan(body.scriptPlan) : current.scriptPlan,
       usageMetrics: nextUsageMetrics,
@@ -5927,8 +6050,7 @@ async function handleRunnerGdrive(request, env, url) {
       updatedAt: new Date().toISOString()
     });
     const updated = await stampDispatchEnvelope(formatted, current);
-    overlay.upserts[id] = updated;
-    await kvWriteJson(env, 'canvas_overlay', overlay);
+    await writeCanvasOverlayMonotonic(env, { [id]: updated });
     await appendDispatchEventGdrive(env, {
       projectId: id,
       eventType: nextStep === 'done' || nextQueueStatus === 'completed' ? 'COMPLETED' : (body.artifactManifest ? 'ARTIFACT_RECORDED' : 'STEP_COMPLETED'),
@@ -5981,8 +6103,7 @@ async function handleRunnerGdrive(request, env, url) {
         : `[看板调度] 已从 ${prevOwner} 释放至集群公池 (epoch #${nextEpoch})，保留全部历史工件`,
       updatedAt: new Date().toISOString()
     }), current);
-    overlay.upserts[id] = updated;
-    await kvWriteJson(env, 'canvas_overlay', overlay);
+    await writeCanvasOverlayMonotonic(env, { [id]: updated });
     await appendDispatchEventGdrive(env, {
       projectId: id, eventType: 'TAKEN_OVER', runnerId: targetRunnerId || '', leaseEpoch: nextEpoch,
       stepKey: current.currentStep, envelopeSha256: updated.envelopeSha256, payload: { from: prevOwner, to: targetRunnerId || 'auto_pool' }
@@ -6022,6 +6143,25 @@ async function handleRunnerGdrive(request, env, url) {
     return response({ ok: true, project: updated });
   }
 
+  if (route === '/board-claim' && request.method === 'POST') {
+    let body = {};
+    try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+    const id = typeof body?.id === 'string' ? body.id.trim() : '';
+    if (!MEDIA_ID_RE.test(id)) return response({ error: 'INVALID_ID' }, 400);
+    const { projects } = await loadMergedCanvasGdrive(env);
+    const current = projects.find(p => p.id === id);
+    if (!current) return response({ error: 'NOT_FOUND' }, 404);
+    const claimRes = buildBoardClaimFields(current, body);
+    if (!claimRes.ok) return response(claimRes.err, 409);
+    const updated = await stampDispatchEnvelope(formatGdriveCanvasItem(claimRes.fields), current);
+    await writeCanvasOverlayMonotonic(env, { [id]: updated });
+    await appendDispatchEventGdrive(env, {
+      projectId: id, eventType: 'CLAIMED', runnerId: claimRes.claimantId, leaseEpoch: claimRes.nextEpoch,
+      stepKey: updated.currentStep, envelopeSha256: updated.envelopeSha256, payload: { boardClaim: true, hostLabel: claimRes.claimantAlias }
+    });
+    return response({ ok: true, project: updated });
+  }
+
   return response({ error: 'NOT_FOUND' }, 404);
 }
 
@@ -6052,6 +6192,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 }
 
 const DEFAULT_SYSTEM_LOGS = [
+  {
+    id: 'log-20261210-03',
+    ts: '2026-12-10T11:55:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.10.03 · 根治 KV 租约回滚 409 LEASE_LOST + 看板直领与回传交互闭环',
+    detail: '1) kvWriteJson 切换为 D1 kv_overlay_store 强一致优先写入，新增 writeCanvasOverlayMonotonic 与 D1 CAS 校验，彻底消除 Cloudflare KV 边缘旧缓存回滚 leaseEpoch 导致的 409 LEASE_LOST；2) mac-runner.mjs 新增 .runner.lock.json 单实例 PID 锁防并发重抢；3) 服务端新增 /api/runner/board-claim 与 /api/runner/report(boardOverride) 能力，1.2 剧本加工厂与 1.3 视频加工厂任务卡直出「认领 / 回传」互动弹窗，支持成员直接在看板锁单、交接 Stage2 或回传 Drive 成片链接，替代飞书刷群领单。'
+  },
   {
     id: 'log-20261210-02',
     ts: '2026-12-10T11:50:00+08:00',
@@ -6291,7 +6438,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.10.02',
+    version: 'v2026.12.10.03',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -6306,7 +6453,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.10.02',
+      version: 'v2026.12.10.03',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',
