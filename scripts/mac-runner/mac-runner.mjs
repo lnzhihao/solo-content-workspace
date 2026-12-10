@@ -29,8 +29,9 @@ const DEFAULT_LS_ENV_PATH = process.env.RUNNER_LS_ENV_PATH || path.join(path.dir
 const DEFAULT_WORKDIR = process.env.RUNNER_WORKDIR || path.join(HOME, 'suishouji-runner-work');
 const DEFAULT_SKILL_DEST = path.join(HOME, '.gemini', 'config', 'skills', 'suishouji-three-mac-cluster', 'SKILL.md');
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
-const ORPHAN_LAUNCH_TIMEOUT_MS = 120_000;
-const IDLE_CONV_TIMEOUT_MS = 180_000;
+const ORPHAN_LAUNCH_TIMEOUT_MS = 180_000;
+const IDLE_CONV_TIMEOUT_MS = 900_000;
+const MAX_CONSECUTIVE_RETRIES = 3;
 const LAUNCH_FAIL_COOLDOWN_MS = 120_000;
 const launchBackoffUntil = new Map();
 let claimCooldownUntilMs = 0;
@@ -412,19 +413,31 @@ async function callLsService(lsEnv, method, body, timeoutMs = 15000) {
   }
 }
 
-function markRevokedTasks(workdir, revokedIds = [], reason = 'revoked_by_server') {
+export function markRevokedTasks(workdir, revokedIds = [], reason = 'revoked_by_server', revokedDetails = {}) {
   let changed = false;
   for (const id of revokedIds) {
     if (!id) continue;
     const dir = path.join(workdir, 'inbox', id);
     if (!fs.existsSync(dir)) continue;
+    const detail = revokedDetails && typeof revokedDetails === 'object' ? revokedDetails[id] : null;
+    const detailReason = String(detail?.reason || '');
+    if (detailReason === 'already_completed' || detailReason === 'handoff_completed') {
+      fs.writeFileSync(
+        path.join(dir, '.done'),
+        JSON.stringify({ id, taskId: id, reason: detailReason, detail, finishedAt: new Date().toISOString() }, null, 2) + '\n',
+        'utf8'
+      );
+      changed = true;
+      logLine(workdir, `✅ 服务端确认任务 [${id}] 已收尾/交接（${detailReason}），已写 .done 释放本机占槽`);
+      continue;
+    }
     fs.writeFileSync(
       path.join(dir, '.revoked'),
-      JSON.stringify({ id, reason, revokedAt: new Date().toISOString() }, null, 2) + '\n',
+      JSON.stringify({ id, reason, detail, revokedAt: new Date().toISOString() }, null, 2) + '\n',
       'utf8'
     );
     changed = true;
-    logLine(workdir, `⛔ 收到服务端撤回/失效通知 [${id}]（${reason}），已写入 .revoked 停机锁`);
+    logLine(workdir, `⛔ 收到服务端撤回/失效通知 [${id}]（${detailReason || reason}），已写入 .revoked 停机锁`);
   }
   if (changed) refreshActiveTasksIndex(workdir);
 }
@@ -581,6 +594,11 @@ export function writeLosslessTaskPackage(cfg, claimPayload) {
     return { shaOk: false, taskDir, verifiedSha };
   }
 
+  if (prevEpoch > 0 && incomingEpoch < prevEpoch) {
+    logLine(cfg.workdir, `⛔ 忽略过期租约下发 [${task.id}]：incoming=#${incomingEpoch} < local=#${prevEpoch}`);
+    return { shaOk: false, staleEpoch: true, taskDir, verifiedSha };
+  }
+
   if (incomingEpoch > prevEpoch) {
     for (const marker of ['.launch-failed', '.stale-released', '.revoked', '.done']) {
       const mp = path.join(taskDir, marker);
@@ -627,11 +645,11 @@ export function buildAgentExecPrompt(cfg, task, taskDir, packet) {
   const step = task.currentStep || 'deconstruct';
   const isStage1 = step === 'deconstruct' || step === 'script' || step === 'queued';
   const stageInstruction = isStage1
-    ? `4) 当前处于 Stage1（${step}）：完成拉片、6 板块脚本、handoff.json 上传 Google Drive 后，若 needsApproval 为 false，直接调用 POST ${cfg.apiBase}/api/runner/report 将 stage="image"、currentStep="image"、queueStatus="processing"、runnerState="handoff_ready"、claimedBy=""、leaseExpiresAt="" 交接给 Stage2（无需等待人工）；`
-    : `4) 当前处于 Stage2（${step}）：读取已有 handoff.json，完成首尾帧生图/动效出片/固定男声/2000首 BGM(-14.8 LUFS)/封面与盲审(>=88分)/上传 Google Drive 与内容预览，最终上报 queueStatus="completed"、currentStep="done"、stage="done"、status="已出片"；`;
+    ? `4) 当前处于 Stage1（${step}）：优先可运行一键成片脚本或完成拉片与 6 板块脚本上传，若需交接 Stage2 且 needsApproval 为 false，调用 POST ${cfg.apiBase}/api/runner/report 将 stage="image"、currentStep="image"、queueStatus="processing"、runnerState="handoff_ready"、claimedBy=""、leaseExpiresAt=""；`
+    : `4) 当前处于 Stage2（${step}）：读取已有 handoff.json，优先调用本仓一键成片工具（scripts/one-click-video-factory/make_video.mjs）或完成 60FPS 无数字人成片、固定男声(-14.8 LUFS)与 9:16 封面，通过技术硬质检后上传 Google Drive（status="待审片" 送入「样片审核」待人工终审），最终上报 queueStatus="completed"、currentStep="done"、stage="done"；`;
   const feishuNote = task.feishuOrigin && task.feishuOrigin.threadId
     ? `5) 本任务来自飞书话题（thread=${task.feishuOrigin.threadId}），严格遵守「飞书单口收发」铁律：严禁在本对话直接往飞书群发消息；交付完成后只需把成片/图文传至 Google Drive 并上报 /api/runner/report 标记 queueStatus="completed" & currentStep="done"，由 1 号机统一在原话题回复 1 条。`
-    : '5) 严禁在本对话直接往飞书群发消息；完成后传 Google Drive 并上报 /api/runner/report 标记 completed。';
+    : '5) 严禁在本对话直接往飞书群发消息；完成后传 Google Drive（status="待审片"）并上报 /api/runner/report 标记 completed。';
 
   return [
     `[${cfg.runnerAlias}] 已从 ${cfg.apiBase} 原子认领任务「${task.title || task.id}」（id=${task.id}，epoch=#${packet.leaseEpoch}，当前步骤=${step}）。`,
@@ -646,7 +664,20 @@ export function buildAgentExecPrompt(cfg, task, taskDir, packet) {
   ].join('\n');
 }
 
-async function releaseTaskSlot(cfg, taskId, markerName, markerPayload, reason) {
+function recordTaskAttempt(taskDir, epoch, reason) {
+  const histPath = path.join(taskDir, '.attempt-history.json');
+  let entries = [];
+  if (fs.existsSync(histPath)) {
+    try { entries = JSON.parse(fs.readFileSync(histPath, 'utf8')); } catch { entries = []; }
+  }
+  if (!Array.isArray(entries)) entries = [];
+  entries.push({ epoch: Number(epoch || 0), reason: String(reason || ''), at: new Date().toISOString() });
+  entries = entries.slice(-10);
+  fs.writeFileSync(histPath, JSON.stringify(entries, null, 2) + '\n', 'utf8');
+  return entries.length;
+}
+
+async function releaseTaskSlot(cfg, taskId, markerName, markerPayload, reason, keepTarget = true) {
   const taskDir = path.join(cfg.workdir, 'inbox', taskId);
   if (fs.existsSync(taskDir)) {
     fs.writeFileSync(
@@ -660,15 +691,35 @@ async function releaseTaskSlot(cfg, taskId, markerName, markerPayload, reason) {
     const rel = await fetchJson(`${cfg.apiBase}/api/runner/release`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: taskId, runnerId: cfg.runnerId, keepTarget: true, reason })
+      body: JSON.stringify({ id: taskId, runnerId: cfg.runnerId, keepTarget: Boolean(keepTarget), reason })
     }, cfg.workspaceId);
-    logLine(cfg.workdir, `🔓 已释放占槽 [${taskId}] (${reason}) -> HTTP ${rel.status}`);
+    logLine(cfg.workdir, `🔓 已释放占槽 [${taskId}] (${reason}, keepTarget=${Boolean(keepTarget)}) -> HTTP ${rel.status}`);
   } catch (err) {
     logLine(cfg.workdir, `⚠️ 释放云端租约失败 [${taskId}] (${reason}): ${err?.message || String(err)}`);
   }
 }
 
-async function reconcileActiveTasks(cfg, flags) {
+async function checkCloudDoneBeforeRelease(cfg, taskDir, id) {
+  try {
+    const dRes = await fetchJson(`${cfg.apiBase}/api/canvas/projects/${encodeURIComponent(id)}/dispatch`, {}, cfg.workspaceId);
+    if (!dRes.ok) return false;
+    const p = dRes.data?.task || dRes.data?.dispatchEnvelope || dRes.data?.project || dRes.data;
+    if (!p) return false;
+    if (p.queueStatus === 'completed' || p.currentStep === 'done' || (!p.claimedBy && p.runnerState === 'handoff_ready')) {
+      fs.writeFileSync(
+        path.join(taskDir, '.done'),
+        JSON.stringify({ taskId: id, reason: 'cloud_already_progressed', queueStatus: p.queueStatus, currentStep: p.currentStep, runnerState: p.runnerState, closedAt: new Date().toISOString() }, null, 2) + '\n',
+        'utf8'
+      );
+      refreshActiveTasksIndex(cfg.workdir);
+      logLine(cfg.workdir, `✅ 巡检确认云端 [${id}] 已完成/已交接 (${p.queueStatus}/${p.runnerState || p.currentStep})，写 .done 避免误释循环`);
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+export async function reconcileActiveTasks(cfg, flags) {
   if (flags?.dryRun) return;
   const activeIds = getActiveTaskIds(cfg.workdir);
   if (!activeIds.length) return;
@@ -687,10 +738,13 @@ async function reconcileActiveTasks(cfg, flags) {
     if (!convId) {
       const recMs = Date.parse(dispatch?.receivedAt || '');
       if (Number.isFinite(recMs) && (nowMs - recMs) > ORPHAN_LAUNCH_TIMEOUT_MS) {
+        if (await checkCloudDoneBeforeRelease(cfg, taskDir, id)) continue;
+        const attempts = recordTaskAttempt(taskDir, dispatch?.leaseEpoch, 'orphan_no_conv');
         await releaseTaskSlot(cfg, id, '.launch-failed', {
           leaseEpoch: dispatch?.leaseEpoch || 0,
+          attempts,
           reason: 'orphan_no_conv'
-        }, 'orphan_no_conv');
+        }, 'orphan_no_conv', attempts < MAX_CONSECUTIVE_RETRIES);
       }
       continue;
     }
@@ -700,12 +754,15 @@ async function reconcileActiveTasks(cfg, flags) {
       if (state && state.runState === 'RUN_STATE_IDLE') {
         const updMs = Date.parse(state.updateTime || '');
         if (Number.isFinite(updMs) && (nowMs - updMs) > IDLE_CONV_TIMEOUT_MS) {
+          if (await checkCloudDoneBeforeRelease(cfg, taskDir, id)) continue;
+          const attempts = recordTaskAttempt(taskDir, dispatch?.leaseEpoch, 'conv_idle_timeout');
           await releaseTaskSlot(cfg, id, '.stale-released', {
             conversationId: convId,
             leaseEpoch: dispatch?.leaseEpoch || 0,
             convUpdateTime: state.updateTime,
+            attempts,
             reason: 'conv_idle_timeout'
-          }, 'conv_idle_timeout');
+          }, attempts >= MAX_CONSECUTIVE_RETRIES ? 'conv_idle_max_retries' : 'conv_idle_timeout', attempts < MAX_CONSECUTIVE_RETRIES);
         }
       }
     }
@@ -892,7 +949,7 @@ async function runCycle(cfg, flags) {
 
   applyServerConfig(cfg, hbRes.data.serverConfig);
   if (Array.isArray(hbRes.data.revokedIds) && hbRes.data.revokedIds.length) {
-    markRevokedTasks(cfg.workdir, hbRes.data.revokedIds, 'server_revoked_on_heartbeat');
+    markRevokedTasks(cfg.workdir, hbRes.data.revokedIds, 'server_revoked_on_heartbeat', hbRes.data.revokedDetails || {});
   }
 
   if (flags.heartbeatOnly || flags.dryRun || cfg.paused) {

@@ -129,7 +129,7 @@ test('bare root shows 2-option entry portal and #portfolio enters standalone ful
 
 test('sidebar navigation retains dashboard items (including processing-backlog, script-factory and processing-center) plus skills and system-records groups', async () => {
   const expectedLabels = [
-    '爆款素材榜', '待加工库', '剧本加工厂', '视频加工厂', '内容预览', '手机操控',
+    '爆款素材榜', '待加工库', '剧本加工厂', '视频加工厂', '内容预览', '样片审核', '排期发布', '手机操控',
     '技能中心', 'Skill 仓库', '代码仓库', 'API 接口',
     '系统记录', '系统日志', '我的画像'
   ];
@@ -146,6 +146,9 @@ test('sidebar navigation retains dashboard items (including processing-backlog, 
   assert.ok(navHtml.indexOf('待加工库') < navHtml.indexOf('剧本加工厂'));
   assert.ok(navHtml.indexOf('剧本加工厂') < navHtml.indexOf('视频加工厂'));
   assert.ok(navHtml.indexOf('视频加工厂') < navHtml.indexOf('内容预览'));
+  assert.ok(navHtml.indexOf('内容预览') < navHtml.indexOf('样片审核'));
+  assert.ok(navHtml.indexOf('样片审核') < navHtml.indexOf('排期发布'));
+  assert.ok(navHtml.indexOf('排期发布') < navHtml.indexOf('手机操控'));
   for (const removed of excludedLabels) {
     assert.equal(navHtml.includes(removed), false, `workspace-shell excludes ${removed}`);
   }
@@ -161,6 +164,9 @@ test('sidebar navigation retains dashboard items (including processing-backlog, 
   assert.ok(siteNav.indexOf('待加工库') < siteNav.indexOf('剧本加工厂'));
   assert.ok(siteNav.indexOf('剧本加工厂') < siteNav.indexOf('视频加工厂'));
   assert.ok(siteNav.indexOf('视频加工厂') < siteNav.indexOf('内容预览'));
+  assert.ok(siteNav.indexOf('内容预览') < siteNav.indexOf('样片审核'));
+  assert.ok(siteNav.indexOf('样片审核') < siteNav.indexOf('排期发布'));
+  assert.ok(siteNav.indexOf('排期发布') < siteNav.indexOf('手机操控'));
   for (const removed of excludedLabels) {
     assert.equal(siteNav.includes(removed), false, `online/index.html excludes ${removed}`);
   }

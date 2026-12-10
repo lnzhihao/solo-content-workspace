@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080,height=1920,initial-scale=1">
+<title>One-Click Obsidian 60FPS Engine</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+    background: #06080F;
+    color: #F4F7FB;
+    font-family: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .stage-root {
+    position: relative;
+    width: 1080px;
+    height: 1920px;
+    background:
+      radial-gradient(circle at 26% 18%, rgba(229, 198, 126, 0.14) 0%, transparent 48%),
+      radial-gradient(circle at 76% 62%, rgba(92, 134, 214, 0.11) 0%, transparent 52%),
+      #06080F;
+  }
+  .bg-carousel {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    overflow: hidden;
+  }
+  .bg-photo {
+    position: absolute;
+    inset: -30px;
+    width: calc(100% + 60px);
+    height: calc(100% + 60px);
+    object-fit: cover;
+    filter: saturate(0.75) contrast(1.08) brightness(0.68);
+    opacity: 0;
+    transform-origin: center center;
+    will-change: opacity, transform;
+  }
+  .bg-scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    background:
+      linear-gradient(180deg, rgba(6,8,15,0.84) 0%, rgba(6,8,15,0.58) 28%, rgba(6,8,15,0.68) 65%, rgba(6,8,15,0.92) 100%),
+      radial-gradient(circle at 50% 44%, rgba(6,8,15,0.22) 0%, rgba(6,8,15,0.72) 100%);
+  }
+  .grid-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    background-image:
+      linear-gradient(rgba(229, 198, 126, 0.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(229, 198, 126, 0.045) 1px, transparent 1px);
+    background-size: 72px 72px;
+    mask-image: radial-gradient(circle at 46% 42%, black 22%, transparent 78%);
+  }
+  canvas#particle-canvas {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    pointer-events: none;
+  }
+
+  /* Cover Mode (guizang 9:16 minimalist obsidian: strictly <= 2 text groups, clean bottom safe zone) */
+  .cover-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    display: none;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 200px 88px 420px;
+    text-align: center;
+    gap: 44px;
+  }
+  .cover-eyebrow {
+    font-size: 38px;
+    font-weight: 700;
+    letter-spacing: 0.22em;
+    color: #E5C67E;
+    text-transform: uppercase;
+  }
+  .cover-title {
+    font-size: 98px;
+    font-weight: 900;
+    line-height: 1.18;
+    letter-spacing: -0.02em;
+    color: #FFFFFF;
+    text-shadow: 0 18px 48px rgba(0, 0, 0, 0.85);
+    word-break: keep-all;
+  }
+  .cover-title .gold {
+    color: #E5C67E;
+    display: block;
+    margin-top: 12px;
+  }
+
+  /* Video Mode Layers (Strict 9:16 Douyin/XHS Safe Zones) */
+  .video-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+  }
+  .topbar {
+    position: absolute;
+    top: 72px;
+    left: 56px;
+    right: 206px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+  }
+  .top-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 20px;
+    border-radius: 999px;
+    background: rgba(14, 19, 32, 0.82);
+    border: 1px solid rgba(229, 198, 126, 0.34);
+    font-size: 23px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: #E5C67E;
+    backdrop-filter: blur(8px);
+  }
+  .progress-wrap {
+    flex: 1;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.11);
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #C7A354 0%, #F5DC9B 100%);
+    border-radius: 999px;
+  }
+
+  .main-stage {
+    position: absolute;
+    top: 158px;
+    left: 52px;
+    right: 176px;
+    height: 1180px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 24px;
+  }
+
+  .seg-kicker {
+    font-size: 27px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: #E5C67E;
+    text-transform: uppercase;
+  }
+  .seg-headline {
+    font-size: 64px;
+    font-weight: 900;
+    line-height: 1.22;
+    color: #FFFFFF;
+    text-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+  }
+  .seg-headline .gold { color: #E5C67E; }
+  .seg-subhead {
+    font-size: 31px;
+    line-height: 1.48;
+    color: #CBD5E1;
+    font-weight: 500;
+  }
+
+  .obsidian-card {
+    background: linear-gradient(145deg, rgba(19, 25, 42, 0.90) 0%, rgba(11, 15, 27, 0.94) 100%);
+    border: 1px solid rgba(229, 198, 126, 0.24);
+    border-radius: 26px;
+    padding: 34px 36px;
+    box-shadow: 0 24px 56px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(12px);
+  }
+
+  .kpi-giant {
+    font-size: 132px;
+    font-weight: 900;
+    line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+    background: linear-gradient(135deg, #FFF5D6 0%, #E5C67E 55%, #C99D44 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    letter-spacing: -0.02em;
+  }
+  .kpi-caption {
+    margin-top: 12px;
+    font-size: 32px;
+    font-weight: 700;
+    color: #E2E8F0;
+  }
+
+  .compare-stack {
+    display: grid;
+    gap: 20px;
+  }
+  .compare-card {
+    border-radius: 22px;
+    padding: 26px 30px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(16, 22, 36, 0.9);
+  }
+  .compare-card.is-pain {
+    border-color: rgba(248, 113, 113, 0.36);
+    background: linear-gradient(145deg, rgba(44, 18, 24, 0.84) 0%, rgba(16, 18, 28, 0.92) 100%);
+  }
+  .compare-card.is-win {
+    border-color: rgba(229, 198, 126, 0.48);
+    background: linear-gradient(145deg, rgba(35, 31, 20, 0.88) 0%, rgba(14, 19, 32, 0.94) 100%);
+  }
+  .compare-tag {
+    font-size: 23px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    margin-bottom: 10px;
+  }
+  .compare-card.is-pain .compare-tag { color: #FCA5A5; }
+  .compare-card.is-win .compare-tag { color: #E5C67E; }
+  .compare-text { font-size: 34px; font-weight: 700; line-height: 1.38; color: #F8FAFC; }
+
+  .node-list {
+    display: grid;
+    gap: 18px;
+  }
+  .node-item {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    padding: 24px 28px;
+    border-radius: 22px;
+    background: rgba(17, 23, 38, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    transition: border-color 0.2s, transform 0.2s;
+  }
+  .node-item.is-active {
+    border-color: #E5C67E;
+    background: linear-gradient(135deg, rgba(38, 32, 18, 0.92), rgba(15, 20, 34, 0.95));
+    box-shadow: 0 12px 32px rgba(229, 198, 126, 0.15);
+  }
+  .node-num {
+    width: 56px;
+    height: 56px;
+    border-radius: 16px;
+    display: grid;
+    place-items: center;
+    font-size: 28px;
+    font-weight: 900;
+    background: rgba(229, 198, 126, 0.16);
+    color: #E5C67E;
+    flex-shrink: 0;
+  }
+  .node-title { font-size: 33px; font-weight: 800; color: #FFFFFF; }
+  .node-desc { font-size: 25px; color: #A9B8CC; margin-top: 4px; }
+
+  .hub-box {
+    border-radius: 28px;
+    padding: 32px;
+    background: radial-gradient(circle at 50% 0%, rgba(229, 198, 126, 0.20) 0%, rgba(14, 19, 32, 0.95) 68%);
+    border: 1.5px solid rgba(229, 198, 126, 0.56);
+    display: grid;
+    gap: 18px;
+  }
+  .hub-brand {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .hub-name {
+    font-size: 48px;
+    font-weight: 900;
+    letter-spacing: 0.03em;
+    color: #E5C67E;
+  }
+  .hub-badge {
+    padding: 8px 18px;
+    border-radius: 999px;
+    background: rgba(229, 198, 126, 0.16);
+    border: 1px solid rgba(229, 198, 126, 0.45);
+    color: #FFF4D4;
+    font-size: 22px;
+    font-weight: 700;
+  }
+
+  /* Fixed 9:16 caption zone y:1410..1540 */
+  .caption-zone {
+    position: absolute;
+    left: 44px;
+    right: 176px;
+    top: 1412px;
+    height: 124px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    z-index: 20;
+  }
+  .caption-text {
+    font-size: 46px;
+    font-weight: 900;
+    line-height: 1.28;
+    color: #FFFFFF;
+    text-shadow:
+      0 4px 16px rgba(0, 0, 0, 0.95),
+      0 0 28px rgba(6, 8, 15, 0.9);
+    letter-spacing: 0.02em;
+  }
+  .caption-text .gold { color: #E5C67E; }
+</style>
+</head>
+<body>
+<div class="stage-root" id="stage-root">
+  <div class="bg-carousel" id="bg-carousel"></div>
+  <div class="bg-scrim"></div>
+  <div class="grid-overlay" id="grid-overlay"></div>
+  <canvas id="particle-canvas" width="1080" height="1920"></canvas>
+
+  <div class="cover-layer" id="cover-layer">
+    <div class="cover-eyebrow" id="cover-eyebrow">AI 实战拆解</div>
+    <div class="cover-title" id="cover-title">核心方法论</div>
+  </div>
+
+  <div class="video-layer" id="video-layer">
+    <div class="topbar">
+      <div class="top-pill" id="top-pill">01 · 核心拆解</div>
+      <div class="progress-wrap"><div class="progress-fill" id="progress-fill"></div></div>
+    </div>
+    <div class="main-stage" id="main-stage"></div>
+    <div class="caption-zone">
+      <div class="caption-text" id="caption-text"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const MODE = params.get('mode') || 'video';
+  const TIMINGS_FILE = params.get('timings') || 'timings.json';
+
+  let spec = null;
+  let bgEls = [];
+
+  function clamp(v, lo = 0, hi = 1) { return Math.max(lo, Math.min(hi, v)); }
+  function easeOutCubic(x) { return 1 - Math.pow(1 - clamp(x), 3); }
+  function easeOutBack(x) {
+    const t = clamp(x);
+    const c1 = 1.70158;
+    const c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  }
+  function esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function highlightGold(text) {
+    return esc(text)
+      .replace(/(Hi\s*Creator|hiCreator|AI|R\s*O\s*I|ROI)/gi, '<span class="gold">$1</span>')
+      .replace(/(\d+(?:\.\d+)?[%万xX倍+]*)/g, '<span class="gold">$1</span>');
+  }
+
+  async function initData() {
+    if (spec) return spec;
+    const res = await fetch(TIMINGS_FILE, { cache: 'no-store' });
+    spec = await res.json();
+
+    const bgWrap = document.getElementById('bg-carousel');
+    const bgList = Array.isArray(spec.backgrounds) ? spec.backgrounds : [];
+    bgEls = bgList.map((src, i) => {
+      const img = document.createElement('img');
+      img.className = 'bg-photo';
+      img.src = src;
+      img.dataset.idx = String(i);
+      bgWrap.appendChild(img);
+      return img;
+    });
+    await Promise.all(bgEls.map(img => img.complete ? Promise.resolve() : new Promise(r => { img.onload = r; img.onerror = r; })));
+    return spec;
+  }
+
+  function renderParticles(t) {
+    const canvas = document.getElementById('particle-canvas');
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, 1080, 1920);
+    const count = 26;
+    for (let i = 0; i < count; i++) {
+      const seed = (i * 9301 + 49297) % 233280;
+      const r1 = seed / 233280;
+      const r2 = ((seed * 7 + 13) % 233280) / 233280;
+      const x = 60 + r1 * 960 + Math.sin(t * 0.7 + i) * 18;
+      const speed = 26 + r2 * 38;
+      const y = ((1920 - ((t * speed + r2 * 1920) % 1920)) + 1920) % 1920;
+      const rad = 1.6 + (i % 4) * 0.85;
+      const alpha = 0.14 + 0.18 * (0.5 + 0.5 * Math.sin(t * 1.4 + i * 1.7));
+      ctx.fillStyle = `rgba(229, 198, 126, ${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(x, y, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function renderBackgroundCarousel(t) {
+    if (!bgEls.length) return;
+    const totalSegs = Math.max(1, Math.ceil((spec?.duration || 36) / 3.8));
+    const slotDur = (spec?.duration || 36) / totalSegs;
+    const curSlot = Math.min(totalSegs - 1, Math.floor(Math.max(0, t) / slotDur));
+    const slotProgress = (Math.max(0, t) - curSlot * slotDur) / slotDur;
+    const curIdx = curSlot % bgEls.length;
+    const prevIdx = curSlot > 0 ? (curSlot - 1) % bgEls.length : -1;
+    const fadeWindow = 0.45 / slotDur;
+    const fadeIn = clamp(slotProgress / fadeWindow);
+
+    bgEls.forEach((img, idx) => {
+      if (idx === curIdx) {
+        const scale = 1.0 + 0.065 * slotProgress;
+        img.style.opacity = String((0.18 * (curSlot === 0 ? 1 : fadeIn)).toFixed(3));
+        img.style.transform = `scale(${scale.toFixed(4)})`;
+      } else if (idx === prevIdx && slotProgress < fadeWindow) {
+        img.style.opacity = String((0.18 * (1 - fadeIn)).toFixed(3));
+        img.style.transform = 'scale(1.065)';
+      } else {
+        img.style.opacity = '0';
+      }
+    });
+  }
+
+  function renderSegmentHtml(seg, localT, segDur) {
+    const p = clamp(localT / Math.max(0.2, segDur));
+    const beat2At = Math.max(0.4, (Number(seg.beat2Time || (seg.start + segDur * 0.48)) - seg.start));
+    const b2 = clamp((localT - beat2At) / 0.45);
+    const enterY = (1 - easeOutCubic(clamp(localT / 0.35))) * 28;
+    const enterOp = easeOutCubic(clamp(localT / 0.28));
+    const arch = seg.archetype || 'process_pipeline';
+
+    const items = Array.isArray(seg.items) ? seg.items : [];
+    const header = `
+      <div style="transform:translateY(${enterY.toFixed(1)}px);opacity:${enterOp.toFixed(3)};display:grid;gap:14px;">
+        <div class="seg-kicker">${esc(seg.kicker || seg.sectionLabel || 'CORE INSIGHT')}</div>
+        <div class="seg-headline">${highlightGold(seg.headline || '')}</div>
+        ${seg.subhead ? `<div class="seg-subhead">${esc(seg.subhead)}</div>` : ''}
+      </div>`;
+
+    if (arch === 'hero_hook') {
+      const targetNum = Number(seg.metricValue || 100);
+      const countProg = easeOutCubic(clamp(localT / 1.15));
+      const curVal = Number.isInteger(targetNum) ? Math.round(targetNum * countProg) : (targetNum * countProg).toFixed(1);
+      const s2Scale = easeOutBack(clamp((localT - 0.15) / 0.42));
+      return `
+        ${header}
+        <div class="obsidian-card" style="transform:scale(${(0.92 + 0.08 * s2Scale).toFixed(4)});opacity:${clamp(localT / 0.25).toFixed(3)};">
+          <div class="kpi-giant">${esc(String(curVal))}${esc(seg.metricSuffix || '')}</div>
+          <div class="kpi-caption">${esc(seg.metricLabel || '')}</div>
+          <div style="margin-top:24px;height:10px;border-radius:999px;background:rgba(255,255,255,0.1);overflow:hidden;">
+            <div style="height:100%;width:${(countProg * 100).toFixed(1)}%;background:linear-gradient(90deg,#D4AF37,#FFF2B2);border-radius:999px;"></div>
+          </div>
+        </div>
+        ${b2 > 0 && items[0] ? `
+          <div class="node-item is-active" style="opacity:${b2.toFixed(3)};transform:translateY(${((1 - b2) * 18).toFixed(1)}px);">
+            <div class="node-num">⚡</div>
+            <div><div class="node-title">${esc(items[0].title)}</div><div class="node-desc">${esc(items[0].desc || '')}</div></div>
+          </div>` : ''}`;
+    }
+
+    if (arch === 'dual_compare') {
+      const painOp = easeOutCubic(clamp(localT / 0.35));
+      const winOp = easeOutCubic(b2);
+      const left = items[0] || { title: '传统做法低效内耗', desc: '手工筛人耗时长、回复率不足 3%' };
+      const right = items[1] || { title: '反向 AI 闭环加速', desc: '自动化筛选建联、数据直追转化' };
+      return `
+        ${header}
+        <div class="compare-stack">
+          <div class="compare-card is-pain" style="opacity:${painOp.toFixed(3)};transform:translateX(${((1 - painOp) * -28).toFixed(1)}px);">
+            <div class="compare-tag">❌ 传统误区</div>
+            <div class="compare-text">${esc(left.title)}</div>
+            <div class="node-desc">${esc(left.desc || '')}</div>
+          </div>
+          <div class="compare-card is-win" style="opacity:${winOp.toFixed(3)};transform:translateX(${((1 - winOp) * 28).toFixed(1)}px);">
+            <div class="compare-tag">✦ 破局正解</div>
+            <div class="compare-text">${esc(right.title)}</div>
+            <div class="node-desc">${esc(right.desc || '')}</div>
+          </div>
+        </div>`;
+    }
+
+    if (arch === 'metric_trend') {
+      const bars = items.length ? items.slice(0, 4) : [
+        { title: '传统人工', value: 22 },
+        { title: '模板群发', value: 41 },
+        { title: 'AI 赋能', value: 78 },
+        { title: 'Hi Creator 闭环', value: 96 }
+      ];
+      return `
+        ${header}
+        <div class="obsidian-card" style="display:grid;gap:22px;">
+          ${bars.map((bar, bi) => {
+            const delay = bi * 0.22;
+            const bp = easeOutCubic(clamp((localT - delay) / 0.65));
+            const val = Math.min(100, Math.max(10, Number(bar.value || (25 + bi * 22))));
+            const isTop = bi === bars.length - 1;
+            return `
+              <div style="display:grid;gap:8px;opacity:${clamp((localT - delay * 0.7) / 0.25).toFixed(3)};">
+                <div style="display:flex;justify-content:space-between;font-size:28px;font-weight:700;color:${isTop ? '#E5C67E' : '#E2E8F0'};">
+                  <span>${esc(bar.title)}</span><span>${Math.round(val * bp)}%</span>
+                </div>
+                <div style="height:18px;border-radius:999px;background:rgba(255,255,255,0.08);overflow:hidden;">
+                  <div style="height:100%;width:${(val * bp).toFixed(1)}%;border-radius:999px;background:${isTop ? 'linear-gradient(90deg,#D4AF37,#FFE89E)' : 'linear-gradient(90deg,#3B82F6,#60A5FA)'};"></div>
+                </div>
+              </div>`;
+          }).join('')}
+        </div>`;
+    }
+
+    if (arch === 'hicreator_hub') {
+      const feats = items.length ? items.slice(0, 3) : [
+        { title: '海外达人精准筛选', desc: '按类目 / 互动率 / 受众国家秒级锁定真粉博主' },
+        { title: '多邮箱全自动建联', desc: '个性化开发信自动触达与跟进，告别手工表格' },
+        { title: 'ROI 数据全链路追踪', desc: '实时监控建联回复、样品寄出与带货 GMV 回报' }
+      ];
+      return `
+        ${header}
+        <div class="hub-box">
+          <div class="hub-brand">
+            <span class="hub-name">Hi Creator</span>
+            <span class="hub-badge">自动化出海达人引擎</span>
+          </div>
+          <div class="node-list">
+            ${feats.map((ft, fi) => {
+              const fp = easeOutCubic(clamp((localT - fi * 0.38) / 0.36));
+              const active = localT >= fi * (segDur / feats.length);
+              return `
+                <div class="node-item ${active ? 'is-active' : ''}" style="opacity:${fp.toFixed(3)};transform:translateY(${((1 - fp) * 20).toFixed(1)}px);">
+                  <div class="node-num">0${fi + 1}</div>
+                  <div><div class="node-title">${esc(ft.title)}</div><div class="node-desc">${esc(ft.desc || '')}</div></div>
+                </div>`;
+            }).join('')}
+          </div>
+        </div>`;
+    }
+
+    // Default: process_pipeline / checklist_reveal / cta_closer
+    const list = items.length ? items.slice(0, 3) : [
+      { title: '拆解爆款反向逻辑', desc: '先看终局再倒推核心节点' },
+      { title: '自动化工具提效', desc: '用确定性流程代替低效重复' }
+    ];
+    return `
+      ${header}
+      <div class="node-list">
+        ${list.map((it, idx) => {
+          const itemProg = easeOutCubic(clamp((localT - idx * 0.32) / 0.35));
+          const active = localT >= (idx === 0 ? 0.1 : beat2At * (idx / Math.max(1, list.length - 1)));
+          return `
+            <div class="node-item ${active ? 'is-active' : ''}" style="opacity:${itemProg.toFixed(3)};transform:translateY(${((1 - itemProg) * 22).toFixed(1)}px);">
+              <div class="node-num">${arch === 'cta_closer' ? '★' : `0${idx + 1}`}</div>
+              <div>
+                <div class="node-title">${esc(it.title)}</div>
+                ${it.desc ? `<div class="node-desc">${esc(it.desc)}</div>` : ''}
+              </div>
+            </div>`;
+        }).join('')}
+      </div>`;
+  }
+
+  window.renderAt = async (t, f) => {
+    const data = await initData();
+    const coverLayer = document.getElementById('cover-layer');
+    const videoLayer = document.getElementById('video-layer');
+
+    if (MODE === 'cover' || t < 0) {
+      coverLayer.style.display = 'flex';
+      videoLayer.style.display = 'none';
+      const cov = data.cover || {};
+      document.getElementById('cover-eyebrow').textContent = cov.eyebrow || 'AI 商业实战';
+      const line1 = cov.line1 || '告别低效盲干';
+      const line2 = cov.line2 || 'AI 反向破局';
+      document.getElementById('cover-title').innerHTML = `${esc(line1)}<span class="gold">${esc(line2)}</span>`;
+      renderBackgroundCarousel(0.5);
+      renderParticles(0.5);
+      return;
+    }
+
+    coverLayer.style.display = 'none';
+    videoLayer.style.display = 'block';
+    const dur = Math.max(1, Number(data.duration || 36));
+    const clampedT = clamp(t, 0, dur - 0.001);
+    document.getElementById('progress-fill').style.width = `${(clamp(t / dur) * 100).toFixed(2)}%`;
+
+    const segs = Array.isArray(data.segments) ? data.segments : [];
+    const activeSeg = segs.find(s => clampedT >= s.start && clampedT < s.end) || segs[segs.length - 1];
+    if (activeSeg) {
+      document.getElementById('top-pill').textContent = activeSeg.sectionLabel || `0${segs.indexOf(activeSeg) + 1} · 核心拆解`;
+      document.getElementById('main-stage').innerHTML = renderSegmentHtml(
+        activeSeg,
+        clampedT - activeSeg.start,
+        Math.max(0.2, activeSeg.end - activeSeg.start)
+      );
+    }
+
+    const caps = Array.isArray(data.captions) ? data.captions : [];
+    const cap = caps.find(c => t >= c.start && t < c.end);
+    document.getElementById('caption-text').innerHTML = cap ? highlightGold(cap.text) : '';
+
+    renderBackgroundCarousel(t);
+    renderParticles(t);
+  };
+})();
+</script>
+</body>
+</html>

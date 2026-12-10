@@ -2,7 +2,7 @@
   const root = document.getElementById('video-preview');
   if (!root) return;
 
-  const STATUS_OPTIONS = ['待审片', '已通过', '需修改', '已发布', '已淘汰'];
+  const STATUS_OPTIONS = ['待审片', '审核通过', '已通过', '需修改', '已排期', '已发布', '已淘汰'];
   const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
   const SWR_CACHE_KEY = 'pa-video-preview-swr-v1';
   const ACCEL_BASE = 'http://127.0.0.1:8769';

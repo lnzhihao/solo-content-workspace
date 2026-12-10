@@ -249,8 +249,10 @@
   background: #f2f5f3;
   color: #35493d;
 }
-.vp-status-badge[data-status="已通过"] { background: #dcfce7; color: #166534; }
+.vp-status-badge[data-status="已通过"],
+.vp-status-badge[data-status="审核通过"] { background: #dcfce7; color: #166534; }
 .vp-status-badge[data-status="需修改"] { background: #fee2e2; color: #991b1b; }
+.vp-status-badge[data-status="已排期"] { background: #e0f2fe; color: #0369a1; }
 .vp-status-badge[data-status="已发布"] { background: #dbeafe; color: #1e40af; }
 .vp-status-badge[data-status="待审片"] { background: #fef3c7; color: #92400e; }
 

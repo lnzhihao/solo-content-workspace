@@ -319,6 +319,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       featured: args.featured === 'true',
       priorityLabel: args['priority-label'] || (args.featured === 'true' ? '重点查看' : ''),
       ...(args.requester ? { requester: args.requester } : {}),
+      ...(args['qa-summary'] ? { qaSummary: args['qa-summary'] } : {}),
+      ...(args.notes ? { notes: args.notes } : {}),
       ...(args['actual-credits'] !== undefined ? { actualCredits: Number(args['actual-credits']), creditsSource: 'actual' } : {}),
       ...(args['estimated-credits'] !== undefined ? { estimatedCredits: Number(args['estimated-credits']) } : {}),
       ...(args['credits-note'] ? { estimatedCreditsNote: args['credits-note'] } : {}),

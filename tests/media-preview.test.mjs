@@ -311,9 +311,11 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(shell.includes("'script-factory', '剧本加工厂'"));
   assert.ok(shell.includes("'processing-center', '视频加工厂'"));
   assert.ok(shell.includes("'video-preview', '内容预览'"));
+  assert.ok(shell.includes("'sample-review', '样片审核'"));
+  assert.ok(shell.includes("'publish-schedule', '排期发布'"));
   assert.ok(shell.includes("'materials', '手机操控'"));
   assert.ok(shell.includes('pa-nav-section'));
-  assert.ok(shell.includes('v2026.12.10.04'));
+  assert.ok(shell.includes('v2026.12.10.05'));
 
   const coverSkillRes = await builtWorker.fetch(new Request(`${ORIGIN}/skills/xhs-viral-cover-lab/SKILL.md`), {});
   assert.equal(coverSkillRes.status, 200);
@@ -686,4 +688,74 @@ test('media videos API normalizes requester (xisha default, preserve ruby/pp), e
   assert.equal(gdPatched.video.creditsSource, 'actual');
   assert.equal(gdPatched.credits?.googleMeta?.remaining, 24982);
   assert.ok(gdPatched.credits?.perVideoCredits?.some(x => x.videoId === 'vid-20261209-utc-check' && x.credits === 18));
+});
+
+test('sample-review and publish-schedule assets load cleanly and persist human-review & publish-schedule metadata in both D1 and GDrive modes', async () => {
+  const { default: builtWorker } = await import(`../build/online-worker.mjs?sr_ps=${Date.now()}`);
+  for (const asset of ['/ip/sample-review.js', '/ip/publish-schedule.js', '/ip/sample-review.css']) {
+    const res = await builtWorker.fetch(new Request(`${ORIGIN}${asset}`), {});
+    assert.equal(res.status, 200, `${asset} served cleanly`);
+  }
+  const html = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/index.html`), {})).text();
+  assert.ok(html.includes('data-view="sample-review"'));
+  assert.ok(html.includes('data-view="publish-schedule"'));
+  assert.ok(html.includes('id="sample-review"'));
+  assert.ok(html.includes('id="publish-schedule"'));
+  assert.ok(html.indexOf('data-view="video-preview"') < html.indexOf('data-view="sample-review"'));
+  assert.ok(html.indexOf('data-view="sample-review"') < html.indexOf('data-view="publish-schedule"'));
+  assert.ok(html.indexOf('data-view="publish-schedule"') < html.indexOf('data-view="materials"'));
+
+  const headers = {
+    'content-type': 'application/json',
+    origin: ORIGIN,
+    'x-workspace-id': '12345678-1234-4123-8123-123456789abc'
+  };
+  const db = createSqliteD1();
+  const postRes = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      id: 'vid-sample-review-01',
+      title: '人工智能反向操作样片',
+      status: '待审片',
+      storageProvider: 'gdrive',
+      externalVideoUrl: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/preview',
+      qaSummary: 'PASS · 1080x1920 60fps · -14.8 LUFS'
+    })
+  }), { DB: db });
+  assert.equal(postRes.status, 200);
+
+  // Human approves sample -> moves cleanly to publish schedule
+  const approveRes = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos/vid-sample-review-01`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({
+      status: '审核通过',
+      approvedBy: '我',
+      reviewFeedback: '开头3秒很炸，音画对齐到位'
+    })
+  }), { DB: db });
+  assert.equal(approveRes.status, 200);
+  const approvedVid = (await approveRes.json()).video;
+  assert.equal(approvedVid.status, '审核通过');
+  assert.equal(approvedVid.approvedBy, '我');
+  assert.ok(approvedVid.approvedAt);
+  assert.equal(approvedVid.qaSummary, 'PASS · 1080x1920 60fps · -14.8 LUFS');
+
+  // Schedule then publish
+  const schedRes = await builtWorker.fetch(new Request(`${ORIGIN}/api/media/videos/vid-sample-review-01`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({
+      status: '已排期',
+      publishPlatform: '抖音',
+      publishScheduleAt: '2026-12-10T19:00',
+      publishAccount: '视频分身 1 号 · home-publish'
+    })
+  }), { DB: db });
+  assert.equal(schedRes.status, 200);
+  const schedVid = (await schedRes.json()).video;
+  assert.equal(schedVid.status, '已排期');
+  assert.equal(schedVid.publishPlatform, '抖音');
+  assert.equal(schedVid.publishScheduleAt, '2026-12-10T19:00');
 });

@@ -30,6 +30,14 @@ mkdir -p ~/.gemini/config/skills/suishouji-three-mac-cluster && \
   -o ~/.gemini/config/skills/suishouji-three-mac-cluster/SKILL.md
 ```
 
+如遇到 2 号机 / 3 号机 `step=voice, state=waiting_credentials`（本机无 `MINIMAX_API_KEY`）或上传阻塞，请按以下两步同步零密钥代理与 Google Drive：
+```bash
+# 1) 将 1 号机 ~/.config/suishouji-runner/tts-proxy.json 复制到本机（或设 RUNNER_TTS_TOKEN 后执行下方脚本）
+# 2) 运行一键凭据自检与代码同步：
+RUNNER_TTS_TOKEN="<从1号机tts-proxy.json获取>" bash ~/solo-content-workspace/scripts/mac-runner/sync-peer-bundle.sh
+```
+`minimax_tts_cli.py` 与 `make_video.mjs` 会自动回落调用 `https://work.suishouji.wang/api/runner/tts` 代理（默认锁定男声 `male-qn-jingying-jingpin` @ `1.14x`，支持 `--subtitle-enable`）。注意：2 号机 / 3 号机通过 Google Drive 插件提供 `gdrive` 命令上传成片（不再使用 `rclone`），请确认 Antigravity 内已授权 Google Drive。
+
 ## 常用命令行开关
 
 - `node scripts/mac-runner/mac-runner.mjs --once --heartbeat-only`：仅发心跳并同步线上配置
