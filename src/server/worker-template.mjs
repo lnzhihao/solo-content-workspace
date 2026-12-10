@@ -7660,6 +7660,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261210-12',
+    ts: '2026-12-10T16:50:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.10.12 · 全量 47,002 条爆款分片上云 + 11 赛道防误杀 + main 多机协作流水线',
+    detail: '1) sync-gdrive-db 接入全量 47,002 条素材（compact-v2 轻量索引 + 8 个元数据分片），消除 28,000 截断与 Worker 内存超限；2) 修复去短剧《...》误杀与强相关漏杀（覆盖猫猫狗狗对话/AI绘本/AI音乐/AI商拍/海外达人建联等 11 大赛道），总览新增「全库总归档 47,002 / 强相关可执行」双口径切换；3) 统一 main 主干与多机自动测试部署工作流。'
+  },
+  {
     id: 'log-20261210-11',
     ts: '2026-12-10T15:55:00+08:00',
     category: '版本发布',
@@ -7961,7 +7968,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.10.11',
+    version: 'v2026.12.10.12',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -7976,7 +7983,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.10.11',
+      version: 'v2026.12.10.12',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',
