@@ -586,7 +586,42 @@ async function cReadSessionUser(request, env) {
     if (row) await db.prepare('DELETE FROM commercial_sessions WHERE token_hash=?').bind(tokenHash).run();
     return null;
   }
+  if (tokenHash && row) {
+    // keep existing helper signature
+  }
   return { user: row, tokenHash };
+}
+
+function cVerifyRunnerToken(request, env) {
+  const expected = String(env?.RUNNER_TTS_TOKEN || '').trim();
+  const provided = String(request.headers.get('x-runner-token') || '').trim();
+  if (!expected || !provided) return false;
+  return cTimingSafeEqual(commercialTextEnc.encode(provided), commercialTextEnc.encode(expected));
+}
+
+async function cReadBearerApiKeyUser(request, env) {
+  if (!env?.DB) return null;
+  const authHeader = request.headers.get('authorization') || '';
+  const match = /^Bearer\s+(sk_ssj_[0-9a-f]{32})$/i.exec(authHeader.trim());
+  if (!match) return null;
+  const keyHash = await cSha256Hex(match[1]);
+  const row = await env.DB.prepare(
+    `SELECT k.id AS key_id, k.status AS key_status, u.*
+     FROM commercial_api_keys k
+     JOIN commercial_users u ON u.id = k.user_id
+     WHERE k.key_hash = ?`
+  ).bind(keyHash).first();
+  if (!row || row.key_status !== 'active') return null;
+  return row;
+}
+
+async function cAuthorizeRunnerOrAdmin(request, env) {
+  if (cVerifyRunnerToken(request, env)) return { mode: 'runner', user: null };
+  const keyUser = await cReadBearerApiKeyUser(request, env);
+  if (keyUser && String(keyUser.role || '').toLowerCase() === 'admin') return { mode: 'admin_key', user: keyUser };
+  const sess = await cReadSessionUser(request, env);
+  if (sess?.user && String(sess.user.role || '').toLowerCase() === 'admin') return { mode: 'admin_session', user: sess.user };
+  return null;
 }
 
 async function cIssueSession(env, userId, request, url) {
@@ -869,32 +904,46 @@ async function cExecuteSkillTool(code, args, env = null, jobId = '') {
   return {
     jobId: resolvedJobId,
     engineMode: 'structured-template',
+    renderStatus: 'queued_for_local_factory',
     skill: skill.code,
     topic,
     aspectRatio: input.aspectRatio || '9:16',
     pipeline: ['01-03 剧本与6板块拆解', '04 Gemini锁图', '05 Flow≤15s切片', '06-09 整条音轨终混与94分盲审'],
+    outline: [
+      { section: '01 · 钩子开场', range: '0-4s', focus: `${topic} 核心反差痛点` },
+      { section: '02 · 冲突对比', range: '4-9s', focus: '传统低效剪辑 vs 一键工业化对比' },
+      { section: '03 · 剧本拆解', range: '9-15s', focus: '每 3 秒截帧拆解 + 6 板块动效画布' },
+      { section: '04 · 音画对齐', range: '15-20s', focus: '-14.5 LUFS 男声单条配音与 2000 首 BGM 鼓点卡点' },
+      { section: '05 · Hi Creator 中枢植入', range: '20-26s', focus: 'Hi Creator 自动建联与全链路 ROI 闭环' },
+      { section: '06 · 盲审收口', range: '26-30s', focus: '94 分质检出片并同步样片审核' }
+    ],
     deliverable: `https://suishouji.wang/app#jobs`,
-    note: '任务已入库持久化，可通过任务中心或 MCP video_job_status 查询详情。'
+    note: '任务已入库持久化；可通过本地视频工厂直出 MP4 后回传，或使用 MCP video_job_status 查询播放直链。'
   };
 }
 
 async function cMeteredToolExecution(env, user, apiKeyId, code, args) {
   const skill = COMMERCIAL_SKILLS_CATALOG.find(s => s.code === code || s.id === code);
   if (!skill) return { ok: false, errorCode: -32602, message: `未知工具: ${code}` };
-  const dailyRate = await cCheckRateLimit(env, `daily:${user.id}`, 200, 86400000);
-  if (!dailyRate.allowed) {
-    return {
-      ok: false,
-      errorCode: -32029,
-      message: '已达到单账户每日 200 次保护上限（未扣费），如需提升配额请在「支持」提交工单。'
-    };
+  const isAdmin = String(user?.role || '').toLowerCase() === 'admin';
+  if (!isAdmin) {
+    const dailyRate = await cCheckRateLimit(env, `daily:${user.id}`, 200, 86400000);
+    if (!dailyRate.allowed) {
+      return {
+        ok: false,
+        errorCode: -32029,
+        message: '已达到单账户每日 200 次保护上限（未扣费），如需提升配额请在「支持」提交工单。'
+      };
+    }
   }
   const monthlyCents = cNormalizeMonthlyTopup(user);
-  const discount = cDiscountInfo(monthlyCents);
+  const discount = isAdmin
+    ? { rate: 0, label: '管理员全权限 (0 扣费)', tier: 'admin', nextTierLabel: '管理员全权限', nextTargetCents: 0, remainingCents: 0 }
+    : cDiscountInfo(monthlyCents);
   const listCostCents = skill.unitCostCents;
-  const chargedCents = Math.max(1, Math.round(listCostCents * discount.rate));
+  const chargedCents = isAdmin ? 0 : Math.max(1, Math.round(listCostCents * discount.rate));
   const currentBalance = Math.max(0, Number(user.balance_cents) || 0);
-  if (currentBalance < chargedCents) {
+  if (!isAdmin && currentBalance < chargedCents) {
     return {
       ok: false,
       errorCode: -32002,
@@ -907,11 +956,13 @@ async function cMeteredToolExecution(env, user, apiKeyId, code, args) {
   try {
     const output = await cExecuteSkillTool(skill.code, args, env, jobId);
     const engineMode = String(output?.engineMode || 'structured-template');
-    const debit = await env.DB.prepare(
-      'UPDATE commercial_users SET balance_cents = balance_cents - ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND balance_cents >= ?'
-    ).bind(chargedCents, user.id, chargedCents).run();
-    if (debit?.meta?.changes !== 1) {
-      return { ok: false, errorCode: -32002, message: '并发扣费时余额不足，请充值后重试。' };
+    if (chargedCents > 0) {
+      const debit = await env.DB.prepare(
+        'UPDATE commercial_users SET balance_cents = balance_cents - ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND balance_cents >= ?'
+      ).bind(chargedCents, user.id, chargedCents).run();
+      if (debit?.meta?.changes !== 1) {
+        return { ok: false, errorCode: -32002, message: '并发扣费时余额不足，请充值后重试。' };
+      }
     }
     await env.DB.prepare(
       `INSERT INTO commercial_usage_logs(id, user_id, api_key_id, tool_name, skill_code, list_cost_cents, charged_cents, discount_rate, status)
@@ -1152,7 +1203,7 @@ async function handleCommercialApi(request, env, url) {
     const readiness = cReadiness(env);
     return cJson({
       ok: true,
-      version: 'v2026.12.10.21',
+      version: 'v2026.12.10.22',
       timestamp: new Date().toISOString(),
       skillsCount: COMMERCIAL_SKILLS_CATALOG.length,
       readiness,
@@ -1209,12 +1260,18 @@ async function handleCommercialApi(request, env, url) {
   if (path === '/api/auth/me' && method === 'GET' && !sessionCookie) {
     return cJson({ authenticated: false, user: null });
   }
+  const isDeliverRoute = method === 'POST' && /^\/api\/commercial\/jobs\/[^/]+\/deliver$/.test(path);
+  const isPendingJobsRoute = path === '/api/commercial/jobs/pending' && method === 'GET';
+  const isBootstrapOwnerRoute = path === '/api/admin/bootstrap-owner' && method === 'POST';
   const isPublicOrAuthEntry =
     (path === '/api/stripe/webhook' && method === 'POST') ||
     path === '/api/auth/me' ||
     path === '/api/auth/register' ||
     path === '/api/auth/login' ||
-    path === '/api/auth/logout';
+    path === '/api/auth/logout' ||
+    isBootstrapOwnerRoute ||
+    isPendingJobsRoute ||
+    isDeliverRoute;
   if (!isPublicOrAuthEntry && !sessionCookie) {
     return cJson({ error: 'UNAUTHENTICATED', message: '请先登录账号' }, 401);
   }
@@ -1223,6 +1280,99 @@ async function handleCommercialApi(request, env, url) {
     return cJson({ error: 'STORAGE_NOT_CONFIGURED', message: '云端数据库尚未接入' }, 503);
   }
   await ensureCommercialSchema(env.DB);
+
+  // --- Local Owner / Runner Bootstrap & Real Video Factory Delivery ---
+  if (isBootstrapOwnerRoute) {
+    if (!cVerifyRunnerToken(request, env)) {
+      return cJson({ error: 'UNAUTHORIZED', message: '需要有效的 X-Runner-Token 权限凭证' }, 401);
+    }
+    let body = {};
+    try { body = await request.json(); } catch {}
+    const adminEmail = String(env?.COMMERCIAL_ADMIN_EMAIL || COMMERCIAL_ADMIN_DEFAULT_EMAIL).trim().toLowerCase();
+    const keyName = String(body?.keyName || 'Antigravity 本机管理员 MCP 密钥').trim().slice(0, 64);
+    let row = await env.DB.prepare('SELECT * FROM commercial_users WHERE email=?').bind(adminEmail).first();
+    if (!row) {
+      const userId = 'usr_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+      const myRefCode = 'SSJ' + cToHex(crypto.getRandomValues(new Uint8Array(3))).toUpperCase();
+      const randPass = cToHex(crypto.getRandomValues(new Uint8Array(24)));
+      const passwordHash = await cHashPassword(randPass);
+      const ym = cCurrentYm();
+      await env.DB.prepare(
+        `INSERT INTO commercial_users(id, email, name, password_hash, role, balance_cents, monthly_topup_cents, monthly_topup_ym, referral_code, referred_by_user_id)
+         VALUES(?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`
+      ).bind(userId, adminEmail, 'xisha 创始人', passwordHash, 'admin', COMMERCIAL_WELCOME_CREDIT_CENTS, ym, myRefCode, null).run();
+      await env.DB.prepare('INSERT INTO commercial_credit_grants(id, user_id, amount_cents, reason, granted_by) VALUES(?, ?, ?, ?, ?)')
+        .bind('gr_' + crypto.randomUUID().replace(/-/g, '').slice(0, 14), userId, COMMERCIAL_WELCOME_CREDIT_CENTS, '创始人管理员初始化', 'system:bootstrap').run();
+      row = await env.DB.prepare('SELECT * FROM commercial_users WHERE id=?').bind(userId).first();
+    } else if (String(row.role || '').toLowerCase() !== 'admin') {
+      await env.DB.prepare("UPDATE commercial_users SET role='admin', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.id).run();
+      row = await env.DB.prepare('SELECT * FROM commercial_users WHERE id=?').bind(row.id).first();
+    }
+    const apiKey = await cCreateApiKeyForUser(env.DB, row.id, keyName);
+    return cJson({ ok: true, user: cPublicUser(row), apiKey });
+  }
+
+  if (isPendingJobsRoute) {
+    const actor = await cAuthorizeRunnerOrAdmin(request, env);
+    if (!actor) return cJson({ error: 'UNAUTHORIZED', message: '需要 Runner Token 或管理员权限' }, 401);
+    const skillFilter = String(url.searchParams.get('skill') || '').trim();
+    const statusFilter = String(url.searchParams.get('status') || '').trim();
+    const rowsRes = await env.DB.prepare(
+      'SELECT id, user_id, skill_code, tool_name, status, engine_mode, input_json, output_json, charged_cents, created_at, completed_at FROM commercial_jobs ORDER BY created_at DESC LIMIT 40'
+    ).all();
+    let jobs = rowsRes?.results || [];
+    if (skillFilter) jobs = jobs.filter(j => j.skill_code === skillFilter);
+    if (statusFilter === 'queued') {
+      jobs = jobs.filter(j => {
+        try {
+          const out = j.output_json ? JSON.parse(j.output_json) : {};
+          return !out?.previewStreamUrl && (out?.renderStatus === 'queued_for_local_factory' || j.status === 'pending');
+        } catch {
+          return false;
+        }
+      });
+    } else if (statusFilter) {
+      jobs = jobs.filter(j => j.status === statusFilter);
+    }
+    return cJson({ ok: true, jobs: jobs.slice(0, 20) });
+  }
+
+  if (isDeliverRoute) {
+    const actor = await cAuthorizeRunnerOrAdmin(request, env);
+    if (!actor) return cJson({ error: 'UNAUTHORIZED', message: '需要 Runner Token 或管理员权限' }, 401);
+    const mDeliver = /^\/api\/commercial\/jobs\/([^/]+)\/deliver$/.exec(path);
+    const jobId = decodeURIComponent(mDeliver[1]);
+    const existing = await env.DB.prepare('SELECT * FROM commercial_jobs WHERE id=?').bind(jobId).first();
+    if (!existing) return cJson({ error: 'JOB_NOT_FOUND', message: `未找到任务 ${jobId}` }, 404);
+    let body = {};
+    try { body = await request.json(); } catch { return cJson({ error: 'INVALID_JSON' }, 400); }
+    let prevOut = {};
+    try { prevOut = existing.output_json ? JSON.parse(existing.output_json) : {}; } catch {}
+    const nextStatus = ['succeeded', 'failed'].includes(String(body?.status || '')) ? String(body.status) : 'succeeded';
+    const nextEngineMode = String(body?.engineMode || 'one-click-60fps-factory').trim().slice(0, 64);
+    const mergedOutput = {
+      ...prevOut,
+      jobId,
+      engineMode: nextEngineMode,
+      renderStatus: nextStatus === 'succeeded' ? 'delivered' : 'failed',
+      ...(body?.videoId ? { videoId: String(body.videoId) } : {}),
+      ...(body?.videoUrl ? { videoUrl: String(body.videoUrl) } : {}),
+      ...(body?.previewStreamUrl ? { previewStreamUrl: String(body.previewStreamUrl) } : {}),
+      ...(body?.coverUrl ? { coverUrl: String(body.coverUrl) } : {}),
+      ...(body?.driveFileId ? { driveFileId: String(body.driveFileId) } : {}),
+      ...(body?.durationSec !== undefined ? { durationSec: Number(body.durationSec) } : {}),
+      ...(body?.qaScore !== undefined ? { qaScore: Number(body.qaScore) } : {}),
+      ...(body?.qaSummaryText ? { qaSummaryText: String(body.qaSummaryText) } : {}),
+      ...(body?.desktopMp4 ? { desktopMp4: String(body.desktopMp4) } : {}),
+      ...(body?.desktopCover ? { desktopCover: String(body.desktopCover) } : {}),
+      deliveredAt: new Date().toISOString()
+    };
+    const nextErr = nextStatus === 'failed' ? String(body?.errorMessage || 'DELIVERY_FAILED').slice(0, 240) : null;
+    await env.DB.prepare(
+      'UPDATE commercial_jobs SET status=?, engine_mode=?, output_json=?, error_message=?, completed_at=CURRENT_TIMESTAMP WHERE id=?'
+    ).bind(nextStatus, nextEngineMode, JSON.stringify(mergedOutput).slice(0, 16000), nextErr, jobId).run();
+    return cJson({ ok: true, jobId, status: nextStatus, engineMode: nextEngineMode, output: mergedOutput });
+  }
 
   // --- Stripe Webhook (raw body signature verification) ---
   if (path === '/api/stripe/webhook' && method === 'POST') {

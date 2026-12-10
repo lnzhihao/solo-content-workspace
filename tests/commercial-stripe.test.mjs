@@ -130,6 +130,9 @@ function createInMemoryD1() {
           const j = jobs.get(args[0]);
           return j && j.user_id === args[1] ? j : null;
         }
+        if (norm.startsWith('SELECT * FROM commercial_jobs WHERE id=?')) {
+          return jobs.get(args[0]) || null;
+        }
         if (norm.startsWith("SELECT COUNT(*) AS cnt FROM commercial_tickets WHERE status='open'")) {
           return { cnt: [...tickets.values()].filter(t => t.status === 'open').length };
         }
@@ -152,6 +155,9 @@ function createInMemoryD1() {
         }
         if (norm.startsWith('SELECT event_id, event_type, processed_at FROM commercial_stripe_events')) {
           return { results: [...events.values()].reverse() };
+        }
+        if (norm.startsWith('SELECT id, user_id, skill_code, tool_name, status, engine_mode, input_json, output_json')) {
+          return { results: [...jobs.values()].reverse() };
         }
         if (norm.startsWith('SELECT id, skill_code, tool_name, status, engine_mode, charged_cents')) {
           return { results: [...jobs.values()].filter(j => j.user_id === args[0]).reverse() };
@@ -359,6 +365,22 @@ function createInMemoryD1() {
         if (norm.startsWith('INSERT INTO commercial_jobs') && norm.includes("'failed'")) {
           const [id, user_id, api_key_id, skill_code, tool_name, input_json, error_message] = args;
           jobs.set(id, { id, user_id, api_key_id, skill_code, tool_name, status: 'failed', engine_mode: 'structured-template', input_json, output_json: null, charged_cents: 0, error_message, created_at: new Date().toISOString(), completed_at: new Date().toISOString() });
+          return { meta: { changes: 1 } };
+        }
+        if (norm.startsWith("UPDATE commercial_users SET role='admin'")) {
+          const u = users.get(args[0]);
+          if (u) u.role = 'admin';
+          return { meta: { changes: u ? 1 : 0 } };
+        }
+        if (norm.startsWith('UPDATE commercial_jobs SET status=?, engine_mode=?, output_json=?')) {
+          const [status, engine_mode, output_json, error_message, id] = args;
+          const j = jobs.get(id);
+          if (!j) return { meta: { changes: 0 } };
+          j.status = status;
+          j.engine_mode = engine_mode;
+          j.output_json = output_json;
+          j.error_message = error_message;
+          j.completed_at = new Date().toISOString();
           return { meta: { changes: 1 } };
         }
         if (norm.startsWith('INSERT INTO commercial_tickets')) {
@@ -856,7 +878,7 @@ test('performance: SSR __SSJ_CATALOG__ injection, inline console CSS, zero-D1 un
   const cc = jsRes.headers.get('cache-control') || '';
   const etag = jsRes.headers.get('etag') || '';
   assert.ok(cc.includes('public, max-age=300'));
-  assert.ok(etag.includes('v2026.12.10.21'));
+  assert.ok(etag.includes('v2026.12.10.22'));
 
   const notMod = await worker.fetch(new Request('https://work.suishouji.wang/ip/commercial-console.js', {
     headers: { 'if-none-match': etag }
@@ -874,4 +896,92 @@ test('performance: SSR __SSJ_CATALOG__ injection, inline console CSS, zero-D1 un
   const sliceRes = await worker.fetch(new Request('https://work.suishouji.wang/ip/video-canvas.js'), {});
   assert.equal(sliceRes.status, 200);
   assert.ok((await sliceRes.text()).includes('ensureFullCanvasProject'));
+});
+
+test('admin unlimited zero-fee privilege, bootstrap-owner, and real video delivery via MCP work end-to-end', async () => {
+  const db = createInMemoryD1();
+  const env = { DB: db, RUNNER_TTS_TOKEN: 'runner_tok_secret_xyz' };
+
+  // 1. Bootstrap requires valid X-Runner-Token
+  const badBoot = await worker.fetch(new Request('https://suishouji.wang/api/admin/bootstrap-owner', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({})
+  }), env);
+  assert.equal(badBoot.status, 401);
+
+  const okBoot = await worker.fetch(new Request('https://suishouji.wang/api/admin/bootstrap-owner', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-runner-token': 'runner_tok_secret_xyz' },
+    body: JSON.stringify({ keyName: 'Test Admin MCP Key' })
+  }), env);
+  assert.equal(okBoot.status, 200);
+  const bootData = await okBoot.json();
+  assert.equal(bootData.ok, true);
+  assert.equal(bootData.user.role, 'admin');
+  const adminKey = bootData.apiKey.plainKey;
+  assert.ok(adminKey.startsWith('sk_ssj_'));
+  const startBal = bootData.user.balanceCents;
+
+  // 2. Admin calls MCP video_1to1_remake -> 0 charged, balance untouched
+  const mcpCreate = await worker.fetch(new Request('https://suishouji.wang/mcp/video', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${adminKey}` },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'video_1to1_remake', arguments: { topic: 'MCP全自动出片测试' } }
+    })
+  }), env);
+  assert.equal(mcpCreate.status, 200);
+  const createPayload = JSON.parse((await mcpCreate.json()).result.content[0].text);
+  assert.equal(createPayload.chargedUsd, '$0.00');
+  assert.equal(createPayload.discount, '管理员全权限 (0 扣费)');
+  assert.equal(db._debug.users.get(bootData.user.id).balance_cents, startBal);
+  const jobId = createPayload.jobId;
+  assert.ok(jobId.startsWith('job_'));
+
+  // 3. Pending jobs list & deliver endpoint attach playable stream URL + QA score
+  const pendRes = await worker.fetch(new Request('https://suishouji.wang/api/commercial/jobs/pending?skill=video_1to1_remake&status=queued', {
+    headers: { 'x-runner-token': 'runner_tok_secret_xyz' }
+  }), env);
+  assert.equal(pendRes.status, 200);
+  const pendJson = await pendRes.json();
+  assert.ok(pendJson.jobs.some(j => j.id === jobId));
+
+  const streamUrl = 'https://work.suishouji.wang/api/media/gdrive-stream/1AbCdEfGhIjKlMnOpQr?format=mp4';
+  const delivRes = await worker.fetch(new Request(`https://suishouji.wang/api/commercial/jobs/${jobId}/deliver`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-runner-token': 'runner_tok_secret_xyz' },
+    body: JSON.stringify({
+      status: 'succeeded',
+      engineMode: 'one-click-60fps-factory',
+      videoId: 'vid-mcp-demo',
+      videoUrl: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQr/view',
+      previewStreamUrl: streamUrl,
+      coverUrl: 'https://work.suishouji.wang/api/media/gdrive-thumb/1CoverId',
+      durationSec: 28.4,
+      qaScore: 95,
+      qaSummaryText: '自评 95/100 · PASS'
+    })
+  }), env);
+  assert.equal(delivRes.status, 200);
+
+  // 4. MCP video_job_status returns delivered previewStreamUrl & qaScore
+  const mcpStatus = await worker.fetch(new Request('https://suishouji.wang/mcp/video', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${adminKey}` },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: { name: 'video_job_status', arguments: { jobId } }
+    })
+  }), env);
+  assert.equal(mcpStatus.status, 200);
+  const statusPayload = JSON.parse((await mcpStatus.json()).result.content[0].text);
+  assert.equal(statusPayload.engineMode, 'one-click-60fps-factory');
+  assert.equal(statusPayload.output.previewStreamUrl, streamUrl);
+  assert.equal(statusPayload.output.qaScore, 95);
 });

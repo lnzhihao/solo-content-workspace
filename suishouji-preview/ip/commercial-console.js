@@ -449,6 +449,49 @@
     renderBillingAndUsage();
   }
 
+  function safeMediaHref(raw) {
+    const s = String(raw || '').trim();
+    return /^(https?:\/\/|\/)/i.test(s) ? s : '';
+  }
+
+  function renderJobMediaPreview(output) {
+    const box = document.getElementById('pg-media-box');
+    if (!box) return;
+    const playUrl = safeMediaHref(output?.previewStreamUrl || output?.videoUrl);
+    if (!playUrl) {
+      box.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+    const posterUrl = safeMediaHref(output?.coverUrl);
+    const driveUrl = safeMediaHref(output?.videoUrl);
+    const qaLine = output?.qaSummaryText
+      ? `<div class="ei-muted" style="font-size:12px;margin-top:6px;">${esc(output.qaSummaryText)}</div>`
+      : '';
+    box.innerHTML = `
+      <div style="border:1px solid var(--border);border-radius:12px;padding:12px;background:#fafaf8;">
+        <video controls playsinline preload="metadata" ${posterUrl ? `poster="${esc(posterUrl)}"` : ''} src="${esc(playUrl)}" style="width:100%;max-height:420px;border-radius:10px;background:#06080F;"></video>
+        <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:8px;">
+          <span class="ei-tag">${output?.qaScore ? `盲审 ${esc(output.qaScore)} 分` : '60FPS 成片就绪'}${output?.durationSec ? ` · ${esc(Number(output.durationSec).toFixed(1))}s` : ''}</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a class="ei-btn-outline" href="${esc(playUrl)}" target="_blank" rel="noopener noreferrer">流媒体新窗打开 ↗</a>
+            ${driveUrl && driveUrl !== playUrl ? `<a class="ei-btn-outline" href="${esc(driveUrl)}" target="_blank" rel="noopener noreferrer">Google Drive 原片 ↗</a>` : ''}
+          </div>
+        </div>
+        ${qaLine}
+      </div>
+    `;
+    box.hidden = false;
+  }
+
+  function syncPlaygroundPriceHint() {
+    const hintEl = document.getElementById('pg-price-hint');
+    if (!hintEl) return;
+    hintEl.textContent = state.user?.role === 'admin'
+      ? '管理员全权限模式 · 内部调用 0 扣费'
+      : '按当前账户折扣实时计费，失败 0 扣费';
+  }
+
   function openPlayground(skillCode) {
     const modal = document.getElementById('playground-modal');
     const select = document.getElementById('pg-skill-select');
@@ -457,6 +500,9 @@
     select.value = target;
     const found = (state.catalog.skills || []).find(s => s.code === target);
     argsBox.value = JSON.stringify(found?.defaultArgs || {}, null, 2);
+    document.getElementById('pg-title').textContent = '在线试跑 Skill / MCP Playground';
+    syncPlaygroundPriceHint();
+    renderJobMediaPreview(null);
     document.getElementById('pg-output-box').textContent = '准备就绪，点击「立即执行并查看结果」。';
     modal.hidden = false;
   }
@@ -539,6 +585,8 @@
         const { ok, data } = await api('/api/commercial/jobs/' + encodeURIComponent(jobId));
         if (ok && data?.job) {
           document.getElementById('pg-title').textContent = `任务详情 · ${data.job.id}`;
+          syncPlaygroundPriceHint();
+          renderJobMediaPreview(data.job.output);
           document.getElementById('pg-output-box').textContent = JSON.stringify(data.job, null, 2);
           document.getElementById('playground-modal').hidden = false;
         }
@@ -679,6 +727,7 @@
       if (!state.user) { location.href = '/login'; return; }
       const skillCode = document.getElementById('pg-skill-select').value;
       const outBox = document.getElementById('pg-output-box');
+      renderJobMediaPreview(null);
       outBox.textContent = '正在模拟上游报错，验证「失败 0 扣费」...';
       const { data } = await api('/api/playground/run', {
         method: 'POST',
@@ -696,11 +745,13 @@
         return;
       }
       const outBox = document.getElementById('pg-output-box');
+      renderJobMediaPreview(null);
       outBox.textContent = '正在执行...';
       const { ok, data } = await api('/api/playground/run', {
         method: 'POST',
         body: JSON.stringify({ skillCode, args: parsed })
       });
+      renderJobMediaPreview(data?.output);
       outBox.textContent = JSON.stringify(data, null, 2);
       if (ok) await refreshAll();
     });

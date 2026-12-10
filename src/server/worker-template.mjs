@@ -1,7 +1,7 @@
 const ASSETS = __ASSET_MAP__;
 const BUNDLE_SLICES = (/*__BUNDLE_SLICES__*/{});
 const GDRIVE_DB = (/*__GDRIVE_DB_CONFIG__*/{});
-const ASSET_ETAG = 'W/"v2026.12.10.21"';
+const ASSET_ETAG = 'W/"v2026.12.10.22"';
 let _legacyHtmlCache = { html: '', expiresAt: 0 };
 function resolveAsset(assetKey) {
   if (ASSETS[assetKey]) return ASSETS[assetKey];
@@ -74,7 +74,7 @@ async function withEdgeCache(request, pathname, ctx, producer) {
   if (!edge || request.method !== 'GET' || request.headers.get('range') || request.headers.get('if-none-match')) {
     return await producer();
   }
-  const cacheReq = new Request('https://edge-cache.suishouji.wang/v2026.12.10.21' + pathname, { method: 'GET' });
+  const cacheReq = new Request('https://edge-cache.suishouji.wang/v2026.12.10.22' + pathname, { method: 'GET' });
   try {
     const hit = await edge.match(cacheReq);
     if (hit) return hit;
@@ -7952,6 +7952,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261210-22',
+    ts: '2026-12-11T00:15:00+08:00',
+    category: 'MCP闭环',
+    title: 'v2026.12.10.22 · 管理员全权限免扣费 + /app 成片播放器 + 商业 MCP 一键出片交付闭环',
+    detail: '1) admin 角色调用 /mcp/video 与 Playground 免每日 200 次限制且 0 扣费；2) 新增 /api/admin/bootstrap-owner 与 /api/commercial/jobs/:id/deliver 将本机 60FPS 一键视频工厂成片（Cloudflare 流直链 + Google Drive + QA评分）实时回传任务中心与 MCP video_job_status；3) /app 任务详情弹窗内置原生 HTML5 视频播放器支持直接审片播放。'
+  },
+  {
     id: 'log-20261210-21',
     ts: '2026-12-10T23:45:00+08:00',
     category: '架构升级',
@@ -8323,7 +8330,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.10.21',
+    version: 'v2026.12.10.22',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -8338,7 +8345,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.10.21',
+      version: 'v2026.12.10.22',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',
