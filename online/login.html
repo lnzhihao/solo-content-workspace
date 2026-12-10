@@ -195,15 +195,15 @@
 </head>
 <body>
   <header>
-    <a class="brand" href="/app">
+    <a class="brand" href="https://suishouji.wang/">
       <span class="brand-mark">⚡</span>
       <span>视频生成引擎</span>
     </a>
     <nav class="top-links">
-      <a href="/pricing">价格方案</a>
-      <a href="/docs">接入文档</a>
-      <a href="/status">服务状态</a>
-      <a href="/app">控制台</a>
+      <a href="https://suishouji.wang/pricing">价格方案</a>
+      <a href="https://suishouji.wang/docs">接入文档</a>
+      <a href="https://suishouji.wang/status">服务状态</a>
+      <a href="https://app.suishouji.wang/">控制台</a>
     </nav>
   </header>
 
@@ -265,6 +265,24 @@
       const refFromUrl = qs.get('ref') || '';
       let mode = qs.get('mode') === 'register' || refFromUrl ? 'register' : 'login';
 
+      function resolvePostLoginUrl() {
+        const rawNext = String(qs.get('next') || '').trim();
+        if (rawNext) {
+          if (rawNext.startsWith('/') && !rawNext.startsWith('//')) return rawNext;
+          try {
+            const u = new URL(rawNext);
+            if (u.protocol === 'https:' && (u.hostname === 'suishouji.wang' || u.hostname === 'app.suishouji.wang' || u.hostname === 'admin.suishouji.wang' || u.hostname === 'work.suishouji.wang')) {
+              return u.href;
+            }
+          } catch {}
+        }
+        const host = location.hostname.toLowerCase();
+        if (host === 'admin.suishouji.wang' || host === 'app.suishouji.wang') return '/';
+        if (host === 'suishouji.wang' || host === 'www.suishouji.wang') return 'https://app.suishouji.wang/';
+        return '/app';
+      }
+      const postLoginUrl = resolvePostLoginUrl();
+
       const tabLogin = document.getElementById('tab-login');
       const tabReg = document.getElementById('tab-register');
       const title = document.getElementById('auth-title');
@@ -309,7 +327,7 @@
         .then(r => r.json())
         .then(d => {
           if (d?.authenticated && !qs.get('switch')) {
-            location.replace('/app');
+            location.replace(postLoginUrl);
           }
         })
         .catch(() => {});
@@ -347,11 +365,11 @@
             form.hidden = true;
             enterBtn.onclick = async () => {
               try { await navigator.clipboard.writeText(data.initialApiKey.plainKey); } catch {}
-              location.href = '/app';
+              location.href = postLoginUrl;
             };
             return;
           }
-          location.href = '/app';
+          location.href = postLoginUrl;
         } catch {
           msgBox.className = 'msg err';
           msgBox.textContent = '网络请求失败，请稍后重试';

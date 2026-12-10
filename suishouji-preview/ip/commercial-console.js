@@ -10,12 +10,15 @@
     referral: '推荐计划',
     settings: '设置',
     enterprise: '企业合作',
-    support: '支持',
-    admin: '运营总览'
+    support: '支持'
   };
+
+  const VOLUME_PACK_IDS = new Set(['tier_90', 'tier_80', 'tier_70']);
+  const CHECK_SVG = '<svg class="ei-check-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
 
   const state = {
     tab: 'overview',
+    billingTierTab: 'standard',
     user: null,
     overview: null,
     catalog: { skills: [], clients: [], packs: [] },
@@ -30,6 +33,10 @@
 
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const usd = cents => '$' + (Math.max(0, Number(cents) || 0) / 100).toFixed(2);
+  const usdPack = cents => {
+    const num = Math.max(0, Number(cents) || 0) / 100;
+    return Number.isInteger(num) ? '$' + num.toLocaleString() : '$' + num.toFixed(2);
+  };
 
   function showBanner(text, tone = 'ok') {
     const el = document.getElementById('checkout-banner');
@@ -66,7 +73,6 @@
     if (location.hash.slice(1) !== target) {
       history.replaceState(null, '', '#' + target);
     }
-    if (target === 'admin' && state.user?.role === 'admin') loadAdminOverview();
     if (target === 'jobs' && state.user) loadJobs();
     if (target === 'support' && state.user) loadTickets();
   }
@@ -106,11 +112,9 @@
     const u = state.user;
     const ov = state.overview;
     const balEl = document.getElementById('sb-balance');
+    const discPill = document.getElementById('sb-discount-pill');
     const emailEl = document.getElementById('sb-user-email');
     const authCta = document.getElementById('top-auth-cta');
-    const adminBtn = document.getElementById('nav-admin-btn');
-    const internalDesk = document.getElementById('nav-internal-desk');
-    if (internalDesk) internalDesk.hidden = !(u && u.role === 'admin');
 
     const dotEl = document.getElementById('ov-status-dot');
     const titleEl = document.getElementById('ov-status-title');
@@ -120,9 +124,9 @@
 
     if (u) {
       balEl.textContent = usd(u.balanceCents);
+      if (discPill) discPill.textContent = u.discount?.label || '标准价';
       emailEl.textContent = u.email;
       authCta.hidden = true;
-      adminBtn.hidden = u.role !== 'admin';
       const lowAlert = Number(u.lowBalanceAlertCents || 500);
       const isLow = u.balanceCents < lowAlert;
       if (dotEl) dotEl.className = `ei-dot ${isLow ? 'warn' : 'ok'}`;
@@ -133,10 +137,8 @@
       if (quotaEl) quotaEl.textContent = `${skillsCount} 项 Skill 就绪 · 成功 ${jSum.succeeded} / 失败 ${jSum.failed}`;
       document.getElementById('ov-monthly-total').textContent = `$${Math.round((u.monthlyTopupCents || 0) / 100).toLocaleString()}`;
 
-      const rem = u.discount?.remainingCents ?? 50000;
-      const tier90Pill = document.getElementById('tier-90-pill');
       const m = u.monthlyTopupCents || 0;
-      tier90Pill.textContent = m >= 50000 ? '已解锁 9 折' : `再充 $${Math.ceil((50000 - m) / 100)}`;
+      document.getElementById('tier-90-pill').textContent = m >= 50000 ? '已解锁 9 折' : `再充 $${Math.ceil((50000 - m) / 100)}`;
       document.getElementById('tier-80-pill').textContent = m >= 100000 ? '已解锁 8 折' : `再充 $${Math.ceil((100000 - m) / 100)}`;
       document.getElementById('tier-70-pill').textContent = m >= 200000 ? '已解锁 7 折' : `再充 $${Math.ceil((200000 - m) / 100)}`;
       document.querySelector('.ei-tier-90')?.classList.toggle('unlocked', m >= 50000);
@@ -152,9 +154,9 @@
       document.getElementById('set-alert-cents').value = String(u.lowBalanceAlertCents ?? 500);
     } else {
       balEl.textContent = '$0.00';
+      if (discPill) discPill.textContent = '标准价';
       emailEl.textContent = '未登录 · 点击登录';
       authCta.hidden = false;
-      adminBtn.hidden = true;
       if (dotEl) dotEl.className = 'ei-dot ok';
       if (titleEl) titleEl.textContent = '就绪';
       if (quotaEl) quotaEl.textContent = `${skillsCount} 项 Skill 就绪 · 登录后查看任务`;
@@ -235,27 +237,88 @@
     document.getElementById('connect-snippet-box').textContent = renderSnippet(state.selectedClient);
   }
 
+  function renderBillingSummary() {
+    const u = state.user;
+    const mCents = u?.monthlyTopupCents || 0;
+    const balEl = document.getElementById('bill-balance');
+    const monEl = document.getElementById('bill-monthly-total');
+    const rateEl = document.getElementById('bill-rate-label');
+    const nextEl = document.getElementById('bill-tier-next');
+    const fillEl = document.getElementById('bill-tier-fill');
+
+    if (balEl) balEl.textContent = u ? usd(u.balanceCents) : '$0.00';
+    if (monEl) monEl.textContent = `$${Math.round(mCents / 100).toLocaleString()}`;
+    if (rateEl) rateEl.textContent = u?.discount?.label || '标准价';
+
+    const pct = Math.min(100, Math.round((mCents / 200000) * 100));
+    if (fillEl) fillEl.style.width = pct + '%';
+
+    if (nextEl) {
+      if (mCents >= 200000) nextEl.textContent = '已解锁最高 7 折费率';
+      else if (mCents >= 100000) nextEl.textContent = `再充 $${Math.ceil((200000 - mCents) / 100).toLocaleString()} 解锁 7 折`;
+      else if (mCents >= 50000) nextEl.textContent = `再充 $${Math.ceil((100000 - mCents) / 100).toLocaleString()} 解锁 8 折`;
+      else nextEl.textContent = `再充 $${Math.ceil((50000 - mCents) / 100).toLocaleString()} 解锁 9 折`;
+    }
+
+    document.getElementById('ms-90')?.classList.toggle('active', mCents >= 50000);
+    document.getElementById('ms-80')?.classList.toggle('active', mCents >= 100000);
+    document.getElementById('ms-70')?.classList.toggle('active', mCents >= 200000);
+  }
+
+  function renderBillingPacks() {
+    const ov = state.overview;
+    const allPacks = ov?.packs || state.catalog.packs || [];
+    const showVolume = state.billingTierTab === 'volume';
+    const packs = allPacks.filter(p => showVolume ? VOLUME_PACK_IDS.has(p.id) : !VOLUME_PACK_IDS.has(p.id));
+
+    document.querySelectorAll('#billing-tier-switch [data-tier-tab]').forEach(btn => {
+      const isAct = btn.dataset.tierTab === state.billingTierTab;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+    });
+
+    document.getElementById('billing-packs-grid').innerHTML = packs.map(p => {
+      const isFeatured = p.id === 'pro_monthly' || p.id === 'tier_80';
+      const isHighlight = state.highlightPack === p.id;
+      const badgeLabel = p.id === 'tier_80' ? '团队推荐 · 8 折' : p.badge;
+      const bonusHtml = p.creditCents > p.amountCents
+        ? `<span class="ei-pack-bonus">赠 ${usdPack(p.creditCents - p.amountCents)} 算力</span>`
+        : '';
+      const ctaClass = isFeatured ? 'ei-btn-black ei-pack-cta' : 'ei-btn-outline ei-pack-cta';
+      return `
+        <article class="ei-tile-card ${isFeatured ? 'featured' : ''} ${isHighlight ? 'highlighted' : ''}">
+          <div class="ei-pack-head">
+            <span class="ei-tag ${isFeatured ? 'dark' : ''}">${esc(badgeLabel)}</span>
+            ${bonusHtml}
+          </div>
+          <h3 style="margin:0;font-size:16px;font-weight:700;">${esc(p.name)}</h3>
+          <div class="ei-pack-price-row">
+            <span class="ei-price-big">${usdPack(p.amountCents)}</span>
+            <span class="ei-price-unit">${p.mode === 'subscription' ? '/ 月' : '一次性充值'}</span>
+          </div>
+          <p class="ei-muted" style="margin:0;">${esc(p.summary)}</p>
+          <ul class="ei-features">${(p.features || []).map(f => `<li>${CHECK_SVG}<span>${esc(f)}</span></li>`).join('')}</ul>
+          <button type="button" class="${ctaClass}" data-checkout-pack="${esc(p.id)}">Stripe 结算 ${usdPack(p.amountCents)} →</button>
+        </article>
+      `;
+    }).join('');
+  }
+
   function renderBillingAndUsage() {
     const ov = state.overview;
     const notice = document.getElementById('stripe-config-notice');
-    if (ov && !ov.stripeConfigured) {
-      notice.hidden = false;
-      notice.textContent = '提示：当前测试环境尚未绑定 STRIPE_SECRET_KEY，点击充值将提示配置说明；绑定后立即跳转 Stripe 官方收银台并自动生成税单与 PDF 发票。';
-    } else {
-      notice.hidden = true;
+    if (notice) {
+      if (ov && !ov.stripeConfigured) {
+        notice.hidden = false;
+        notice.innerHTML = '<span>在线支付通道正在维护中，如需充值或对公采购，请提交支持工单。</span><button type="button" class="ei-btn-outline ei-btn-sm" data-jump-tab="support">联系开通 / 提交工单</button>';
+      } else {
+        notice.hidden = true;
+        notice.innerHTML = '';
+      }
     }
 
-    const packs = ov?.packs || state.catalog.packs || [];
-    document.getElementById('billing-packs-grid').innerHTML = packs.map(p => `
-      <article class="ei-tile-card ${state.highlightPack === p.id ? 'highlighted' : ''}">
-        <span class="ei-tag">${esc(p.badge)}</span>
-        <h3 style="margin:2px 0;">${esc(p.name)}</h3>
-        <div class="ei-price-big">${usd(p.amountCents)} <span class="ei-muted">${p.mode === 'subscription' ? '/ 月' : '一次性充值'}</span></div>
-        <p class="ei-muted" style="margin:0;">${esc(p.summary)}</p>
-        <ul class="ei-features">${(p.features || []).map(f => `<li>${esc(f)}</li>`).join('')}</ul>
-        <button type="button" class="ei-btn-black" style="margin-top:auto;" data-checkout-pack="${esc(p.id)}">Stripe 结算 ${usd(p.amountCents)} →</button>
-      </article>
-    `).join('');
+    renderBillingSummary();
+    renderBillingPacks();
 
     const orders = ov?.orders || [];
     document.getElementById('orders-tbody').innerHTML = orders.length ? orders.map(o => {
@@ -274,7 +337,7 @@
         <td>${badge}</td>
         <td>${invLinks}</td>
       </tr>`;
-    }).join('') : '<tr><td colspan="6" class="ei-muted">暂无订单记录</td></tr>';
+    }).join('') : '<tr><td colspan="6" class="ei-muted">暂无订单记录，选择上方套餐即可完成首笔充值。</td></tr>';
 
     const usage = ov?.usageLogs || [];
     document.getElementById('usage-tbody').innerHTML = usage.length ? usage.map(u => `
@@ -363,61 +426,16 @@
         body: JSON.stringify({ packId, clientRequestKey })
       });
       if (!ok || !data?.url) {
-        showBanner(data?.message || '无法发起 Stripe 结算', 'warn');
+        const msg = data?.error === 'STRIPE_NOT_CONFIGURED'
+          ? '在线支付通道暂未开放，请提交工单或联系商务开通充值。'
+          : (data?.message || '无法发起 Stripe 结算');
+        showBanner(msg, 'warn');
         switchTab('billing');
         return;
       }
       location.href = data.url;
     } finally {
       state.pendingCheckout = false;
-    }
-  }
-
-  async function loadAdminOverview() {
-    const { ok, data } = await api('/api/admin/overview');
-    if (!ok) return;
-    const r = data.readiness || {};
-    const readyEl = document.getElementById('admin-readiness-row');
-    if (readyEl) {
-      const badge = (flag, okLabel, noLabel) => flag
-        ? `<span class="ei-badge-ok">${okLabel}</span>`
-        : `<span class="ei-badge-warn">${noLabel}</span>`;
-      readyEl.innerHTML = `
-        <div class="ei-kpi"><span>STRIPE_SECRET_KEY</span><strong>${badge(r.stripeSecretKey, '已绑定', '待绑定')}</strong></div>
-        <div class="ei-kpi"><span>STRIPE_WEBHOOK_SECRET</span><strong>${badge(r.stripeWebhookSecret, '已绑定', '待绑定')}</strong></div>
-        <div class="ei-kpi"><span>真实 AI 生成引擎</span><strong>${badge(r.aiEngine, '已接入', '模板模式')}</strong></div>
-        <div class="ei-kpi"><span>邮件验证/找回通道</span><strong>${badge(r.emailService, '已接入', '待接入')}</strong></div>
-      `;
-    }
-    const m = data.metrics || {};
-    document.getElementById('admin-kpis').innerHTML = `
-      <div class="ei-kpi"><span>注册用户数</span><strong>${m.usersCount || 0}</strong></div>
-      <div class="ei-kpi"><span>已收款订单 / GMV</span><strong>${m.paidOrders || 0} / ${usd(m.gmvCents || 0)}</strong></div>
-      <div class="ei-kpi"><span>账户总沉淀余额</span><strong>${usd(m.totalWalletCents || 0)}</strong></div>
-      <div class="ei-kpi"><span>成功调用 / 待办工单</span><strong>${m.totalCalls || 0} / ${m.openTicketsCount || 0}</strong></div>
-    `;
-    document.getElementById('admin-orders-tbody').innerHTML = (data.recentOrders || []).map(o => `
-      <tr>
-        <td><code>${esc(o.id)}</code></td>
-        <td>${esc(o.email)}</td>
-        <td>${esc(o.pack_id)}</td>
-        <td>${usd(o.amount_cents)}</td>
-        <td>${esc(o.status)}</td>
-        <td>${esc(o.created_at)}</td>
-      </tr>
-    `).join('') || '<tr><td colspan="6" class="ei-muted">暂无记录</td></tr>';
-    const atkEl = document.getElementById('admin-tickets-tbody');
-    if (atkEl) {
-      atkEl.innerHTML = (data.recentTickets || []).map(t => `
-        <tr>
-          <td><code>${esc(t.id)}</code></td>
-          <td>${esc(t.email)}</td>
-          <td>${esc(t.category)}</td>
-          <td>${esc(t.subject)}</td>
-          <td>${esc(t.status)}</td>
-          <td>${esc(t.created_at)}</td>
-        </tr>
-      `).join('') || '<tr><td colspan="6" class="ei-muted">暂无工单</td></tr>';
     }
   }
 
@@ -538,7 +556,6 @@
     document.getElementById('hero-connect-all').addEventListener('click', () => switchTab('connect'));
     document.getElementById('ov-open-market').addEventListener('click', () => switchTab('market'));
     document.getElementById('ov-open-playground').addEventListener('click', () => openPlayground());
-    document.querySelectorAll('[data-jump-tab]').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.jumpTab)));
 
     document.getElementById('sb-user-btn').addEventListener('click', () => {
       if (!state.user) { location.href = '/login'; return; }
@@ -551,6 +568,17 @@
     });
 
     document.body.addEventListener('click', async e => {
+      const jumpTab = e.target.closest('[data-jump-tab]')?.dataset.jumpTab;
+      if (jumpTab) {
+        switchTab(jumpTab);
+        return;
+      }
+      const tierTab = e.target.closest('[data-tier-tab]')?.dataset.tierTab;
+      if (tierTab) {
+        state.billingTierTab = tierTab === 'volume' ? 'volume' : 'standard';
+        renderBillingPacks();
+        return;
+      }
       const clientPick = e.target.closest('[data-pick-client]')?.dataset.pickClient;
       if (clientPick) {
         state.selectedClient = clientPick;
@@ -643,7 +671,7 @@
       if (!state.user) { location.href = '/login'; return; }
       const { ok, data } = await api('/api/billing/portal', { method: 'POST', body: '{}' });
       if (ok && data?.url) location.href = data.url;
-      else showBanner(data?.message || 'Stripe 客户门户暂不可用', 'warn');
+      else showBanner('付款方式门户暂不可用，请联系工单支持。', 'warn');
     });
 
     document.getElementById('copy-ref-btn').addEventListener('click', async () => {
@@ -702,20 +730,6 @@
       location.href = '/login';
     });
 
-    document.getElementById('admin-grant-form').addEventListener('submit', async e => {
-      e.preventDefault();
-      const { ok, data } = await api('/api/admin/grant-credit', {
-        method: 'POST',
-        body: JSON.stringify({
-          email: document.getElementById('grant-email').value.trim(),
-          amountCents: Number(document.getElementById('grant-cents').value || 0),
-          reason: document.getElementById('grant-reason').value.trim()
-        })
-      });
-      showBanner(ok ? `已为 ${data.email} 加额 ${usd(data.grantedCents)}` : (data?.message || '加额失败'), ok ? 'ok' : 'err');
-      if (ok) await loadAdminOverview();
-    });
-
     document.getElementById('pg-close').addEventListener('click', () => {
       document.getElementById('playground-modal').hidden = true;
     });
@@ -762,7 +776,10 @@
   const langBtn = document.getElementById('lang-toggle');
   if (langBtn) langBtn.textContent = state.lang === 'en' ? '中文' : 'EN';
   const buyPack = qs.get('buy');
-  if (buyPack) state.highlightPack = buyPack;
+  if (buyPack) {
+    state.highlightPack = buyPack;
+    if (VOLUME_PACK_IDS.has(buyPack)) state.billingTierTab = 'volume';
+  }
   if (qs.get('checkout') === 'success') {
     showBanner(`支付已提交（订单 ${qs.get('order') || ''}），Stripe Webhook 确认到账后余额与电子发票将在数秒内自动刷新。`, 'ok');
   } else if (qs.get('checkout') === 'cancel') {
@@ -770,7 +787,7 @@
   } else if (buyPack) {
     showBanner(`已为您定位到套餐「${buyPack}」，点击下方 Stripe 结算按钮即可完成充值。`, 'ok');
   }
-  const initialTab = location.hash.slice(1) || (buyPack ? 'billing' : 'overview');
+  const initialTab = location.hash.slice(1) || ((buyPack || location.pathname === '/billing') ? 'billing' : 'overview');
   if (typeof window !== 'undefined' && window.__SSJ_CATALOG__) {
     state.catalog = window.__SSJ_CATALOG__;
     renderOverview();

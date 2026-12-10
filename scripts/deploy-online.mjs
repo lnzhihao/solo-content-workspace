@@ -295,8 +295,8 @@ async function main() {
     'X-Workspace-Id': 'a0000000-0000-4000-8000-000000000001'
   };
   const deployCb = Date.now();
-  const [siteRes, workRes, streamRes, catalogRes, ttsProbeRes, driveProbeRes, appJsRes, consoleAppRes, commercialHealthRes, productRes, marketCatalogRes, bundleJsRes, canvasSummaryRes] = await Promise.all([
-    fetch('https://suishouji.wang/', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
+  const [siteRes, workRes, streamRes, catalogRes, ttsProbeRes, driveProbeRes, appJsRes, consoleAppRes, adminRes, commercialHealthRes, productRes, marketCatalogRes, bundleJsRes, canvasSummaryRes] = await Promise.all([
+    fetch(`https://suishouji.wang/?_deploy_cb=${deployCb}`, { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
     fetch('https://work.suishouji.wang/', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
     fetch(`https://work.suishouji.wang/api/media/gdrive-stream/${VERIFY_GDRIVE_FILE_ID}`, {
       method: 'HEAD',
@@ -307,7 +307,8 @@ async function main() {
     fetch('https://work.suishouji.wang/api/runner/tts', { method: 'POST', headers: runnerHeaders, body: '{}', cache: 'no-store' }),
     fetch('https://work.suishouji.wang/api/runner/drive/status', { method: 'POST', headers: runnerHeaders, body: '{}', cache: 'no-store' }),
     fetch('https://suishouji.wang/app.js?v=0925i', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
-    fetch('https://suishouji.wang/app?checkout=success&order=healthcheck', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
+    fetch(`https://app.suishouji.wang/?checkout=success&order=healthcheck&_deploy_cb=${deployCb}`, { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
+    fetch('https://admin.suishouji.wang/', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store', redirect: 'manual' }),
     fetch('https://suishouji.wang/api/commercial/health', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
     fetch(`https://suishouji.wang/product?_deploy_cb=${deployCb}`, { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
     fetch('https://suishouji.wang/api/market/catalog', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
@@ -321,14 +322,17 @@ async function main() {
     consoleAppRes.text(),
     productRes.text()
   ]);
-  if (!siteRes.ok || !workRes.ok) {
+  if (!siteRes.ok || !liveHtml.includes('视频生成引擎') || !workRes.ok) {
     throw new Error(`线上校验异常: suishouji=${siteRes.status}, work=${workRes.status}`);
   }
   if (!appJsRes.ok) {
     throw new Error(`线上 /app.js?v=0925i 异常（可能存在路由冲突）: HTTP ${appJsRes.status}`);
   }
-  if (!consoleAppRes.ok || !consoleHtml.includes('视频生成引擎')) {
-    throw new Error(`线上 /app 商业控制台异常: HTTP ${consoleAppRes.status}`);
+  if (!consoleAppRes.ok || !consoleHtml.includes('视频生成引擎') || consoleHtml.includes('nav-admin-btn')) {
+    throw new Error(`线上 app.suishouji.wang 商业控制台异常: HTTP ${consoleAppRes.status}`);
+  }
+  if (adminRes.status !== 302 || adminRes.headers.get('location') !== '/login?next=%2F') {
+    throw new Error(`线上 admin.suishouji.wang 鉴权门禁异常: HTTP ${adminRes.status} -> ${adminRes.headers.get('location')}`);
   }
   if (!productRes.ok || !productHtml.includes('视频生成引擎')) {
     throw new Error(`线上 /product 产品落地页异常: HTTP ${productRes.status}`);
@@ -366,6 +370,7 @@ async function main() {
     liveStatus: siteRes.status,
     appJsStatus: appJsRes.status,
     consoleStatus: consoleAppRes.status,
+    adminGateStatus: adminRes.status,
     productStatus: productRes.status,
     bundleJsStatus: bundleJsRes.status,
     canvasSummaryStatus: canvasSummaryRes.status,

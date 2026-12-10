@@ -97,6 +97,7 @@ files['/docs/computer-handoff-mcp.md'] = {body:handoffGuideDoc,type:'text/markdo
 files['/skills/computer-handoff/SKILL.md'] = {body:handoffGuideDoc,type:'text/markdown; charset=utf-8'};
 files['/connect'] = {body:await read('online/connect.html'),type:'text/html; charset=utf-8'};
 files['/console.html'] = {body:await read('online/console.html'),type:'text/html; charset=utf-8'};
+files['/admin.html'] = {body:await read('online/admin.html'),type:'text/html; charset=utf-8'};
 files['/product.html'] = {body:await read('online/product.html'),type:'text/html; charset=utf-8'};
 files['/login.html'] = {body:await read('online/login.html'),type:'text/html; charset=utf-8'};
 files['/pricing.html'] = {body:await read('online/pricing.html'),type:'text/html; charset=utf-8'};
@@ -108,6 +109,8 @@ files['/sitemap.xml'] = {body:await read('online/sitemap.xml'),type:'application
 files['/llms.txt'] = {body:await read('online/llms.txt'),type:'text/plain; charset=utf-8'};
 files['/ip/commercial-console.css'] = {body:await read('suishouji-preview/ip/commercial-console.css'),type:'text/css; charset=utf-8'};
 files['/ip/commercial-console.js'] = {body:await read('suishouji-preview/ip/commercial-console.js'),type:'text/javascript; charset=utf-8'};
+files['/ip/commercial-admin.css'] = {body:await read('suishouji-preview/ip/commercial-admin.css'),type:'text/css; charset=utf-8'};
+files['/ip/commercial-admin.js'] = {body:await read('suishouji-preview/ip/commercial-admin.js'),type:'text/javascript; charset=utf-8'};
 const consensusDoc = await read('docs/three-mac-consensus-skill.md');
 files['/skills/three-mac-cluster/SKILL.md'] = {body:consensusDoc,type:'text/markdown; charset=utf-8'};
 files['/docs/three-mac-consensus.md'] = {body:consensusDoc,type:'text/markdown; charset=utf-8'};

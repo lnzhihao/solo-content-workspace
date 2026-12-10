@@ -11,74 +11,86 @@
   <div class="ei-shell" id="ei-shell">
     <aside class="ei-sidebar" aria-label="控制台导航">
       <div class="ei-brand-row">
-        <a class="ei-brand" href="/app">
-          <span class="ei-brand-logo" aria-hidden="true">⚡</span>
+        <a class="ei-brand" href="/">
+          <span class="ei-brand-logo" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          </span>
           <span>视频生成引擎</span>
         </a>
-        <a class="ei-collapse-btn" href="/pricing" title="查看公开定价">定价</a>
       </div>
 
       <div class="ei-balance-bar">
-        <div>
-          <div class="ei-balance-label">余额</div>
+        <div class="ei-balance-meta">
+          <div class="ei-balance-top">
+            <span class="ei-balance-label">可用余额</span>
+            <span class="ei-discount-chip" id="sb-discount-pill">标准价</span>
+          </div>
           <div class="ei-balance-value" id="sb-balance">$0.00</div>
         </div>
-        <button type="button" class="ei-btn-black" id="sb-topup-btn">充值</button>
+        <button type="button" class="ei-btn-black ei-btn-sm" id="sb-topup-btn">充值</button>
       </div>
 
       <nav class="ei-nav" aria-label="主导航">
+        <div class="ei-nav-section">工作台</div>
         <button type="button" class="ei-nav-item active" data-tab="overview">
-          <span class="ei-ico">⊞</span><span>概览</span>
+          <svg class="ei-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>概览</span>
         </button>
         <button type="button" class="ei-nav-item" data-tab="market">
-          <span class="ei-ico">▤</span><span>Skill 与 MCP 市场</span>
+          <svg class="ei-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+          <span>Skill 与 MCP 市场</span>
         </button>
         <button type="button" class="ei-nav-item" data-tab="connect">
-          <span class="ei-ico">◎</span><span>接入</span>
-        </button>
-        <button type="button" class="ei-nav-item" data-tab="usage">
-          <span class="ei-ico">↗</span><span>用量</span>
+          <svg class="ei-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>
+          <span>接入</span>
         </button>
         <button type="button" class="ei-nav-item" data-tab="jobs">
-          <span class="ei-ico">◷</span><span>任务中心</span>
+          <svg class="ei-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+          <span>任务中心</span>
+        </button>
+
+        <div class="ei-nav-section">账户与计费</div>
+        <button type="button" class="ei-nav-item" data-tab="usage">
+          <svg class="ei-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          <span>用量</span>
         </button>
         <button type="button" class="ei-nav-item" data-tab="billing">
-          <span class="ei-ico">▤</span><span>账单</span>
+          <svg class="ei-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+          <span>账单</span>
         </button>
         <button type="button" class="ei-nav-item" data-tab="messages">
-          <span class="ei-ico">⌂</span><span>消息</span>
+          <svg class="ei-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span>消息</span>
           <span class="ei-nav-count" id="sb-msg-count">2</span>
-        </button>
-        <a class="ei-nav-item" href="/docs">
-          <span class="ei-ico">☷</span><span>文档 ↗</span>
-        </a>
-        <button type="button" class="ei-nav-item" data-tab="admin" id="nav-admin-btn" hidden>
-          <span class="ei-ico">★</span><span>运营总览</span>
         </button>
       </nav>
 
       <div class="ei-sidebar-foot">
+        <div class="ei-nav-section">更多</div>
         <button type="button" class="ei-nav-item" data-tab="enterprise">
-          <span class="ei-ico">🏢</span><span>企业合作</span>
+          <svg class="ei-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9v.01"/><path d="M9 12v.01"/><path d="M9 15v.01"/><path d="M9 18v.01"/></svg>
+          <span>企业合作</span>
         </button>
         <button type="button" class="ei-nav-item" data-tab="referral">
-          <span class="ei-ico">👥</span><span>推荐计划</span>
+          <svg class="ei-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>推荐计划</span>
         </button>
         <button type="button" class="ei-nav-item" data-tab="settings">
-          <span class="ei-ico">⚙</span><span>设置</span>
+          <svg class="ei-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>设置</span>
         </button>
         <button type="button" class="ei-nav-item" data-tab="support">
-          <span class="ei-ico">🎧</span><span>支持</span>
+          <svg class="ei-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <span>支持</span>
         </button>
-        <a class="ei-nav-item" id="nav-internal-desk" href="/#video-preview" title="打开内部创作工作台" hidden>
-          <span class="ei-ico">▶</span><span>内部内容中台 ↗</span>
-        </a>
 
         <div class="ei-user-menu-wrap">
           <button type="button" class="ei-user-pill" id="sb-user-btn">
-            <span class="ei-user-avatar">👤</span>
+            <span class="ei-user-avatar" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            </span>
             <span class="ei-user-email" id="sb-user-email">未登录 · 点击登录</span>
-            <span>⌄</span>
+            <svg class="ei-user-caret" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
           </button>
           <div class="ei-user-dropdown" id="sb-user-dropdown" hidden>
             <a href="/login?switch=1">切换 / 注册账号</a>
@@ -90,14 +102,14 @@
 
     <main class="ei-main" id="ei-main">
       <header class="ei-topbar">
-        <div style="display:flex;align-items:center;gap:12px;">
-          <button type="button" class="ei-mobile-menu" id="mobile-nav-toggle">☰</button>
+        <div class="ei-topbar-left">
+          <button type="button" class="ei-mobile-menu" id="mobile-nav-toggle" aria-label="打开菜单">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
           <h1 class="ei-page-title" id="page-title">概览</h1>
         </div>
         <div class="ei-topbar-actions">
-          <a class="ei-btn-outline" href="/product">产品主页</a>
-          <a class="ei-btn-outline" href="/status">服务状态</a>
-          <a class="ei-btn-outline" href="/pricing">价格方案</a>
+          <a class="ei-btn-ghost" href="https://suishouji.wang/docs" target="_blank" rel="noopener">开发文档 ↗</a>
           <button type="button" class="ei-btn-outline" id="lang-toggle">EN</button>
           <button type="button" class="ei-btn-black" id="top-auth-cta" hidden>登录 / 注册送 $1</button>
         </div>
@@ -123,7 +135,7 @@
           <div class="ei-hero-left">
             <span class="ei-kicker">AI 工具</span>
             <h2>把视频生成引擎接进你的 AI</h2>
-            <p class="ei-muted">已接 Antigravity、通用 MCP，失败 0 扣费</p>
+            <p class="ei-muted">已支持 Antigravity、Codex、Claude Code 等通用 MCP 客户端，失败 0 扣费</p>
             <div class="ei-hero-actions">
               <button type="button" class="ei-btn-black" id="hero-connect-codex">接入 Codex</button>
               <button type="button" class="ei-btn-outline" id="hero-connect-all">全部 10 家</button>
@@ -168,7 +180,7 @@
             <div class="ei-promo-gold">
               <span class="ei-promo-tag">限时推荐 · 新客礼遇</span>
               <h3>一键视频工厂 Skill + MCP 商业版</h3>
-              <p>含 1:1 爆款拆解、男声母带与 94 分量化盲审；支持在线试跑 Playground 与 Stripe 自动税票。</p>
+              <p>含 1:1 爆款拆解、男声母带与量化盲审；支持在线试跑 Playground 与 Stripe 自动税票。</p>
               <div style="display:flex;gap:10px;flex-wrap:wrap;">
                 <button type="button" class="ei-btn-black" id="ov-open-playground">立即在线试跑 →</button>
                 <button type="button" class="ei-btn-outline" id="ov-open-market">浏览全部 Skill</button>
@@ -233,7 +245,7 @@
           <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
             <button type="button" class="ei-btn-black" id="copy-snippet-btn">复制接入命令 / JSON</button>
             <button type="button" class="ei-btn-outline" id="test-mcp-btn">一键测试 MCP 连通性</button>
-            <a class="ei-btn-outline" href="/docs">查看完整接入文档 ↗</a>
+            <a class="ei-btn-outline" href="https://suishouji.wang/docs" target="_blank" rel="noopener">查看完整接入文档 ↗</a>
             <span class="ei-muted" id="mcp-test-result"></span>
           </div>
         </div>
@@ -279,22 +291,63 @@
 
       <!-- TAB: 账单 -->
       <section class="ei-view" data-view="billing" hidden>
+        <div class="ei-card ei-bill-summary-card">
+          <div class="ei-bill-summary-top">
+            <div class="ei-bill-metrics">
+              <div class="ei-bill-metric">
+                <span class="ei-muted">当前可用余额</span>
+                <strong class="ei-bill-num" id="bill-balance">$0.00</strong>
+              </div>
+              <div class="ei-bill-metric">
+                <span class="ei-muted">本月累计充值</span>
+                <strong class="ei-bill-num" id="bill-monthly-total">$0</strong>
+              </div>
+              <div class="ei-bill-metric">
+                <span class="ei-muted">当前生效费率</span>
+                <strong class="ei-bill-num" id="bill-rate-label">标准价</strong>
+              </div>
+            </div>
+            <button type="button" class="ei-btn-outline" id="open-portal-btn">付款方式与发票管理 ↗</button>
+          </div>
+
+          <div class="ei-tier-progress-wrap">
+            <div class="ei-tier-progress-head">
+              <span id="bill-tier-hint" class="ei-muted">按自然月累计充值自动升级折扣，单次充值即刻叠加生效</span>
+              <span id="bill-tier-next" class="ei-tier-next-text">再充 $500 解锁 9 折</span>
+            </div>
+            <div class="ei-tier-track" aria-hidden="true">
+              <div class="ei-tier-fill" id="bill-tier-fill" style="width:0%"></div>
+            </div>
+            <div class="ei-tier-milestones">
+              <span class="ei-milestone active">$0 标准价</span>
+              <span class="ei-milestone" id="ms-90">$500 · 9 折</span>
+              <span class="ei-milestone" id="ms-80">$1,000 · 8 折</span>
+              <span class="ei-milestone" id="ms-70">$2,000 · 7 折</span>
+            </div>
+          </div>
+        </div>
+
         <div class="ei-card">
           <div class="ei-card-head">
             <div>
-              <h2>充值套餐与 Pro 月度订阅</h2>
-              <p class="ei-muted">由 Stripe Checkout 托管支付，支持优惠码（Promo Code）、自动税额计算（Stripe Tax）与正式发票 PDF。</p>
+              <h2>充值套餐与 Pro 订阅</h2>
+              <p class="ei-muted">由 Stripe Checkout 安全托管支付，支持优惠码、自动税额计算与正式 PDF 发票。</p>
             </div>
-            <button type="button" class="ei-btn-outline" id="open-portal-btn">Stripe 账单与付款方式管理 ↗</button>
+            <div class="ei-segmented" id="billing-tier-switch" role="tablist" aria-label="计费方案分类">
+              <button type="button" class="ei-seg-btn active" data-tier-tab="standard" role="tab" aria-selected="true">常用套餐与订阅</button>
+              <button type="button" class="ei-seg-btn" data-tier-tab="volume" role="tab" aria-selected="false">月度阶梯大额充值</button>
+            </div>
           </div>
-          <div id="stripe-config-notice" class="ei-banner warn" hidden></div>
+          <div id="stripe-config-notice" class="ei-banner soft" hidden></div>
           <div class="ei-packs-grid" id="billing-packs-grid"></div>
         </div>
 
         <div class="ei-card">
           <div class="ei-card-head">
-            <h3>充值订单与 Stripe 发票</h3>
-            <span class="ei-muted">所有历史账单均可直接查看在线收据或下载 PDF</span>
+            <div>
+              <h3>充值订单与发票凭证</h3>
+              <p class="ei-muted">历史账单均可直接查看 Stripe 在线收据或下载正式 PDF 发票。</p>
+            </div>
           </div>
           <div class="ei-table-wrap">
             <table class="ei-table">
@@ -371,11 +424,11 @@
           <h2>帮助与在线工单支持</h2>
           <p class="ei-muted">接入排查、发票重开、退款申请或企业定制需求可直接在线提交工单，或发邮件至 lnzhihao01@gmail.com。</p>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0 18px;">
-            <a class="ei-btn-outline" href="/docs">开发者文档 ↗</a>
-            <a class="ei-btn-outline" href="/status">系统健康状态 ↗</a>
-            <a class="ei-btn-outline" href="/legal/terms">服务条款</a>
-            <a class="ei-btn-outline" href="/legal/privacy">隐私政策</a>
-            <a class="ei-btn-outline" href="/legal/refund">退款与零扣费规则</a>
+            <a class="ei-btn-outline" href="https://suishouji.wang/docs" target="_blank" rel="noopener">开发者文档 ↗</a>
+            <a class="ei-btn-outline" href="https://suishouji.wang/status" target="_blank" rel="noopener">系统健康状态 ↗</a>
+            <a class="ei-btn-outline" href="https://suishouji.wang/legal/terms" target="_blank" rel="noopener">服务条款</a>
+            <a class="ei-btn-outline" href="https://suishouji.wang/legal/privacy" target="_blank" rel="noopener">隐私政策</a>
+            <a class="ei-btn-outline" href="https://suishouji.wang/legal/refund" target="_blank" rel="noopener">退款与零扣费规则</a>
           </div>
           <form id="ticket-form" class="ei-form-grid">
             <label>
@@ -399,45 +452,6 @@
             <table class="ei-table">
               <thead><tr><th>工单号</th><th>类型</th><th>主题</th><th>订单号</th><th>状态</th><th>提交时间</th></tr></thead>
               <tbody id="tickets-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <!-- TAB: 管理员运营总览 -->
-      <section class="ei-view" data-view="admin" hidden>
-        <div class="ei-card">
-          <h2>商业化上线就绪体检 (Readiness)</h2>
-          <div class="ei-kpi-row" id="admin-readiness-row"></div>
-        </div>
-        <div class="ei-card">
-          <h2>运营总览 (Admin)</h2>
-          <div class="ei-kpi-row" id="admin-kpis"></div>
-        </div>
-        <div class="ei-card">
-          <h3>人工授信 / B2B 对公加额</h3>
-          <form id="admin-grant-form" class="ei-form-grid">
-            <label><span>用户邮箱</span><input type="email" id="grant-email" required placeholder="customer@example.com"></label>
-            <label><span>加额美分（例如 1000 = $10.00）</span><input type="number" id="grant-cents" required min="1" value="1000"></label>
-            <label><span>备注原因</span><input type="text" id="grant-reason" value="对公合约到账授信"></label>
-            <div><button type="submit" class="ei-btn-black">立即加额</button></div>
-          </form>
-        </div>
-        <div class="ei-card">
-          <h3>最近订单与 Stripe Webhook 记录</h3>
-          <div class="ei-table-wrap">
-            <table class="ei-table">
-              <thead><tr><th>订单号</th><th>用户</th><th>档位</th><th>金额</th><th>状态</th><th>时间</th></tr></thead>
-              <tbody id="admin-orders-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-        <div class="ei-card">
-          <h3>最近客户工单</h3>
-          <div class="ei-table-wrap">
-            <table class="ei-table">
-              <thead><tr><th>工单号</th><th>用户邮箱</th><th>类型</th><th>主题</th><th>状态</th><th>时间</th></tr></thead>
-              <tbody id="admin-tickets-tbody"></tbody>
             </table>
           </div>
         </div>

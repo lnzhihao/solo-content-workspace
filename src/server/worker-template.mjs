@@ -1,7 +1,7 @@
 const ASSETS = __ASSET_MAP__;
 const BUNDLE_SLICES = (/*__BUNDLE_SLICES__*/{});
 const GDRIVE_DB = (/*__GDRIVE_DB_CONFIG__*/{});
-const ASSET_ETAG = 'W/"v2026.12.10.22"';
+const ASSET_ETAG = 'W/"v2026.12.11.01"';
 let _legacyHtmlCache = { html: '', expiresAt: 0 };
 function resolveAsset(assetKey) {
   if (ASSETS[assetKey]) return ASSETS[assetKey];
@@ -51,16 +51,16 @@ function serveAsset(request, asset, options = {}) {
   headers.set('content-range',`bytes ${start}-${end}/${bytes.length}`);
   return new Response(bytes.slice(start,end+1),{status:206,headers});
 }
-function serveCommercialPage(request, asset, { inlineCss = false, cacheControl = 'public, max-age=60, stale-while-revalidate=600' } = {}) {
+function serveCommercialPage(request, asset, { inlineCss = false, cssAssetKey = '/ip/commercial-console.css', cacheControl = 'public, max-age=60, stale-while-revalidate=600' } = {}) {
   if (!asset) return new Response('Not found', { status: 404 });
   if (request.method === 'GET' && request.headers.get('if-none-match') === ASSET_ETAG) {
     return new Response(null, { status: 304, headers: { 'etag': ASSET_ETAG, 'cache-control': cacheControl, 'x-content-type-options': 'nosniff' } });
   }
   let html = String(asset.body || '');
-  if (inlineCss && ASSETS['/ip/commercial-console.css']?.body) {
+  if (inlineCss && ASSETS[cssAssetKey]?.body) {
     html = html.replace(
-      '<link rel="stylesheet" href="/ip/commercial-console.css">',
-      () => `<style>${ASSETS['/ip/commercial-console.css'].body}</style>`
+      `<link rel="stylesheet" href="${cssAssetKey}">`,
+      () => `<style>${ASSETS[cssAssetKey].body}</style>`
     );
   }
   if (typeof cBuildPublicCatalog === 'function') {
@@ -69,12 +69,34 @@ function serveCommercialPage(request, asset, { inlineCss = false, cacheControl =
   }
   return serveAsset(request, asset, { cacheControl, bodyOverride: html });
 }
+const ADMIN_FORBIDDEN_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>无权访问 · 运营后台</title><style>body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#F8F9FA;color:#111;font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif}.card{width:min(440px,92vw);background:#fff;border:1px solid #E5E7EB;border-radius:16px;padding:28px;display:grid;gap:12px}h1{margin:0;font-size:20px}p{margin:0;color:#6B7280}.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}a{padding:9px 15px;border-radius:10px;text-decoration:none;font-weight:600;font-size:13px}.pri{background:#111;color:#fff}.sec{border:1px solid #DCDCD6;color:#111;background:#fff}</style></head><body><div class="card"><h1>403 · 仅限管理员访问</h1><p>当前登录账号无运营后台权限。请返回客户控制台，或切换管理员账号登录。</p><div class="row"><a class="pri" href="https://app.suishouji.wang/">前往客户控制台</a><a class="sec" href="/login?switch=1&next=%2F">切换管理员账号</a></div></div></body></html>`;
+async function renderAdminPortal(request, env, url) {
+  const sess = typeof cReadSessionUser === 'function' ? await cReadSessionUser(request, env) : null;
+  if (!sess?.user) {
+    const nextPath = url.hostname === 'admin.suishouji.wang' ? '/' : (url.pathname + url.search);
+    return new Response(null, {
+      status: 302,
+      headers: { location: '/login?next=' + encodeURIComponent(nextPath), 'cache-control': 'no-store' }
+    });
+  }
+  if (sess.user.role !== 'admin') {
+    return new Response(ADMIN_FORBIDDEN_HTML, {
+      status: 403,
+      headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }
+    });
+  }
+  return serveCommercialPage(request, ASSETS['/admin.html'], {
+    inlineCss: true,
+    cssAssetKey: '/ip/commercial-admin.css',
+    cacheControl: 'no-store'
+  });
+}
 async function withEdgeCache(request, pathname, ctx, producer) {
   const edge = getEdgeCache();
   if (!edge || request.method !== 'GET' || request.headers.get('range') || request.headers.get('if-none-match')) {
     return await producer();
   }
-  const cacheReq = new Request('https://edge-cache.suishouji.wang/v2026.12.10.22' + pathname, { method: 'GET' });
+  const cacheReq = new Request('https://edge-cache.suishouji.wang/v2026.12.11.01' + pathname, { method: 'GET' });
   try {
     const hit = await edge.match(cacheReq);
     if (hit) return hit;
@@ -93,11 +115,67 @@ export default {async fetch(request,env,ctx){
   if (url.pathname === "/mcp") return serveAssistant(request);
   if (url.pathname === "/mcp/handoff") return serveHandoffMcp(request);
   if (url.pathname === "/mcp/video" && typeof handleCommercialMcp === 'function') return handleCommercialMcp(request, env, url);
+  if (url.hostname === 'suishouji.wang' && url.pathname.startsWith(DOUYIN_PREFIX + '/callback')) {
+    if (url.pathname !== DOUYIN_PREFIX + '/callback') {
+      url.hostname = 'suishouji.duibiao-ads.workers.dev';
+      return fetch(new Request(url,request));
+    }
+    if (request.method !== 'GET') return response({error:'METHOD_NOT_ALLOWED'},405);
+    const callback = new URL(DOUYIN_PREFIX + '/callback',DOUYIN_WORKER_ORIGIN);
+    for (const key of ['state','code','error']) {
+      const value = url.searchParams.get(key);
+      if (value && value.length <= 2000) callback.searchParams.set(key,value);
+    }
+    return new Response(null,{status:302,headers:{location:callback.href,'cache-control':'no-store','referrer-policy':'no-referrer'}});
+  }
+  if (url.hostname === 'admin.suishouji.wang') {
+    if ((url.pathname === '/' || url.pathname === '/admin') && ASSETS['/admin.html']) {
+      return await renderAdminPortal(request, env, url);
+    }
+    if (url.pathname === '/app' || url.pathname === '/console' || url.pathname === '/billing') {
+      return new Response(null, { status: 302, headers: { location: 'https://app.suishouji.wang/', 'cache-control': 'no-store' } });
+    }
+    if (url.pathname === '/product' || url.pathname === '/home') {
+      return new Response(null, { status: 302, headers: { location: 'https://suishouji.wang/', 'cache-control': 'no-store' } });
+    }
+  }
+  if (url.hostname === 'app.suishouji.wang') {
+    if ((url.pathname === '/' || url.pathname === '/app' || url.pathname === '/console' || url.pathname === '/billing') && ASSETS['/console.html']) {
+      return serveCommercialPage(request, ASSETS['/console.html'], { inlineCss: true, cacheControl: 'no-cache' });
+    }
+    if (url.pathname === '/product' || url.pathname === '/home') {
+      return new Response(null, { status: 302, headers: { location: 'https://suishouji.wang/', 'cache-control': 'no-store' } });
+    }
+    if (url.pathname === '/admin') {
+      return new Response(null, { status: 302, headers: { location: 'https://admin.suishouji.wang/', 'cache-control': 'no-store' } });
+    }
+  }
+  if (url.hostname === 'suishouji.wang' || url.hostname === 'www.suishouji.wang') {
+    if ((url.pathname === '/' || url.pathname === '/product' || url.pathname === '/home') && ASSETS['/product.html']) {
+      return withEdgeCache(request, '/product', ctx, () => serveCommercialPage(request, ASSETS['/product.html']));
+    }
+    if (url.pathname === '/app' || url.pathname === '/console' || url.pathname === '/billing') {
+      const hash = url.pathname === '/billing' ? '#billing' : '';
+      return new Response(null, { status: 302, headers: { location: 'https://app.suishouji.wang/' + url.search + hash, 'cache-control': 'no-store' } });
+    }
+    if (url.pathname === '/admin') {
+      return new Response(null, { status: 302, headers: { location: 'https://admin.suishouji.wang/', 'cache-control': 'no-store' } });
+    }
+    if (url.pathname === '/desk') {
+      return new Response(null, { status: 302, headers: { location: 'https://work.suishouji.wang/', 'cache-control': 'no-store' } });
+    }
+    if (request.method === 'GET' && url.pathname === '/portfolio') {
+      return new Response(null, { status: 302, headers: { location: 'https://work.suishouji.wang/#portfolio', 'cache-control': 'no-store' } });
+    }
+  }
   if ((url.pathname === '/product' || url.pathname === '/home') && ASSETS['/product.html']) {
     return withEdgeCache(request, '/product', ctx, () => serveCommercialPage(request, ASSETS['/product.html']));
   }
   if ((url.pathname === '/app' || url.pathname === '/console' || url.pathname === '/billing') && ASSETS['/console.html']) {
     return serveCommercialPage(request, ASSETS['/console.html'], { inlineCss: true, cacheControl: 'no-cache' });
+  }
+  if (url.pathname === '/admin' && ASSETS['/admin.html']) {
+    return await renderAdminPortal(request, env, url);
   }
   if ((url.pathname === '/login' || url.pathname === '/register' || url.pathname === '/sign-in') && ASSETS['/login.html']) {
     return serveAsset(request, ASSETS['/login.html'], { cacheControl: 'public, max-age=60, stale-while-revalidate=600' });
@@ -114,49 +192,6 @@ export default {async fetch(request,env,ctx){
   }
   if (request.method === 'GET' && url.pathname === '/portfolio') {
     return new Response(null, { status: 302, headers: { location: url.origin + '/#portfolio', 'cache-control': 'no-store' } });
-  }
-  if (url.hostname === 'suishouji.wang' && url.pathname.startsWith(DOUYIN_PREFIX + '/callback')) {
-    if (url.pathname !== DOUYIN_PREFIX + '/callback') {
-      url.hostname = 'suishouji.duibiao-ads.workers.dev';
-      return fetch(new Request(url,request));
-    }
-    if (request.method !== 'GET') return response({error:'METHOD_NOT_ALLOWED'},405);
-    const callback = new URL(DOUYIN_PREFIX + '/callback',DOUYIN_WORKER_ORIGIN);
-    for (const key of ['state','code','error']) {
-      const value = url.searchParams.get(key);
-      if (value && value.length <= 2000) callback.searchParams.set(key,value);
-    }
-    return new Response(null,{status:302,headers:{location:callback.href,'cache-control':'no-store','referrer-policy':'no-referrer'}});
-  }
-  if(request.method==='GET'&&url.hostname==='suishouji.wang'&&url.pathname==='/'){
-    let html;
-    const edge = getEdgeCache();
-    if (edge && _legacyHtmlCache.html && Date.now() < _legacyHtmlCache.expiresAt) {
-      html = _legacyHtmlCache.html;
-    } else {
-      try {
-        const fetchOpts = edge
-          ? { signal: AbortSignal.timeout(8000), cf: { cacheTtl: 600, cacheEverything: true } }
-          : { signal: AbortSignal.timeout(8000) };
-        const old = await fetch('https://suishouji.duibiao-ads.workers.dev/', fetchOpts);
-        if (old.ok) {
-          html = await old.text();
-          if (edge && html.includes('</body>')) {
-            _legacyHtmlCache = { html, expiresAt: Date.now() + 300_000 };
-          }
-        }
-      } catch { /* The standalone site can open independently of the legacy homepage. */ }
-    }
-    if (!html?.includes('</body>')) {
-      return new Response(null,{status:302,headers:{location:'https://work.suishouji.wang/','cache-control':'no-store'}});
-    }
-    const styles = ASSETS['/ip/sidebar.css'].body;
-    const script = ASSETS['/workspace-shell.js'].body.replace(/<\/script/gi, '<\\/script');
-    const page = html
-      .replace(/<title>[^<]*<\/title>/i, '<title>内容中台</title>')
-      .replace('</head>', () => '<style id="workspace-sidebar-style">'+styles+'</style></head>')
-      .replace('</body>', () => '<script data-workspace-origin="'+WORKSPACE_FRAME_ORIGIN+'">'+script+'</script></body>');
-    return new Response(page,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-cache','etag':ASSET_ETAG,'x-content-type-options':'nosniff'}});
   }
   if(!url.pathname.startsWith('/api/')){
     const assetKey = url.pathname==='/'?'/index.html':url.pathname;
@@ -491,7 +526,7 @@ async function handleDouyin(request,env,workspace) {
 
 async function serveAssistant(request) {
   const origin = request.headers.get('origin');
-  if (origin && origin !== new URL(request.url).origin && origin !== 'https://suishouji.wang') return new Response('Forbidden',{status:403});
+  if (origin && origin !== new URL(request.url).origin && !['https://suishouji.wang', 'https://app.suishouji.wang', 'https://admin.suishouji.wang', 'https://work.suishouji.wang'].includes(origin)) return new Response('Forbidden',{status:403});
   if (request.method !== 'POST') return new Response(null,{status:405,headers:{Allow:'POST'}});
   if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') return new Response(null,{status:415});
   const version = request.headers.get('MCP-Protocol-Version');
@@ -847,7 +882,7 @@ function mediaAuthorizeWrite(request, url) {
     return response({ error: 'UNAUTHORIZED', message: '当前浏览器工作区未初始化' }, 401);
   }
   const origin = request.headers.get('origin');
-  if (origin && origin !== url.origin && origin !== 'https://suishouji.wang' && origin !== 'https://work.suishouji.wang' && origin !== DOUYIN_WORKER_ORIGIN) {
+  if (origin && origin !== url.origin && origin !== 'https://suishouji.wang' && origin !== 'https://app.suishouji.wang' && origin !== 'https://admin.suishouji.wang' && origin !== 'https://work.suishouji.wang' && origin !== DOUYIN_WORKER_ORIGIN) {
     return response({ error: 'UNAUTHORIZED', message: '请求来源不匹配' }, 401);
   }
   return null;
@@ -7951,6 +7986,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 }
 
 const DEFAULT_SYSTEM_LOGS = [
+  {
+    id: 'log-20261211-01',
+    ts: '2026-12-11T00:40:00+08:00',
+    category: '架构与UI升级',
+    title: 'v2026.12.11.01 · 官网/控制台/运营后台/内部中台四端域分离 + 账单页重构',
+    detail: '1) suishouji.wang/ 回归对外产品官网，app.suishouji.wang 承载纯客户控制台（零管理员代码），admin.suishouji.wang 独立承载服务端强鉴权运营后台，work.suishouji.wang 专注内部生产中台；2) Session Cookie 升级 .suishouji.wang 跨子域单点登录；3) 客户控制台全面升级单色线性 SVG 图标与三栏分段账单页（隐藏底层 env 提示，补齐月度阶梯进度条）。'
+  },
   {
     id: 'log-20261210-22',
     ts: '2026-12-11T00:15:00+08:00',

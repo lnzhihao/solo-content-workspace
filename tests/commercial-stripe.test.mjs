@@ -411,10 +411,9 @@ async function signStripeWebhook(rawBody, secret) {
 test('public SaaS pages, SEO endpoints and health check return 200', async () => {
   const env = { DB: createInMemoryD1(), STRIPE_SECRET_KEY: 'sk_test_mock' };
   for (const [path, expectText] of [
+    ['/', '视频生成引擎'],
     ['/product', '视频生成引擎'],
     ['/home', '视频生成引擎'],
-    ['/app', '把视频生成引擎接进你的 AI'],
-    ['/app', '[hidden] { display: none !important; }'],
     ['/login', '注册即送'],
     ['/pricing', '透明定价，失败 0 扣费'],
     ['/docs', '商业视频 MCP 快速接入指南'],
@@ -423,7 +422,7 @@ test('public SaaS pages, SEO endpoints and health check return 200', async () =>
     ['/legal/privacy', '隐私政策'],
     ['/legal/refund', '失败 0 扣费'],
     ['/robots.txt', 'Sitemap: https://suishouji.wang/sitemap.xml'],
-    ['/sitemap.xml', '<loc>https://suishouji.wang/app</loc>'],
+    ['/sitemap.xml', '<loc>https://app.suishouji.wang/</loc>'],
     ['/llms.txt', 'video_1to1_remake']
   ]) {
     const res = await worker.fetch(new Request('https://suishouji.wang' + path), env);
@@ -431,6 +430,23 @@ test('public SaaS pages, SEO endpoints and health check return 200', async () =>
     const body = await res.text();
     assert.ok(body.includes(expectText), `${path} includes ${expectText}`);
   }
+  const appRedirect = await worker.fetch(new Request('https://suishouji.wang/app'), env);
+  assert.equal(appRedirect.status, 302);
+  assert.equal(appRedirect.headers.get('location'), 'https://app.suishouji.wang/');
+
+  const adminRedirect = await worker.fetch(new Request('https://suishouji.wang/admin'), env);
+  assert.equal(adminRedirect.status, 302);
+  assert.equal(adminRedirect.headers.get('location'), 'https://admin.suishouji.wang/');
+
+  const appRes = await worker.fetch(new Request('https://app.suishouji.wang/'), env);
+  assert.equal(appRes.status, 200);
+  const appHtml = await appRes.text();
+  assert.ok(appHtml.includes('把视频生成引擎接进你的 AI'));
+  assert.ok(appHtml.includes('[hidden] { display: none !important; }'));
+  assert.equal(appHtml.includes('nav-admin-btn'), false);
+  assert.equal(appHtml.includes('admin-grant-form'), false);
+  assert.equal(appHtml.includes('STRIPE_SECRET_KEY'), false);
+
   const health = await (await worker.fetch(new Request('https://suishouji.wang/api/health'), env)).json();
   assert.equal(health.ok, true);
   assert.equal(health.services.stripe, true);
@@ -453,7 +469,9 @@ test('auth, API keys, MCP metered billing, 0-cost failure, Stripe checkout idemp
     body: JSON.stringify({ email: 'founder@suishouji.wang', password: 'password123', name: '创始人' })
   }), env);
   assert.equal(regARes.status, 201);
-  const cookieA = regARes.headers.get('set-cookie').split(';')[0];
+  const setCookieA = regARes.headers.get('set-cookie') || '';
+  assert.ok(setCookieA.includes('Domain=.suishouji.wang'), 'session cookie should span .suishouji.wang');
+  const cookieA = setCookieA.split(';')[0];
   const regA = await regARes.json();
   assert.equal(regA.user.role, 'admin');
   assert.equal(regA.user.balanceCents, 100);
@@ -479,6 +497,25 @@ test('auth, API keys, MCP metered billing, 0-cost failure, Stripe checkout idemp
   const regB = await regBRes.json();
   assert.equal(regB.user.role, 'user');
   const keyB = regB.initialApiKey.plainKey;
+
+  // Admin portal server-side auth checks (unauth -> 302, user -> 403, admin -> 200)
+  const adminUnauth = await worker.fetch(new Request('https://admin.suishouji.wang/'), env);
+  assert.equal(adminUnauth.status, 302);
+  assert.equal(adminUnauth.headers.get('location'), '/login?next=%2F');
+
+  const adminUserForbidden = await worker.fetch(new Request('https://admin.suishouji.wang/', {
+    headers: { cookie: cookieB }
+  }), env);
+  assert.equal(adminUserForbidden.status, 403);
+  assert.equal((await adminUserForbidden.text()).includes('admin-grant-form'), false);
+
+  const adminOk = await worker.fetch(new Request('https://admin.suishouji.wang/', {
+    headers: { cookie: cookieA }
+  }), env);
+  assert.equal(adminOk.status, 200);
+  const adminHtml = await adminOk.text();
+  assert.ok(adminHtml.includes('运营总览'));
+  assert.ok(adminHtml.includes('admin-grant-form'));
 
   // 3. Call /mcp/video without key -> 401; with User B key -> succeeds ($0.40 -> $0.60 remaining)
   const unauthMcp = await worker.fetch(new Request('https://suishouji.wang/mcp/video', {
@@ -743,19 +780,24 @@ test('market preview, commercial_jobs + MCP video_job_status, tickets, and admin
   assert.equal(admJson.recentTickets.length, 1);
 });
 
-test('suishouji.wang /app console, /app.js origin asset fallback, and /portfolio redirect', async () => {
+test('app.suishouji.wang console, /app.js origin asset fallback, and /portfolio redirect', async () => {
   const env = { DB: createInMemoryD1() };
 
-  const consoleRes = await worker.fetch(new Request('https://suishouji.wang/app?checkout=success&order=ord_1'), env);
+  const consoleRedirect = await worker.fetch(new Request('https://suishouji.wang/app?checkout=success&order=ord_1'), env);
+  assert.equal(consoleRedirect.status, 302);
+  assert.equal(consoleRedirect.headers.get('location'), 'https://app.suishouji.wang/?checkout=success&order=ord_1');
+
+  const consoleRes = await worker.fetch(new Request('https://app.suishouji.wang/?checkout=success&order=ord_1'), env);
   assert.equal(consoleRes.status, 200);
   const consoleHtml = await consoleRes.text();
   assert.ok(consoleHtml.includes('视频生成引擎'));
   assert.ok(!consoleHtml.includes('随手记视频引擎'));
-  assert.ok(consoleHtml.includes('id="nav-internal-desk" href="/#video-preview" title="打开内部创作工作台" hidden'));
+  assert.ok(!consoleHtml.includes('nav-internal-desk'));
+  assert.ok(!consoleHtml.includes('nav-admin-btn'));
 
   const portfolioRes = await worker.fetch(new Request('https://suishouji.wang/portfolio'), env);
   assert.equal(portfolioRes.status, 302);
-  assert.equal(portfolioRes.headers.get('location'), 'https://suishouji.wang/#portfolio');
+  assert.equal(portfolioRes.headers.get('location'), 'https://work.suishouji.wang/#portfolio');
 
   const origFetch = globalThis.fetch;
   let proxiedUrl = '';
@@ -856,13 +898,13 @@ test('performance: SSR __SSJ_CATALOG__ injection, inline console CSS, zero-D1 un
     batch() { throw new Error('D1 should not be queried for unauthenticated fast-path'); }
   };
 
-  for (const path of ['/pricing', '/product', '/app']) {
-    const res = await worker.fetch(new Request(`https://suishouji.wang${path}`), { DB: throwDb });
+  for (const targetUrl of ['https://suishouji.wang/pricing', 'https://suishouji.wang/', 'https://app.suishouji.wang/']) {
+    const res = await worker.fetch(new Request(targetUrl), { DB: throwDb });
     assert.equal(res.status, 200);
     const html = await res.text();
-    assert.ok(html.includes('window.__SSJ_CATALOG__='), `${path} should inline catalog`);
-    if (path === '/app') {
-      assert.ok(html.includes('.ei-shell{') || html.includes('.ei-shell {'), '/app should inline commercial-console.css');
+    assert.ok(html.includes('window.__SSJ_CATALOG__='), `${targetUrl} should inline catalog`);
+    if (targetUrl.startsWith('https://app.suishouji.wang')) {
+      assert.ok(html.includes('.ei-shell{') || html.includes('.ei-shell {'), 'app.suishouji.wang should inline commercial-console.css');
     }
   }
 
@@ -878,7 +920,7 @@ test('performance: SSR __SSJ_CATALOG__ injection, inline console CSS, zero-D1 un
   const cc = jsRes.headers.get('cache-control') || '';
   const etag = jsRes.headers.get('etag') || '';
   assert.ok(cc.includes('public, max-age=300'));
-  assert.ok(etag.includes('v2026.12.10.22'));
+  assert.ok(etag.includes('v2026.12.11.01'));
 
   const notMod = await worker.fetch(new Request('https://work.suishouji.wang/ip/commercial-console.js', {
     headers: { 'if-none-match': etag }

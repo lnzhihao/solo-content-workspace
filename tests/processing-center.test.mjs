@@ -1547,8 +1547,8 @@ test('Jianying A-F Roll multi-track, 1fps token budget, beat sync engine, open v
   const studioCode = await readFile(new URL('../suishouji-preview/ip/script-layers-studio.js', import.meta.url), 'utf8');
   const indexHtml = await readFile(new URL('../online/index.html', import.meta.url), 'utf8');
   const shellJs = await readFile(new URL('../online/workspace-shell.js', import.meta.url), 'utf8');
-  assert.ok(indexHtml.includes('v2026.12.10.22') && !indexHtml.includes('v2026.12.09.11'));
-  assert.ok(shellJs.includes('v2026.12.10.22') && !shellJs.includes('v2026.12.09.11'));
+  assert.ok(indexHtml.includes('v2026.12.11.01') && !indexHtml.includes('v2026.12.09.11'));
+  assert.ok(shellJs.includes('v2026.12.11.01') && !shellJs.includes('v2026.12.09.11'));
 
   const sandbox = { globalThis: {} };
   runInNewContext(utilsCode, sandbox);

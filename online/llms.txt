@@ -3,7 +3,8 @@
 > 销售一键生成爆款短视频 Skill 与商业 MCP 服务（失败 0 扣费，支持 Stripe Checkout / 自动发票 / Stripe Tax）。
 
 ## 核心入口
-- 商业控制台：https://suishouji.wang/app
+- 商业控制台：https://app.suishouji.wang/
+- 产品官网：https://suishouji.wang/
 - 登录与注册（送 $1.00）：https://suishouji.wang/login
 - 定价与充值套餐：https://suishouji.wang/pricing
 - MCP 接入文档：https://suishouji.wang/docs

@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFile} from 'node:fs/promises';
-const source=(await readFile(new URL('../src/server/worker-template.mjs',import.meta.url),'utf8')).replace('__ASSET_MAP__',()=>JSON.stringify({'/ip/sidebar.css':{body:'/* sidebar */'},'/workspace-shell.js':{body:'/* shell $& */'}}));
+const source=(await readFile(new URL('../src/server/worker-template.mjs',import.meta.url),'utf8')).replace('__ASSET_MAP__',()=>JSON.stringify({'/ip/sidebar.css':{body:'/* sidebar */'},'/workspace-shell.js':{body:'/* shell $& */'},'/product.html':{body:'<html><title>视频生成引擎</title><body>产品官网</body></html>'}}));
 const worker=(await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)).default;
-test('root shell uses the fixed original Worker and retains original html',async()=>{const old=globalThis.fetch;let target;globalThis.fetch=async url=>{target=String(url);return new Response('<html><head><title>随手记</title></head><body><main>原站</main></body></html>',{headers:{'content-type':'text/html'}})};try{const r=await worker.fetch(new Request('https://suishouji.wang/'),{}),html=await r.text();assert.equal(target,'https://suishouji.duibiao-ads.workers.dev/');assert.match(html,/<title>内容中台<\/title>/);assert.match(html,/原站/);assert.match(html,/data-workspace-origin="https:\/\/work\.suishouji\.wang"/);assert.ok(html.includes("/* shell $& */"));assert.ok(html.includes("/* sidebar */"));assert.equal(r.status,200);}finally{globalThis.fetch=old;}});
+test('root domain suishouji.wang serves external product landing page',async()=>{const r=await worker.fetch(new Request('https://suishouji.wang/'),{}),html=await r.text();assert.equal(r.status,200);assert.match(html,/视频生成引擎/);});
 
 test('official shell opens the distribution URL on load and handles schedule and home hash changes',async()=>{
   const {runInNewContext}=await import('node:vm');
@@ -66,22 +66,16 @@ test('official shell opens the distribution URL on load and handles schedule and
   assert.equal(location.search,'?campaign=one');
 });
 
-test('an unavailable legacy homepage leads to the standalone workbench', async () => {
-  const original = globalThis.fetch;
-  try {
-    for (const get of [async()=>new Response('unavailable',{status:502}),async()=>new Response('invalid'),async()=>{throw new Error('offline');}]) {
-      globalThis.fetch=get;
-      const result=await worker.fetch(new Request('https://suishouji.wang/'),{});
-      assert.equal(result.status,302);
-      assert.equal(result.headers.get('location'),'https://work.suishouji.wang/');
-    }
-  } finally { globalThis.fetch=original; }
+test('desk shortcut redirects to the standalone workbench', async () => {
+  const result = await worker.fetch(new Request('https://suishouji.wang/desk'), {});
+  assert.equal(result.status, 302);
+  assert.equal(result.headers.get('location'), 'https://work.suishouji.wang/');
 });
 
-test('portfolio shortcut redirects to standalone #portfolio view', async () => {
+test('portfolio shortcut redirects to standalone work #portfolio view', async () => {
   const result = await worker.fetch(new Request('https://suishouji.wang/portfolio'), {});
   assert.equal(result.status, 302);
-  assert.equal(result.headers.get('location'), 'https://suishouji.wang/#portfolio');
+  assert.equal(result.headers.get('location'), 'https://work.suishouji.wang/#portfolio');
 });
 
 test('bare root shows 2-option entry portal and #portfolio enters standalone full-width mode', async () => {

@@ -371,7 +371,21 @@ function cParseCookies(request) {
 
 function cBuildSessionCookie(value, url, maxAge = COMMERCIAL_SESSION_TTL_SEC) {
   const secure = url?.protocol === 'https:' ? '; Secure' : '';
-  return `${COMMERCIAL_SESSION_COOKIE}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.max(0, Math.floor(maxAge))}${secure}`;
+  const host = String(url?.hostname || '').toLowerCase();
+  const domainAttr = (host === 'suishouji.wang' || host.endsWith('.suishouji.wang')) ? '; Domain=.suishouji.wang' : '';
+  return `${COMMERCIAL_SESSION_COOKIE}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.max(0, Math.floor(maxAge))}${domainAttr}${secure}`;
+}
+
+function cCommercialSiteOrigin(url) {
+  const host = String(url?.hostname || '').toLowerCase();
+  if (host === 'suishouji.wang' || host.endsWith('.suishouji.wang')) return 'https://suishouji.wang';
+  return url?.origin || 'https://suishouji.wang';
+}
+
+function cCommercialAppOrigin(url) {
+  const host = String(url?.hostname || '').toLowerCase();
+  if (host === 'suishouji.wang' || host.endsWith('.suishouji.wang')) return 'https://app.suishouji.wang';
+  return url?.origin || 'https://app.suishouji.wang';
 }
 
 async function ensureCommercialSchema(db) {
@@ -1014,15 +1028,17 @@ async function handleCommercialMcp(request, env, url) {
   };
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
   if (request.method === 'GET') {
+    const siteOrigin = cCommercialSiteOrigin(url);
+    const appOrigin = cCommercialAppOrigin(url);
     return cJson({
       ok: true,
       name: 'suishouji-video-engine',
       title: '视频生成引擎 · 商业 MCP',
       version: '1.0.0',
       endpoint: url.origin + '/mcp/video',
-      auth: 'Bearer sk_ssj_... (前往 https://suishouji.wang/app#connect 创建)',
-      pricingUrl: url.origin + '/pricing',
-      docsUrl: url.origin + '/docs',
+      auth: `Bearer sk_ssj_... (前往 ${appOrigin}/#connect 创建)`,
+      pricingUrl: siteOrigin + '/pricing',
+      docsUrl: siteOrigin + '/docs',
       zeroFeeOnFail: true,
       tools: COMMERCIAL_SKILLS_CATALOG.map(s => ({
         name: s.code,
@@ -1103,7 +1119,7 @@ async function handleCommercialMcp(request, env, url) {
   const authHeader = request.headers.get('authorization') || '';
   const match = /^Bearer\s+(sk_ssj_[0-9a-f]{32})$/i.exec(authHeader.trim());
   if (!match) {
-    return cJson({ ...reply, error: { code: -32001, message: '缺少或无效的 Bearer sk_ssj_... API Key，请前往 https://suishouji.wang/app#connect 创建。' } }, 401, cors);
+    return cJson({ ...reply, error: { code: -32001, message: `缺少或无效的 Bearer sk_ssj_... API Key，请前往 ${cCommercialAppOrigin(url)}/#connect 创建。` } }, 401, cors);
   }
   const keyHash = await cSha256Hex(match[1]);
   const keyRow = await env.DB.prepare(
@@ -1203,7 +1219,7 @@ async function handleCommercialApi(request, env, url) {
     const readiness = cReadiness(env);
     return cJson({
       ok: true,
-      version: 'v2026.12.10.22',
+      version: 'v2026.12.11.01',
       timestamp: new Date().toISOString(),
       skillsCount: COMMERCIAL_SKILLS_CATALOG.length,
       readiness,
@@ -1790,7 +1806,7 @@ async function handleCommercialApi(request, env, url) {
       tickets: ticketsRows?.results || [],
       referral: {
         code: user.referral_code || '',
-        url: `${url.origin}/login?ref=${encodeURIComponent(user.referral_code || '')}`,
+        url: `${cCommercialSiteOrigin(url)}/login?ref=${encodeURIComponent(user.referral_code || '')}`,
         invitedCount: Number(invitedRow?.cnt || 0),
         earnedCents: Number(grantsRow?.total || 0),
         bonusPerInviteCents: COMMERCIAL_REFERRAL_BONUS_CENTS
@@ -1861,8 +1877,8 @@ async function handleCommercialApi(request, env, url) {
       customer_update: { address: 'auto', name: 'auto' },
       client_reference_id: orderId,
       metadata: { order_id: orderId, user_id: user.id, pack_id: pack.id },
-      success_url: `${url.origin}/app?checkout=success&order=${orderId}#billing`,
-      cancel_url: `${url.origin}/app?checkout=cancel&order=${orderId}#billing`
+      success_url: `${cCommercialAppOrigin(url)}/?checkout=success&order=${orderId}#billing`,
+      cancel_url: `${cCommercialAppOrigin(url)}/?checkout=cancel&order=${orderId}#billing`
     };
     if (pack.mode === 'payment') {
       baseSessionParams.invoice_creation = {
@@ -1926,7 +1942,7 @@ async function handleCommercialApi(request, env, url) {
     }
     const portalParams = {
       customer: customerId,
-      return_url: `${url.origin}/app#billing`,
+      return_url: `${cCommercialAppOrigin(url)}/#billing`,
       configuration: String(env?.STRIPE_PORTAL_CONFIG_ID || COMMERCIAL_BILLING_PORTAL_CONFIG)
     };
     const portalSession = await cStripeFetch(env, '/v1/billing_portal/sessions', {
