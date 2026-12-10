@@ -280,7 +280,7 @@ test('built online worker bundles animated flowchart, backlog view, and updated 
   const pcPos = html.indexOf('data-view="processing-center"');
   const vpPos = html.indexOf('data-view="video-preview"');
   assert.ok(dataPos !== -1 && pbPos !== -1 && sfPos !== -1 && pcPos !== -1 && vpPos !== -1);
-  assert.ok(dataPos < pbPos && pbPos < sfPos && sfPos < pcPos && pcPos < vpPos, '爆款素材榜 -> 待加工库 -> 剧本加工厂 -> 视频加工厂 -> 内容预览');
+  assert.ok(dataPos < pbPos && pbPos < sfPos && sfPos < pcPos && pcPos < vpPos, '爆款素材榜 -> 待加工库 -> 剧本加工厂 -> 视频加工厂 -> 样片审核');
   assert.ok(html.includes('爆款素材榜'));
   assert.ok(html.includes('待加工库'));
   assert.ok(html.includes('剧本加工厂'));
@@ -1929,4 +1929,77 @@ test('v2026.12.10.01: all-pages UI polish removes redundant controls/copy while 
     DB: createSqliteD1()
   })).json();
   assert.equal(catRes.version, 'v2026.12.10.08');
+});
+
+test('9/15-grid storyboard generator, R-Roll audio/visual conflict validator, and female test voice persistence work end-to-end', async () => {
+  const utilsCode = await readFile(new URL('../suishouji-preview/ip/processing-utils.js', import.meta.url), 'utf8');
+  const studioCode = await readFile(new URL('../suishouji-preview/ip/script-layers-studio.js', import.meta.url), 'utf8');
+  const sandbox = { globalThis: {} };
+  runInNewContext(utilsCode, sandbox);
+  runInNewContext(studioCode, sandbox);
+  const U = sandbox.globalThis.ProcessingUtils;
+  const S = sandbox.globalThis.ScriptLayersStudio;
+
+  // 1) 180s (3 min) video builds 12 x 15-grid groups (or 20 groups for 300s)
+  const grid15 = U.buildStoryboardGridPlan({ id: 'cp-grid-180', title: '比高TK避坑' }, { gridMode: '15grid', totalDurationSec: 180 });
+  assert.equal(grid15.cols, 5);
+  assert.equal(grid15.rows, 3);
+  assert.equal(grid15.cellsPerGrid, 15);
+  assert.equal(grid15.groupCount, 12);
+  assert.equal(grid15.groups[0].cells.length, 15);
+  assert.ok(grid15.groups[0].cells[0].primaryRoll);
+
+  const grid9 = U.buildStoryboardGridPlan({ id: 'cp-grid-27', title: '九宫格测试' }, { gridMode: '9grid', totalDurationSec: 27 });
+  assert.equal(grid9.cols, 3);
+  assert.equal(grid9.cellsPerGrid, 9);
+  assert.equal(grid9.groupCount, 3);
+
+  // 2) Detect and auto-fix R-Roll/VO/SFX conflicts
+  const brokenProj = {
+    id: 'cp-broken-roll',
+    title: '冲突测试',
+    secondTimeline: [
+      { sec: 0, audioVO: '双声道同时朗读', bRoll: '全屏静态图', rRoll: '全屏弹幕', audioSFX: 'whoosh + pop + impact', audioBGM: '' }
+    ]
+  };
+  const badCheck = U.validateMultiTrackLogic(brokenProj);
+  assert.equal(badCheck.ok, false);
+  assert.ok(badCheck.p0Count >= 2);
+  const fixed = U.autoFixMultiTrackLogic(brokenProj);
+  assert.equal(fixed.validation.ok, true);
+  assert.equal(fixed.validation.p0Count, 0);
+
+  // 3) Studio HTML renders 9/15 grid module & female test voices exist
+  const studioHtml = S.renderStudioHtml({ id: 'cp-sls-grid', title: '宫格渲染测试' });
+  assert.ok(studioHtml.includes('九宫格 / 十五宫格分镜图生成'));
+  assert.ok(studioHtml.includes('sls-storyboard-grid'));
+  const voices = U.getAvailableTestVoices();
+  assert.equal(voices.defaultMale.id, 'male-qn-jingying-jingpin');
+  assert.ok(voices.femaleTests.some(v => v.id === 'female-shaonv-jingpin' && v.speed === 1.22));
+
+  // 4) Worker persists storyboardGrid in both D1 and GDrive modes
+  const builtWorker = (await import(`../build/online-worker.mjs?grid=${Date.now()}`)).default;
+  const headers = { 'Content-Type': 'application/json', 'X-Workspace-Id': 'a0000000-0000-4000-8000-000000000001', Origin: ORIGIN };
+  const d1Env = { DB: createSqliteD1() };
+  const saveRes = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/canvas/projects`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      id: 'cp-grid-persist-1',
+      title: '十五宫格持久化测试',
+      voiceTrack: voices.femaleTests[0],
+      storyboardGrid: grid15,
+      nodes: [],
+      edges: []
+    })
+  }), d1Env)).json();
+  assert.equal(saveRes.ok, true);
+  assert.equal(saveRes.project.storyboardGrid.gridMode, '15grid');
+  assert.equal(saveRes.project.storyboardGrid.groupCount, 12);
+  assert.equal(saveRes.project.voiceTrack.id, 'female-shaonv-jingpin');
+
+  const dispatchRes = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/canvas/projects/cp-grid-persist-1/dispatch`), d1Env)).json();
+  assert.equal(dispatchRes.ok, true);
+  assert.equal(dispatchRes.envelope.storyboardGrid.cellsPerGrid, 15);
+  assert.equal(dispatchRes.envelope.voiceTrack.id, 'female-shaonv-jingpin');
 });

@@ -3,13 +3,13 @@
     { key: 'queued', phase: 'stage1', shortName: '入队', shortLabel: '01 入队排期', label: '01 · 剧本入队与时长切片定档', desc: '竞品对标入队，锁定 ≤15s 短切片与整条音轨模式', defaultModel: '排队调度', defaultApi: '无消耗', apiShort: '待启动', billingTag: '0 消耗', pct: 0 },
     { key: 'deconstruct', phase: 'stage1', shortName: '拉片', shortLabel: '02 每3s截帧拉片', label: '02 · 0积分每3秒抽帧拆镜', desc: '每 3 秒截取对标画面参考帧，拆出构图比例、远近景与 UI 动效', defaultModel: 'ffprobe 0积分', defaultApi: 'local://ffprobe-0credit', apiShort: '每3s截帧', billingTag: '0 消耗', pct: 10 },
     { key: 'script', phase: 'stage1', shortName: '剧本', shortLabel: '03 6板块剧本表', label: '03 · 6板块Excel剧本与自适应切片', desc: '焊死6板块(画面比例裁剪/截图/文字/口播嘴型/音乐/由上及下动效)+3s/5s/10s切片', defaultModel: 'Gemini 2.5 Pro', defaultApi: 'POST generativelanguage.googleapis.com', apiShort: '6板块剧本', billingTag: 'Token', pct: 20 },
-    { key: 'image', phase: 'stage2', shortName: '生图', shortLabel: '04 首尾关键帧', label: '04 · Gemini 1:1 锁图防发散', desc: '视频加工厂起点：按每镜文字描述与比例生图锁死场景，防 Google Flow 发散', defaultModel: 'Gemini 2.5 Flash Image', defaultApi: 'POST generativelanguage.googleapis.com/v1beta', apiShort: 'Gemini 生图', billingTag: 'Ultra 额度', pct: 35 },
+    { key: 'image', phase: 'stage2', shortName: '宫格图', shortLabel: '04 宫格分镜锁图', label: '04 · 九宫格/十五宫格分镜与锁图', desc: '紧接剧本生成 9/15 宫格分镜图并锁死 A-F+R Roll 首尾关键帧，防发散', defaultModel: 'Gemini 2.5 Flash Image', defaultApi: 'POST generativelanguage.googleapis.com/v1beta', apiShort: '9/15宫格锁图', billingTag: 'Ultra 额度', pct: 35 },
     { key: 'video', phase: 'stage2', shortName: '出片', shortLabel: '05 Flow/60FPS', label: '05 · Flow ≤15s切片生视频 / 60FPS', desc: '严格按 3s/5s/10s(≤15s)切片图生视频拼接 + 由上及下 UI 动效', defaultModel: 'Veo 3.1 Fast', defaultApi: 'POST labs.google/fx/tools/flow', apiShort: 'Google Flow', billingTag: 'Ultra 额度', pct: 50 },
     { key: 'voice', phase: 'stage2', shortName: '配音', shortLabel: '06 整条连贯音轨', label: '06 · 整条连贯音轨直出', desc: 'MiniMax 沉稳男声（male-qn-jingying-jingpin）整条连贯音轨直出，视频对齐音轨', defaultModel: 'MiniMax speech-2.8-turbo', defaultApi: 'POST api.minimaxi.com/v1/t2a_v2', apiShort: '整条音轨', billingTag: 'TTS 消耗', pct: 65 },
     { key: 'bgm', phase: 'stage2', shortName: 'BGM', shortLabel: '07 BGM 选曲', label: '07 · 2000首轻音乐库选曲', desc: '从 2,000 首免费 CC 轻音乐/抖音风库匹配专属 BGM', defaultModel: '2000首免费轻音乐', defaultApi: 'GET /api/bgm/library', apiShort: 'CC 轻音乐库', billingTag: '0 消耗', pct: 75 },
     { key: 'post', phase: 'stage2', shortName: '混剪', shortLabel: '08 终混合成', label: '08 · 终混合成 (-14.8 LUFS)', desc: '安全区单行字幕 + 人声 BGM 对齐 + -14.8 LUFS 终混', defaultModel: 'FFmpeg -14.8 LUFS', defaultApi: 'local://ffmpeg-remotion', apiShort: '本地终混', billingTag: '0 消耗', pct: 85 },
     { key: 'qa', phase: 'stage2', shortName: '质检', shortLabel: '09 封面与盲审', label: '09 · 9:16 封面与盲审(≥88)', desc: 'guizang 9:16 封面 + ROI 检测 + 盲审<88打回重修', defaultModel: 'ROI + 盲审≥88', defaultApi: 'local://video-qa-gate', apiShort: '盲审<88打回', billingTag: '质量闸门', pct: 95 },
-    { key: 'done', phase: 'stage2', shortName: '预览', shortLabel: '10 预览定版', label: '10 · 已直出内容预览', desc: '已同步 Drive 20 TB + 边缘流，定版后入飞书留存表', defaultModel: 'Google Drive', defaultApi: 'POST /api/media/videos', apiShort: 'Drive 预览', billingTag: '已完成', pct: 100 }
+    { key: 'done', phase: 'stage2', shortName: '样片审核', shortLabel: '10 送入样片审核', label: '10 · 已直出样片审核', desc: '已同步 Drive 20 TB + 边缘流，送入「样片审核」审定后进「成片待发布」', defaultModel: 'Google Drive', defaultApi: 'POST /api/media/videos', apiShort: '样片审核', billingTag: '已完成', pct: 100 }
   ];
 
   const GRAPHIC_STEPS = [
@@ -1618,6 +1618,167 @@
     return { score: Math.round(score * 10) / 10, keywordsMatched: [...new Set(matched)].slice(0, 6) };
   }
 
+  const FEMALE_TEST_VOICES = [
+    { id: 'female-shaonv-jingpin', name: '少女音色-beta（女声测试）', lang: '中文', gender: '女声', scene: '口播教程/Nana v6 EQ', pinned: false, speed: 1.22, studioEq: 'nana-v6' },
+    { id: 'female-yujie-jingpin', name: '御姐音色-beta（女声测试）', lang: '中文', gender: '女声', scene: '商业干货/干练女声', pinned: false, speed: 1.16, studioEq: 'nana-v6' },
+    { id: 'Chinese (Mandarin)_News_Anchor', name: '新闻女声（女声测试）', lang: '中文', gender: '女声', scene: '播音腔深度拆解', pinned: false, speed: 1.14, studioEq: 'nana-v6' }
+  ];
+
+  function getAvailableTestVoices() {
+    return {
+      defaultMale: { id: 'male-qn-jingying-jingpin', name: '精英青年音色-beta', lang: '中文', gender: '男声', scene: '商业干货/个人IP', pinned: true, speed: 1.14 },
+      femaleTests: FEMALE_TEST_VOICES.map(v => ({ ...v }))
+    };
+  }
+
+  function buildStoryboardGridPlan(project = {}, opts = {}) {
+    const prev = project?.storyboardGrid && typeof project.storyboardGrid === 'object' ? project.storyboardGrid : {};
+    const mode = (opts.gridMode || prev.gridMode) === '9grid' ? '9grid' : '15grid';
+    const cols = mode === '9grid' ? 3 : 5;
+    const rowsCount = 3;
+    const cellsPerGrid = cols * rowsCount; // 9 or 15
+    const segmentSec = Math.max(9, Math.min(15, Number(opts.segmentSec || prev.segmentSec || (mode === '9grid' ? 9 : 15)) || 15));
+    const totalSec = Math.max(15, Math.min(300, Math.round(Number(opts.totalDurationSec ?? project?.sliceSpec?.totalDurationSec ?? prev.totalDurationSec ?? 30) || 30)));
+    const groupCount = Math.max(1, Math.min(20, Math.ceil(totalSec / segmentSec)));
+    const scriptRows = Array.isArray(opts.scriptTable) && opts.scriptTable.length
+      ? opts.scriptTable
+      : (Array.isArray(project?.scriptTable) && project.scriptTable.length
+        ? project.scriptTable
+        : buildAutoSlicedScriptTable(Math.min(120, totalSec), { title: project?.title || '', embedHiCreator: project?.embedHiCreator === true }));
+    const timeline = Array.isArray(opts.secondTimeline) && opts.secondTimeline.length
+      ? opts.secondTimeline
+      : (Array.isArray(project?.secondTimeline) && project.secondTimeline.length
+        ? project.secondTimeline
+        : buildPerSecondTimeline(project, scriptRows, { totalDurationSec: Math.min(120, totalSec) }));
+
+    const groups = [];
+    for (let g = 0; g < groupCount; g++) {
+      const gStart = g * segmentSec;
+      const gEnd = Math.min(totalSec, gStart + segmentSec);
+      const cells = [];
+      for (let c = 0; c < cellsPerGrid; c++) {
+        const secOffset = gStart + Math.min(segmentSec - 1, Math.floor((c * segmentSec) / cellsPerGrid));
+        const tlItem = timeline[secOffset % Math.max(1, timeline.length)] || {};
+        const shot = scriptRows[Math.min(scriptRows.length - 1, Math.floor((secOffset / Math.max(1, totalSec)) * scriptRows.length))] || scriptRows[0] || {};
+        const primaryRoll = c % 4 === 0 ? 'A-Roll' : (c % 4 === 1 ? 'B-Roll' : (c % 4 === 2 ? 'C-Roll' : 'D-Roll/R-Roll'));
+        cells.push({
+          cellNo: c + 1,
+          secOffset,
+          timecode: `${String(Math.floor(secOffset / 60)).padStart(2, '0')}:${String(secOffset % 60).padStart(2, '0')}`,
+          shotNo: tlItem.shotNo || shot.shotNo || `S${String((c % scriptRows.length) + 1).padStart(2, '0')}`,
+          primaryRoll,
+          visualPrompt: tlItem.frameComposition || shot.sceneDesc || `第${g + 1}组第${c + 1}格画面`,
+          audioCue: tlItem.audioVO || shot.line || '连贯旁白单主声道推进',
+          sfxCue: tlItem.audioSFX || (c % 3 === 0 ? 'whoosh/pop 卡点' : '无额外叠加（防抢频）'),
+          rRollNote: tlItem.rRoll || '顶部进度HUD + 品牌角标（无冲突）',
+          bgImageUrl: shot.bgImageUrl || shot.refFrameUrl || project?.sourceCoverUrl || ''
+        });
+      }
+      groups.push({
+        groupIndex: g + 1,
+        timeRange: `${String(Math.floor(gStart / 60)).padStart(2, '0')}:${String(gStart % 60).padStart(2, '0')}-${String(Math.floor(gEnd / 60)).padStart(2, '0')}:${String(gEnd % 60).padStart(2, '0')}`,
+        startSec: gStart,
+        endSec: gEnd,
+        cells
+      });
+    }
+
+    const validation = validateMultiTrackLogic(project, timeline, { gridMode: mode, totalDurationSec: totalSec, groups });
+    return {
+      gridMode: mode,
+      cols,
+      rows: rowsCount,
+      cellsPerGrid,
+      segmentSec,
+      totalDurationSec: totalSec,
+      groupCount,
+      selectedGroupIndex: Math.max(0, Math.min(groupCount - 1, Number(opts.selectedGroupIndex ?? prev.selectedGroupIndex ?? 0) || 0)),
+      approved: Boolean(opts.approved ?? prev.approved),
+      renderedImageUrl: String(opts.renderedImageUrl ?? prev.renderedImageUrl ?? ''),
+      groups,
+      logicValidation: validation
+    };
+  }
+
+  function validateMultiTrackLogic(project = {}, timelineInput = null, gridPlan = null) {
+    const timeline = Array.isArray(timelineInput) ? timelineInput : (Array.isArray(project?.secondTimeline) ? project.secondTimeline : []);
+    const issues = [];
+    const maxHold = Number(project?.layerPrioritySpec?.maxStaticBgHoldSec || 4.5);
+    let consecutiveStatic = 0;
+    for (let i = 0; i < timeline.length; i++) {
+      const t = timeline[i] || {};
+      const sec = Number.isFinite(Number(t.sec)) ? Number(t.sec) : i;
+      const vo = String(t.audioVO || '');
+      const bgm = String(t.audioBGM || '');
+      const sfx = String(t.audioSFX || '');
+      const bRoll = String(t.bRoll || '');
+      const rRoll = String(t.rRoll || '');
+      if (/双声道同时|双口播叠音|同时朗读/i.test(vo)) {
+        issues.push({ sec, type: 'vo_conflict', severity: 'P0', message: `${sec}s 检测到多路 VO 叠音冲突，须保持单主声道分时对话` });
+      }
+      if (sfx && (sfx.match(/\+|｜|\|/g) || []).length >= 2 && !/主触发|闪避/i.test(sfx)) {
+        issues.push({ sec, type: 'sfx_collision', severity: 'P1', message: `${sec}s 叠加 ≥3 路 SFX 易抢频，建议仅保留 1 路主卡点音效` });
+      }
+      if (bRoll && !bRoll.includes('切图') && !bRoll.includes('微推拉')) {
+        consecutiveStatic += 1;
+        if (consecutiveStatic > Math.ceil(maxHold)) {
+          issues.push({ sec, type: 'broll_static', severity: 'P1', message: `${sec}s B-Roll 静态驻留超 ${maxHold}s，需轮播换图或微推拉` });
+        }
+      } else {
+        consecutiveStatic = 0;
+      }
+      if (rRoll && bRoll && /全屏/.test(rRoll) && /全屏/.test(bRoll)) {
+        issues.push({ sec, type: 'r_roll_overlap', severity: 'P0', message: `${sec}s R-Roll 与 B-Roll 同占全屏层，将遮挡主舞台` });
+      }
+      if (!bgm) {
+        issues.push({ sec, type: 'bgm_missing', severity: 'P2', message: `${sec}s 缺少 BGM 侧链压低说明` });
+      }
+    }
+    if (gridPlan && Array.isArray(gridPlan.groups) && gridPlan.groups.length === 0) {
+      issues.push({ sec: 0, type: 'grid_empty', severity: 'P0', message: '宫格分镜为空，请先生成 9/15 宫格图' });
+    }
+    const p0Count = issues.filter(x => x.severity === 'P0').length;
+    return {
+      ok: p0Count === 0,
+      issueCount: issues.length,
+      p0Count,
+      issues: issues.slice(0, 20),
+      summary: issues.length === 0
+        ? `多轨音画逻辑校验通过（${timeline.length}s 零抢频 / 单主声道 / R-Roll 不遮主画布）`
+        : `检测到 ${issues.length} 处多轨音画冲突（P0:${p0Count}），建议一键修正`
+    };
+  }
+
+  function autoFixMultiTrackLogic(project = {}) {
+    const timeline = Array.isArray(project.secondTimeline) && project.secondTimeline.length
+      ? project.secondTimeline
+      : buildPerSecondTimeline(project, project.scriptTable);
+    const fixedTimeline = timeline.map((t, i) => {
+      const next = { ...t };
+      next.audioVO = String(next.audioVO || '').replace(/双声道同时|双口播叠音|同时朗读/g, '单主声道轮流开口');
+      if (!next.audioBGM) next.audioBGM = 'BGM 侧链闪避压低至 -28 LUFS';
+      if (next.bRoll && !next.bRoll.includes('切图') && !next.bRoll.includes('微推拉')) {
+        next.bRoll = `${next.bRoll}（微推拉 1.0→1.03 防静态）`;
+      }
+      if (next.rRoll && /全屏/.test(next.rRoll)) {
+        next.rRoll = next.rRoll.replace(/全屏/g, '顶部HUD角标层');
+      }
+      if (next.sfx && (next.sfx.match(/\+|｜|\|/g) || []).length >= 2) {
+        next.audioSFX = String(next.audioSFX || '').split(/[+｜|]/)[0].trim() + '（单节点主触发）';
+      }
+      if (next.audioSFX && (next.audioSFX.match(/\+|｜|\|/g) || []).length >= 2) {
+        next.audioSFX = String(next.audioSFX).split(/[+｜|]/)[0].trim() + '（单节点主触发）';
+      }
+      return next;
+    });
+    project.secondTimeline = fixedTimeline;
+    project.storyboardGrid = buildStoryboardGridPlan(project, { secondTimeline: fixedTimeline });
+    return {
+      project,
+      validation: project.storyboardGrid.logicValidation
+    };
+  }
+
   function searchLocalMaterialImages(queryOrText = '', ctx = {}, opts = {}) {
     const queryKeywords = extractCopyKeywords(queryOrText, opts.extraKeywords || []);
     const limit = Math.max(1, Math.min(60, Number(opts.limit || 24)));
@@ -2238,6 +2399,11 @@
   globalThis.ProcessingUtils = {
     STEPS,
     GRAPHIC_STEPS,
+    FEMALE_TEST_VOICES,
+    getAvailableTestVoices,
+    buildStoryboardGridPlan,
+    validateMultiTrackLogic,
+    autoFixMultiTrackLogic,
     MANDATORY_STEP_KEYS,
     MANDATORY_GRAPHIC_STEP_KEYS,
     STAGE1_STEP_KEYS,

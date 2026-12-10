@@ -87,6 +87,16 @@
     ];
   }
 
+  function getTestVoicePresets() {
+    const pinned = getPinnedVoicesList().map(v => ({ ...v, isMaleDefault: true }));
+    const femaleTests = [
+      { id: 'female-shaonv-jingpin', name: '少女音色-beta', lang: '中文', gender: '女声', scene: '女声口播测试(Nana v6 EQ)', pinned: false, speed: 1.22, pinnedLabel: '女声测试 · 1.22x Nana v6 EQ' },
+      { id: 'female-yujie-jingpin', name: '御姐音色-beta', lang: '中文', gender: '女声', scene: '女声口播测试(干练)', pinned: false, speed: 1.16, pinnedLabel: '女声测试 · 1.16x 干练' },
+      { id: 'Chinese (Mandarin)_News_Anchor', name: '新闻女声', lang: '中文', gender: '女声', scene: '女声口播测试(播音)', pinned: false, speed: 1.14, pinnedLabel: '女声测试 · 1.14x 播音' }
+    ];
+    return { pinned, femaleTests };
+  }
+
   function isGoogleUltraVideo(v) {
     if (globalThis.ProcessingUtils?.isGoogleUltraDirect) {
       return globalThis.ProcessingUtils.isGoogleUltraDirect(v);
@@ -524,7 +534,7 @@
       uploadDialog.className = 'vp-dialog';
       uploadDialog.innerHTML = `
         <div class="vp-dialog-head">
-          <h2>上传视频到内容预览</h2>
+          <h2>上传视频到样片审核</h2>
           <button type="button" class="secondary" id="vp-upload-close">关闭</button>
         </div>
         <form id="vp-upload-form" class="vp-upload-form">
@@ -564,7 +574,7 @@
           </div>
           <label style="display:flex;align-items:center;gap:8px;flex-direction:row;">
             <input type="checkbox" id="vp-in-featured" style="width:auto;">
-            🔥 标为重点查看（在内容预览看板中置顶高亮展示）
+            🔥 标为重点查看（在样片审核看板中置顶高亮展示）
           </label>
           <div id="vp-upload-progress" class="vp-progress-wrap" hidden>
             <span id="vp-upload-status">准备上传…</span>
@@ -697,7 +707,7 @@
             syncUploadBgmLabel();
             syncUploadVoiceLabel();
             progressBox.hidden = true;
-            toast('Google Drive 视频已登记到内容预览');
+            toast('Google Drive 视频已登记到样片审核');
             await loadVideos(true);
             return;
           }
@@ -745,7 +755,7 @@
           syncUploadBgmLabel();
           syncUploadVoiceLabel();
           progressBox.hidden = true;
-          toast('视频已上传到内容预览');
+          toast('视频已上传到样片审核');
           await loadVideos(true);
         } catch (err) {
           statusText.textContent = '上传失败：' + (err.message || '未知错误');
@@ -865,6 +875,10 @@
   async function saveVideoReview(video, nextStatus, nextNotes, nextDate, okMsg = '审片状态与日期已保存', nextRequester) {
     const payload = { status: nextStatus, notes: nextNotes, workDate: nextDate };
     if (nextRequester) payload.requester = nextRequester;
+    if (nextStatus === '审核通过' || nextStatus === '已通过') {
+      payload.approvedBy = '我';
+      payload.approvedAt = new Date().toISOString();
+    }
     const res = await fetch('/api/media/videos/' + encodeURIComponent(video.id), {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -876,6 +890,8 @@
     if (idx >= 0) videos[idx] = data.video;
     persistSwrCache();
     render();
+    if (globalThis.SampleReview?.reload) void globalThis.SampleReview.reload();
+    if (globalThis.PublishSchedule?.reload) void globalThis.PublishSchedule.reload();
     toast(okMsg);
     return data.video;
   }
@@ -1211,10 +1227,12 @@
       }
       if (vClear) vClear.hidden = !hasVoice;
       if (vChips) {
-        const pinned = getPinnedVoicesList();
+        const { pinned, femaleTests } = getTestVoicePresets();
         const curId = targetVideo?.voiceTrack?.id || '';
         vChips.innerHTML = `<span class="vp-pinned-lbl">固定男声：</span>` +
-          pinned.map(pv => `<button type="button" class="vp-voice-chip ${curId === pv.id ? 'is-active' : ''}" data-vp-quick-voice="${esc(pv.id)}" title="${esc(pv.pinnedLabel || pv.id)}">${curId === pv.id ? '✓ ' : '★ '}${esc(pv.name)}${pv.id === 'male-qn-jingying-jingpin' ? ' (#64)' : ''}</button>`).join('');
+          pinned.map(pv => `<button type="button" class="vp-voice-chip ${curId === pv.id ? 'is-active' : ''}" data-vp-quick-voice="${esc(pv.id)}" title="${esc(pv.pinnedLabel || pv.id)}">${curId === pv.id ? '✓ ' : '★ '}${esc(pv.name)}${pv.id === 'male-qn-jingying-jingpin' ? ' (#64)' : ''}</button>`).join('') +
+          `<span class="vp-pinned-lbl" style="margin-left:6px;">女声测试：</span>` +
+          femaleTests.map(fv => `<button type="button" class="vp-voice-chip ${curId === fv.id ? 'is-active' : ''}" data-vp-quick-voice="${esc(fv.id)}" title="${esc(fv.pinnedLabel || fv.id)}">${curId === fv.id ? '✓ ' : '🧪 '}${esc(fv.name)}</button>`).join('');
       }
       if (metaVoiceLine) {
         metaVoiceLine.textContent = `配音音色：${hasVoice ? `${targetVideo.voiceTrack.name} (${targetVideo.voiceTrack.id})${targetVideo.voiceTrack.pinned ? ' · ★ 固定男声' : ''}` : '未标注（默认推荐 fixed: male-qn-jingying-jingpin）'}`;
@@ -1288,7 +1306,8 @@
       const btn = event.target.closest('button[data-vp-quick-voice]');
       if (!btn) return;
       const vid = btn.dataset.vpQuickVoice;
-      const picked = getPinnedVoicesList().find(v => v.id === vid);
+      const { pinned, femaleTests } = getTestVoicePresets();
+      const picked = [...pinned, ...femaleTests].find(v => v.id === vid);
       if (!picked) return;
       btn.disabled = true;
       try {
@@ -1298,8 +1317,8 @@
           lang: picked.lang || '中文',
           gender: picked.gender || '男声',
           scene: picked.scene || '商业干货/个人IP',
-          pinned: true,
-          speed: picked.recommendedSpeed || (picked.id === 'male-qn-jingying-jingpin' ? 1.14 : 1.12)
+          pinned: Boolean(picked.isMaleDefault),
+          speed: picked.speed || picked.recommendedSpeed || (picked.id === 'male-qn-jingying-jingpin' ? 1.14 : 1.12)
         });
       } finally {
         btn.disabled = false;
@@ -1382,11 +1401,11 @@
     };
 
     reviewEl.querySelector('#vp-quick-pass').onclick = async () => {
-      reviewEl.querySelector('#vp-review-status').value = '已通过';
+      reviewEl.querySelector('#vp-review-status').value = '审核通过';
       const nextNotes = reviewEl.querySelector('#vp-review-notes').value;
       const nextDate = reviewEl.querySelector('#vp-review-date').value;
       const nextReq = reviewEl.querySelector('#vp-review-requester')?.value || requester;
-      await saveVideoReview(video, '已通过', nextNotes, nextDate, `已标为通过：${video.title}`, nextReq);
+      await saveVideoReview(video, '审核通过', nextNotes, nextDate, `审核通过，已送入「成片待发布」：${video.title}`, nextReq);
     };
 
     reviewEl.querySelector('#vp-quick-fix').onclick = async () => {
@@ -1688,7 +1707,7 @@
               </div>
             </section>
           `;
-        }).join('') : `<div class="empty">${loaded ? '暂无符合条件的成片，点击右上角「+ 上传」添加。' : '正在加载内容预览列表…'}</div>`}
+        }).join('') : `<div class="empty">${loaded ? '暂无符合条件的样片，点击右上角「+ 上传」添加。' : '正在加载样片审核列表…'}</div>`}
       </div>
     `;
 

@@ -1589,6 +1589,59 @@ function canvasSanitizeBeatSyncSpec(raw) {
   };
 }
 
+function canvasSanitizeStoryboardGrid(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const mode = raw.gridMode === '9grid' ? '9grid' : '15grid';
+  const cols = mode === '9grid' ? 3 : 5;
+  const rows = 3;
+  const cellsPerGrid = cols * rows;
+  const segmentSec = Math.max(9, Math.min(15, Number(raw.segmentSec || (mode === '9grid' ? 9 : 15)) || 15));
+  const totalDurationSec = Math.max(15, Math.min(300, Number(raw.totalDurationSec || 30) || 30));
+  const groups = Array.isArray(raw.groups)
+    ? raw.groups.slice(0, 20).map((g, gi) => ({
+        groupIndex: Number.isSafeInteger(Number(g?.groupIndex)) ? Number(g.groupIndex) : gi + 1,
+        timeRange: str(g?.timeRange, 32),
+        startSec: Number(g?.startSec || 0),
+        endSec: Number(g?.endSec || 0),
+        cells: Array.isArray(g?.cells)
+          ? g.cells.slice(0, 15).map((c, ci) => ({
+              cellNo: Number.isSafeInteger(Number(c?.cellNo)) ? Number(c.cellNo) : ci + 1,
+              secOffset: Number(c?.secOffset || 0),
+              timecode: str(c?.timecode, 16),
+              shotNo: str(c?.shotNo, 20),
+              primaryRoll: str(c?.primaryRoll, 24),
+              visualPrompt: str(c?.visualPrompt, 160),
+              audioCue: str(c?.audioCue, 160),
+              sfxCue: str(c?.sfxCue, 80),
+              rRollNote: str(c?.rRollNote, 120),
+              bgImageUrl: canvasSanitizeCoverUrl(c?.bgImageUrl || '')
+            }))
+          : []
+      }))
+    : [];
+  const lv = raw.logicValidation && typeof raw.logicValidation === 'object' ? raw.logicValidation : {};
+  return {
+    gridMode: mode,
+    cols,
+    rows,
+    cellsPerGrid,
+    segmentSec,
+    totalDurationSec,
+    groupCount: Math.max(groups.length, Number(raw.groupCount || 1) || 1),
+    selectedGroupIndex: Math.max(0, Number(raw.selectedGroupIndex || 0) || 0),
+    approved: Boolean(raw.approved),
+    renderedImageUrl: canvasSanitizeCoverUrl(raw.renderedImageUrl || ''),
+    groups,
+    logicValidation: {
+      ok: lv.ok !== false,
+      issueCount: Number(lv.issueCount || 0) || 0,
+      p0Count: Number(lv.p0Count || 0) || 0,
+      summary: str(lv.summary, 180)
+    }
+  };
+}
+
 function canvasSanitizeSecondTimeline(rows) {
   if (!Array.isArray(rows)) return [];
   const str = (v, max = 280) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -1727,6 +1780,7 @@ function buildCanonicalDispatchEnvelope(p = {}) {
     rollArchitecture: canvasSanitizeRollArchitecture(p.rollArchitecture),
     beatSyncSpec: canvasSanitizeBeatSyncSpec(p.beatSyncSpec),
     secondTimeline: canvasSanitizeSecondTimeline(p.secondTimeline),
+    storyboardGrid: canvasSanitizeStoryboardGrid(p.storyboardGrid),
     nodes: Array.isArray(p.nodes) ? p.nodes : [],
     edges: Array.isArray(p.edges) ? p.edges : [],
     graphicMeta: canvasSanitizeGraphicMeta(p.graphicMeta),
@@ -2034,6 +2088,7 @@ function canvasFormatProject(row) {
     rollArchitecture: canvasSanitizeRollArchitecture(parsed.rollArchitecture),
     beatSyncSpec: canvasSanitizeBeatSyncSpec(parsed.beatSyncSpec),
     secondTimeline: canvasSanitizeSecondTimeline(parsed.secondTimeline),
+    storyboardGrid: canvasSanitizeStoryboardGrid(parsed.storyboardGrid),
     gates: {
       scriptApproved: Boolean(gates.scriptApproved),
       imagesApproved: Boolean(gates.imagesApproved),
@@ -2220,6 +2275,7 @@ async function handleCanvas(request, env, url) {
       rollArchitecture: body.rollArchitecture !== undefined ? canvasSanitizeRollArchitecture(body.rollArchitecture) : canvasSanitizeRollArchitecture(prev?.rollArchitecture),
       beatSyncSpec: body.beatSyncSpec !== undefined ? canvasSanitizeBeatSyncSpec(body.beatSyncSpec) : canvasSanitizeBeatSyncSpec(prev?.beatSyncSpec),
       secondTimeline: body.secondTimeline !== undefined ? canvasSanitizeSecondTimeline(body.secondTimeline) : canvasSanitizeSecondTimeline(prev?.secondTimeline),
+      storyboardGrid: body.storyboardGrid !== undefined ? canvasSanitizeStoryboardGrid(body.storyboardGrid) : canvasSanitizeStoryboardGrid(prev?.storyboardGrid),
       nodes: body.nodes,
       edges: body.edges
     };
@@ -5873,6 +5929,7 @@ function formatGdriveCanvasItem(p) {
     rollArchitecture: canvasSanitizeRollArchitecture(p.rollArchitecture),
     beatSyncSpec: canvasSanitizeBeatSyncSpec(p.beatSyncSpec),
     secondTimeline: canvasSanitizeSecondTimeline(p.secondTimeline),
+    storyboardGrid: canvasSanitizeStoryboardGrid(p.storyboardGrid),
     gates: {
       scriptApproved: Boolean(gates.scriptApproved),
       imagesApproved: Boolean(gates.imagesApproved),
@@ -6129,6 +6186,7 @@ async function handleCanvasGdrive(request, env, url) {
       rollArchitecture: body.rollArchitecture !== undefined ? canvasSanitizeRollArchitecture(body.rollArchitecture) : canvasSanitizeRollArchitecture(prev?.rollArchitecture),
       beatSyncSpec: body.beatSyncSpec !== undefined ? canvasSanitizeBeatSyncSpec(body.beatSyncSpec) : canvasSanitizeBeatSyncSpec(prev?.beatSyncSpec),
       secondTimeline: body.secondTimeline !== undefined ? canvasSanitizeSecondTimeline(body.secondTimeline) : canvasSanitizeSecondTimeline(prev?.secondTimeline),
+      storyboardGrid: body.storyboardGrid !== undefined ? canvasSanitizeStoryboardGrid(body.storyboardGrid) : canvasSanitizeStoryboardGrid(prev?.storyboardGrid),
       nodes: body.nodes,
       edges: body.edges,
       createdAt: prev?.createdAt || nowIso,

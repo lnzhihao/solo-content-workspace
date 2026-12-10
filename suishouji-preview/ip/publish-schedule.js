@@ -117,8 +117,8 @@
       <div class="ps-wrap">
         <div class="ps-banner">
           <div class="ps-banner-title">
-            <strong>排期发布 · 仅限已审核通过样片</strong>
-            <small>未在「样片审核」点击通过的成片不会出现在此列表；排定时间与平台后即可按档期一键复制文案包并由 1 号机发布回填链接。</small>
+            <strong>排期发布 · 仅限已审核通过成片</strong>
+            <small>「样片审核」通过的成片自动汇总至「成片待发布」并在此排定时间与平台；发布后回填链接归档。</small>
           </div>
           <div class="ps-kpis">
             <span class="ps-kpi-pill">待排期 <strong>${counts.unscheduled}</strong></span>
