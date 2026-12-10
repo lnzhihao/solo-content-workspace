@@ -28,7 +28,7 @@ async function runGdrive(args, retries = 2) {
   let lastErr;
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
-      const { stdout, stderr } = await execFileAsync('gdrive', args, { maxBuffer: 10 * 1024 * 1024, timeout: 45000 });
+      const { stdout, stderr } = await execFileAsync('gdrive', args, { maxBuffer: 10 * 1024 * 1024, timeout: 180000 });
       return { stdout, stderr };
     } catch (err) {
       lastErr = err;

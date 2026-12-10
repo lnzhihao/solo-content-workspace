@@ -167,6 +167,20 @@ function splitCaptionChunks(text, segStart, segEnd) {
   });
 }
 
+function safeTextCut(raw, maxUnits = 16) {
+  const s = String(raw || '').trim();
+  const toks = s.match(/[A-Za-z0-9.%+-]+|[\u4e00-\u9fff]|[^\s]/g) || [];
+  let out = '';
+  let u = 0;
+  for (const tk of toks) {
+    const w = /^[A-Za-z0-9]/.test(tk) ? Math.max(1.2, tk.length * 0.65) : 1;
+    if (out && u + w > maxUnits) break;
+    out += tk;
+    u += w;
+  }
+  return out || s.slice(0, maxUnits);
+}
+
 function buildSmartScriptPlan({ taskId, dispatch, sourceDetail, handoff, customPlan }) {
   if (customPlan && Array.isArray(customPlan.segments) && customPlan.segments.length >= 4) {
     return customPlan;
@@ -225,7 +239,7 @@ function buildSmartScriptPlan({ taskId, dispatch, sourceDetail, handoff, customP
     .map(s => s.replace(/#[^\s#]+/g, '').trim())
     .filter(s => s.length >= 6);
 
-  const s0 = (sentences[0] && sentences[0] !== cleanTitle ? sentences[0] : `关于 ${cleanTitle.slice(0, 14)}`);
+  const s0 = safeTextCut(sentences[0] && sentences[0] !== cleanTitle ? sentences[0] : `关于${cleanTitle}`, 16);
   const s1 = sentences[1] || '真正高手都在反向操作，让系统倒逼出最优解';
   const s2 = sentences[2] || '先锁死终局卡点，再拆成可执行的三步清单';
   const s3 = sentences[3] || '一旦换个视角，零散流程瞬间跑成闭环';
@@ -262,12 +276,12 @@ function buildSmartScriptPlan({ taskId, dispatch, sourceDetail, handoff, customP
       sectionLabel: '01 · 颠覆认知',
       archetype: 'hero_hook',
       kicker: 'CRITICAL SHIFT',
-      headline: cleanTitle.slice(0, 16),
+      headline: safeTextCut(cleanTitle, 16),
       subhead: `${author} 爆款实战拆解`,
       metricValue: 4.8,
       metricSuffix: 'x',
       metricLabel: '高阶玩家与普通人的实战效率差',
-      vo_text: normalizeOralText(`${s0.slice(0, 22)}，别再用蛮力硬扛了，关键在反向操作。`),
+      vo_text: normalizeOralText(`${safeTextCut(s0, 15)}，别再用蛮力硬扛了，关键在反向操作。`),
       keywords: ['dark futuristic data visualization', cleanTitle.slice(0, 12)]
     },
     {
