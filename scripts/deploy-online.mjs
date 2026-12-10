@@ -296,7 +296,7 @@ async function main() {
   };
   const deployCb = Date.now();
   const [siteRes, workRes, streamRes, catalogRes, ttsProbeRes, driveProbeRes, appJsRes, consoleAppRes, adminRes, commercialHealthRes, productRes, marketCatalogRes, bundleJsRes, canvasSummaryRes] = await Promise.all([
-    fetch(`https://suishouji.wang/?_deploy_cb=${deployCb}`, { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
+    fetch('https://suishouji.wang/', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
     fetch('https://work.suishouji.wang/', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
     fetch(`https://work.suishouji.wang/api/media/gdrive-stream/${VERIFY_GDRIVE_FILE_ID}`, {
       method: 'HEAD',
