@@ -600,8 +600,8 @@ test('ProcessingUtils resolves Google Flow/Gemini credits snapshot and estimates
   assert.equal(estLibtv.requiresQuoteConfirmation, true);
 
   const pcCode = await readFile(new URL('../suishouji-preview/ip/processing-center.js', import.meta.url), 'utf8');
-  assert.ok(pcCode.includes('Google One'));
-  assert.ok(pcCode.includes('Google One 积分消耗监控'));
+  assert.equal(pcCode.includes('pc-credits-orb'), false);
+  assert.equal(pcCode.includes('Google One 积分消耗监控'), false);
   assert.ok(pcCode.includes('pc-header-runners-widget'));
   assert.equal(pcCode.includes('pc-cost-orb'), false);
   assert.equal(pcCode.includes('其他平台余额与核账'), false);
@@ -676,7 +676,7 @@ test('relevant business filtering, BGM 2000 library, GitHub skills, leaderboard 
 
   const catRes = await (await worker.fetch(new Request(`${ORIGIN}/api/system/catalog`), env)).json();
   assert.equal(catRes.ok, true);
-  assert.equal(catRes.version, 'v2026.12.10.12');
+  assert.equal(catRes.version, 'v2026.12.10.13');
   assert.ok(Array.isArray(catRes.architectureBlueprint?.layers) && catRes.architectureBlueprint.layers.length >= 4);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.endToEndFlow) && catRes.architectureBlueprint.endToEndFlow.length >= 6);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.storageZones) && catRes.architectureBlueprint.storageZones.length === 4);
@@ -1547,8 +1547,8 @@ test('Jianying A-F Roll multi-track, 1fps token budget, beat sync engine, open v
   const studioCode = await readFile(new URL('../suishouji-preview/ip/script-layers-studio.js', import.meta.url), 'utf8');
   const indexHtml = await readFile(new URL('../online/index.html', import.meta.url), 'utf8');
   const shellJs = await readFile(new URL('../online/workspace-shell.js', import.meta.url), 'utf8');
-  assert.ok(indexHtml.includes('v2026.12.10.12') && !indexHtml.includes('v2026.12.09.11'));
-  assert.ok(shellJs.includes('v2026.12.10.12') && !shellJs.includes('v2026.12.09.11'));
+  assert.ok(indexHtml.includes('v2026.12.10.13') && !indexHtml.includes('v2026.12.09.11'));
+  assert.ok(shellJs.includes('v2026.12.10.13') && !shellJs.includes('v2026.12.09.11'));
 
   const sandbox = { globalThis: {} };
   runInNewContext(utilsCode, sandbox);
@@ -1663,7 +1663,6 @@ test('Ruby电脑 alias, /api/credits/live calibrate/deduct + report hook, runnin
   assert.ok(pcCode.includes('视频分身 3 号 · Ruby 电脑'));
   assert.ok(pcCode.includes('data-pc-pin-all-mbp'));
   assert.ok(pcCode.includes('pc-health-strip'));
-  assert.ok(pcCode.includes('/api/credits/live'));
 
   const sandbox = { globalThis: {} };
   runInNewContext(utilsCode, sandbox);
@@ -1760,20 +1759,22 @@ test('Ruby电脑 alias, /api/credits/live calibrate/deduct + report hook, runnin
   assert.equal(repRes.credits.geminiCallsToday, 3);
 });
 
-test('v2026.12.09.35: topbar 1/2/3 runners, Google One consumption HUD, per-video credits tracking & cleanup', async () => {
+test('v2026.12.09.35 / v2026.12.10.13: topbar 1/2/3 runners, billing HUD removal, daily spend summary & backend credits API', async () => {
   const utilsCode = await readFile(new URL('../suishouji-preview/ip/processing-utils.js', import.meta.url), 'utf8');
   const pcCode = await readFile(new URL('../suishouji-preview/ip/processing-center.js', import.meta.url), 'utf8');
   const apiQuotaCode = await readFile(new URL('../suishouji-preview/ip/api-quota.js', import.meta.url), 'utf8');
 
   assert.ok(pcCode.includes('pc-header-runners-widget'));
   assert.ok(pcCode.includes('pc-header-runners-bar'));
-  assert.ok(pcCode.includes('data-pc-log-video-credits'));
+  assert.equal(pcCode.includes('pc-credits-orb'), false);
+  assert.equal(pcCode.includes('data-pc-log-video-credits'), false);
   assert.equal(pcCode.includes('renderCostOrbInner'), false);
   assert.equal(pcCode.includes('pc-cost-orb'), false);
   assert.equal(pcCode.includes('其他平台余额与核账'), false);
   assert.equal(apiQuotaCode.includes('api-ledger-details'), false);
-  assert.ok(apiQuotaCode.includes('/api/credits/live'));
-  assert.ok(apiQuotaCode.includes('Google One 积分消耗'));
+  assert.equal(apiQuotaCode.includes('/api/credits/live'), false);
+  assert.equal(apiQuotaCode.includes('Google One 积分消耗'), false);
+  assert.ok(apiQuotaCode.includes('每日花费简报'));
 
   const sandbox = { globalThis: {} };
   runInNewContext(utilsCode, sandbox);
@@ -1929,7 +1930,7 @@ test('v2026.12.10.01: all-pages UI polish removes redundant controls/copy while 
   const catRes = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/system/catalog`), {
     DB: createSqliteD1()
   })).json();
-  assert.equal(catRes.version, 'v2026.12.10.12');
+  assert.equal(catRes.version, 'v2026.12.10.13');
 });
 
 test('9/15-grid storyboard generator, R-Roll audio/visual conflict validator, and female test voice persistence work end-to-end', async () => {

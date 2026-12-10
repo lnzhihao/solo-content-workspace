@@ -276,9 +276,9 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(jsText.includes('vp-index-badge'));
   assert.ok(jsText.includes('vp-card-no'));
   assert.ok(jsText.includes('vp-req-pill'));
-  assert.ok(jsText.includes('vp-card-credits'));
-  assert.ok(jsText.includes('vp-save-actual-credits'));
-  assert.ok(jsText.includes('Google One：'));
+  assert.equal(jsText.includes('vp-card-credits'), false);
+  assert.equal(jsText.includes('vp-save-actual-credits'), false);
+  assert.equal(jsText.includes('Google One：'), false);
   assert.ok(jsText.includes('vp-card-time-row'));
   assert.equal(jsText.includes('data-vp-copy-rev'), false);
   assert.equal(jsText.includes('data-vp-open-canvas'), false);
@@ -315,7 +315,7 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(shell.includes("'publish-schedule', '排期发布'"));
   assert.ok(shell.includes("'materials', '手机操控'"));
   assert.ok(shell.includes('pa-nav-section'));
-  assert.ok(shell.includes('v2026.12.10.12'));
+  assert.ok(shell.includes('v2026.12.10.13'));
 
   const coverSkillRes = await builtWorker.fetch(new Request(`${ORIGIN}/skills/xhs-viral-cover-lab/SKILL.md`), {});
   assert.equal(coverSkillRes.status, 200);
