@@ -70,8 +70,8 @@ version: 2026.12.09.24
 
 ## 三、代码同步与部署红线
 
-1. **Git 唯一源头**：三台 Mac 统一从 `https://github.com/lnzhihao/solo-content-workspace`（分支 `codex/ip-workbench-prototype`）拉取源码，**严禁拿旧副本或旧 zip 覆盖线上**。
-2. **Cloudflare 绑定保护**：发布 `solo-content-workspace` Worker 前必须读取 `/settings` 并继承**全部**现有 Bindings（含 `DB` D1 `43821822-69ad-4ca2-819d-60b481ef9f11` 与 `STATE_KV`）。
+1. **Git 唯一源头**：三台 Mac 统一从 `https://github.com/lnzhihao/solo-content-workspace`（分支 `codex/ip-workbench-prototype`）拉取源码，**严禁拿旧副本或旧 zip 覆盖线上**；`scripts/deploy-online.mjs` 部署前强制执行 `git fetch` 落后校验与线上版本防降级门禁。
+2. **Cloudflare 绑定与请求头保护**：发布 `solo-content-workspace` Worker 前必须读取 `/settings` 并继承**全部**现有 Bindings（含 `DB` D1 `43821822-69ad-4ca2-819d-60b481ef9f11` 与 `STATE_KV`）；所有 Python/Node 脚本调用 `/api/runner/*`（如 `/api/runner/tts`、`/api/runner/drive/*`）**必须显式携带 `User-Agent: suishouji-runner/1.0` 或走 `curl`**，严禁裸用 `Python-urllib/3.x` 默认 UA 触发 Cloudflare `1010`（403）拦截。
 
 ---
 
@@ -87,7 +87,7 @@ version: 2026.12.09.24
 
 1. **SHA-256 指纹核验（`envelopeSha256`）**：派单与修改时计算规范化载荷指纹；Runner 接单后本地重算比对，不一致拒跑并上报。
 2. **完整保留源数据**：严禁截断或改写 `sourceUrl`、`sourceCoverUrl`、`scriptTable`、`nodes`、`voiceTrack`、`bgmTrack`、`graphicMeta.sourceImages` 与 `gates`。
-3. **跨机断点续跑（`artifactManifest` + Google Drive 20TB）**：阶段产物同步至 `gdrive:hiCreator-Video-Studio/runtime-tasks/<taskId>/` 并记入 `artifactManifest.steps[stepKey]`（含 `sha256`、`bytes`、`cloudUrl`）；跨机接手时只拉取上一步已校验产物、从下一未完成步继续，严禁重跑已验收步骤。
+3. **跨机断点续跑与受鉴权直传（`artifactManifest` + Google Drive 20TB）**：阶段产物通过 `scripts/upload-drive.mjs`（`/api/runner/drive/init-upload` → 客户端 Resumable `PUT` → `/api/runner/drive/finalize`）或 `rclone` 同步至 `hiCreator-Video-Studio/runtime-tasks/<taskId>/` 并记入 `artifactManifest.steps[stepKey]`（含 `sha256`、`bytes`、`cloudUrl`）；跨机接手时只拉取上一步已校验产物、从下一未完成步继续，严禁重跑已验收步骤。
 4. **只追加审计链（`dispatch_events`）**：所有 `ENQUEUED / CLAIMED / STEP_COMPLETED / ARTIFACT_RECORDED / TAKEN_OVER / RELEASED / COMPLETED` 事件均可追溯。
 
 ---

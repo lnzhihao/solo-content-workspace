@@ -20,10 +20,11 @@ import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-const RUNNER_VERSION = '2026.12.10.02';
+const RUNNER_VERSION = '2026.12.10.04';
 const DEFAULT_API_BASE = 'https://work.suishouji.wang';
 const HOME = os.homedir();
 const DEFAULT_CONFIG_PATH = process.env.RUNNER_CONFIG || path.join(HOME, '.config', 'suishouji-runner', 'config.json');
+const DEFAULT_DRIVE_PROXY_PATH = process.env.RUNNER_DRIVE_CONFIG || path.join(path.dirname(DEFAULT_CONFIG_PATH), 'drive-proxy.json');
 const DEFAULT_LS_ENV_PATH = process.env.RUNNER_LS_ENV_PATH || path.join(path.dirname(DEFAULT_CONFIG_PATH), 'ls-env.json');
 const DEFAULT_WORKDIR = process.env.RUNNER_WORKDIR || path.join(HOME, 'suishouji-runner-work');
 const DEFAULT_SKILL_DEST = path.join(HOME, '.gemini', 'config', 'skills', 'suishouji-three-mac-cluster', 'SKILL.md');
@@ -268,6 +269,7 @@ function logLine(workdir, msg) {
 
 async function fetchJson(url, opts = {}, workspaceId = '') {
   const headers = {
+    'User-Agent': 'suishouji-runner/1.0',
     ...(opts.headers || {}),
     'X-Workspace-Id': workspaceId
   };
@@ -428,19 +430,65 @@ function markRevokedTasks(workdir, revokedIds = [], reason = 'revoked_by_server'
 }
 
 function tryRcloneSyncDown(cfg, taskId, destDir) {
-  if (!cfg.rcloneRemote) return { attempted: false };
+  if (!cfg.rcloneRemote) return { attempted: false, mode: 'disabled' };
   try {
     execFileSync('which', ['rclone'], { stdio: 'ignore' });
   } catch {
-    return { attempted: false, reason: 'rclone-not-installed' };
+    return { attempted: false, mode: 'none', reason: 'rclone-not-installed' };
   }
   try {
     const remoteDir = `${cfg.rcloneRemote}/${taskId}`;
     execFileSync('rclone', ['lsf', remoteDir, '--max-depth', '1'], { stdio: 'ignore', timeout: 8000 });
     execFileSync('rclone', ['copy', remoteDir, path.join(destDir, 'drive-sync')], { stdio: 'ignore', timeout: 30000 });
-    return { attempted: true, synced: true, remoteDir };
+    return { attempted: true, synced: true, mode: 'rclone', remoteDir };
   } catch {
-    return { attempted: true, synced: false };
+    return { attempted: true, synced: false, mode: 'rclone' };
+  }
+}
+
+async function tryDriveProxySyncDown(cfg, taskId, destDir) {
+  if (!fs.existsSync(DEFAULT_DRIVE_PROXY_PATH)) return { attempted: false, synced: false, reason: 'proxy-not-configured' };
+  let proxyCfg;
+  try {
+    proxyCfg = JSON.parse(fs.readFileSync(DEFAULT_DRIVE_PROXY_PATH, 'utf8'));
+  } catch {
+    return { attempted: false, synced: false, reason: 'proxy-invalid-json' };
+  }
+  const driveToken = String(proxyCfg?.driveToken || '').trim();
+  const base = String(proxyCfg?.driveEndpoint || cfg.apiBase || DEFAULT_API_BASE).trim().replace(/\/+$/, '').replace(/\/api\/runner\/drive.*$/, '');
+  if (!driveToken || !base) return { attempted: false, synced: false, reason: 'proxy-missing-token' };
+  try {
+    const { ok, data } = await fetchJson(`${base}/api/runner/drive/list`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Runner-Drive-Token': driveToken
+      },
+      body: JSON.stringify({ subpath: `runtime-tasks/${taskId}`, createIfMissing: false }),
+      signal: AbortSignal.timeout(15000)
+    }, proxyCfg.workspaceId || cfg.workspaceId);
+    if (!ok || !data?.ok) return { attempted: true, synced: false, mode: 'proxy' };
+    const files = Array.isArray(data.files) ? data.files : [];
+    if (!files.length) return { attempted: true, synced: true, mode: 'proxy', count: 0 };
+    const syncDir = path.join(destDir, 'drive-sync');
+    ensureDir(syncDir);
+    let downloaded = 0;
+    for (const f of files.slice(0, 20)) {
+      if (!f?.id || !f?.name || f.mimeType === 'application/vnd.google-apps.folder') continue;
+      const safeName = path.basename(String(f.name));
+      const targetPath = path.join(syncDir, safeName);
+      if (fs.existsSync(targetPath) && Number(f.sizeBytes || 0) > 0 && fs.statSync(targetPath).size === Number(f.sizeBytes)) continue;
+      const streamUrl = `${base}${f.streamUrl || `/api/media/gdrive-stream/${encodeURIComponent(f.id)}`}`;
+      const r = await fetch(streamUrl, { headers: { 'User-Agent': 'suishouji-runner/1.0' }, signal: AbortSignal.timeout(30000) });
+      if (r.ok) {
+        const ab = await r.arrayBuffer();
+        fs.writeFileSync(targetPath, Buffer.from(ab));
+        downloaded += 1;
+      }
+    }
+    return { attempted: true, synced: true, mode: 'proxy', count: downloaded };
+  } catch {
+    return { attempted: true, synced: false, mode: 'proxy' };
   }
 }
 
@@ -545,9 +593,17 @@ export function writeLosslessTaskPackage(cfg, claimPayload) {
   fs.writeFileSync(dispatchPath, JSON.stringify(packet, null, 2) + '\n', 'utf8');
   fs.writeFileSync(path.join(taskDir, `${task.id}.HANDOFF.md`), buildHandoffMarkdown(cfg, claimPayload, verifiedSha), 'utf8');
   const rcloneInfo = tryRcloneSyncDown(cfg, task.id, taskDir);
+  if (!rcloneInfo.synced && fs.existsSync(DEFAULT_DRIVE_PROXY_PATH)) {
+    tryDriveProxySyncDown(cfg, task.id, taskDir).then(proxyRes => {
+      if (proxyRes?.synced && proxyRes.count > 0) {
+        logLine(cfg.workdir, `☁️ Drive 代理同步断点 [${task.id}] · files=${proxyRes.count}`);
+      }
+    }).catch(() => {});
+  }
 
   refreshActiveTasksIndex(cfg.workdir);
-  logLine(cfg.workdir, `✅ 无损落盘 [${task.id}] (${task.taskType || 'video'}) · SHA=${verifiedSha.slice(0, 12)} · rclone=${rcloneInfo.synced ? 'ok' : 'skip'}`);
+  const syncLabel = rcloneInfo.synced ? 'rclone=ok' : (fs.existsSync(DEFAULT_DRIVE_PROXY_PATH) ? 'drive=proxy' : 'rclone=skip');
+  logLine(cfg.workdir, `✅ 无损落盘 [${task.id}] (${task.taskType || 'video'}) · SHA=${verifiedSha.slice(0, 12)} · ${syncLabel}`);
   return { shaOk: true, taskDir, verifiedSha, packet };
 }
 
