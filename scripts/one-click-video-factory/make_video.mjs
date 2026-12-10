@@ -32,6 +32,7 @@ const RENDER_60FPS_CLI = path.join(ITER_SCRIPTS, 'render_60fps_engine.mjs');
 const QA_AUDIT_CLI = path.join(ITER_SCRIPTS, 'qa_video_audit.py');
 const QA_PACK_CLI = path.join(ITER_SCRIPTS, 'build_qa_pack.py');
 const UPLOAD_GDRIVE_CLI = path.join(REPO_ROOT, 'scripts', 'upload-preview-gdrive.mjs');
+const NODE_TTS_PROXY_CLI = path.join(REPO_ROOT, 'scripts', 'tts-proxy.mjs');
 
 const BGM_DIR = path.join(HOME, 'Desktop', '视频', 'bgm_library');
 const BGM_CATALOG_PATH = path.join(BGM_DIR, 'bgm_catalog_2000.json');
@@ -920,15 +921,27 @@ async function main() {
     const voRawPath = path.join(workdir, 'vo_raw.mp3');
     const voMasterInputPath = path.join(workdir, 'vo_eq.mp3');
     const voSubPath = path.join(workdir, 'vo_subtitles.json');
-    runCmd('python3', [
-      MINIMAX_TTS_CLI, 'tts',
-      '--text', joinedVoText,
-      '--voice-id', pickedVoiceId,
-      '--speed', String(pickedSpeed),
-      '--subtitle-enable',
-      '--subtitle-out', voSubPath,
-      '--out', voRawPath
-    ]);
+    try {
+      runCmd('python3', [
+        MINIMAX_TTS_CLI, 'tts',
+        '--text', joinedVoText,
+        '--voice-id', pickedVoiceId,
+        '--speed', String(pickedSpeed),
+        '--subtitle-enable',
+        '--subtitle-out', voSubPath,
+        '--out', voRawPath
+      ]);
+    } catch (pyErr) {
+      if (!fs.existsSync(NODE_TTS_PROXY_CLI)) throw pyErr;
+      logStep(`python3 MiniMax TTS 异常，切换 Node tts-proxy.mjs 代理直出: ${pyErr?.message || pyErr}`);
+      runCmd('node', [
+        NODE_TTS_PROXY_CLI,
+        '--text-file', path.join(workdir, 'vo_script.txt'),
+        '--voice-id', pickedVoiceId,
+        '--speed', String(pickedSpeed),
+        '--out', voRawPath
+      ]);
+    }
 
     let voForMix = voRawPath;
     if (isFemaleVoice) {
