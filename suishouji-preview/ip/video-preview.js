@@ -1479,9 +1479,13 @@
     const req = normalizeRequester(v);
     const creditsInfo = resolveCreditsInfo(v);
     const prodTime = resolveProductionTime(v);
+    const directDriveUrl = videoDriveId ? `https://drive.google.com/file/d/${videoDriveId}/view` : '';
+    const openAria = directDriveUrl
+      ? `在 Google Drive 播放：${code} ${v.title}`
+      : `播放预览：${code} ${v.title}`;
     return `
       <article class="vp-card ${isRetired ? 'is-retired' : ''} ${isFeatured ? 'is-featured' : ''}">
-        <button type="button" class="vp-card-trigger" data-vp-open="${esc(v.id)}" aria-label="播放预览：${esc(code)} ${esc(v.title)}">
+        <button type="button" class="vp-card-trigger" data-vp-open="${esc(v.id)}" aria-label="${esc(openAria)}" title="${directDriveUrl ? '点击直跳 Google Drive 播放' : '点击打开审片详情'}">
           <div class="vp-thumb">
             ${thumbImg}
             <span class="vp-index-badge">${esc(code)}</span>
@@ -1495,13 +1499,16 @@
           <div class="vp-card-body">
             <h3 class="vp-card-title"><strong class="vp-card-no">${esc(code)}</strong> ${esc(v.title)}</h3>
           </div>
-          <div class="vp-card-foot vp-card-meta-foot">
-            <div class="vp-card-meta-row">
-              <span class="vp-req-pill is-${esc(req)}">${esc(req)}</span>
-            </div>
-            <div class="vp-card-time-row" title="${esc(prodTime.full)}">${esc(prodTime.full)}</div>
-          </div>
         </button>
+        <div class="vp-card-foot vp-card-meta-foot">
+          <div class="vp-card-meta-row">
+            <span class="vp-req-pill is-${esc(req)}">${esc(req)}</span>
+          </div>
+          <div class="vp-card-time-bar">
+            <span class="vp-card-time-row" title="${esc(prodTime.full)}">${esc(prodTime.full)}</span>
+            <button type="button" class="vp-card-detail-btn" data-vp-review="${esc(v.id)}" title="查看详情与编辑备注">详情</button>
+          </div>
+        </div>
       </article>
     `;
   }
@@ -1729,11 +1736,25 @@
       searchTimer = setTimeout(() => render(), 120);
     };
     galleryPane.querySelectorAll('[data-vp-open]').forEach(btn => {
-      btn.onclick = () => openPlayer(btn.dataset.vpOpen);
+      btn.onclick = () => {
+        const video = videos.find(v => v.id === btn.dataset.vpOpen);
+        const driveId = extractDriveId(video?.videoUrl) || extractDriveId(video?.downloadUrl);
+        if (driveId) {
+          window.open(`https://drive.google.com/file/d/${driveId}/view`, '_blank', 'noopener,noreferrer');
+          return;
+        }
+        openPlayer(btn.dataset.vpOpen);
+      };
       btn.addEventListener('pointerenter', () => {
         const video = videos.find(v => v.id === btn.dataset.vpOpen);
         if (video) prewarmVideo(video);
       }, { passive: true });
+    });
+    galleryPane.querySelectorAll('[data-vp-review]').forEach(btn => {
+      btn.onclick = event => {
+        event.stopPropagation();
+        openPlayer(btn.dataset.vpReview);
+      };
     });
     if (prevFocus) {
       const input = galleryPane.querySelector('#vp-search-input');

@@ -11,7 +11,7 @@
   let lastLoadedAt = '';
 
   const LIVE_ENDPOINTS = [
-    { method: 'GET', path: '/api/status', purpose: '核心服务密钥配置状态（everyinfra / gemini / storage）' },
+    { method: 'GET', path: '/api/studio/status', purpose: '核心服务密钥配置状态（everyinfra / gemini / storage）' },
     { method: 'GET', path: '/api/runner/status', purpose: '1/2/3 号机 Mac 分身集群心跳与槽位状态' },
     { method: 'GET', path: '/api/benchmarks/insights', purpose: '1.1 爆款素材榜强相关类目统计与过滤状态' },
     { method: 'GET', path: '/api/benchmarks?page=1&limit=1', purpose: '1.1 爆款素材库云端检索分页接口' },
@@ -38,7 +38,7 @@
     try {
       const headers = apiHeaders();
       const [stRes, catRes] = await Promise.allSettled([
-        fetch('/api/status', { cache: 'no-store', headers }),
+        fetch('/api/studio/status', { cache: 'no-store', headers }),
         fetch('/api/system/catalog', { cache: 'no-store', headers })
       ]);
       if (stRes.status === 'fulfilled' && stRes.value.ok) statusData = await stRes.value.json();
@@ -113,8 +113,8 @@
         detail: '30 分钟巡检 · 定版后入表'
       },
       {
-        name: 'Cloudflare Workers',
-        channel: 'work.suishouji.wang · STATE_KV',
+        name: '运行运行时',
+        channel: `${location.hostname || 'work.suishouji.wang'} · STATE_KV`,
         status: catalogData ? '运行中' : '探测中',
         detail: `${catalogData?.storageBackend || 'STATE_KV'} · Range 206`
       }

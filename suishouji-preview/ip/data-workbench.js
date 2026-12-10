@@ -687,7 +687,7 @@
   $('#data-status-refresh').onclick = async () => {
     const button = $('#data-status-refresh');button.disabled = true;
     try {
-      const response = await fetch('/api/status',{signal:AbortSignal.timeout(4000)});
+      const response = await fetch('/api/studio/status',{signal:AbortSignal.timeout(4000)});
       if (!response.ok) throw Error('状态接口暂不可用');
       const status = await response.json();
       if (typeof status.everyinfra !== 'boolean') throw Error('状态接口未返回采集服务状态');

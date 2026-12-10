@@ -262,11 +262,13 @@ dialog.sr-dialog::backdrop {
   gap: 8px;
   align-content: start;
 }
-.sr-player-box video {
+.sr-player-box video,
+.sr-player-box iframe {
   width: 100%;
   aspect-ratio: 9 / 16;
   max-height: 62dvh;
   border-radius: 14px;
+  border: 0;
   background: #0d1511;
 }
 .sr-speed-row {
