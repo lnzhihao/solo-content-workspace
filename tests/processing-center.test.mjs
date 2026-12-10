@@ -676,7 +676,7 @@ test('relevant business filtering, BGM 2000 library, GitHub skills, leaderboard 
 
   const catRes = await (await worker.fetch(new Request(`${ORIGIN}/api/system/catalog`), env)).json();
   assert.equal(catRes.ok, true);
-  assert.equal(catRes.version, 'v2026.12.10.09');
+  assert.equal(catRes.version, 'v2026.12.10.10');
   assert.ok(Array.isArray(catRes.architectureBlueprint?.layers) && catRes.architectureBlueprint.layers.length >= 4);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.endToEndFlow) && catRes.architectureBlueprint.endToEndFlow.length >= 6);
   assert.ok(Array.isArray(catRes.architectureBlueprint?.storageZones) && catRes.architectureBlueprint.storageZones.length === 4);
@@ -921,11 +921,12 @@ test('kvWriteJson writes D1-first strongly consistently when DB exists, falls ba
   assert.equal(claim2.claimed.length, 0);
   assert.equal(kvPutCount, 0);
 
-  // 3. Even after lease expires in D1 kv_overlay_store, same runnerId at same claimedStep is NOT re-claimed
-  const rowBefore = await db.prepare('SELECT v_json FROM kv_overlay_store WHERE k=?').bind('v2db:canvas_overlay').first();
-  const overlayBefore = JSON.parse(rowBefore.v_json);
-  overlayBefore.upserts['cp-kv-test-1'].leaseExpiresAt = '2020-01-01T00:00:00.000Z';
-  await db.prepare("UPDATE kv_overlay_store SET v_json=?, updated_at='manual-expired-test' WHERE k=?").bind(JSON.stringify(overlayBefore), 'v2db:canvas_overlay').run();
+  // 3. Even after lease expires in D1 canvas_overlay_rows, same runnerId at same claimedStep is NOT re-claimed
+  const rowBefore = await db.prepare('SELECT payload_json FROM canvas_overlay_rows WHERE project_id=?').bind('cp-kv-test-1').first();
+  const projBefore = JSON.parse(rowBefore.payload_json);
+  projBefore.leaseExpiresAt = '2020-01-01T00:00:00.000Z';
+  await db.prepare("UPDATE canvas_overlay_rows SET payload_json=?, updated_at='manual-expired-test' WHERE project_id=?").bind(JSON.stringify(projBefore), 'cp-kv-test-1').run();
+  await db.prepare("UPDATE kv_overlay_store SET v_json=?, updated_at='manual-expired-test' WHERE k=?").bind(JSON.stringify({ rev: 'manual-expired-test' }), 'v2db:canvas_overlay_rows_rev').run();
 
   const claim3 = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/runner/claim`, {
     method: 'POST',
@@ -1546,8 +1547,8 @@ test('Jianying A-F Roll multi-track, 1fps token budget, beat sync engine, open v
   const studioCode = await readFile(new URL('../suishouji-preview/ip/script-layers-studio.js', import.meta.url), 'utf8');
   const indexHtml = await readFile(new URL('../online/index.html', import.meta.url), 'utf8');
   const shellJs = await readFile(new URL('../online/workspace-shell.js', import.meta.url), 'utf8');
-  assert.ok(indexHtml.includes('v2026.12.10.09') && !indexHtml.includes('v2026.12.09.11'));
-  assert.ok(shellJs.includes('v2026.12.10.09') && !shellJs.includes('v2026.12.09.11'));
+  assert.ok(indexHtml.includes('v2026.12.10.10') && !indexHtml.includes('v2026.12.09.11'));
+  assert.ok(shellJs.includes('v2026.12.10.10') && !shellJs.includes('v2026.12.09.11'));
 
   const sandbox = { globalThis: {} };
   runInNewContext(utilsCode, sandbox);
@@ -1928,7 +1929,7 @@ test('v2026.12.10.01: all-pages UI polish removes redundant controls/copy while 
   const catRes = await (await builtWorker.fetch(new Request(`${ORIGIN}/api/system/catalog`), {
     DB: createSqliteD1()
   })).json();
-  assert.equal(catRes.version, 'v2026.12.10.09');
+  assert.equal(catRes.version, 'v2026.12.10.10');
 });
 
 test('9/15-grid storyboard generator, R-Roll audio/visual conflict validator, and female test voice persistence work end-to-end', async () => {

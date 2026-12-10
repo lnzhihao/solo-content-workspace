@@ -20,7 +20,7 @@ import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-const RUNNER_VERSION = '2026.12.10.04';
+const RUNNER_VERSION = '2026.12.10.10';
 const DEFAULT_API_BASE = 'https://work.suishouji.wang';
 const HOME = os.homedir();
 const DEFAULT_CONFIG_PATH = process.env.RUNNER_CONFIG || path.join(HOME, '.config', 'suishouji-runner', 'config.json');
@@ -329,21 +329,31 @@ export function getActiveTaskIds(workdir) {
 export function refreshActiveTasksIndex(workdir) {
   const activeIds = getActiveTaskIds(workdir);
   const index = activeIds.map(id => {
+    const taskDir = path.join(workdir, 'inbox', id);
+    let launch = null;
     try {
-      const raw = JSON.parse(fs.readFileSync(path.join(workdir, 'inbox', id, `${id}.dispatch.json`), 'utf8'));
+      const launchPath = path.join(taskDir, '.agent-launch.json');
+      if (fs.existsSync(launchPath)) {
+        launch = JSON.parse(fs.readFileSync(launchPath, 'utf8'));
+      }
+    } catch {}
+    try {
+      const raw = JSON.parse(fs.readFileSync(path.join(taskDir, `${id}.dispatch.json`), 'utf8'));
       return {
         id,
         title: raw.task?.title || id,
         taskType: raw.task?.taskType || 'video',
-        leaseEpoch: raw.leaseEpoch,
+        leaseEpoch: launch?.leaseEpoch ?? raw.leaseEpoch,
         leaseExpiresAt: raw.leaseExpiresAt,
-        claimedConvId: raw.claimedConvId,
-        claimedConvTitle: raw.claimedConvTitle,
+        claimedConvId: launch?.conversationId || raw.claimedConvId || '',
+        claimedConvTitle: launch?.convTitle || raw.claimedConvTitle || '',
         shaVerified: raw.shaVerified,
         receivedAt: raw.receivedAt
       };
     } catch {
-      return { id };
+      return launch?.conversationId
+        ? { id, claimedConvId: launch.conversationId, claimedConvTitle: launch.convTitle || '', leaseEpoch: launch.leaseEpoch }
+        : { id };
     }
   });
   fs.writeFileSync(path.join(workdir, 'ACTIVE_TASKS.json'), JSON.stringify(index, null, 2) + '\n', 'utf8');
@@ -862,6 +872,7 @@ async function launchTaskWithAgentApi(cfg, task, taskDir, packet, flags) {
     launchedAt: new Date().toISOString()
   };
   fs.writeFileSync(launchFile, JSON.stringify(launchRecord, null, 2) + '\n', 'utf8');
+  refreshActiveTasksIndex(cfg.workdir);
   await fetchJson(`${cfg.apiBase}/api/runner/report`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -957,6 +968,11 @@ async function runCycle(cfg, flags) {
   }
   if (Date.now() < claimCooldownUntilMs) {
     return { ok: true, cooldown: true, claimed: 0, activeCount: activeTaskIds.length, revokedIds: hbRes.data.revokedIds || [] };
+  }
+  const latestActiveIds = getActiveTaskIds(cfg.workdir);
+  const effectiveMaxConcurrency = Math.max(1, Number(cfg.maxConcurrency || 2));
+  if (latestActiveIds.length >= effectiveMaxConcurrency) {
+    return { ok: true, full: true, claimed: 0, activeCount: latestActiveIds.length, revokedIds: hbRes.data.revokedIds || [] };
   }
 
   const claimBody = {

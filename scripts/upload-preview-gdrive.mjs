@@ -54,7 +54,7 @@ async function shareAnyoneReader(fileId) {
   try {
     await runGdrive(['mutate', 'share', fileId, '--type', 'anyone', '--role', 'reader', '--notify=false'], 4);
   } catch (err) {
-    console.warn(`  [gdrive share warn] ${fileId}: ${err.message || err}`);
+    throw new Error(`GDRIVE_SHARE_FAILED(${fileId}): ${err?.message || err}`);
   }
 }
 
@@ -215,16 +215,50 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (args.manifest) {
     const manifest = JSON.parse(await readFile(args.manifest, 'utf8'));
     let records = manifest;
+    const skipList = args['skip-list'] === 'true';
+    const proxyCfg = loadDriveProxyConfig();
+    const forceCli = process.env.SOLO_GDRIVE_FORCE_CLI === '1' || args['use-cli'] === 'true';
     if (!syncOnly) {
-      const folderId = await resolveFolderId(args['folder-id'] || DEFAULT_FOLDER_ID, args.folder || DEFAULT_FOLDER_NAME);
-      const existingMap = await listFolderMap(folderId);
+      const targetFolderId = args['folder-id'] || DEFAULT_FOLDER_ID;
+      let folderId = targetFolderId;
+      let existingMap = null;
+      let useProxy = !forceCli && proxyCfg.configured;
+      if (useProxy && args.base) proxyCfg.apiBase = args.base.replace(/\/+$/, '');
       records = [];
       for (const item of manifest) {
         console.log(`Processing ${item.id || item.title}...`);
         const resolvedCoverPath = item.coverPath || await resolveSiblingCover(item.videoPath);
         await validatePreviewCover(resolvedCoverPath, { allowNoCover, allowLandscapeCover });
-        const vid = await uploadToDrive(item.videoPath, folderId, existingMap);
-        const cov = resolvedCoverPath ? await uploadToDrive(resolvedCoverPath, folderId, existingMap) : null;
+        let vid = null;
+        let cov = null;
+        if (useProxy) {
+          try {
+            vid = await uploadFileViaProxy(proxyCfg, item.videoPath, { folderId: targetFolderId, finalize: false });
+            cov = resolvedCoverPath ? await uploadFileViaProxy(proxyCfg, resolvedCoverPath, { folderId: targetFolderId, finalize: false }) : null;
+            await finalizeDriveUpload(proxyCfg, {
+              videoFileId: vid.id,
+              coverFileId: cov?.id || '',
+              shareAnyoneReader: true
+            });
+          } catch (proxyErr) {
+            const msg = proxyErr?.message || String(proxyErr);
+            if (!/DRIVE_PROXY_(?:503|401|404|NOT_CONFIGURED)|尚未配置/i.test(msg)) {
+              throw proxyErr;
+            }
+            console.warn(`  [drive-proxy fallback] 批量模式云端代理不可用 (${msg})，切换本地 gdrive CLI...`);
+            useProxy = false;
+            vid = null;
+            cov = null;
+          }
+        }
+        if (!vid) {
+          if (!existingMap) {
+            folderId = await resolveFolderId(targetFolderId, args.folder || DEFAULT_FOLDER_NAME);
+            existingMap = skipList ? new Map() : await listFolderMap(folderId);
+          }
+          vid = await uploadToDrive(item.videoPath, folderId, existingMap);
+          cov = resolvedCoverPath ? await uploadToDrive(resolvedCoverPath, folderId, existingMap) : null;
+        }
         records.push({
           ...item,
           storageProvider: 'gdrive',
