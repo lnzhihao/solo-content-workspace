@@ -20,13 +20,19 @@ import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-const RUNNER_VERSION = '2026.12.09.24';
+const RUNNER_VERSION = '2026.12.10.02';
 const DEFAULT_API_BASE = 'https://work.suishouji.wang';
 const HOME = os.homedir();
 const DEFAULT_CONFIG_PATH = process.env.RUNNER_CONFIG || path.join(HOME, '.config', 'suishouji-runner', 'config.json');
+const DEFAULT_LS_ENV_PATH = process.env.RUNNER_LS_ENV_PATH || path.join(path.dirname(DEFAULT_CONFIG_PATH), 'ls-env.json');
 const DEFAULT_WORKDIR = process.env.RUNNER_WORKDIR || path.join(HOME, 'suishouji-runner-work');
 const DEFAULT_SKILL_DEST = path.join(HOME, '.gemini', 'config', 'skills', 'suishouji-three-mac-cluster', 'SKILL.md');
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const ORPHAN_LAUNCH_TIMEOUT_MS = 120_000;
+const IDLE_CONV_TIMEOUT_MS = 180_000;
+const LAUNCH_FAIL_COOLDOWN_MS = 120_000;
+const launchBackoffUntil = new Map();
+let claimCooldownUntilMs = 0;
 
 function parseArgs(argv) {
   const flags = {
@@ -34,6 +40,7 @@ function parseArgs(argv) {
     dryRun: false,
     heartbeatOnly: false,
     syncSkill: false,
+    syncLsEnv: false,
     claimOnce: false,
     noAutoExec: false
   };
@@ -42,6 +49,7 @@ function parseArgs(argv) {
     else if (arg === '--dry-run') flags.dryRun = true;
     else if (arg === '--heartbeat-only') flags.heartbeatOnly = true;
     else if (arg === '--sync-skill') flags.syncSkill = true;
+    else if (arg === '--sync-ls-env') flags.syncLsEnv = true;
     else if (arg === '--claim-once') flags.claimOnce = true;
     else if (arg === '--no-auto-exec') flags.noAutoExec = true;
   }
@@ -235,14 +243,21 @@ async function syncConsensusSkill(cfg) {
   }
 }
 
-function getActiveTaskIds(workdir) {
+export function getActiveTaskIds(workdir) {
   const inboxDir = path.join(workdir, 'inbox');
   if (!fs.existsSync(inboxDir)) return [];
   const active = [];
   for (const entry of fs.readdirSync(inboxDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     const dir = path.join(inboxDir, entry.name);
-    if (fs.existsSync(path.join(dir, '.revoked')) || fs.existsSync(path.join(dir, '.done'))) continue;
+    if (
+      fs.existsSync(path.join(dir, '.revoked')) ||
+      fs.existsSync(path.join(dir, '.done')) ||
+      fs.existsSync(path.join(dir, '.launch-failed')) ||
+      fs.existsSync(path.join(dir, '.stale-released'))
+    ) {
+      continue;
+    }
     if (fs.existsSync(path.join(dir, `${entry.name}.dispatch.json`))) {
       active.push(entry.name);
     }
@@ -250,7 +265,95 @@ function getActiveTaskIds(workdir) {
   return active;
 }
 
+export function refreshActiveTasksIndex(workdir) {
+  const activeIds = getActiveTaskIds(workdir);
+  const index = activeIds.map(id => {
+    try {
+      const raw = JSON.parse(fs.readFileSync(path.join(workdir, 'inbox', id, `${id}.dispatch.json`), 'utf8'));
+      return {
+        id,
+        title: raw.task?.title || id,
+        taskType: raw.task?.taskType || 'video',
+        leaseEpoch: raw.leaseEpoch,
+        leaseExpiresAt: raw.leaseExpiresAt,
+        claimedConvId: raw.claimedConvId,
+        claimedConvTitle: raw.claimedConvTitle,
+        shaVerified: raw.shaVerified,
+        receivedAt: raw.receivedAt
+      };
+    } catch {
+      return { id };
+    }
+  });
+  fs.writeFileSync(path.join(workdir, 'ACTIVE_TASKS.json'), JSON.stringify(index, null, 2) + '\n', 'utf8');
+  return index;
+}
+
+export function syncLsEnvSnapshot(lsEnvPath = process.env.RUNNER_LS_ENV_PATH || DEFAULT_LS_ENV_PATH, env = process.env) {
+  const address = String(env.ANTIGRAVITY_LS_ADDRESS || '').trim();
+  const csrfToken = String(env.ANTIGRAVITY_CSRF_TOKEN || '').trim();
+  const projectId = String(env.ANTIGRAVITY_PROJECT_ID || '').trim();
+  if (!address || !csrfToken) {
+    return { ok: false, synced: false, reason: 'ls_env_missing', path: lsEnvPath };
+  }
+  ensureDir(path.dirname(lsEnvPath));
+  const payload = {
+    address,
+    csrfToken,
+    projectId,
+    updatedAt: new Date().toISOString()
+  };
+  fs.writeFileSync(lsEnvPath, JSON.stringify(payload, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
+  return { ok: true, synced: true, path: lsEnvPath, address, projectId };
+}
+
+export function resolveAntigravityEnv(env = process.env, lsEnvPath = process.env.RUNNER_LS_ENV_PATH || DEFAULT_LS_ENV_PATH) {
+  const envAddr = String(env.ANTIGRAVITY_LS_ADDRESS || '').trim();
+  const envCsrf = String(env.ANTIGRAVITY_CSRF_TOKEN || '').trim();
+  const envProj = String(env.ANTIGRAVITY_PROJECT_ID || '').trim();
+  if (envAddr && envCsrf) {
+    return { address: envAddr, csrfToken: envCsrf, projectId: envProj, source: 'env' };
+  }
+  try {
+    if (lsEnvPath && fs.existsSync(lsEnvPath)) {
+      const parsed = JSON.parse(fs.readFileSync(lsEnvPath, 'utf8'));
+      const address = String(parsed?.address || '').trim();
+      const csrfToken = String(parsed?.csrfToken || '').trim();
+      const projectId = String(parsed?.projectId || envProj || '').trim();
+      if (address && csrfToken) {
+        return { address, csrfToken, projectId, source: 'file', updatedAt: parsed?.updatedAt || '' };
+      }
+    }
+  } catch {}
+  return { address: '', csrfToken: '', projectId: '', source: 'none' };
+}
+
+async function callLsService(lsEnv, method, body, timeoutMs = 15000) {
+  if (!lsEnv?.address || !lsEnv?.csrfToken) {
+    return { ok: false, status: 0, error: 'ls_env_missing' };
+  }
+  try {
+    const res = await fetch(`http://${lsEnv.address}/product.v1.ConversationService/${method}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Connect-Protocol-Version': '1',
+        'x-antigravity-csrf-token': lsEnv.csrfToken
+      },
+      body: JSON.stringify(body || {}),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    const text = await res.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch { data = { raw: text }; }
+    return { ok: res.ok, status: res.status, data };
+  } catch (err) {
+    return { ok: false, status: 0, error: err?.message || String(err) };
+  }
+}
+
 function markRevokedTasks(workdir, revokedIds = [], reason = 'revoked_by_server') {
+  let changed = false;
   for (const id of revokedIds) {
     if (!id) continue;
     const dir = path.join(workdir, 'inbox', id);
@@ -260,8 +363,10 @@ function markRevokedTasks(workdir, revokedIds = [], reason = 'revoked_by_server'
       JSON.stringify({ id, reason, revokedAt: new Date().toISOString() }, null, 2) + '\n',
       'utf8'
     );
+    changed = true;
     logLine(workdir, `⛔ 收到服务端撤回/失效通知 [${id}]（${reason}），已写入 .revoked 停机锁`);
   }
+  if (changed) refreshActiveTasksIndex(workdir);
 }
 
 function tryRcloneSyncDown(cfg, taskId, destDir) {
@@ -330,7 +435,7 @@ function buildHandoffMarkdown(cfg, claimPayload, verifiedSha) {
   ].join('\n');
 }
 
-function writeLosslessTaskPackage(cfg, claimPayload) {
+export function writeLosslessTaskPackage(cfg, claimPayload) {
   const task = claimPayload.task;
   const envelope = task.dispatchEnvelope || claimPayload.dispatchEnvelope || task;
   const expectedSha = claimPayload.envelopeSha256 || task.envelopeSha256 || '';
@@ -340,13 +445,23 @@ function writeLosslessTaskPackage(cfg, claimPayload) {
   const taskDir = path.join(cfg.workdir, 'inbox', task.id);
   ensureDir(taskDir);
 
+  const incomingEpoch = Number(claimPayload.leaseEpoch ?? task.leaseEpoch ?? 1);
+  const dispatchPath = path.join(taskDir, `${task.id}.dispatch.json`);
+  let prevEpoch = 0;
+  if (fs.existsSync(dispatchPath)) {
+    try {
+      const prevPacket = JSON.parse(fs.readFileSync(dispatchPath, 'utf8'));
+      prevEpoch = Number(prevPacket?.leaseEpoch || 0);
+    } catch {}
+  }
+
   const packet = {
     receivedAt: new Date().toISOString(),
     runnerId: cfg.runnerId,
     runnerAlias: cfg.runnerAlias,
     claimedConvId: claimPayload.claimedConvId || task.claimedConvId || cfg.convId || '',
     claimedConvTitle: claimPayload.claimedConvTitle || task.claimedConvTitle || cfg.convTitle || '',
-    leaseEpoch: claimPayload.leaseEpoch ?? task.leaseEpoch ?? 1,
+    leaseEpoch: incomingEpoch,
     leaseExpiresAt: claimPayload.leaseExpiresAt || task.leaseExpiresAt || '',
     expectedSha256: expectedSha,
     verifiedSha256: verifiedSha,
@@ -360,31 +475,20 @@ function writeLosslessTaskPackage(cfg, claimPayload) {
     return { shaOk: false, taskDir, verifiedSha };
   }
 
-  fs.writeFileSync(path.join(taskDir, `${task.id}.dispatch.json`), JSON.stringify(packet, null, 2) + '\n', 'utf8');
+  if (incomingEpoch > prevEpoch) {
+    for (const marker of ['.launch-failed', '.stale-released', '.revoked', '.done']) {
+      const mp = path.join(taskDir, marker);
+      if (fs.existsSync(mp)) {
+        try { fs.unlinkSync(mp); } catch {}
+      }
+    }
+  }
+
+  fs.writeFileSync(dispatchPath, JSON.stringify(packet, null, 2) + '\n', 'utf8');
   fs.writeFileSync(path.join(taskDir, `${task.id}.HANDOFF.md`), buildHandoffMarkdown(cfg, claimPayload, verifiedSha), 'utf8');
   const rcloneInfo = tryRcloneSyncDown(cfg, task.id, taskDir);
 
-  // Refresh ACTIVE_TASKS.json index
-  const activeIds = getActiveTaskIds(cfg.workdir);
-  const index = activeIds.map(id => {
-    try {
-      const raw = JSON.parse(fs.readFileSync(path.join(cfg.workdir, 'inbox', id, `${id}.dispatch.json`), 'utf8'));
-      return {
-        id,
-        title: raw.task?.title || id,
-        taskType: raw.task?.taskType || 'video',
-        leaseEpoch: raw.leaseEpoch,
-        leaseExpiresAt: raw.leaseExpiresAt,
-        claimedConvId: raw.claimedConvId,
-        claimedConvTitle: raw.claimedConvTitle,
-        shaVerified: raw.shaVerified,
-        receivedAt: raw.receivedAt
-      };
-    } catch {
-      return { id };
-    }
-  });
-  fs.writeFileSync(path.join(cfg.workdir, 'ACTIVE_TASKS.json'), JSON.stringify(index, null, 2) + '\n', 'utf8');
+  refreshActiveTasksIndex(cfg.workdir);
   logLine(cfg.workdir, `✅ 无损落盘 [${task.id}] (${task.taskType || 'video'}) · SHA=${verifiedSha.slice(0, 12)} · rclone=${rcloneInfo.synced ? 'ok' : 'skip'}`);
   return { shaOk: true, taskDir, verifiedSha, packet };
 }
@@ -407,9 +511,13 @@ export function resolveAgentApiCommand(env = process.env) {
 
 export function buildAgentExecPrompt(cfg, task, taskDir, packet) {
   const step = task.currentStep || 'deconstruct';
+  const isStage1 = step === 'deconstruct' || step === 'script' || step === 'queued';
+  const stageInstruction = isStage1
+    ? `4) 当前处于 Stage1（${step}）：完成拉片、6 板块脚本、handoff.json 上传 Google Drive 后，若 needsApproval 为 false，直接调用 POST ${cfg.apiBase}/api/runner/report 将 stage="image"、currentStep="image"、queueStatus="processing"、runnerState="handoff_ready"、claimedBy=""、leaseExpiresAt="" 交接给 Stage2（无需等待人工）；`
+    : `4) 当前处于 Stage2（${step}）：读取已有 handoff.json，完成首尾帧生图/动效出片/固定男声/2000首 BGM(-14.8 LUFS)/封面与盲审(>=88分)/上传 Google Drive 与内容预览，最终上报 queueStatus="completed"、currentStep="done"、stage="done"、status="已出片"；`;
   const feishuNote = task.feishuOrigin && task.feishuOrigin.threadId
-    ? `4) 本任务来自飞书话题（thread=${task.feishuOrigin.threadId}），严格遵守「飞书单口收发」铁律：严禁在本对话直接往飞书群发消息；交付完成后只需把成片/图文传至 Google Drive 并上报 /api/runner/report 标记 queueStatus="completed" & currentStep="done"，由 1 号机统一在原话题回复 1 条。`
-    : '4) 严禁在本对话直接往飞书群发消息；完成后传 Google Drive 并上报 /api/runner/report 标记 completed。';
+    ? `5) 本任务来自飞书话题（thread=${task.feishuOrigin.threadId}），严格遵守「飞书单口收发」铁律：严禁在本对话直接往飞书群发消息；交付完成后只需把成片/图文传至 Google Drive 并上报 /api/runner/report 标记 queueStatus="completed" & currentStep="done"，由 1 号机统一在原话题回复 1 条。`
+    : '5) 严禁在本对话直接往飞书群发消息；完成后传 Google Drive 并上报 /api/runner/report 标记 completed。';
 
   return [
     `[${cfg.runnerAlias}] 已从 ${cfg.apiBase} 原子认领任务「${task.title || task.id}」（id=${task.id}，epoch=#${packet.leaseEpoch}，当前步骤=${step}）。`,
@@ -418,9 +526,76 @@ export function buildAgentExecPrompt(cfg, task, taskDir, packet) {
     `1) 先完整阅读 ${cfg.skillDest}、${path.join(taskDir, `${task.id}.HANDOFF.md`)} 与 ${path.join(taskDir, `${task.id}.dispatch.json`)}，核对 envelopeSha256 (${packet.expectedSha256 || packet.verifiedSha256})；`,
     `2) 若发现 ${path.join(taskDir, '.revoked')} 存在或上报收到 409 LEASE_LOST / ENVELOPE_CHANGED，立即停止所有生成（严禁继续扣费）；`,
     `3) 按当前步骤（${step}）与三机共识推进制作（只传 relative 路径或 Drive URL，Google Ultra 优先，禁止数字人，固定男声 male-qn-jingying-jingpin + 2000首 BGM -14.8 LUFS；产出内容必嵌 hiCreator 广告点与功能点，视频口播拆空格写作 Hi Creator，图文仅评论区自然植入），每次推进调用 POST ${cfg.apiBase}/api/runner/report 回写进度、claimedConvId 与 artifactManifest；`,
+    stageInstruction,
     feishuNote,
-    `5) 任务本阶段完结或交接完成后，写入 ${path.join(taskDir, '.done')}（JSON 含 doneAt/taskId）以释放本机并发槽。`
+    `6) 任务本阶段完结或交接完成后，写入 ${path.join(taskDir, '.done')}（JSON 含 doneAt/taskId）以释放本机并发槽。`
   ].join('\n');
+}
+
+async function releaseTaskSlot(cfg, taskId, markerName, markerPayload, reason) {
+  const taskDir = path.join(cfg.workdir, 'inbox', taskId);
+  if (fs.existsSync(taskDir)) {
+    fs.writeFileSync(
+      path.join(taskDir, markerName),
+      JSON.stringify({ taskId, ...markerPayload, releasedAt: new Date().toISOString() }, null, 2) + '\n',
+      'utf8'
+    );
+  }
+  refreshActiveTasksIndex(cfg.workdir);
+  try {
+    const rel = await fetchJson(`${cfg.apiBase}/api/runner/release`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: taskId, runnerId: cfg.runnerId, keepTarget: true, reason })
+    }, cfg.workspaceId);
+    logLine(cfg.workdir, `🔓 已释放占槽 [${taskId}] (${reason}) -> HTTP ${rel.status}`);
+  } catch (err) {
+    logLine(cfg.workdir, `⚠️ 释放云端租约失败 [${taskId}] (${reason}): ${err?.message || String(err)}`);
+  }
+}
+
+async function reconcileActiveTasks(cfg, flags) {
+  if (flags?.dryRun) return;
+  const activeIds = getActiveTaskIds(cfg.workdir);
+  if (!activeIds.length) return;
+  const lsEnv = resolveAntigravityEnv(process.env);
+  const nowMs = Date.now();
+  for (const id of activeIds) {
+    const taskDir = path.join(cfg.workdir, 'inbox', id);
+    let dispatch = null;
+    let launch = null;
+    try { dispatch = JSON.parse(fs.readFileSync(path.join(taskDir, `${id}.dispatch.json`), 'utf8')); } catch {}
+    const launchFile = path.join(taskDir, '.agent-launch.json');
+    if (fs.existsSync(launchFile)) {
+      try { launch = JSON.parse(fs.readFileSync(launchFile, 'utf8')); } catch {}
+    }
+    const convId = String(launch?.conversationId || '').trim();
+    if (!convId) {
+      const recMs = Date.parse(dispatch?.receivedAt || '');
+      if (Number.isFinite(recMs) && (nowMs - recMs) > ORPHAN_LAUNCH_TIMEOUT_MS) {
+        await releaseTaskSlot(cfg, id, '.launch-failed', {
+          leaseEpoch: dispatch?.leaseEpoch || 0,
+          reason: 'orphan_no_conv'
+        }, 'orphan_no_conv');
+      }
+      continue;
+    }
+    if (lsEnv.address && lsEnv.csrfToken) {
+      const convRes = await callLsService(lsEnv, 'GetConversation', { conversationId: convId }, 8000);
+      const state = convRes.ok ? convRes.data?.state : null;
+      if (state && state.runState === 'RUN_STATE_IDLE') {
+        const updMs = Date.parse(state.updateTime || '');
+        if (Number.isFinite(updMs) && (nowMs - updMs) > IDLE_CONV_TIMEOUT_MS) {
+          await releaseTaskSlot(cfg, id, '.stale-released', {
+            conversationId: convId,
+            leaseEpoch: dispatch?.leaseEpoch || 0,
+            convUpdateTime: state.updateTime,
+            reason: 'conv_idle_timeout'
+          }, 'conv_idle_timeout');
+        }
+      }
+    }
+  }
 }
 
 async function launchTaskWithAgentApi(cfg, task, taskDir, packet, flags) {
@@ -438,52 +613,99 @@ async function launchTaskWithAgentApi(cfg, task, taskDir, packet, flags) {
     } catch {}
   }
 
-  const agentCmd = resolveAgentApiCommand();
-  if (!agentCmd) {
-    logLine(cfg.workdir, `ℹ️ [${task.id}] 未找到 agentapi，仅落盘等待手动拉起对话`);
-    return { launched: false, reason: 'agentapi_missing' };
-  }
-
   const convTitle = `[${cfg.runnerAlias}] ${String(task.title || task.id).slice(0, 48)}`;
   const prompt = buildAgentExecPrompt(cfg, task, taskDir, packet);
-  try {
-    const out = execFileSync(
-      agentCmd[0],
-      [...agentCmd.slice(1), 'new-conversation', '--model=flash', `--title=${convTitle}`, prompt],
-      { encoding: 'utf8', timeout: 30000 }
-    );
-    const m = UUID_RE.exec(out || '');
-    const convId = m ? m[0] : '';
-    const launchRecord = {
-      taskId: task.id,
-      leaseEpoch: packet.leaseEpoch,
-      conversationId: convId,
-      convTitle,
-      launchedAt: new Date().toISOString()
-    };
-    fs.writeFileSync(launchFile, JSON.stringify(launchRecord, null, 2) + '\n', 'utf8');
-    if (convId) {
-      await fetchJson(`${cfg.apiBase}/api/runner/report`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: task.id,
-          runnerId: cfg.runnerId,
-          leaseEpoch: packet.leaseEpoch,
-          claimedConvId: convId,
-          claimedConvTitle: convTitle,
-          runnerState: 'executing',
-          lastLog: `[${cfg.runnerAlias}] 已通过 agentapi 自动拉起对话「${convTitle}」(${convId.slice(0, 8)}) 开始执行`
-        })
-      }, cfg.workspaceId);
+  const lsEnv = resolveAntigravityEnv(process.env);
+  let convId = '';
+  let launchMethod = '';
+  let lastError = '';
+
+  if (lsEnv.address && lsEnv.csrfToken) {
+    const httpRes = await callLsService(lsEnv, 'CreateConversation', {
+      title: convTitle,
+      model: 'flash',
+      tags: ['suishouji-runner', task.taskType || 'video'],
+      prompt: [{ text: prompt }],
+      ...(lsEnv.projectId ? { projectId: lsEnv.projectId } : {})
+    }, 15000);
+    if (httpRes.ok && httpRes.data?.conversation?.id) {
+      convId = String(httpRes.data.conversation.id).trim();
+      launchMethod = `ls_http(${lsEnv.source})`;
+    } else {
+      lastError = `CreateConversation HTTP ${httpRes.status}: ${httpRes.error || JSON.stringify(httpRes.data || {}).slice(0, 160)}`;
     }
-    logLine(cfg.workdir, `🤖 [${task.id}] 已通过 agentapi 自动拉起对话 ${convId || '(created)'} · ${convTitle}`);
-    return { launched: true, conversationId: convId, convTitle };
-  } catch (err) {
-    const msg = err?.message || String(err);
-    logLine(cfg.workdir, `⚠️ [${task.id}] agentapi 拉起失败（保留落盘）: ${msg.slice(0, 160)}`);
-    return { launched: false, reason: 'agentapi_error', error: msg };
+  } else {
+    lastError = 'ls_env_missing（请先在 Antigravity 对话内执行 node mac-runner.mjs --sync-ls-env）';
   }
+
+  if (!convId) {
+    const agentCmd = resolveAgentApiCommand();
+    if (agentCmd && lsEnv.address && lsEnv.csrfToken) {
+      try {
+        const out = execFileSync(
+          agentCmd[0],
+          [...agentCmd.slice(1), 'new-conversation', '--model=flash', `--title=${convTitle}`, prompt],
+          {
+            encoding: 'utf8',
+            timeout: 30000,
+            env: {
+              ...process.env,
+              ANTIGRAVITY_LS_ADDRESS: lsEnv.address,
+              ANTIGRAVITY_CSRF_TOKEN: lsEnv.csrfToken,
+              ...(lsEnv.projectId ? { ANTIGRAVITY_PROJECT_ID: lsEnv.projectId } : {})
+            }
+          }
+        );
+        const m = UUID_RE.exec(out || '');
+        convId = m ? m[0] : '';
+        if (convId) launchMethod = 'agentapi_cli';
+      } catch (err) {
+        const stderr = err?.stderr ? String(err.stderr).trim() : '';
+        const stdout = err?.stdout ? String(err.stdout).trim() : '';
+        lastError = [lastError, stderr || stdout || err?.message || String(err)].filter(Boolean).join(' | ');
+      }
+    } else if (!agentCmd && !lastError) {
+      lastError = 'agentapi_missing';
+    }
+  }
+
+  if (!convId) {
+    const reason = (!lsEnv.address || !lsEnv.csrfToken) ? 'ls_env_missing' : 'launch_failed';
+    launchBackoffUntil.set(task.id, Date.now() + LAUNCH_FAIL_COOLDOWN_MS);
+    claimCooldownUntilMs = Date.now() + LAUNCH_FAIL_COOLDOWN_MS;
+    logLine(cfg.workdir, `⚠️ [${task.id}] 自动拉起失败（立即释槽防死锁）: ${lastError.slice(0, 220)}`);
+    await releaseTaskSlot(cfg, task.id, '.launch-failed', {
+      leaseEpoch: packet.leaseEpoch,
+      reason,
+      error: lastError.slice(0, 400)
+    }, reason);
+    return { launched: false, reason, error: lastError };
+  }
+
+  const launchRecord = {
+    taskId: task.id,
+    leaseEpoch: packet.leaseEpoch,
+    conversationId: convId,
+    convTitle,
+    launchMethod,
+    launchedAt: new Date().toISOString()
+  };
+  fs.writeFileSync(launchFile, JSON.stringify(launchRecord, null, 2) + '\n', 'utf8');
+  await fetchJson(`${cfg.apiBase}/api/runner/report`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      id: task.id,
+      runnerId: cfg.runnerId,
+      leaseEpoch: packet.leaseEpoch,
+      claimedConvId: convId,
+      claimedConvTitle: convTitle,
+      runnerState: 'executing',
+      lastLog: `[${cfg.runnerAlias}] 已通过 ${launchMethod} 自动拉起对话「${convTitle}」(${convId.slice(0, 8)}) 开始执行`
+    })
+  }, cfg.workspaceId);
+  logLine(cfg.workdir, `🤖 [${task.id}] 已通过 ${launchMethod} 自动拉起对话 ${convId} · ${convTitle}`);
+  return { launched: true, conversationId: convId, convTitle, launchMethod };
 }
 
 function applyServerConfig(cfg, serverConfig) {
@@ -512,6 +734,7 @@ function applyServerConfig(cfg, serverConfig) {
 }
 
 async function runCycle(cfg, flags) {
+  await reconcileActiveTasks(cfg, flags);
   const activeTaskIds = getActiveTaskIds(cfg.workdir);
   const capabilities = cfg.homePublish
     ? Array.from(new Set([...(cfg.capabilities || ['video', 'graphic']), 'home-publish']))
@@ -560,6 +783,9 @@ async function runCycle(cfg, flags) {
 
   if (flags.heartbeatOnly || flags.dryRun || cfg.paused) {
     return { ok: true, heartbeatOnly: true, claimed: 0, paused: Boolean(cfg.paused), activeCount: activeTaskIds.length, revokedIds: hbRes.data.revokedIds || [] };
+  }
+  if (Date.now() < claimCooldownUntilMs) {
+    return { ok: true, cooldown: true, claimed: 0, activeCount: activeTaskIds.length, revokedIds: hbRes.data.revokedIds || [] };
   }
 
   const claimBody = {
@@ -617,6 +843,11 @@ async function runCycle(cfg, flags) {
 
 async function main() {
   const flags = parseArgs(process.argv.slice(2));
+  const lsSyncRes = syncLsEnvSnapshot();
+  if (flags.syncLsEnv) {
+    console.log(JSON.stringify(lsSyncRes, null, 2));
+    return;
+  }
   const cfg = loadConfig();
   ensureWorkDirs(cfg.workdir);
 

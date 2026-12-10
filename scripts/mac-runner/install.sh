@@ -24,6 +24,9 @@ mkdir -p "${CONFIG_DIR}" "${WORKDIR}/inbox" "${WORKDIR}/videos" "${WORKDIR}/grap
 
 echo "▶ 1/3 同步云端 3 机共识 Skill 到 ${SKILL_DIR}/SKILL.md ..."
 "${NODE_BIN}" "${RUNNER_SCRIPT}" --sync-skill
+if [ -n "${ANTIGRAVITY_LS_ADDRESS:-}" ] && [ -n "${ANTIGRAVITY_CSRF_TOKEN:-}" ]; then
+  "${NODE_BIN}" "${RUNNER_SCRIPT}" --sync-ls-env >/dev/null || true
+fi
 
 echo "▶ 2/3 生成通用 LaunchAgent 配置 (${PLIST_DEST}) ..."
 sed \

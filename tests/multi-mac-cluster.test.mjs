@@ -503,3 +503,147 @@ test('mac-runner supports RUNNER_SLOT=3 identity and agentapi execution prompt w
   assert.match(prompt, /\.done/);
   assert.match(prompt, /hiCreator.*广告点与功能点/);
 });
+
+test('mac-runner syncs LS env snapshot, excludes failed/stale slots, and clears markers on new leaseEpoch', async () => {
+  const os = await import('node:os');
+  const {
+    syncLsEnvSnapshot,
+    resolveAntigravityEnv,
+    getActiveTaskIds,
+    writeLosslessTaskPackage
+  } = await import('../scripts/mac-runner/mac-runner.mjs');
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-zombie-test-'));
+  try {
+    const lsEnvFile = path.join(tmpRoot, 'cfg', 'ls-env.json');
+    const syncRes = syncLsEnvSnapshot(lsEnvFile, {
+      ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:59999',
+      ANTIGRAVITY_CSRF_TOKEN: 'csrf-test-token',
+      ANTIGRAVITY_PROJECT_ID: 'proj-test-id'
+    });
+    assert.equal(syncRes.ok, true);
+    assert.equal(syncRes.synced, true);
+    const resolvedFromFile = resolveAntigravityEnv({}, lsEnvFile);
+    assert.equal(resolvedFromFile.address, '127.0.0.1:59999');
+    assert.equal(resolvedFromFile.csrfToken, 'csrf-test-token');
+    assert.equal(resolvedFromFile.projectId, 'proj-test-id');
+    assert.equal(resolvedFromFile.source, 'file');
+
+    const cfg = {
+      workdir: path.join(tmpRoot, 'work'),
+      runnerId: 'linzhihaodeMacBook-Air.local',
+      runnerAlias: '视频分身 1 号 · 家里 Air',
+      rcloneRemote: ''
+    };
+    fs.mkdirSync(path.join(cfg.workdir, 'inbox'), { recursive: true });
+    const task = {
+      id: 'proj-zombie-local-1',
+      title: '测试僵尸标记清理',
+      taskType: 'video',
+      currentStep: 'deconstruct',
+      leaseEpoch: 1
+    };
+    const w1 = writeLosslessTaskPackage(cfg, { task, dispatchEnvelope: task, leaseEpoch: 1 });
+    assert.equal(w1.shaOk, true);
+    assert.deepEqual(getActiveTaskIds(cfg.workdir), ['proj-zombie-local-1']);
+
+    fs.writeFileSync(path.join(w1.taskDir, '.launch-failed'), '{"reason":"launch_failed"}\n', 'utf8');
+    assert.deepEqual(getActiveTaskIds(cfg.workdir), []);
+
+    // Re-claiming with higher leaseEpoch clears stale .launch-failed marker
+    const taskEpoch2 = { ...task, leaseEpoch: 2 };
+    const w2 = writeLosslessTaskPackage(cfg, { task: taskEpoch2, dispatchEnvelope: taskEpoch2, leaseEpoch: 2 });
+    assert.equal(w2.shaOk, true);
+    assert.equal(fs.existsSync(path.join(w2.taskDir, '.launch-failed')), false);
+    assert.deepEqual(getActiveTaskIds(cfg.workdir), ['proj-zombie-local-1']);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+for (const mode of ['gdrive', 'd1']) {
+  test(`[${mode}] /release keepTarget=true preserves pinned target and /heartbeat auto-evicts >15m orphan zombie claim`, async () => {
+    const { default: worker } = await import(`../build/online-worker.mjs?zombie_${mode}=${Date.now()}`);
+    const staleClaimedAt = new Date(Date.now() - 20 * 60 * 1000).toISOString();
+    const initialPinned = {
+      id: 'proj-zombie-001',
+      title: '僵尸占槽测试视频',
+      taskType: 'video',
+      dispatchMode: 'pinned',
+      targetRunnerId: 'macdeMacBook-Pro.local',
+      queueStatus: 'processing',
+      stage: 'deconstruct',
+      currentStep: 'deconstruct',
+      claimedBy: 'macdeMacBook-Pro.local',
+      claimedAlias: '视频分身 2 号 · 公司 MBP',
+      claimedConvId: '',
+      claimedAt: staleClaimedAt,
+      leaseExpiresAt: new Date(Date.now() + 120 * 1000).toISOString(),
+      leaseEpoch: 2,
+      runnerState: 'claimed',
+      claimedStep: 'deconstruct',
+      nodes: [],
+      edges: []
+    };
+
+    const env = mode === 'gdrive'
+      ? { ...makeGdriveEnv([]), GDRIVE_FETCH_OVERRIDE: { ...makeGdriveEnv([]).GDRIVE_FETCH_OVERRIDE, canvas: { projects: [initialPinned] } } }
+      : { DB: createSqliteD1() };
+    if (mode === 'd1') {
+      await env.DB.prepare(
+        'INSERT INTO canvas_projects(id,title,work_date,group_name,stage,status,payload_json) VALUES(?,?,?,?,?,?,?)'
+      ).bind(
+        initialPinned.id,
+        initialPinned.title,
+        '2026-12-10',
+        '视频画布',
+        'deconstruct',
+        '进行中',
+        JSON.stringify(initialPinned)
+      ).run();
+    }
+
+    // 1. Heartbeat detects >15m orphan claim (no claimedConvId) -> returns revokedIds and releases lease preserving targetRunnerId
+    const hbRes = await worker.fetch(apiReq('/api/runner/heartbeat', 'POST', {
+      runnerId: 'macdeMacBook-Pro.local',
+      hostname: 'macdeMacBook-Pro.local',
+      activeIds: ['proj-zombie-001']
+    }), env);
+    assert.equal(hbRes.status, 200);
+    const dHb = await hbRes.json();
+    assert.ok(dHb.revokedIds.includes('proj-zombie-001'));
+
+    const listRes1 = await worker.fetch(apiReq('/api/canvas/projects'), env);
+    const projAfterHb = (await listRes1.json()).projects.find(p => p.id === 'proj-zombie-001');
+    assert.equal(projAfterHb.claimedBy, '');
+    assert.equal(projAfterHb.runnerState, 'stale_released');
+    assert.equal(projAfterHb.dispatchMode, 'pinned');
+    assert.equal(projAfterHb.targetRunnerId, 'macdeMacBook-Pro.local');
+    assert.equal(projAfterHb.leaseEpoch, 3);
+
+    // 2. Re-claim by MBP, then explicit /release with keepTarget=true preserves pinned targetRunnerId
+    const claimRes = await worker.fetch(apiReq('/api/runner/claim', 'POST', {
+      runnerId: 'macdeMacBook-Pro.local',
+      hostname: 'macdeMacBook-Pro.local',
+      acceptedTypes: ['video', 'graphic']
+    }), env);
+    assert.equal(claimRes.status, 200);
+    const dClaim = await claimRes.json();
+    assert.equal(dClaim.claimed.length, 1);
+    assert.ok(dClaim.claimed[0].claimedAt);
+
+    const relKeepRes = await worker.fetch(apiReq('/api/runner/release', 'POST', {
+      id: 'proj-zombie-001',
+      keepTarget: true,
+      reason: 'cleanup_agentapi_zombie'
+    }), env);
+    assert.equal(relKeepRes.status, 200);
+    const dRelKeep = await relKeepRes.json();
+    assert.equal(dRelKeep.project.dispatchMode, 'pinned');
+    assert.equal(dRelKeep.project.targetRunnerId, 'macdeMacBook-Pro.local');
+    assert.equal(dRelKeep.project.claimedBy, '');
+    assert.equal(dRelKeep.project.claimedAt, '');
+    assert.equal(dRelKeep.project.runnerState, 'handoff_ready');
+    assert.match(dRelKeep.project.lastLog, /cleanup_agentapi_zombie/);
+  });
+}

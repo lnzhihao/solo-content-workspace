@@ -1965,6 +1965,7 @@ function canvasFormatProject(row) {
     claimedAlias: typeof parsed.claimedAlias === 'string' && parsed.claimedAlias ? parsed.claimedAlias.slice(0, 80) : (parsed.claimedBy ? resolveDefaultRunnerAlias(parsed.claimedBy, parsed.claimedBy) : ''),
     claimedConvId: typeof parsed.claimedConvId === 'string' ? parsed.claimedConvId.slice(0, 80) : '',
     claimedConvTitle: typeof parsed.claimedConvTitle === 'string' ? parsed.claimedConvTitle.slice(0, 120) : '',
+    claimedAt: typeof parsed.claimedAt === 'string' ? parsed.claimedAt.slice(0, 40) : '',
     leaseExpiresAt: typeof parsed.leaseExpiresAt === 'string' ? parsed.leaseExpiresAt.slice(0, 40) : '',
     runnerState: typeof parsed.runnerState === 'string' ? parsed.runnerState.slice(0, 32) : '',
     claimedStep: typeof parsed.claimedStep === 'string' ? parsed.claimedStep.slice(0, 40) : '',
@@ -2144,6 +2145,7 @@ async function handleCanvas(request, env, url) {
       claimedAlias: typeof body.claimedAlias === 'string' ? body.claimedAlias.slice(0, 80) : '',
       claimedConvId: typeof body.claimedConvId === 'string' ? body.claimedConvId.slice(0, 80) : (prev?.claimedConvId || ''),
       claimedConvTitle: typeof body.claimedConvTitle === 'string' ? body.claimedConvTitle.slice(0, 120) : (prev?.claimedConvTitle || ''),
+      claimedAt: typeof body.claimedAt === 'string' ? body.claimedAt.slice(0, 40) : (prev?.claimedAt || ''),
       leaseExpiresAt: typeof body.leaseExpiresAt === 'string' ? body.leaseExpiresAt.slice(0, 40) : '',
       runnerState: typeof body.runnerState === 'string' ? body.runnerState.slice(0, 32) : '',
       claimedStep: typeof body.claimedStep === 'string' ? body.claimedStep.slice(0, 40) : '',
@@ -3810,6 +3812,9 @@ function sortClaimCandidates(projects = [], runnerId = '') {
   });
 }
 
+const RUNNER_ORPHAN_CLAIM_TIMEOUT_MS = 15 * 60 * 1000;
+const RUNNER_STALLED_CLAIM_TIMEOUT_MS = 90 * 60 * 1000;
+
 function buildClaimedProjectUpdate(p, runnerId, hostLabel, leaseExpiresAt, updatedAt, convInfo = {}) {
   const label = hostLabel || resolveDefaultRunnerAlias(runnerId, runnerId);
   const nextEpoch = Math.max(0, Number(p.leaseEpoch || 0)) + 1;
@@ -3820,12 +3825,14 @@ function buildClaimedProjectUpdate(p, runnerId, hostLabel, leaseExpiresAt, updat
     ? convInfo.claimedConvTitle.trim().slice(0, 120)
     : (p.claimedConvTitle || '');
   const convLabel = claimedConvTitle ? ` · 对话「${claimedConvTitle}」` : (claimedConvId ? ` · 对话(${claimedConvId.slice(0, 8)})` : '');
+  const claimedAt = updatedAt || new Date().toISOString();
   return {
     ...p,
     claimedBy: runnerId,
     claimedAlias: label,
     claimedConvId,
     claimedConvTitle,
+    claimedAt,
     leaseExpiresAt,
     leaseEpoch: nextEpoch,
     runnerState: 'claimed',
@@ -3833,6 +3840,42 @@ function buildClaimedProjectUpdate(p, runnerId, hostLabel, leaseExpiresAt, updat
     lastLog: `[${label}${convLabel}] 已认领并落盘任务单 (epoch #${nextEpoch})，等待/执行 ${p.currentStep}`,
     ...(updatedAt ? { updatedAt } : {})
   };
+}
+
+function buildReleasedProjectUpdate(current, nextEpoch, logMsg, options = {}) {
+  const keepTarget = Boolean(options.keepTarget);
+  return {
+    ...current,
+    dispatchMode: keepTarget ? canvasNormalizeDispatchMode(current.dispatchMode) : 'auto',
+    targetRunnerId: keepTarget ? (current.targetRunnerId || '') : '',
+    claimedBy: '',
+    claimedAlias: '',
+    claimedConvId: '',
+    claimedConvTitle: '',
+    claimedAt: '',
+    leaseExpiresAt: '',
+    leaseEpoch: nextEpoch,
+    runnerState: options.runnerState || (keepTarget ? 'handoff_ready' : 'released'),
+    claimedStep: '',
+    lastLog: logMsg
+  };
+}
+
+function evaluateHeartbeatLeaseAction(proj, runnerId, nowMs) {
+  if (!proj || proj.claimedBy !== runnerId || proj.queueStatus !== 'processing') {
+    return { action: 'revoke' };
+  }
+  if (proj.runnerState === 'claimed' && !isPaidStepForProject(proj)) {
+    if (!proj.claimedAt && !proj.claimedConvId) {
+      return { action: 'renew', stampClaimedAt: true };
+    }
+    const baseMs = Date.parse(proj.claimedAt || proj.updatedAt || '');
+    const timeoutMs = proj.claimedConvId ? RUNNER_STALLED_CLAIM_TIMEOUT_MS : RUNNER_ORPHAN_CLAIM_TIMEOUT_MS;
+    if (Number.isFinite(baseMs) && (nowMs - baseMs) >= timeoutMs) {
+      return { action: 'stale_release', timeoutMs, hasConv: Boolean(proj.claimedConvId) };
+    }
+  }
+  return { action: 'renew', stampClaimedAt: false };
 }
 
 async function handleRunner(request, env, url) {
@@ -3963,7 +4006,8 @@ async function handleRunner(request, env, url) {
     ).run();
 
     const revokedIds = [];
-    const nextLeaseIso = new Date(Date.now() + 300 * 1000).toISOString();
+    const nowMs = Date.now();
+    const nextLeaseIso = new Date(nowMs + 300 * 1000).toISOString();
     for (const aid of activeIds) {
       const row = await env.DB.prepare('SELECT * FROM canvas_projects WHERE id=?').bind(aid).first();
       if (!row) {
@@ -3971,10 +4015,36 @@ async function handleRunner(request, env, url) {
         continue;
       }
       const proj = canvasFormatProject(row);
-      if (proj.claimedBy !== runnerId || proj.queueStatus !== 'processing') {
+      const leaseAct = evaluateHeartbeatLeaseAction(proj, runnerId, nowMs);
+      if (leaseAct.action === 'revoke') {
         revokedIds.push(aid);
-      } else if (proj.claimedBy === runnerId && proj.queueStatus === 'processing') {
-        const renewed = { ...proj, leaseExpiresAt: nextLeaseIso };
+      } else if (leaseAct.action === 'stale_release') {
+        const nextEpoch = Number(proj.leaseEpoch || 0) + 1;
+        const staleMinutes = Math.round(leaseAct.timeoutMs / 60000);
+        const logMsg = `[看板自愈] 原认领(${runnerId}) ${leaseAct.hasConv ? '对话停滞' : '无对话孤儿'}占槽超 ${staleMinutes} 分钟，僵尸占槽超时自动释放 (epoch #${nextEpoch})`;
+        const released = await stampDispatchEnvelope(
+          buildReleasedProjectUpdate(proj, nextEpoch, logMsg, { keepTarget: true, runnerState: 'stale_released' }),
+          proj
+        );
+        await env.DB.prepare(
+          'UPDATE canvas_projects SET lease_epoch=?, envelope_version=?, envelope_sha256=?, payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?'
+        ).bind(nextEpoch, released.envelopeVersion, released.envelopeSha256, JSON.stringify(released), aid).run();
+        await appendDispatchEventD1(env.DB, {
+          projectId: aid,
+          eventType: 'RELEASED',
+          runnerId,
+          leaseEpoch: nextEpoch,
+          stepKey: proj.currentStep,
+          envelopeSha256: released.envelopeSha256,
+          payload: { reason: 'stale_released', hasConv: leaseAct.hasConv }
+        });
+        revokedIds.push(aid);
+      } else {
+        const renewed = {
+          ...proj,
+          leaseExpiresAt: nextLeaseIso,
+          ...(leaseAct.stampClaimedAt ? { claimedAt: nowIso } : {})
+        };
         await env.DB.prepare('UPDATE canvas_projects SET payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?')
           .bind(JSON.stringify(renewed), aid).run();
       }
@@ -4121,12 +4191,15 @@ async function handleRunner(request, env, url) {
       currentStep: nextStep,
       stepNote: typeof body.stepNote === 'string' ? body.stepNote.slice(0, 240) : current.stepNote,
       claimedBy: typeof body.claimedBy === 'string' ? body.claimedBy.slice(0, 80) : current.claimedBy,
-      claimedAlias: typeof body.claimedAlias === 'string' ? body.claimedAlias.slice(0, 80) : (reqRunnerId ? resolveDefaultRunnerAlias(reqRunnerId, reqRunnerId) : current.claimedAlias),
+      claimedAlias: body.claimedBy === ''
+        ? ''
+        : (typeof body.claimedAlias === 'string' ? body.claimedAlias.slice(0, 80) : (reqRunnerId ? resolveDefaultRunnerAlias(reqRunnerId, reqRunnerId) : current.claimedAlias)),
       claimedConvId: typeof body.claimedConvId === 'string' ? body.claimedConvId.slice(0, 80) : (typeof body.convId === 'string' ? body.convId.slice(0, 80) : current.claimedConvId),
       claimedConvTitle: typeof body.claimedConvTitle === 'string' ? body.claimedConvTitle.slice(0, 120) : (typeof body.convTitle === 'string' ? body.convTitle.slice(0, 120) : current.claimedConvTitle),
+      claimedAt: body.claimedBy === '' ? '' : (current.claimedAt || ''),
       leaseExpiresAt: typeof body.leaseExpiresAt === 'string' ? body.leaseExpiresAt.slice(0, 40) : current.leaseExpiresAt,
       runnerState: typeof body.runnerState === 'string' ? body.runnerState.slice(0, 32) : current.runnerState,
-      claimedStep: typeof body.claimedStep === 'string' ? body.claimedStep.slice(0, 40) : current.claimedStep,
+      claimedStep: body.claimedBy === '' ? '' : (typeof body.claimedStep === 'string' ? body.claimedStep.slice(0, 40) : current.claimedStep),
       lastLog: typeof body.lastLog === 'string' ? body.lastLog.slice(0, 400) : current.lastLog,
       needsApproval: body.needsApproval !== undefined ? Boolean(body.needsApproval) : current.needsApproval,
       embedHiCreator: body.embedHiCreator !== undefined ? canvasNormalizeEmbedHiCreator(body.embedHiCreator) : current.embedHiCreator,
@@ -4214,26 +4287,22 @@ async function handleRunner(request, env, url) {
     const current = canvasFormatProject(row);
     const nextEpoch = Number(current.leaseEpoch || 0) + 1;
     const prevOwner = current.claimedBy || '';
-    const updated = await stampDispatchEnvelope({
-      ...current,
-      dispatchMode: 'auto',
-      targetRunnerId: '',
-      claimedBy: '',
-      claimedAlias: '',
-      claimedConvId: '',
-      claimedConvTitle: '',
-      leaseExpiresAt: '',
-      leaseEpoch: nextEpoch,
-      runnerState: 'released',
-      claimedStep: '',
-      lastLog: `[看板调度] 已释放原租约 (${prevOwner || '空闲'}) 回公池等待任意在线 Mac 接单 (epoch #${nextEpoch})`
-    }, current);
+    const keepTarget = Boolean(body?.keepTarget);
+    const reason = typeof body?.reason === 'string' ? body.reason.trim().slice(0, 80) : '';
+    const reasonNote = reason ? `（原因：${reason}）` : '';
+    const logMsg = keepTarget
+      ? `[看板调度] 已释放原租约 (${prevOwner || '空闲'}) 并保留定向目标 ${current.targetRunnerId || 'auto'}${reasonNote} (epoch #${nextEpoch})`
+      : `[看板调度] 已释放原租约 (${prevOwner || '空闲'}) 回公池等待任意在线 Mac 接单${reasonNote} (epoch #${nextEpoch})`;
+    const updated = await stampDispatchEnvelope(
+      buildReleasedProjectUpdate(current, nextEpoch, logMsg, { keepTarget, runnerState: keepTarget ? 'handoff_ready' : 'released' }),
+      current
+    );
     await env.DB.prepare(
       'UPDATE canvas_projects SET dispatch_mode=?, target_runner_id=?, lease_epoch=?, envelope_version=?, envelope_sha256=?, payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?'
-    ).bind('auto', '', nextEpoch, updated.envelopeVersion, updated.envelopeSha256, JSON.stringify(updated), id).run();
+    ).bind(updated.dispatchMode, updated.targetRunnerId, nextEpoch, updated.envelopeVersion, updated.envelopeSha256, JSON.stringify(updated), id).run();
     await appendDispatchEventD1(env.DB, {
       projectId: id, eventType: 'RELEASED', runnerId: prevOwner, leaseEpoch: nextEpoch,
-      stepKey: current.currentStep, envelopeSha256: updated.envelopeSha256, payload: { prevOwner }
+      stepKey: current.currentStep, envelopeSha256: updated.envelopeSha256, payload: { prevOwner, keepTarget, reason }
     });
     return response({ ok: true, project: updated });
   }
@@ -4757,6 +4826,7 @@ function formatGdriveCanvasItem(p) {
     claimedAlias: typeof p.claimedAlias === 'string' && p.claimedAlias ? p.claimedAlias.slice(0, 80) : (p.claimedBy ? resolveDefaultRunnerAlias(p.claimedBy, p.claimedBy) : ''),
     claimedConvId: typeof p.claimedConvId === 'string' ? p.claimedConvId.slice(0, 80) : '',
     claimedConvTitle: typeof p.claimedConvTitle === 'string' ? p.claimedConvTitle.slice(0, 120) : '',
+    claimedAt: typeof p.claimedAt === 'string' ? p.claimedAt.slice(0, 40) : '',
     leaseExpiresAt: typeof p.leaseExpiresAt === 'string' ? p.leaseExpiresAt.slice(0, 40) : '',
     runnerState: typeof p.runnerState === 'string' ? p.runnerState.slice(0, 32) : '',
     claimedStep: typeof p.claimedStep === 'string' ? p.claimedStep.slice(0, 40) : '',
@@ -5636,12 +5706,42 @@ async function handleRunnerGdrive(request, env, url) {
         revokedIds.push(aid);
         continue;
       }
-      if (p.claimedBy !== runnerId || p.queueStatus !== 'processing') {
+      const leaseAct = evaluateHeartbeatLeaseAction(p, runnerId, nowMs);
+      if (leaseAct.action === 'revoke') {
         revokedIds.push(aid);
-      } else if (p.claimedBy === runnerId && p.queueStatus === 'processing') {
+      } else if (leaseAct.action === 'stale_release') {
+        const nextEpoch = Number(p.leaseEpoch || 0) + 1;
+        const staleMinutes = Math.round(leaseAct.timeoutMs / 60000);
+        const logMsg = `[看板自愈] 原认领(${runnerId}) ${leaseAct.hasConv ? '对话停滞' : '无对话孤儿'}占槽超 ${staleMinutes} 分钟，僵尸占槽超时自动释放 (epoch #${nextEpoch})`;
+        const formattedBase = formatGdriveCanvasItem(p);
+        const released = await stampDispatchEnvelope(
+          {
+            ...buildReleasedProjectUpdate(formattedBase, nextEpoch, logMsg, { keepTarget: true, runnerState: 'stale_released' }),
+            updatedAt: nowIso
+          },
+          formattedBase
+        );
+        overlay.upserts[aid] = released;
+        leaseRenewed = true;
+        await appendDispatchEventGdrive(env, {
+          projectId: aid,
+          eventType: 'RELEASED',
+          runnerId,
+          leaseEpoch: nextEpoch,
+          stepKey: p.currentStep,
+          envelopeSha256: released.envelopeSha256,
+          payload: { reason: 'stale_released', hasConv: leaseAct.hasConv }
+        });
+        revokedIds.push(aid);
+      } else {
         const expMs = Date.parse(p.leaseExpiresAt || '');
-        if (!Number.isFinite(expMs) || expMs < nowMs + 180_000) {
-          overlay.upserts[aid] = formatGdriveCanvasItem({ ...p, leaseExpiresAt: nextLeaseIso, updatedAt: nowIso });
+        if (leaseAct.stampClaimedAt || !Number.isFinite(expMs) || expMs < nowMs + 180_000) {
+          overlay.upserts[aid] = formatGdriveCanvasItem({
+            ...p,
+            leaseExpiresAt: nextLeaseIso,
+            ...(leaseAct.stampClaimedAt ? { claimedAt: nowIso } : {}),
+            updatedAt: nowIso
+          });
           leaseRenewed = true;
         }
       }
@@ -5807,12 +5907,15 @@ async function handleRunnerGdrive(request, env, url) {
       currentStep: nextStep,
       stepNote: typeof body.stepNote === 'string' ? body.stepNote.slice(0, 240) : current.stepNote,
       claimedBy: typeof body.claimedBy === 'string' ? body.claimedBy.slice(0, 80) : current.claimedBy,
-      claimedAlias: typeof body.claimedAlias === 'string' ? body.claimedAlias.slice(0, 80) : (reqRunnerId ? resolveDefaultRunnerAlias(reqRunnerId, reqRunnerId) : current.claimedAlias),
+      claimedAlias: body.claimedBy === ''
+        ? ''
+        : (typeof body.claimedAlias === 'string' ? body.claimedAlias.slice(0, 80) : (reqRunnerId ? resolveDefaultRunnerAlias(reqRunnerId, reqRunnerId) : current.claimedAlias)),
       claimedConvId: typeof body.claimedConvId === 'string' ? body.claimedConvId.slice(0, 80) : (typeof body.convId === 'string' ? body.convId.slice(0, 80) : current.claimedConvId),
       claimedConvTitle: typeof body.claimedConvTitle === 'string' ? body.claimedConvTitle.slice(0, 120) : (typeof body.convTitle === 'string' ? body.convTitle.slice(0, 120) : current.claimedConvTitle),
+      claimedAt: body.claimedBy === '' ? '' : (current.claimedAt || ''),
       leaseExpiresAt: typeof body.leaseExpiresAt === 'string' ? body.leaseExpiresAt.slice(0, 40) : current.leaseExpiresAt,
       runnerState: typeof body.runnerState === 'string' ? body.runnerState.slice(0, 32) : current.runnerState,
-      claimedStep: typeof body.claimedStep === 'string' ? body.claimedStep.slice(0, 40) : current.claimedStep,
+      claimedStep: body.claimedBy === '' ? '' : (typeof body.claimedStep === 'string' ? body.claimedStep.slice(0, 40) : current.claimedStep),
       lastLog: typeof body.lastLog === 'string' ? body.lastLog.slice(0, 400) : current.lastLog,
       needsApproval: body.needsApproval !== undefined ? Boolean(body.needsApproval) : current.needsApproval,
       embedHiCreator: body.embedHiCreator !== undefined ? canvasNormalizeEmbedHiCreator(body.embedHiCreator) : current.embedHiCreator,
@@ -5897,26 +6000,24 @@ async function handleRunnerGdrive(request, env, url) {
     if (!current) return response({ error: 'NOT_FOUND' }, 404);
     const nextEpoch = Number(current.leaseEpoch || 0) + 1;
     const prevOwner = current.claimedBy || '';
-    const updated = await stampDispatchEnvelope(formatGdriveCanvasItem({
-      ...current,
-      dispatchMode: 'auto',
-      targetRunnerId: '',
-      claimedBy: '',
-      claimedAlias: '',
-      claimedConvId: '',
-      claimedConvTitle: '',
-      leaseExpiresAt: '',
-      leaseEpoch: nextEpoch,
-      runnerState: 'released',
-      claimedStep: '',
-      lastLog: `[看板调度] 已释放原租约 (${prevOwner || '空闲'}) 回公池等待任意在线 Mac 接单 (epoch #${nextEpoch})`,
-      updatedAt: new Date().toISOString()
-    }), current);
+    const keepTarget = Boolean(body?.keepTarget);
+    const reason = typeof body?.reason === 'string' ? body.reason.trim().slice(0, 80) : '';
+    const reasonNote = reason ? `（原因：${reason}）` : '';
+    const logMsg = keepTarget
+      ? `[看板调度] 已释放原租约 (${prevOwner || '空闲'}) 并保留定向目标 ${current.targetRunnerId || 'auto'}${reasonNote} (epoch #${nextEpoch})`
+      : `[看板调度] 已释放原租约 (${prevOwner || '空闲'}) 回公池等待任意在线 Mac 接单${reasonNote} (epoch #${nextEpoch})`;
+    const updated = await stampDispatchEnvelope(
+      formatGdriveCanvasItem({
+        ...buildReleasedProjectUpdate(current, nextEpoch, logMsg, { keepTarget, runnerState: keepTarget ? 'handoff_ready' : 'released' }),
+        updatedAt: new Date().toISOString()
+      }),
+      current
+    );
     overlay.upserts[id] = updated;
     await kvWriteJson(env, 'canvas_overlay', overlay);
     await appendDispatchEventGdrive(env, {
       projectId: id, eventType: 'RELEASED', runnerId: prevOwner, leaseEpoch: nextEpoch,
-      stepKey: current.currentStep, envelopeSha256: updated.envelopeSha256, payload: { prevOwner }
+      stepKey: current.currentStep, envelopeSha256: updated.envelopeSha256, payload: { prevOwner, keepTarget, reason }
     });
     return response({ ok: true, project: updated });
   }
