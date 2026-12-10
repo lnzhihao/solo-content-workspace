@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { access, readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
+
+const LOCAL_SKILL_ROOT = join(homedir(), '.gemini/config/skills/video-1to1-iteration-engine');
 
 const libSource = await readFile(new URL('../suishouji-preview/ip/prompt-skill-library.js', import.meta.url), 'utf8');
 const sandbox = { globalThis: {} };
@@ -80,14 +85,20 @@ test('parseIterationMeta avoids false positives on Veo 3.1, sub-rubric scores, a
 });
 
 test('PromptSkillLibrary bundles complete tripartite master prompts (Nana 16:9 + Bigao 16:9 + Vertical 9:16), 6 overview tracks, and 5 visual families', async () => {
-  const [nanaDoc, bigaoDoc, verticalDoc] = await Promise.all([
-    readFile('/Users/linzhihao/.gemini/config/skills/video-1to1-iteration-engine/references/master-prompt-nana-v6.md', 'utf8'),
-    readFile('/Users/linzhihao/.gemini/config/skills/video-1to1-iteration-engine/references/master-prompt-bigao-v3.md', 'utf8'),
-    readFile('/Users/linzhihao/.gemini/config/skills/video-1to1-iteration-engine/references/master-prompt-vertical-9x16-v3.md', 'utf8')
-  ]);
+  const refPaths = [
+    join(LOCAL_SKILL_ROOT, 'references/master-prompt-nana-v6.md'),
+    join(LOCAL_SKILL_ROOT, 'references/master-prompt-bigao-v3.md'),
+    join(LOCAL_SKILL_ROOT, 'references/master-prompt-vertical-9x16-v3.md')
+  ];
+  const hasLocalSkillRefs = refPaths.every(p => existsSync(p));
+  const [nanaDoc, bigaoDoc, verticalDoc] = hasLocalSkillRefs
+    ? await Promise.all(refPaths.map(p => readFile(p, 'utf8')))
+    : [null, null, null];
 
   assert.ok(Lib.MASTER_PROMPT_NANA_V6.length > 4000, 'MASTER_PROMPT_NANA_V6 is non-empty and complete');
-  assert.equal(Lib.MASTER_PROMPT_NANA_V6.trim(), nanaDoc.trim(), 'MASTER_PROMPT_NANA_V6 matches source file verbatim');
+  if (nanaDoc !== null) {
+    assert.equal(Lib.MASTER_PROMPT_NANA_V6.trim(), nanaDoc.trim(), 'MASTER_PROMPT_NANA_V6 matches source file verbatim');
+  }
   for (const needle of [
     '【系统角色】',
     '【变量区（换选题时只需改这里）】',
@@ -99,7 +110,9 @@ test('PromptSkillLibrary bundles complete tripartite master prompts (Nana 16:9 +
   }
 
   assert.ok(Lib.MASTER_PROMPT_BIGAO_V3.length > 4000, 'MASTER_PROMPT_BIGAO_V3 is non-empty and complete');
-  assert.equal(Lib.MASTER_PROMPT_BIGAO_V3.trim(), bigaoDoc.trim(), 'MASTER_PROMPT_BIGAO_V3 matches source file verbatim');
+  if (bigaoDoc !== null) {
+    assert.equal(Lib.MASTER_PROMPT_BIGAO_V3.trim(), bigaoDoc.trim(), 'MASTER_PROMPT_BIGAO_V3 matches source file verbatim');
+  }
   for (const needle of [
     '一、视觉美学基线：暗黑曜石影院 × 拉丝香槟金',
     'Annex-B H.264',
@@ -112,7 +125,9 @@ test('PromptSkillLibrary bundles complete tripartite master prompts (Nana 16:9 +
   }
 
   assert.ok(Lib.MASTER_PROMPT_VERTICAL_9X16_V3.length > 4000, 'MASTER_PROMPT_VERTICAL_9X16_V3 is non-empty and complete');
-  assert.equal(Lib.MASTER_PROMPT_VERTICAL_9X16_V3.trim(), verticalDoc.trim(), 'MASTER_PROMPT_VERTICAL_9X16_V3 matches source file verbatim');
+  if (verticalDoc !== null) {
+    assert.equal(Lib.MASTER_PROMPT_VERTICAL_9X16_V3.trim(), verticalDoc.trim(), 'MASTER_PROMPT_VERTICAL_9X16_V3 matches source file verbatim');
+  }
   for (const needle of [
     '9:16 竖屏深色曜石',
     '一、9:16 抖音/小红书手机安全区与深色色板铁律',
@@ -155,10 +170,14 @@ test('PromptSkillLibrary bundles Skill v4 toolkit and all 4 verified executable 
     'qa_video_audit.py',
     'build_qa_pack.py'
   ];
+  const localScriptsDir = join(LOCAL_SKILL_ROOT, 'scripts');
+  const hasLocalScripts = existsSync(localScriptsDir);
   for (const scriptName of expectedScripts) {
     const item = Lib.QA_CLI_COMMANDS.find(c => c.cmd.includes(scriptName));
     assert.ok(item && item.title.trim().length > 0 && item.desc.trim().length > 0 && item.cmd.trim().length > 0, `${scriptName} CLI entry exists and is non-empty`);
-    await access(`/Users/linzhihao/.gemini/config/skills/video-1to1-iteration-engine/scripts/${scriptName}`);
+    if (hasLocalScripts) {
+      await access(join(localScriptsDir, scriptName));
+    }
   }
 });
 
