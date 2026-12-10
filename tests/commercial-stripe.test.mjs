@@ -391,7 +391,8 @@ test('public SaaS pages, SEO endpoints and health check return 200', async () =>
   for (const [path, expectText] of [
     ['/product', '视频生成引擎'],
     ['/home', '视频生成引擎'],
-    ['/app', '把一键视频引擎接进你的 AI'],
+    ['/app', '把视频生成引擎接进你的 AI'],
+    ['/app', '[hidden] { display: none !important; }'],
     ['/login', '注册即送'],
     ['/pricing', '透明定价，失败 0 扣费'],
     ['/docs', '商业视频 MCP 快速接入指南'],
