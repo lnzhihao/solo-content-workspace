@@ -223,10 +223,10 @@ function buildSmartScriptPlan({ taskId, dispatch, sourceDetail, handoff, customP
     .map(s => s.replace(/#[^\s#]+/g, '').trim())
     .filter(s => s.length >= 6);
 
-  const s0 = sentences[0] || `多数人还在低效硬扛 ${cleanTitle.slice(0, 14)}`;
-  const s1 = sentences[1] || '真正会破局的人都在做反向操作，不是你追着流程跑，而是让系统反过来逼出核心结果';
-  const s2 = sentences[2] || '先定义终局目标与核心卡点，再把复杂任务拆解成可执行、可验证的确定性清单';
-  const s3 = sentences[3] || '一旦角色互换，零散信息立刻对齐成具体落地的行动路线，执行效率倍增';
+  const s0 = sentences[0] || `多数人还在硬扛 ${cleanTitle.slice(0, 10)}`;
+  const s1 = sentences[1] || '真正高手都在反向操作，让系统倒逼出最优解';
+  const s2 = sentences[2] || '先锁死终局卡点，再拆成可执行的三步清单';
+  const s3 = sentences[3] || '一旦换个视角，零散流程瞬间跑成闭环';
 
   const coverParts = cleanTitle.replace(/[！!？?，,。.]/g, ' ').trim().split(/\s+/).filter(Boolean);
   const coverL1 = (coverParts[0] || cleanTitle.slice(0, 6)).slice(0, 7);
@@ -243,7 +243,7 @@ function buildSmartScriptPlan({ taskId, dispatch, sourceDetail, handoff, customP
       metricValue: 4.8,
       metricSuffix: 'x',
       metricLabel: '高阶玩家与普通人的实战效率差',
-      vo_text: normalizeOralText(`${s0.slice(0, 28)}。别再用最低效的蛮力硬扛了，真正拉开差距的，是接下来这套反向操作逻辑。`),
+      vo_text: normalizeOralText(`${s0.slice(0, 22)}，别再用蛮力硬扛了，关键在反向操作。`),
       keywords: ['dark futuristic data visualization', cleanTitle.slice(0, 12)]
     },
     {
@@ -252,7 +252,7 @@ function buildSmartScriptPlan({ taskId, dispatch, sourceDetail, handoff, customP
       archetype: 'dual_compare',
       kicker: 'PARADIGM REVERSE',
       headline: '从被动应付到反向主导',
-      vo_text: normalizeOralText(`${s1.slice(0, 42)}。角色一换，主动权立刻回到手里。`),
+      vo_text: normalizeOralText(`${s1.slice(0, 26)}，角色一换，主动权马上回到手里。`),
       items: [
         { title: '盲目堆量低效试错', desc: '缺乏结构引导，越忙越乱返工极高' },
         { title: '反向追问逼出最优解', desc: '先锚定关键约束，直击最有效核心路径' }
@@ -265,7 +265,7 @@ function buildSmartScriptPlan({ taskId, dispatch, sourceDetail, handoff, customP
       archetype: 'process_pipeline',
       kicker: '3-STEP FRAMEWORK',
       headline: '三步打通高确定性交付',
-      vo_text: normalizeOralText(`${s2.slice(0, 42)}。第一步对齐现状，第二步拆穿卡点，第三步直接锁定可落地的清单。`),
+      vo_text: normalizeOralText(`${s2.slice(0, 24)}。对齐边界、拆穿卡点、直接落地。`),
       items: [
         { title: '对齐现状与约束边界', desc: '把模糊诉求一次性收敛清晰' },
         { title: '穿透拆解关键卡点', desc: '找出决定成败的 20% 核心杠杆' },
@@ -279,7 +279,7 @@ function buildSmartScriptPlan({ taskId, dispatch, sourceDetail, handoff, customP
       archetype: 'metric_trend',
       kicker: 'EXECUTION METRICS',
       headline: '落地效率直线拉升',
-      vo_text: normalizeOralText(`${s3.slice(0, 38)}。实测从零散摸索到系统化推进，产能与产出稳定性直接拉满。`),
+      vo_text: normalizeOralText(`${s3.slice(0, 22)}，稳定性和产能效率直接拉满。`),
       items: [
         { title: '传统手工摸索', value: 24 },
         { title: '单点提示词试用', value: 52 },
@@ -294,7 +294,7 @@ function buildSmartScriptPlan({ taskId, dispatch, sourceDetail, handoff, customP
       archetype: 'hicreator_hub',
       kicker: 'GLOBAL CREATOR ENGINE',
       headline: '出海达人营销一样这样玩',
-      vo_text: normalizeOralText('做海外红人营销同理，千万别手工一封封大海捞针。直接上 Hi Creator 平台，海外达人精准筛选、多邮箱全自动批量建联，再到转化 R O I 数据全链路追踪一步搞定。'),
+      vo_text: normalizeOralText('海外红人营销同理，上 Hi Creator 直接实现达人精准筛选、多邮箱自动建联，和 R O I 全链路追踪。'),
       items: [
         { title: '海外达人精准筛选', desc: '类目、互动率与受众国家秒级筛出真粉博主' },
         { title: '多邮箱全自动建联', desc: '个性化开发信自动触达跟进，解放人工表格' },
@@ -308,7 +308,7 @@ function buildSmartScriptPlan({ taskId, dispatch, sourceDetail, handoff, customP
       archetype: 'cta_closer',
       kicker: 'ACTIONABLE TAKEAWAY',
       headline: '先换视角，再用对引擎',
-      vo_text: normalizeOralText('真正的高手不是更累，而是先换视角，再用对工具。点赞收藏这套实战逻辑，想高效跑通海外达人建联的，欢迎试试 Hi Creator。'),
+      vo_text: normalizeOralText('先换视角再用对工具，点赞收藏，欢迎体验 Hi Creator。'),
       items: [
         { title: '收藏复用这套反向拆解框架', desc: '告别盲目试错，每一次都直奔结果' },
         { title: '用 Hi Creator 跑通自动化建联', desc: '筛选 · 建联 · ROI 追踪全链路提效' }
@@ -526,9 +526,18 @@ async function main() {
   let taskId = args.id ? String(args.id).trim() : '';
   let dispatch = null;
   if (taskId) {
-    const dRes = await fetchJson(`${base}/api/canvas/projects/${encodeURIComponent(taskId)}/dispatch`);
-    if (dRes.ok) {
-      dispatch = dRes.data?.task || dRes.data?.dispatchEnvelope || dRes.data?.project || null;
+    for (let attempt = 0; attempt < 3 && !dispatch; attempt++) {
+      const dRes = await fetchJson(`${base}/api/canvas/projects/${encodeURIComponent(taskId)}/dispatch`);
+      if (dRes.ok) {
+        dispatch = dRes.data?.task || dRes.data?.dispatchEnvelope || dRes.data?.project || null;
+        if (dispatch) break;
+      }
+      await new Promise(r => setTimeout(r, 900));
+    }
+    if (!dispatch) {
+      const listRes = await fetchJson(`${base}/api/canvas/projects`);
+      const arr = listRes.ok ? (listRes.data?.projects || []) : [];
+      dispatch = arr.find(x => x.id === taskId) || null;
     }
   }
   const sourceUrl = String(args.url || dispatch?.sourceUrl || '').trim();
@@ -543,7 +552,10 @@ async function main() {
   fs.mkdirSync(desktopDir, { recursive: true });
 
   const statePath = path.join(workdir, 'state.json');
-  const state = (!force && readJson(statePath, {})) || { taskId, steps: {} };
+  const loadedState = !force ? readJson(statePath, null) : null;
+  const state = loadedState && typeof loadedState === 'object'
+    ? { taskId, ...loadedState, steps: (loadedState.steps && typeof loadedState.steps === 'object' ? loadedState.steps : {}) }
+    : { taskId, steps: {} };
   const saveState = () => writeJson(statePath, { ...state, updatedAt: new Date().toISOString() });
 
   logStep(`启动端到端成片流水线 taskId=${taskId} workdir=${workdir}`);
@@ -805,10 +817,47 @@ async function main() {
       throw new Error(`技术质检 P0 未通过: ${JSON.stringify(item.p0_flags || qaSummaryObj)}`);
     }
 
-    const qaSummaryText = `PASS · ${item.width}x${item.height} ${Math.round(item.fps)}fps · ${item.audio_lufs} LUFS · hiCreator植入PASS · 人工终审待检`;
+function computeSampleScore(item, plan, timingsDoc) {
+  const w = Number(item.width || 0);
+  const h = Number(item.height || 0);
+  const fpsVal = Number(item.fps || 0);
+  const techDim = (w === 1080 && h === 1920 ? 13 : 6) + (fpsVal >= 58 ? 12 : 6);
+
+  const lufs = Number(item.audio_lufs ?? -99);
+  const tp = Number(item.audio_true_peak_db ?? 0);
+  const lufsErr = Math.abs(lufs - (-14.8));
+  const silMax = Number(item.max_silence_sec || 0);
+  const audioDim = Math.max(8, Math.round(
+    (lufs >= -17 && lufs <= -12.5 ? Math.max(8, 15 - lufsErr * 2.5) : 7) +
+    (tp <= -0.3 ? 5 : 1) +
+    (silMax <= 0.9 ? 5 : 2)
+  ));
+
+  const segs = Array.isArray(timingsDoc?.segments) ? timingsDoc.segments.length : 0;
+  const bgs = Array.isArray(timingsDoc?.backgrounds) ? timingsDoc.backgrounds.length : 0;
+  const paceDim = Math.min(20, (segs >= 6 ? 12 : segs * 2) + (bgs >= 3 ? 8 : bgs * 2));
+
+  const hc = item.script_hicreator_audit || {};
+  const hcDim = (hc.has_brand ? 8 : 0) + (hc.has_feature_points ? 7 : 0);
+
+  const hasCover916 = /^\d+x\d+$/.test(String(item.cover_dimensions || '')) && !String(item.p0_flags || '').includes('COVER');
+  const zeroBlk = Number(item.black_segments || 0) === 0 && Number(item.stage_roi_void_segments || 0) === 0;
+  const coverVoidDim = (hasCover916 ? 8 : 3) + (zeroBlk ? 7 : 2);
+
+  const total = Math.max(0, Math.min(100, techDim + audioDim + paceDim + hcDim + coverVoidDim));
+  return {
+    total,
+    breakdown: `规格${techDim}/25 · 音混${audioDim}/25 · 节奏${paceDim}/20 · hiCreator${hcDim}/15 · 封面与零黑屏${coverVoidDim}/15`
+  };
+}
+
+    const scoreInfo = computeSampleScore(item, plan, timingsDoc);
+    const qaSummaryText = `自评 ${scoreInfo.total}/100 · PASS · ${item.width}x${item.height} ${Math.round(item.fps)}fps · ${item.audio_lufs} LUFS · hiCreator植入PASS · 待你终审`;
     state.steps.qa = {
       done: true,
       passHardGates: true,
+      score: scoreInfo.total,
+      scoreBreakdown: scoreInfo.breakdown,
       qaSummaryText,
       report: item,
       qaSheet4x2: item.qa_contact_sheet || path.join(qaDir, `${safeSlug(path.basename(finalMp4, '.mp4'))}_qa4x2.jpg`),
@@ -821,7 +870,7 @@ async function main() {
     logStep('上传成片与封面至 Google Drive 并推送至工作台「样片审核」(status=待审片)...');
     const vidId = `vid-${safeSlug(taskId)}-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}`.slice(0, 64);
     const durSec = Math.round(timingsDoc.duration);
-    const durFmt = `0:${String(durSec).padStart(2, '0')}`;
+    const durFmt = `${Math.floor(durSec / 60)}:${String(durSec % 60).padStart(2, '0')}`;
     const bgmTrack = state.steps.audio.bgmTrack;
     const upOut = runCmd('node', [
       UPLOAD_GDRIVE_CLI,
@@ -846,7 +895,7 @@ async function main() {
       '--xhs-title', plan.xhsTitle,
       '--xhs-body', plan.xhsBody,
       '--xhs-tags', plan.xhsTags,
-      '--notes', `一键端到端成片 · 技术硬质检全过，等待「样片审核」人工拍板`
+      '--notes', `一键端到端成片 · 自评 ${state.steps.qa.score}/100（${state.steps.qa.scoreBreakdown}），已过技术硬质检待人工终审`
     ], { env: { ...process.env, SOLO_PREVIEW_BASE: base } });
 
     let uploadedRecord = null;

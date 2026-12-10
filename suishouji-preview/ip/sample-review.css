@@ -438,6 +438,36 @@ dialog.sr-dialog::backdrop {
   color: #5b7063;
   font-size: 13px;
 }
+.sr-score-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #fffbeb;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+  font-size: 11.5px;
+  font-weight: 700;
+  width: fit-content;
+  font-variant-numeric: tabular-nums;
+}
+.sr-score-badge.is-poster {
+  position: absolute;
+  top: 40px;
+  left: 10px;
+  background: rgba(255, 251, 235, 0.94);
+  box-shadow: 0 2px 8px rgba(146, 64, 14, 0.25);
+}
+.sr-score-badge.is-dlg {
+  font-size: 12.5px;
+  padding: 4px 11px;
+}
+#sr-sort-score[aria-pressed="true"] {
+  background: #fffbeb;
+  border-color: #f59e0b;
+  color: #92400e;
+}
 
 @media (max-width: 760px) {
   .sr-dialog-body {

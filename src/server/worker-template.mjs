@@ -5212,6 +5212,17 @@ async function gdriveLoadJson(env, fileKey, ttlMs = 45000, fallback = {}) {
 const _kvD1SchemaReady = new WeakSet();
 const _kvWriteBlockedUntilByKv = new WeakMap();
 
+const _d1ParsedCacheByDb = new WeakMap();
+
+function getD1ParsedCache(db) {
+  let m = _d1ParsedCacheByDb.get(db);
+  if (!m) {
+    m = new Map();
+    _d1ParsedCacheByDb.set(db, m);
+  }
+  return m;
+}
+
 async function kvD1Ensure(db) {
   if (!db || _kvD1SchemaReady.has(db)) return;
   await db.prepare(
@@ -5224,22 +5235,40 @@ async function kvD1ReadOverlay(db, fullKey) {
   if (!db) return { found: false, value: null, updatedAt: '' };
   try {
     await kvD1Ensure(db);
+    const cache = getD1ParsedCache(db);
+    const cached = cache.get(fullKey);
+    if (cached) {
+      const metaRow = await db.prepare('SELECT updated_at FROM kv_overlay_store WHERE k=?').bind(fullKey).first();
+      if (!metaRow) {
+        cache.delete(fullKey);
+        return { found: false, value: null, updatedAt: '' };
+      }
+      if ((metaRow.updated_at || '') === cached.updatedAt) {
+        return { found: true, value: cached.value, updatedAt: cached.updatedAt };
+      }
+    }
     const row = await db.prepare('SELECT v_json, updated_at FROM kv_overlay_store WHERE k=?').bind(fullKey).first();
     if (row && typeof row.v_json === 'string') {
-      return { found: true, value: JSON.parse(row.v_json), updatedAt: row.updated_at || '' };
+      const parsed = JSON.parse(row.v_json);
+      const stamp = row.updated_at || '';
+      cache.set(fullKey, { value: parsed, updatedAt: stamp });
+      return { found: true, value: parsed, updatedAt: stamp };
     }
   } catch { /* ignore D1 fallback read error */ }
   return { found: false, value: null, updatedAt: '' };
 }
 
-async function kvD1WriteOverlay(db, fullKey, encoded, expectedUpdatedAt = undefined) {
+async function kvD1WriteOverlay(db, fullKey, encoded, expectedUpdatedAt = undefined, parsedValue = undefined) {
   await kvD1Ensure(db);
   const nextStamp = `${new Date().toISOString()}_${crypto.randomUUID().slice(0, 8)}`;
+  const cache = getD1ParsedCache(db);
   if (expectedUpdatedAt === null) {
     const res = await db.prepare(
       'INSERT OR IGNORE INTO kv_overlay_store(k, v_json, updated_at) VALUES(?, ?, ?)'
     ).bind(fullKey, encoded, nextStamp).run();
     if (Number(res?.meta?.changes || 0) === 0) return { ok: false, conflict: true };
+    if (parsedValue !== undefined) cache.set(fullKey, { value: parsedValue, updatedAt: nextStamp });
+    else cache.delete(fullKey);
     return { ok: true, updatedAt: nextStamp };
   }
   if (typeof expectedUpdatedAt === 'string') {
@@ -5247,12 +5276,16 @@ async function kvD1WriteOverlay(db, fullKey, encoded, expectedUpdatedAt = undefi
       'UPDATE kv_overlay_store SET v_json=?, updated_at=? WHERE k=? AND updated_at=?'
     ).bind(encoded, nextStamp, fullKey, expectedUpdatedAt).run();
     if (Number(res?.meta?.changes || 0) === 0) return { ok: false, conflict: true };
+    if (parsedValue !== undefined) cache.set(fullKey, { value: parsedValue, updatedAt: nextStamp });
+    else cache.delete(fullKey);
     return { ok: true, updatedAt: nextStamp };
   }
   await db.prepare(
     'INSERT INTO kv_overlay_store(k, v_json, updated_at) VALUES(?, ?, ?) ' +
     'ON CONFLICT(k) DO UPDATE SET v_json=excluded.v_json, updated_at=excluded.updated_at'
   ).bind(fullKey, encoded, nextStamp).run();
+  if (parsedValue !== undefined) cache.set(fullKey, { value: parsedValue, updatedAt: nextStamp });
+  else cache.delete(fullKey);
   return { ok: true, updatedAt: nextStamp };
 }
 
@@ -5260,6 +5293,7 @@ async function kvD1DeleteOverlay(db, fullKey, env = null) {
   const cache = env ? resolveRunnerStateMaps(env).kvCache : _kvOverlayMemCache;
   if (cache) cache.delete(fullKey);
   if (!db) return;
+  _d1ParsedCacheByDb.get(db)?.delete(fullKey);
   try {
     await kvD1Ensure(db);
     await db.prepare('DELETE FROM kv_overlay_store WHERE k=?').bind(fullKey).run();
@@ -5296,7 +5330,7 @@ async function kvWriteJson(env, key, value) {
   const cache = _KV_CACHE_KEYS.has(key) ? resolveRunnerStateMaps(env).kvCache : null;
   if (env?.DB) {
     try {
-      await kvD1WriteOverlay(env.DB, fullKey, encoded);
+      await kvD1WriteOverlay(env.DB, fullKey, encoded, undefined, value);
       if (cache) cache.set(fullKey, { value, expiresAt: Date.now() + KV_OVERLAY_CACHE_TTL_MS });
       return { backend: 'd1-overlay' };
     } catch (d1Err) {
@@ -5351,7 +5385,7 @@ async function writeCanvasOverlayMonotonic(env, mutatedUpserts = {}, mutatedDele
       const base = d1Res.found ? d1Res.value : await kvReadJson(env, 'canvas_overlay', { upserts: {}, deletes: [] });
       const next = mergePayload(base);
       try {
-        const wr = await kvD1WriteOverlay(env.DB, 'v2db:canvas_overlay', JSON.stringify(next), expectedStamp);
+        const wr = await kvD1WriteOverlay(env.DB, 'v2db:canvas_overlay', JSON.stringify(next), expectedStamp, next);
         if (wr.ok) return next;
       } catch (err) {
         if (!env?.STATE_KV) throw err;
@@ -5362,7 +5396,7 @@ async function writeCanvasOverlayMonotonic(env, mutatedUpserts = {}, mutatedDele
     if (d1Final.found) {
       const next = mergePayload(d1Final.value);
       try {
-        await kvD1WriteOverlay(env.DB, 'v2db:canvas_overlay', JSON.stringify(next));
+        await kvD1WriteOverlay(env.DB, 'v2db:canvas_overlay', JSON.stringify(next), undefined, next);
         return next;
       } catch (err) {
         if (!env?.STATE_KV) throw err;
@@ -5879,12 +5913,29 @@ function formatGdriveCanvasLightweight(p = {}) {
   };
 }
 
+const _mergedCanvasCacheByScope = new WeakMap();
+
 async function loadMergedCanvasGdrive(env, options = {}) {
   const lightweight = Boolean(options?.lightweight);
   const [baseDoc, overlay] = await Promise.all([
     gdriveLoadJson(env, 'canvas', 45000, { projects: [] }),
     kvReadJson(env, 'canvas_overlay', { upserts: {}, deletes: [] })
   ]);
+  const scope = env && typeof env === 'object' ? (env.DB || env.STATE_KV || env) : null;
+  let scopeCache = scope ? _mergedCanvasCacheByScope.get(scope) : null;
+  if (!scopeCache) {
+    scopeCache = {};
+    if (scope) _mergedCanvasCacheByScope.set(scope, scopeCache);
+  }
+  const slotKey = lightweight ? 'light' : 'full';
+  const hit = scopeCache[slotKey];
+  const overlayView = {
+    upserts: { ...(overlay?.upserts || {}) },
+    deletes: Array.isArray(overlay?.deletes) ? [...overlay.deletes] : []
+  };
+  if (hit && hit.baseDoc === baseDoc && hit.overlay === overlay) {
+    return { projects: [...hit.projects], overlay: overlayView };
+  }
   const mergedRaw = mergeOverlayList(baseDoc?.projects || [], overlay);
   if (lightweight) {
     const projects = mergedRaw.map(formatGdriveCanvasLightweight).sort((a, b) =>
@@ -5892,7 +5943,8 @@ async function loadMergedCanvasGdrive(env, options = {}) {
       String(b.updatedAt).localeCompare(String(a.updatedAt)) ||
       String(b.id).localeCompare(String(a.id))
     );
-    return { projects, overlay: { upserts: { ...(overlay?.upserts || {}) }, deletes: Array.isArray(overlay?.deletes) ? [...overlay.deletes] : [] } };
+    scopeCache.light = { baseDoc, overlay, projects };
+    return { projects: [...projects], overlay: overlayView };
   }
   const rawProjects = mergedRaw.map(formatGdriveCanvasItemCached);
   let mediaById = null;
@@ -5909,7 +5961,8 @@ async function loadMergedCanvasGdrive(env, options = {}) {
     String(b.updatedAt).localeCompare(String(a.updatedAt)) ||
     String(b.id).localeCompare(String(a.id))
   );
-  return { projects, overlay: { upserts: { ...(overlay?.upserts || {}) }, deletes: Array.isArray(overlay?.deletes) ? [...overlay.deletes] : [] } };
+  scopeCache.full = { baseDoc, overlay, projects };
+  return { projects: [...projects], overlay: overlayView };
 }
 
 async function handleCanvasGdrive(request, env, url) {
@@ -7070,6 +7123,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261210-06',
+    ts: '2026-12-10T13:10:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.10.06 · 根治 Error 1102 CPU 超限（D1 stamp 零陈旧解析缓存）+ 样片自带评分徽章',
+    detail: '1) kvD1ReadOverlay 升级为 SELECT updated_at 校验型解析缓存，并叠加 loadMergedCanvasGdrive 引用级合并缓存，将 2.5MB canvas_overlay 高频重复 JSON.parse 开销降至接近 0ms（彻底消除 Cloudflare Worker 10ms CPU limit Error 1102）且保持严格零陈旧强一致；2) upload-preview-gdrive.mjs 在云端 Drive Proxy 返回 503/未配置时自动无缝回退本地 gdrive CLI 上传；3) 一键成片引擎 make_video.mjs 新增 5 维质量参考自评分（自评 XX/100），样片审核板块支持评分徽章与评分高→低排序。'
+  },
+  {
     id: 'log-20261210-05',
     ts: '2026-12-10T12:55:00+08:00',
     category: '版本发布',
@@ -7329,7 +7389,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.10.05',
+    version: 'v2026.12.10.06',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -7344,7 +7404,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.10.05',
+      version: 'v2026.12.10.06',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',

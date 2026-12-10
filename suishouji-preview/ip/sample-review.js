@@ -7,6 +7,7 @@
   let loading = false;
   let activeTab = 'pending';
   let searchQuery = '';
+  let sortByScore = false;
   let activeId = '';
 
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -39,6 +40,14 @@
     const vidDid = extractDriveId(v.videoUrl);
     if (vidDid) return `/api/media/gdrive-thumb/${encodeURIComponent(vidDid)}?sz=w800`;
     return v.coverUrl || '';
+  }
+
+  function extractSampleScore(v) {
+    const raw = `${v?.qaSummary || ''} ${v?.notes || ''}`;
+    const m = /(?:自评|评分|盲审)\s*[:：]?\s*(\d{2,3})(?:\s*\/\s*100|\s*分)?/.exec(raw);
+    if (!m) return null;
+    const n = Number(m[1]);
+    return Number.isFinite(n) && n >= 0 && n <= 100 ? n : null;
   }
 
   function statusBucket(v) {
@@ -96,6 +105,7 @@
             <button type="button" class="sr-btn" data-sr-rate="1.5">1.5x</button>
             <a class="sr-btn" id="sr-dlg-drive" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center;">Drive 原件</a>
           </div>
+          <div id="sr-dlg-score" class="sr-score-badge is-dlg" hidden></div>
           <div id="sr-dlg-qa" class="sr-qa-pill" hidden></div>
         </div>
         <div class="sr-review-form">
@@ -195,12 +205,16 @@
 
   function filteredList() {
     const q = searchQuery.trim().toLowerCase();
-    return videos.filter(v => {
+    const list = videos.filter(v => {
       const b = statusBucket(v);
       if (activeTab !== 'all' && b !== activeTab) return false;
       if (!q) return true;
       return [v.id, v.title, v.groupName, v.requester, v.specText, v.reviewFeedback, v.notes].join(' ').toLowerCase().includes(q);
     });
+    if (sortByScore) {
+      return [...list].sort((a, b) => (extractSampleScore(b) ?? -1) - (extractSampleScore(a) ?? -1));
+    }
+    return list;
   }
 
   function stepModal(delta) {
@@ -223,6 +237,14 @@
     vidEl.poster = resolveThumbUrl(v);
     const driveEl = dlg.querySelector('#sr-dlg-drive');
     driveEl.href = v.videoUrl || '#';
+    const scoreEl = dlg.querySelector('#sr-dlg-score');
+    const sc = extractSampleScore(v);
+    if (sc !== null) {
+      scoreEl.hidden = false;
+      scoreEl.textContent = `⭐ 自评 ${sc} 分 / 100`;
+    } else {
+      scoreEl.hidden = true;
+    }
     const qaEl = dlg.querySelector('#sr-dlg-qa');
     if (v.qaSummary) {
       qaEl.hidden = false;
@@ -268,6 +290,7 @@
             <button type="button" class="sr-tab" data-sr-tab="all" aria-pressed="${activeTab === 'all'}">全部 (${counts.all})</button>
           </div>
           <div class="sr-controls">
+            <button type="button" class="sr-btn" id="sr-sort-score" aria-pressed="${sortByScore}">${sortByScore ? '⭐ 按评分高→低' : '按评分排序'}</button>
             <input id="sr-search" type="search" placeholder="搜索标题 / 片号 / 需求人" value="${esc(searchQuery)}">
             <button type="button" class="sr-btn" id="sr-refresh">${loading ? '刷新中…' : '刷新样片'}</button>
           </div>
@@ -279,11 +302,13 @@
               const thumb = resolveThumbUrl(v);
               const status = v.status || '待审片';
               const isApproved = statusBucket(v) === 'approved';
+              const sampleScore = extractSampleScore(v);
               return `
                 <article class="sr-card" data-sr-card="${esc(v.id)}">
                   <button type="button" class="sr-thumb-btn" data-sr-open="${esc(v.id)}" aria-label="观看并审核 ${esc(v.title)}">
                     ${thumb ? `<img src="${esc(thumb)}" loading="lazy" alt="${esc(v.title)}">` : `<div class="vp-thumb-placeholder">暂无封面</div>`}
                     <span class="vp-index-badge">#${list.length - idx}</span>
+                    ${sampleScore !== null ? `<span class="sr-score-badge is-poster">⭐ ${sampleScore}分</span>` : ''}
                     <span class="vp-status-badge" data-status="${esc(status)}">${esc(status)}</span>
                     ${v.durationText ? `<span class="vp-duration-badge">${esc(v.durationText)}</span>` : ''}
                     <span class="vp-play-badge">▶</span>
@@ -291,6 +316,7 @@
                   <div class="sr-card-body">
                     <h3 class="sr-card-title">${esc(v.title || v.id)}</h3>
                     <div class="sr-card-sub">${esc([v.workDate, v.groupName, v.requester || 'xisha'].filter(Boolean).join(' · '))}</div>
+                    ${sampleScore !== null ? `<div class="sr-score-badge">⭐ 自评 ${sampleScore} 分</div>` : ''}
                     ${v.qaSummary ? `<div class="sr-qa-pill">${esc(v.qaSummary.slice(0, 54))}</div>` : ''}
                     ${v.specText ? `<div class="sr-card-sub">${esc(v.specText)}</div>` : ''}
                     ${v.reviewFeedback ? `<div class="sr-feedback-note">批注：${esc(v.reviewFeedback.slice(0, 90))}</div>` : ''}
@@ -311,6 +337,8 @@
     root.querySelectorAll('[data-sr-tab]').forEach(btn => {
       btn.onclick = () => { activeTab = btn.dataset.srTab; render(); };
     });
+    const sortBtn = root.querySelector('#sr-sort-score');
+    if (sortBtn) sortBtn.onclick = () => { sortByScore = !sortByScore; render(); };
     const searchEl = root.querySelector('#sr-search');
     if (searchEl) {
       searchEl.oninput = e => { searchQuery = e.target.value; render(); };

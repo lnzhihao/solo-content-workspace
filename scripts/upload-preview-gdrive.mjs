@@ -329,28 +329,39 @@ if (import.meta.url === `file://${process.argv[1]}`) {
 
     let vid = null;
     let cov = null;
+    let proxyHandled = false;
     if (!videoDriveIdArg && !forceCli && proxyCfg.configured) {
-      if (args.base) proxyCfg.apiBase = args.base.replace(/\/+$/, '');
-      const folderId = args['folder-id'] || DEFAULT_FOLDER_ID;
-      console.log(`  [drive-proxy] 使用受鉴权 Resumable 直传至目录 ${folderId}...`);
-      vid = await uploadFileViaProxy(proxyCfg, args.video, { folderId, finalize: false });
-      cov = resolvedCover ? await uploadFileViaProxy(proxyCfg, resolvedCover, { folderId, finalize: false }) : null;
-      const fin = await finalizeDriveUpload(proxyCfg, {
-        videoFileId: vid.id,
-        coverFileId: cov?.id || '',
-        shareAnyoneReader: true,
-        registerVideo: videoMetaPayload
-      });
-      if (fin.video) {
-        console.log(JSON.stringify(fin.video, null, 2));
-        process.exit(0);
+      try {
+        if (args.base) proxyCfg.apiBase = args.base.replace(/\/+$/, '');
+        const folderId = args['folder-id'] || DEFAULT_FOLDER_ID;
+        console.log(`  [drive-proxy] 使用受鉴权 Resumable 直传至目录 ${folderId}...`);
+        vid = await uploadFileViaProxy(proxyCfg, args.video, { folderId, finalize: false });
+        cov = resolvedCover ? await uploadFileViaProxy(proxyCfg, resolvedCover, { folderId, finalize: false }) : null;
+        const fin = await finalizeDriveUpload(proxyCfg, {
+          videoFileId: vid.id,
+          coverFileId: cov?.id || '',
+          shareAnyoneReader: true,
+          registerVideo: videoMetaPayload
+        });
+        if (fin.video) {
+          console.log(JSON.stringify(fin.video, null, 2));
+          proxyHandled = true;
+          process.exit(0);
+        }
+      } catch (proxyErr) {
+        const msg = proxyErr?.message || String(proxyErr);
+        if (!/DRIVE_PROXY_(?:503|401|404|NOT_CONFIGURED)|尚未配置/i.test(msg)) {
+          throw proxyErr;
+        }
+        console.warn(`  [drive-proxy fallback] 云端代理不可用 (${msg})，自动回落本地 gdrive CLI...`);
       }
-    } else if (videoDriveIdArg) {
+    }
+    if (!proxyHandled && videoDriveIdArg) {
       const vst = await stat(args.video);
       const cst = resolvedCover ? await stat(args.cover || resolvedCover) : { size: 0 };
       vid = { id: videoDriveIdArg, sizeBytes: vst.size };
       cov = coverDriveIdArg ? { id: coverDriveIdArg, sizeBytes: cst.size } : null;
-    } else {
+    } else if (!proxyHandled) {
       const folderId = await resolveFolderId(args['folder-id'] || DEFAULT_FOLDER_ID, args.folder || DEFAULT_FOLDER_NAME);
       const existingMap = skipList ? new Map() : await listFolderMap(folderId);
       vid = await uploadToDrive(args.video, folderId, existingMap);

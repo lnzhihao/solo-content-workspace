@@ -1272,3 +1272,68 @@ test('POST /api/runner/drive/init-upload & /finalize enforce auth via RUNNER_TTS
   assert.equal(finData.publicReadable, true);
   assert.equal(finData.fileId, '1AbCdEfGhIjKlMnOpQrStUvWxYz');
 });
+
+test('D1 updated_at stamp cache hits without reparsing and invalidates immediately upon write', async () => {
+  const { default: worker } = await import(`../build/online-worker.mjs?d1_stamp=${Date.now()}`);
+  const realDb = createSqliteD1();
+  let fullJsonReads = 0;
+  const countedDb = {
+    prepare(sql) {
+      const inner = realDb.prepare(sql);
+      return {
+        bind(...args) { inner.bind(...args); return this; },
+        async first() {
+          if (sql.includes('SELECT v_json, updated_at')) fullJsonReads++;
+          return inner.first();
+        },
+        async all() { return inner.all(); },
+        async run() { return inner.run(); }
+      };
+    },
+    batch(stmts) { return realDb.batch(stmts); }
+  };
+  const env = {
+    ...makeGdriveEnv([]),
+    DB: countedDb
+  };
+
+  // Initial write via /api/canvas/projects
+  const c1 = await worker.fetch(apiReq('/api/canvas/projects', 'POST', {
+    id: 'proj-cache-test-1',
+    title: 'D1解析缓存命中测试',
+    queueStatus: 'queued',
+    nodes: [],
+    edges: []
+  }), env);
+  assert.equal(c1.status, 200);
+  const readsAfterWrite = fullJsonReads;
+
+  // Repeated GET reads reuse parsed overlay when updated_at stamp is unchanged (0 full v_json reads!)
+  for (let i = 0; i < 4; i++) {
+    const g = await worker.fetch(apiReq('/api/canvas/projects'), env);
+    assert.equal(g.status, 200);
+    const d = await g.json();
+    assert.ok(d.projects.some(p => p.id === 'proj-cache-test-1'));
+  }
+  assert.equal(fullJsonReads, readsAfterWrite, 'repeated reads must hit D1 updated_at stamp cache');
+
+  // External DB mutation changes updated_at -> immediate cache invalidation with zero staleness
+  await realDb.prepare(
+    'UPDATE kv_overlay_store SET v_json=?, updated_at=? WHERE k=?'
+  ).bind(
+    JSON.stringify({
+      upserts: {
+        'proj-cache-test-1': { id: 'proj-cache-test-1', title: '外部更新立即生效', queueStatus: 'processing', nodes: [], edges: [] }
+      },
+      deletes: []
+    }),
+    'external-stamp-999',
+    'v2db:canvas_overlay'
+  ).run();
+
+  const gAfter = await worker.fetch(apiReq('/api/canvas/projects'), env);
+  assert.equal(gAfter.status, 200);
+  const dAfter = await gAfter.json();
+  assert.equal(dAfter.projects.find(p => p.id === 'proj-cache-test-1')?.title, '外部更新立即生效');
+  assert.ok(fullJsonReads > readsAfterWrite, 'external updated_at change must invalidate stamp cache');
+});

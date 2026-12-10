@@ -315,7 +315,7 @@ test('built online worker bundles video-preview assets and navigation', async ()
   assert.ok(shell.includes("'publish-schedule', '排期发布'"));
   assert.ok(shell.includes("'materials', '手机操控'"));
   assert.ok(shell.includes('pa-nav-section'));
-  assert.ok(shell.includes('v2026.12.10.05'));
+  assert.ok(shell.includes('v2026.12.10.06'));
 
   const coverSkillRes = await builtWorker.fetch(new Request(`${ORIGIN}/skills/xhs-viral-cover-lab/SKILL.md`), {});
   assert.equal(coverSkillRes.status, 200);
@@ -696,6 +696,9 @@ test('sample-review and publish-schedule assets load cleanly and persist human-r
     const res = await builtWorker.fetch(new Request(`${ORIGIN}${asset}`), {});
     assert.equal(res.status, 200, `${asset} served cleanly`);
   }
+  const srJs = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/sample-review.js`), {})).text();
+  assert.ok(srJs.includes('sr-score-badge'), 'sample-review renders score badge');
+  assert.ok(srJs.includes('自评'), 'sample-review displays self-eval score');
   const html = await (await builtWorker.fetch(new Request(`${ORIGIN}/ip/index.html`), {})).text();
   assert.ok(html.includes('data-view="sample-review"'));
   assert.ok(html.includes('data-view="publish-schedule"'));
