@@ -7127,6 +7127,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261210-08',
+    ts: '2026-12-10T13:26:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.10.08 · 细化 A-F+R Roll 10 轨工程拆解、逐秒 6 要素全显性输出与 make_video 鼓点对齐',
+    detail: '1) 升级 A-F+R Roll 10 轨工程定义与逐秒时间轴 6 要素（画面组成/动作/动画/动效/音效/音频）全显性输出；2) ScriptLayersStudio 同步展示完整 6 要素细颗粒标签与视觉层级；3) make_video.mjs 接入鼓点节拍吸附与 SFX/BGM 节奏对齐。'
+  },
+  {
     id: 'log-20261210-07',
     ts: '2026-12-10T13:18:00+08:00',
     category: '版本发布',
@@ -7400,7 +7407,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.10.07',
+    version: 'v2026.12.10.08',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -7415,7 +7422,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.10.07',
+      version: 'v2026.12.10.08',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',
