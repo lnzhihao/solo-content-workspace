@@ -916,6 +916,8 @@ function computeSampleScore(item, plan, timingsDoc) {
       '--title', `${plan.cleanTitle}（AI 暗黑曜石 60FPS 版）`,
       '--video', finalMp4,
       '--cover', finalCover,
+      '--folder-id', '1ltcdd4og1PctipggHrzv5RxlTThfjbzi',
+      '--skip-list', 'true',
       '--group', dispatch?.groupName || 'AI效率实战',
       '--status', '待审片',
       '--duration', durFmt,

@@ -24,7 +24,7 @@ function parseArgs(argv) {
   return out;
 }
 
-async function runGdrive(args, retries = 2) {
+async function runGdrive(args, retries = 5) {
   let lastErr;
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
@@ -33,12 +33,12 @@ async function runGdrive(args, retries = 2) {
     } catch (err) {
       lastErr = err;
       const msg = (err.stderr || err.message || '');
-      if (msg.includes('Quota exceeded') || msg.includes('quotaExceeded')) {
+      const isRate = /rateLimitExceeded|RATE_LIMIT_EXCEEDED|defaultPerMinutePerProject|403|429|500|502|503/i.test(msg);
+      if ((msg.includes('storageQuotaExceeded') || msg.includes('dailyLimitExceeded')) && !isRate) {
         throw err;
       }
-      const isRate = msg.includes('rateLimitExceeded') || msg.includes('RATE_LIMIT_EXCEEDED') || msg.includes('403') || msg.includes('500') || msg.includes('503');
       if (attempt < retries && isRate) {
-        const waitMs = attempt * 1500;
+        const waitMs = Math.min(25000, 2500 * Math.pow(2, attempt - 1));
         process.stderr.write(`  [gdrive retry ${attempt}/${retries}] waiting ${waitMs}ms...\n`);
         await new Promise(r => setTimeout(r, waitMs));
         continue;
