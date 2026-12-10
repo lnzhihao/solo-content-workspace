@@ -64,7 +64,7 @@
             <h2 id="projects-heading">代码与数据资产</h2>
             <p id="projects-count" role="status">
               ${esc(catalog?.version || 'v2026.12.10.03')} · ${esc(catalog?.storageBackend || '正在探测…')} · ${esc(checkedTime)}
-              ${catalog ? ` · 爆款 ${Number(counts.benchmarksExecutable || 0).toLocaleString('zh-CN')} · BGM ${Number(counts.bgm || 2000).toLocaleString('zh-CN')} · 成片 ${counts.videos || 0}` : ''}
+              ${catalog ? ` · 爆款 ${Number(counts.benchmarksExecutable || 0).toLocaleString('zh-CN')} / 全库 ${Number(counts.benchmarksTotal || 0).toLocaleString('zh-CN')} · BGM ${Number(counts.bgm || 2000).toLocaleString('zh-CN')} · 成片 ${counts.videos || 0}` : ''}
             </p>
           </div>
           <div class="row-actions">

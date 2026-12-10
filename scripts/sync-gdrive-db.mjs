@@ -12,6 +12,7 @@
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { execFile } from 'node:child_process';
+import os from 'node:os';
 import { promisify } from 'node:util';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +20,9 @@ import { fileURLToPath } from 'node:url';
 const execFileAsync = promisify(execFile);
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..');
+const HOME_DIR = os.homedir();
+const VIDEO_DATA_DIR = process.env.VIDEO_DATA_DIR || resolve(HOME_DIR, 'Desktop', '视频');
+const SHARD_TMP_DIR = resolve(os.tmpdir(), 'suishouji-bm-shards');
 const PARENT_FOLDER_ID = '1ltcdd4og1PctipggHrzv5RxlTThfjbzi'; // suishouji-内容预览
 const DB_FOLDER_NAME = 'suishouji-云端数据库';
 const OUT_DIR = resolve(REPO_ROOT, 'data/gdrive-db');
@@ -139,19 +143,19 @@ function normalizeVideo(raw) {
 async function collectLocalVideos() {
   const videoMap = new Map();
   const manifestPaths = [
-    '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/09-google-flow-bd02-08/manifest_b1_out.json',
-    '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/09-google-flow-bd02-08/manifest_b2_out.json',
-    '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/10-taiji-remake/taiji_manifest_out.json',
-    '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/11-schedule-tp002-014/batch_0_manifest_out.json',
-    '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/11-schedule-tp002-014/batch_1_manifest_out.json',
-    '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/11-schedule-tp002-014/batch_2_manifest_out.json',
-    '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/11-schedule-tp002-014/batch_3_manifest_out.json',
-    '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/12-v13-benchmarks/drive_uploaded.json',
-    '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/13-nana-bigao-1to1/upload_manifest_out.json',
-    '/Users/linzhihao/Desktop/视频/nana-motion-studio/out/upload_manifest_out.json',
-    '/Users/linzhihao/Desktop/视频/nana-motion-studio/out/upload_full_manifest_out.json',
-    '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/12-v13-benchmarks/build_cats_lipsync/drive_uploaded.json',
-    '/Users/linzhihao/Desktop/视频/20261209-10类AI万条与复刻/drive_uploaded_10.json'
+    resolve(VIDEO_DATA_DIR, '20261208-昨晚个人助理任务/09-google-flow-bd02-08/manifest_b1_out.json'),
+    resolve(VIDEO_DATA_DIR, '20261208-昨晚个人助理任务/09-google-flow-bd02-08/manifest_b2_out.json'),
+    resolve(VIDEO_DATA_DIR, '20261208-昨晚个人助理任务/10-taiji-remake/taiji_manifest_out.json'),
+    resolve(VIDEO_DATA_DIR, '20261208-昨晚个人助理任务/11-schedule-tp002-014/batch_0_manifest_out.json'),
+    resolve(VIDEO_DATA_DIR, '20261208-昨晚个人助理任务/11-schedule-tp002-014/batch_1_manifest_out.json'),
+    resolve(VIDEO_DATA_DIR, '20261208-昨晚个人助理任务/11-schedule-tp002-014/batch_2_manifest_out.json'),
+    resolve(VIDEO_DATA_DIR, '20261208-昨晚个人助理任务/11-schedule-tp002-014/batch_3_manifest_out.json'),
+    resolve(VIDEO_DATA_DIR, '20261208-昨晚个人助理任务/12-v13-benchmarks/drive_uploaded.json'),
+    resolve(VIDEO_DATA_DIR, '20261208-昨晚个人助理任务/13-nana-bigao-1to1/upload_manifest_out.json'),
+    resolve(VIDEO_DATA_DIR, 'nana-motion-studio/out/upload_manifest_out.json'),
+    resolve(VIDEO_DATA_DIR, 'nana-motion-studio/out/upload_full_manifest_out.json'),
+    resolve(VIDEO_DATA_DIR, '20261208-昨晚个人助理任务/12-v13-benchmarks/build_cats_lipsync/drive_uploaded.json'),
+    resolve(VIDEO_DATA_DIR, '20261209-10类AI万条与复刻/drive_uploaded_10.json')
   ];
 
   for (const p of manifestPaths) {
@@ -185,7 +189,7 @@ async function collectLocalCanvasProjects() {
   const nowIso = new Date().toISOString();
 
   // New true lip-sync Cantonese dual-cat project
-  const lipsyncPath = '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/12-v13-benchmarks/build_cats_lipsync/canvas_project_payload.json';
+  const lipsyncPath = resolve(VIDEO_DATA_DIR, '20261208-昨晚个人助理任务/12-v13-benchmarks/build_cats_lipsync/canvas_project_payload.json');
   if (existsSync(lipsyncPath)) {
     const p = JSON.parse(await fs.readFile(lipsyncPath, 'utf8'));
     p.createdAt = p.createdAt || nowIso;
@@ -194,7 +198,7 @@ async function collectLocalCanvasProjects() {
   }
 
   // Ten AI categories 1:1 remake projects
-  const tenCanvasPath = '/Users/linzhihao/Desktop/视频/20261209-10类AI万条与复刻/canvas_projects_10.json';
+  const tenCanvasPath = resolve(VIDEO_DATA_DIR, '20261209-10类AI万条与复刻/canvas_projects_10.json');
   if (existsSync(tenCanvasPath)) {
     const arr = JSON.parse(await fs.readFile(tenCanvasPath, 'utf8'));
     if (Array.isArray(arr)) {
@@ -208,7 +212,7 @@ async function collectLocalCanvasProjects() {
   }
 
   // Add dark-gold IP v13 benchmark & legacy cats project (marked 已淘汰)
-  const v13UploadedPath = '/Users/linzhihao/Desktop/视频/20261208-昨晚个人助理任务/12-v13-benchmarks/drive_uploaded.json';
+  const v13UploadedPath = resolve(VIDEO_DATA_DIR, '20261208-昨晚个人助理任务/12-v13-benchmarks/drive_uploaded.json');
   if (existsSync(v13UploadedPath)) {
     const arr = JSON.parse(await fs.readFile(v13UploadedPath, 'utf8'));
     const ipRec = arr.find(x => x.id === 'vid-20261208-29');
@@ -276,12 +280,81 @@ async function collectLocalCanvasProjects() {
   );
 }
 
+function normBenchmarkUrl(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!s) return '';
+  return s.split('?')[0].replace(/\/+$/, '');
+}
+
+function defaultDerivedSourceUrl(id) {
+  const s = String(id || '');
+  if (s.startsWith('dy-')) return `https://www.douyin.com/video/${s.slice(3)}`;
+  if (s.startsWith('xhs-')) return `https://www.xiaohongshu.com/explore/${s.slice(4)}`;
+  return '';
+}
+
+function encodeBenchmarkDiffCode(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'easy' || s === '简单复刻' || s === '简单') return 0;
+  if (s === 'standard' || s === 'normal' || s === '常规复刻' || s === '常规') return 1;
+  if (s === 'hard' || s === '难以复刻' || s === '较难') return 2;
+  if (s === 'extreme' || s === '极难复刻' || s === '极难') return 3;
+  return -1;
+}
+
+function buildCompactBenchmarksArtifacts(benchmarks, shardSize = 6000) {
+  const cats = [];
+  const catIndex = new Map();
+  const metaShards = [];
+  const rows = [];
+
+  for (let i = 0; i < benchmarks.length; i++) {
+    const r = benchmarks[i];
+    const cat = String(r.category || 'AI博主');
+    let cIdx = catIndex.get(cat);
+    if (cIdx === undefined) {
+      cIdx = cats.length;
+      cats.push(cat);
+      catIndex.set(cat, cIdx);
+    }
+    const shardIdx = Math.floor(i / shardSize);
+    if (!metaShards[shardIdx]) metaShards[shardIdx] = {};
+    const derivedUrl = defaultDerivedSourceUrl(r.id);
+    const nonStandardUrl = r.sourceUrl && r.sourceUrl !== derivedUrl ? r.sourceUrl : '';
+    if (r.coverUrl || r.authorId || nonStandardUrl) {
+      metaShards[shardIdx][r.id] = [r.coverUrl || '', r.authorId || '', nonStandardUrl];
+    }
+    rows.push([
+      r.id,
+      r.platform === '小红书' ? 1 : 0,
+      r.author || '',
+      r.title || '',
+      r.likes || 0,
+      r.collects || 0,
+      r.comments || 0,
+      r.shares || 0,
+      r.publishDate || '',
+      cIdx,
+      r.keyword || '',
+      String(r.updatedAt || '').slice(0, 10),
+      r.isVideo === true ? 1 : (r.isVideo === false ? 0 : -1),
+      shardIdx,
+      encodeBenchmarkDiffCode(r.replicationDifficulty)
+    ]);
+  }
+
+  return { cats, shardSize, metaShards, rows };
+}
+
 async function collectBenchmarks() {
   const jsonlPaths = [
-    '/Users/linzhihao/Desktop/视频/ai-benchmarks-5000.jsonl',
-    '/Users/linzhihao/Desktop/视频/benchmarks-30k/merged_new_4tracks.jsonl'
+    resolve(VIDEO_DATA_DIR, 'ai-benchmarks-5000.jsonl'),
+    resolve(VIDEO_DATA_DIR, '20261209-10类AI万条与复刻/ai-benchmarks-10000.jsonl'),
+    resolve(VIDEO_DATA_DIR, 'benchmarks-30k/merged_new_all_full.jsonl'),
+    resolve(VIDEO_DATA_DIR, 'benchmarks-30k/merged_new_4tracks.jsonl')
   ];
   const map = new Map();
+  const urlToId = new Map();
   const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
   for (const jsonlPath of jsonlPaths) {
     if (!existsSync(jsonlPath)) continue;
@@ -312,15 +385,72 @@ async function collectBenchmarks() {
           ...(r.replicationDifficulty ? { replicationDifficulty: String(r.replicationDifficulty).slice(0, 24) } : {}),
           updatedAt: r.updatedAt || nowIso
         };
-        map.set(rec.id, rec);
+        const normUrl = normBenchmarkUrl(rec.sourceUrl);
+        const targetId = map.has(rec.id) ? rec.id : (normUrl && urlToId.has(normUrl) ? urlToId.get(normUrl) : rec.id);
+        const prev = map.get(targetId);
+        if (prev) {
+          map.set(targetId, {
+            ...prev,
+            ...rec,
+            id: targetId,
+            coverUrl: rec.coverUrl || prev.coverUrl,
+            authorId: rec.authorId || prev.authorId,
+            likes: Math.max(prev.likes, rec.likes),
+            comments: Math.max(prev.comments, rec.comments),
+            shares: Math.max(prev.shares, rec.shares),
+            collects: Math.max(prev.collects, rec.collects),
+            replicationDifficulty: rec.replicationDifficulty || prev.replicationDifficulty
+          });
+        } else {
+          map.set(rec.id, rec);
+          if (normUrl) urlToId.set(normUrl, rec.id);
+        }
       } catch {}
     }
   }
-  return [...map.values()];
+  return [...map.values()].sort((a, b) =>
+    (b.likes - a.likes) ||
+    String(b.publishDate || '').localeCompare(String(a.publishDate || '')) ||
+    String(a.id).localeCompare(String(b.id))
+  );
+}
+
+async function syncBenchmarksCompactV2(folderId, benchmarks, cfg) {
+  const { cats, shardSize, metaShards, rows } = buildCompactBenchmarksArtifacts(benchmarks, 6000);
+  await fs.mkdir(SHARD_TMP_DIR, { recursive: true });
+  const prevShardIds = Array.isArray(cfg.files?.benchmarkShards) ? cfg.files.benchmarkShards : [];
+  const shardIds = [];
+  for (let i = 0; i < metaShards.length; i++) {
+    const shardName = `db_ai_benchmarks_meta_${i}.json`;
+    const shardPath = resolve(SHARD_TMP_DIR, shardName);
+    await fs.writeFile(shardPath, JSON.stringify({ items: metaShards[i] }));
+    const st = await fs.stat(shardPath);
+    console.log(`Prepared ${shardName}: ${(st.size / 1024).toFixed(1)} KB (${Object.keys(metaShards[i]).length} items)`);
+    const sid = await upsertDriveFile(folderId, shardName, shardPath, prevShardIds[i]);
+    shardIds.push(sid);
+    await new Promise(r => setTimeout(r, 800));
+  }
+  const indexPayload = {
+    format: 'compact-v2',
+    updatedAt: new Date().toISOString(),
+    total: rows.length,
+    cats,
+    shardSize,
+    shardIds,
+    rows
+  };
+  const indexJson = JSON.stringify(indexPayload);
+  const v2Path = resolve(SHARD_TMP_DIR, 'db_ai_benchmarks_v2.json');
+  await fs.writeFile(v2Path, indexJson);
+  await fs.writeFile(resolve(OUT_DIR, 'db_ai_benchmarks.json'), indexJson);
+  const v2St = await fs.stat(v2Path);
+  console.log(`Prepared db_ai_benchmarks_v2.json: ${(v2St.size / 1024).toFixed(1)} KB (${rows.length} items, ${shardIds.length} shards)`);
+  const benchmarksV2Id = await upsertDriveFile(folderId, 'db_ai_benchmarks_v2.json', v2Path, cfg.files?.benchmarksV2);
+  return { benchmarksV2Id, shardIds };
 }
 
 async function collectConversations() {
-  const convPath = '/Users/linzhihao/.gemini/config/skills/herness/state/conversation-progress.json';
+  const convPath = process.env.CONV_PROGRESS_PATH || resolve(HOME_DIR, '.gemini/config/skills/herness/state/conversation-progress.json');
   if (!existsSync(convPath)) {
     return { updatedAt: new Date().toISOString(), summary: { total: 0, running: 0, blocked: 0, review: 0, done: 0 }, items: [], activeLocks: {}, projects: {} };
   }
@@ -341,21 +471,22 @@ async function main() {
   const benchmarks = await collectBenchmarks();
   if (benchmarksOnly) {
     const folderId = await ensureDbFolder(cfg.folderId);
-    const localPath = resolve(OUT_DIR, 'db_ai_benchmarks.json');
-    await fs.writeFile(localPath, JSON.stringify({ updatedAt: new Date().toISOString(), items: benchmarks }));
-    const st = await fs.stat(localPath);
-    console.log(`Prepared db_ai_benchmarks.json: ${(st.size / 1024).toFixed(1)} KB (${benchmarks.length} items)`);
-    const fileId = await upsertDriveFile(folderId, 'db_ai_benchmarks.json', localPath, cfg.files?.benchmarks);
+    const { benchmarksV2Id, shardIds } = await syncBenchmarksCompactV2(folderId, benchmarks, cfg);
     const nextCfg = {
       ...cfg,
       folderId,
       folderName: DB_FOLDER_NAME,
       updatedAt: new Date().toISOString(),
-      files: { ...(cfg.files || {}), benchmarks: fileId },
+      files: {
+        ...(cfg.files || {}),
+        benchmarks: cfg.files?.benchmarks || '137BZi_GB7SwFisRz5S3GIsknUhz7_dEv',
+        benchmarksV2: benchmarksV2Id,
+        benchmarkShards: shardIds
+      },
       counts: { ...(cfg.counts || {}), benchmarks: benchmarks.length }
     };
     await fs.writeFile(CONFIG_PATH, JSON.stringify(nextCfg, null, 2));
-    console.log('Saved Google Drive DB config (benchmarks-only) ->', CONFIG_PATH);
+    console.log('Saved Google Drive DB config (benchmarks-only compact-v2) ->', CONFIG_PATH);
     console.log(JSON.stringify(nextCfg, null, 2));
     return;
   }
@@ -389,19 +520,25 @@ async function main() {
     }
   }
 
+  const folderId = await ensureDbFolder(cfg.folderId);
+  const { benchmarksV2Id, shardIds } = await syncBenchmarksCompactV2(folderId, benchmarks, cfg);
+
   const filesToSync = [
     { key: 'videos', filename: 'db_media_videos.json', data: { updatedAt: new Date().toISOString(), videos } },
     { key: 'canvas', filename: 'db_canvas_projects.json', data: { updatedAt: new Date().toISOString(), projects } },
-    { key: 'benchmarks', filename: 'db_ai_benchmarks.json', data: { updatedAt: new Date().toISOString(), items: benchmarks } },
     { key: 'conversations', filename: 'db_conversations.json', data: conversations }
   ];
 
-  const folderId = await ensureDbFolder(cfg.folderId);
   const nextCfg = {
     folderId,
     folderName: DB_FOLDER_NAME,
     updatedAt: new Date().toISOString(),
-    files: { ...(cfg.files || {}) },
+    files: {
+      ...(cfg.files || {}),
+      benchmarks: cfg.files?.benchmarks || '137BZi_GB7SwFisRz5S3GIsknUhz7_dEv',
+      benchmarksV2: benchmarksV2Id,
+      benchmarkShards: shardIds
+    },
     counts: {
       videos: videos.length,
       canvas: projects.length,

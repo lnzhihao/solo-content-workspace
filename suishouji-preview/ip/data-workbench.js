@@ -398,7 +398,7 @@
   let cloudCreatorsCache = { loaded: false, total: 0, categories: [], items: [] };
   async function loadCloudCreators() {
     try {
-      const qs = new URLSearchParams({ limit: '120', sort: $('#data-account-sort')?.value || 'likes' });
+      const qs = new URLSearchParams({ limit: '240', sort: $('#data-account-sort')?.value || 'likes' });
       const query = $('#data-account-search')?.value.trim() || '';
       const platform = $('#data-account-platform-filter')?.value || '';
       const category = $('#data-account-category-filter')?.value || '';
@@ -453,10 +453,11 @@
     if (cloudSummaryEl && cloudListEl) {
       const sortLabel = sortMode === 'scraped' ? '按抓取时间最新' : sortMode === 'posts' ? '按收录视频最多' : '按累计点赞最高';
       const landscapeGuard = `if(this.naturalWidth>this.naturalHeight*1.05){this.classList.add('is-landscape');if(this.parentElement)this.parentElement.classList.add('is-landscape');}`;
+      const shownRows = cloudRows.slice(0, 120);
       cloudSummaryEl.textContent = cloudCreatorsCache.loaded
-        ? `共 ${cloudCreatorsCache.total} 位对标博主（当前显示 ${cloudRows.length} 位）`
+        ? `共 ${cloudCreatorsCache.total.toLocaleString('zh-CN')} 位对标博主（当前显示 ${shownRows.length} 位）`
         : '正在同步云端对标账号…';
-      cloudListEl.innerHTML = cloudRows.slice(0, 60).map((c, idx) => {
+      cloudListEl.innerHTML = shownRows.map((c, idx) => {
         const cats = (Array.isArray(c.categories) && c.categories.length ? c.categories : [c.category || 'AI博主']).slice(0, 4);
         const topVids = Array.isArray(c.topVideos) && c.topVideos.length
           ? c.topVideos

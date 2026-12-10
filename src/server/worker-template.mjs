@@ -2906,18 +2906,23 @@ async function benchmarkSchema(db) {
 }
 
 const BENCHMARK_TRACKS = [
-  { id: 'kol', name: '海外达人 / KOL 建联', badge: '海外增长', terms: ['kol', '达人', '建联', '网红', '红人', '海外', '出海', 'tiktok', '跨境', '外贸', '带货', '种草', '营销', '创作者', '独立站', 'shopify', 'saas', '品牌出海', 'hicreator'] },
-  { id: 'tools', name: 'AI 工具教程与实操', badge: '高频刚需', terms: ['教程', '实操', '提效', '办公', '神器', '提示词', 'prompt', 'excel', '表格', 'ppt', '豆包', 'kimi', '工具', '指南', '用法', '怎么用', '手把手'] },
-  { id: 'coding', name: 'AI 编程与 Agent 开发', badge: '收藏率第一', terms: ['cursor', 'claude', 'codex', 'mcp', 'agent', '智能体', '编程', '代码', 'github', '开源', 'skill', 'openclaw', 'remotion'] },
-  { id: 'workflow', name: 'AI 自动化工作流', badge: '一人提效', terms: ['工作流', 'workflow', 'coze', '扣子', 'n8n', 'dify', '自动化', 'ai员工', '多维表格', '流水线'] },
-  { id: 'solo', name: 'AI 一人公司与变现', badge: '强商业变现', terms: ['一人公司', '副业', '变现', '创业', '矩阵', '自媒体', '商单', '小红书运营', '获客'] },
-  { id: 'design', name: 'AI 绘画与视觉动效', badge: '质感出片', terms: ['绘画', '生图', 'comfyui', 'midjourney', 'flux', '设计', '海报', '即梦', '可灵', 'veo', 'sora', 'runway', '视觉', '动效'] },
-  { id: 'frontier', name: 'AI 前沿与大模型测评', badge: '最热风口', terms: ['deepseek', 'openai', 'chatgpt', 'gemini', '大模型', '测评', '前沿', '算力', '发布'] }
+  { id: 'kol', name: '海外达人 / KOL 建联', badge: '海外增长', categories: ['海外达人建联与BD', 'AI出海与跨界应用'], terms: ['kol', 'koc', 'bd', '达人', '建联', '网红', '红人', '海外', '出海', 'tiktok', '跨境', '外贸', 'youtube', 'instagram', 'amazon', '亚马逊', 'ugc', '联盟', '开发信', '邀约', '带货', '种草', '营销', '创作者', '独立站', 'shopify', 'saas', '品牌出海', 'hicreator'] },
+  { id: 'pets', name: '猫猫狗狗对话', badge: '萌宠高爆', categories: ['猫猫狗狗对话'], terms: ['猫', '喵', '狗', '汪', '修勾', '柯基', '橘猫', '柴犬', '哈士奇', '金毛', '布偶', '宠物', '萌宠', '猫咪说话', '拟人宠物'] },
+  { id: 'portrait', name: 'AI 人像对话', badge: '角色对口型', categories: ['AI人像对话'], terms: ['双人对话', '人像', '数字人', '古人', '老祖宗', '对口型', '虚拟人', '角色对话', '人物访谈', '对话视频'] },
+  { id: 'tools', name: 'AI 工具教程与实操', badge: '高频刚需', categories: ['纯AI博主', 'AI办公与效率神器', 'AI工具与提效教程'], terms: ['教程', '实操', '提效', '办公', '神器', '提示词', 'prompt', 'excel', '表格', 'ppt', 'wps', 'word', '飞书', '多维表格', '周报', '纪要', '豆包', 'kimi', '工具', '指南', '用法', '怎么用', '手把手'] },
+  { id: 'coding', name: 'AI 编程与 Agent 开发', badge: '收藏率第一', categories: ['AI编程与Agent开发'], terms: ['cursor', 'claude', 'codex', 'mcp', 'agent', '智能体', '编程', '代码', 'github', '开源', 'skill', 'openclaw', 'remotion', 'vibe coding'] },
+  { id: 'workflow', name: 'AI 自动化工作流', badge: '一人提效', categories: ['AI自动化工作流'], terms: ['工作流', 'workflow', 'coze', '扣子', 'n8n', 'dify', '自动化', 'ai员工', '多维表格', '流水线'] },
+  { id: 'solo', name: 'AI 一人公司与变现', badge: '强商业变现', categories: ['AI一人公司与变现'], terms: ['一人公司', '副业', '变现', '创业', '矩阵', '自媒体', '起号', '商单', '小红书运营', '获客', '独立开发', '接单'] },
+  { id: 'design', name: 'AI 绘画与视觉动效', badge: '质感出片', categories: ['AI电商与视觉设计', 'AI绘画与视觉设计', 'AI数字人与爆款剪辑'], terms: ['商拍', '模特', '换装', '海报', '主图', '详情页', '电商', '美工', '修图', '绘画', '生图', 'comfyui', 'midjourney', 'flux', '设计', '即梦', '可灵', 'veo', 'sora', 'runway', '视觉', '动效'] },
+  { id: 'picturebook', name: 'AI 绘本与治愈科普', badge: '治愈高完播', categories: ['AI绘本与治愈科普'], terms: ['绘本', '治愈', '插画', '心理', '哲学', '冷知识', '科普', '寓言', '认知', '睡前故事'] },
+  { id: 'frontier', name: 'AI 前沿与大模型测评', badge: '最热风口', categories: ['AI前沿测评与大模型对比', 'AI前沿资讯与大模型测评'], terms: ['deepseek', 'openai', 'chatgpt', 'gemini', '大模型', '测评', '评测', '对比', '前沿', '算力', '多模态', '发布'] },
+  { id: 'music', name: 'AI 音乐与创意短片', badge: '创意奇观', categories: ['AI音乐与创意短片'], terms: ['音乐', 'suno', 'udio', '翻唱', '微缩', '解压', '裸眼3d', '奇观', '脑洞', '创意短片', 'ai音乐'] }
 ];
 
-const DRAMA_EXCLUDE_RE = /短剧|微短剧|漫剧|连续剧|网剧|小说推文|ai短片|ai电影|《[^》]{1,24}》/i;
-const LIVE_ACTION_NOISE_RE = /三星堆|青铜|神明|历史|古风|玄幻|烟花|傻子|扫墓|万达|周年|相亲|街拍|颜值|穿搭|探店|vlog|生活记录|搞笑|娱乐|情感|吃播|婚礼|明星|综艺|电视剧|子弹要飞|财富觉醒|建鹏|小品|相声|萌娃|夫妻日常|手机剪辑|抖音ai创作大赛|ai创作浪潮|未来导演|抖音特效一键开启ai世界|乐队|幕后|好神经的ai|食物驯化/i;
-const RELEVANT_BUSINESS_RE = /(?:^|[^a-z])ai(?:[^a-z]|$)|人工智能|大模型|chatgpt|openai|deepseek|gemini|claude|cursor|codex|agent|智能体|工作流|workflow|n8n|dify|coze|扣子|提示词|prompt|mcp|skill|remotion|kol|达人|建联|海外|出海|跨境|外贸|tiktok|一人公司|副业|变现|comfyui|midjourney|flux|即梦|可灵|豆包|kimi|sora|veo|runway|seedance|数字人|hicreator|独立站|shopify|saas|aigc|excel|ppt|自动化/i;
+const DRAMA_EXCLUDE_RE = /短剧|微短剧|漫剧|连续剧|网剧|小说推文|ai短剧|ai漫剧|ai电影|穿越剧|重生剧|反转剧/i;
+const LIVE_ACTION_TITLE_NOISE_RE = /三星堆|青铜|神明|烟花|傻子|扫墓|万达|周年|相亲|街拍|探店|吃播|婚礼|明星|综艺|电视剧|子弹要飞|财富觉醒|建鹏|小品|相声|萌娃|夫妻日常|抖音ai创作大赛|ai创作浪潮|未来导演|抖音特效一键开启ai世界|乐队|幕后|好神经的ai|食物驯化|理想L9|理想i9|护卫犬|动物园|灰熊|奇妙的动物|二手车|水稻|寻亲|末法外传|驱魔/i;
+const LIVE_ACTION_AUTHOR_NOISE_RE = /建鹏|动物园|灰熊|奇妙的动物|护卫犬|德牧|理想L9|理想i9|旧梦留声机|京东|邓超|央视|新华社|人民日报|二手车|水稻|末法外传|驱魔/i;
+const RELEVANT_BUSINESS_RE = /(?:^|[^a-z])ai(?:[^a-z]|$)|人工智能|大模型|chatgpt|openai|deepseek|gemini|claude|cursor|codex|agent|智能体|工作流|workflow|n8n|dify|coze|扣子|提示词|prompt|mcp|skill|remotion|kol|koc|bd|达人|建联|网红|红人|海外|出海|跨境|外贸|tiktok|youtube|instagram|amazon|亚马逊|ugc|联盟|开发信|邀约|带货|一人公司|副业|变现|自媒体|起号|获客|comfyui|midjourney|flux|即梦|可灵|豆包|kimi|sora|veo|runway|seedance|数字人|hicreator|独立站|shopify|saas|aigc|excel|ppt|wps|飞书|多维表格|自动化|教程|神器|效率|办公|猫|喵|狗|汪|萌宠|拟人|对口型|双人对话|人像|绘本|治愈|心理|科普|商拍|换装|海报|主图|详情页|电商|音乐|suno|udio|微缩|裸眼3d|创意短片/i;
 
 function isDramaBenchmarkRow(row) {
   if (!row) return false;
@@ -2930,13 +2935,22 @@ function isDramaBenchmarkRow(row) {
 
 function isOffTopicOrLiveActionRow(row) {
   if (!row) return true;
-  const titleHay = `${row.title || ''} ${row.author || ''}`;
-  if (LIVE_ACTION_NOISE_RE.test(titleHay)) return true;
-  if (!RELEVANT_BUSINESS_RE.test(String(row.title || ''))) return true;
+  const titleStr = String(row.title || '');
+  const authorStr = String(row.author || '');
+  if (LIVE_ACTION_TITLE_NOISE_RE.test(titleStr)) return true;
+  if (LIVE_ACTION_AUTHOR_NOISE_RE.test(authorStr)) return true;
+  const matchHay = `${titleStr} ${row.keyword || ''}`;
+  if (!RELEVANT_BUSINESS_RE.test(matchHay)) return true;
   return false;
 }
 
 function resolveBusinessCategory(row) {
+  const rawCat = String(row?.category || '').trim();
+  if (rawCat) {
+    for (const t of BENCHMARK_TRACKS) {
+      if (Array.isArray(t.categories) && t.categories.includes(rawCat)) return t.name;
+    }
+  }
   const titleLow = String(row?.title || '').toLowerCase();
   for (const t of BENCHMARK_TRACKS) {
     if (t.terms.some(term => titleLow.includes(term))) return t.name;
@@ -3274,9 +3288,10 @@ function buildBenchmarkCanvasPayload(pid, bm, spec, maxOrder, workDate, defaultB
 }
 
 function matchTrackRow(row, track) {
-  const titleLow = String(row?.title || '').toLowerCase();
-  if (track.terms.some(t => titleLow.includes(t))) return true;
-  return row?.category === track.name && RELEVANT_BUSINESS_RE.test(String(row?.title || ''));
+  if (Array.isArray(track.categories) && track.categories.includes(row?.category)) return true;
+  if (row?.category === track.name) return true;
+  const hayLow = `${row?.title || ''} ${row?.keyword || ''}`.toLowerCase();
+  return track.terms.some(t => hayLow.includes(t));
 }
 
 function matchTrackText(text, track) {
@@ -4579,6 +4594,8 @@ async function handleRunner(request, env, url) {
 // Active when env.STATE_KV is bound & GDRIVE_DB.files is configured (0 D1 reads)
 // ============================================================================
 const _gdriveJsonCache = new Map();
+const _gdriveShardCache = new Map();
+const MAX_GDRIVE_SHARD_CACHE = 2;
 const _runnerMemHeartbeats = new Map();
 const _lastRunnerKvPersistById = new Map();
 const _kvOverlayMemCache = new Map();
@@ -5267,6 +5284,37 @@ function useGdriveStore(env) {
   return Boolean(env && env.STATE_KV && GDRIVE_DB && GDRIVE_DB.files && GDRIVE_DB.files.videos);
 }
 
+async function fetchGdriveJsonDirect(fileId, ttlSec = 600) {
+  const target = `https://drive.usercontent.google.com/download?id=${encodeURIComponent(fileId)}&export=download&confirm=t`;
+  const edgeCache = typeof caches !== 'undefined' && caches?.default ? caches.default : null;
+  const cacheReq = edgeCache ? new Request(`https://cache.suishouji.internal/gdrive/${encodeURIComponent(fileId)}`, { method: 'GET' }) : null;
+  if (edgeCache && cacheReq) {
+    try {
+      const hit = await edgeCache.match(cacheReq);
+      if (hit && hit.ok) return await hit.json();
+    } catch { /* ignore edge cache read errors */ }
+  }
+  const res = await fetch(target, {
+    headers: { 'user-agent': 'Mozilla/5.0' },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const text = await res.text();
+  const data = JSON.parse(text);
+  if (edgeCache && cacheReq && text.length < 20 * 1024 * 1024) {
+    try {
+      await edgeCache.put(cacheReq, new Response(text, {
+        headers: {
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': `public, max-age=${Math.max(60, Number(ttlSec || 600))}`
+        }
+      }));
+    } catch { /* ignore edge cache put errors */ }
+  }
+  return data;
+}
+
 async function gdriveLoadJson(env, fileKey, ttlMs = 45000, fallback = {}) {
   if (env && env.GDRIVE_FETCH_OVERRIDE && Object.prototype.hasOwnProperty.call(env.GDRIVE_FETCH_OVERRIDE, fileKey)) {
     return env.GDRIVE_FETCH_OVERRIDE[fileKey];
@@ -5276,20 +5324,39 @@ async function gdriveLoadJson(env, fileKey, ttlMs = 45000, fallback = {}) {
   const now = Date.now();
   const cached = _gdriveJsonCache.get(fileId);
   if (cached && cached.expiresAt > now) return cached.data;
-  const target = `https://drive.usercontent.google.com/download?id=${encodeURIComponent(fileId)}&export=download&confirm=t`;
   try {
-    const res = await fetch(target, {
-      headers: { 'user-agent': 'Mozilla/5.0' },
-      redirect: 'follow',
-      signal: AbortSignal.timeout(15000)
-    });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const data = await res.json();
+    const data = await fetchGdriveJsonDirect(fileId, Math.round(ttlMs / 1000));
     _gdriveJsonCache.set(fileId, { data, expiresAt: now + ttlMs });
     return data;
   } catch {
     if (cached) return cached.data;
     return fallback;
+  }
+}
+
+async function gdriveLoadBenchmarkShard(env, shardIdx, shardId) {
+  const overrideKey = `benchmark_shard_${shardIdx}`;
+  if (env && env.GDRIVE_FETCH_OVERRIDE && Object.prototype.hasOwnProperty.call(env.GDRIVE_FETCH_OVERRIDE, overrideKey)) {
+    return env.GDRIVE_FETCH_OVERRIDE[overrideKey];
+  }
+  if (!shardId) return null;
+  const now = Date.now();
+  const cached = _gdriveShardCache.get(shardId);
+  if (cached && cached.expiresAt > now) {
+    _gdriveShardCache.delete(shardId);
+    _gdriveShardCache.set(shardId, cached);
+    return cached.data;
+  }
+  try {
+    const data = await fetchGdriveJsonDirect(shardId, 600);
+    if (_gdriveShardCache.size >= MAX_GDRIVE_SHARD_CACHE) {
+      const oldestKey = _gdriveShardCache.keys().next().value;
+      if (oldestKey) _gdriveShardCache.delete(oldestKey);
+    }
+    _gdriveShardCache.set(shardId, { data, expiresAt: now + 600000 });
+    return data;
+  } catch {
+    return cached ? cached.data : null;
   }
 }
 
@@ -6346,13 +6413,20 @@ async function handleCanvasGdrive(request, env, url) {
         graphicMeta
       }, mediaById, null);
       if (!resolvedSourceCoverUrl && (body.sourceUrl || prev?.sourceUrl)) {
-        const { items: bmItems } = await loadMergedBenchmarksGdrive(env);
-        bmByUrl = new Map();
-        for (const bm of bmItems) {
+        const { items: bmItems, shardIds } = await loadMergedBenchmarksGdrive(env);
+        const normTargetUrl = String(body.sourceUrl || prev?.sourceUrl || '').split('?')[0].replace(/\/+$/, '');
+        const hitBm = bmItems.find(bm => {
           const u = String(bm?.sourceUrl || '').trim();
-          if (!u) continue;
-          bmByUrl.set(u, bm);
-          bmByUrl.set(u.split('?')[0].replace(/\/+$/, ''), bm);
+          return u && (u === body.sourceUrl || u === prev?.sourceUrl || u.split('?')[0].replace(/\/+$/, '') === normTargetUrl);
+        });
+        bmByUrl = new Map();
+        if (hitBm) {
+          await hydrateBenchmarkItemsGdrive(env, shardIds, [hitBm]);
+          const u = String(hitBm.sourceUrl || '').trim();
+          if (u) {
+            bmByUrl.set(u, hitBm);
+            bmByUrl.set(u.split('?')[0].replace(/\/+$/, ''), hitBm);
+          }
         }
         resolvedSourceCoverUrl = resolveCanvasFallbackCover({
           ...body,
@@ -6524,20 +6598,128 @@ async function handleConversationProgressGdrive(request, env, url) {
 }
 
 
+const BENCHMARK_DIFF_CODE_LABELS = ['简单复刻', '常规复刻', '难以复刻', '极难复刻'];
+
+function deriveBenchmarkSourceUrl(id) {
+  const s = String(id || '');
+  if (s.startsWith('dy-')) return `https://www.douyin.com/video/${s.slice(3)}`;
+  if (s.startsWith('xhs-')) return `https://www.xiaohongshu.com/explore/${s.slice(4)}`;
+  return '';
+}
+
+function decodeBenchmarksBaseDoc(baseDoc) {
+  if (baseDoc?.format === 'compact-v2' && Array.isArray(baseDoc.rows)) {
+    const cats = Array.isArray(baseDoc.cats) ? baseDoc.cats : [];
+    const shardIds = Array.isArray(baseDoc.shardIds) && baseDoc.shardIds.length
+      ? baseDoc.shardIds
+      : (Array.isArray(GDRIVE_DB?.files?.benchmarkShards) ? GDRIVE_DB.files.benchmarkShards : []);
+    const items = new Array(baseDoc.rows.length);
+    for (let i = 0; i < baseDoc.rows.length; i++) {
+      const row = baseDoc.rows[i];
+      if (!Array.isArray(row) || !row[0]) continue;
+      const id = String(row[0]);
+      const diffCode = Number(row[14]);
+      const rec = {
+        id,
+        platform: row[1] === 1 ? '小红书' : '抖音',
+        author: row[2] || '',
+        authorId: '',
+        title: row[3] || '',
+        sourceUrl: deriveBenchmarkSourceUrl(id),
+        coverUrl: '',
+        likes: Number(row[4] || 0),
+        collects: Number(row[5] || 0),
+        comments: Number(row[6] || 0),
+        shares: Number(row[7] || 0),
+        publishDate: row[8] || '',
+        category: cats[Number(row[9] || 0)] || 'AI博主',
+        keyword: row[10] || '',
+        updatedAt: row[11] || '',
+        _shard: Number.isInteger(row[13]) ? row[13] : -1
+      };
+      if (row[12] === 1) rec.isVideo = true;
+      else if (row[12] === 0) rec.isVideo = false;
+      if (diffCode >= 0 && BENCHMARK_DIFF_CODE_LABELS[diffCode]) {
+        rec.replicationDifficulty = BENCHMARK_DIFF_CODE_LABELS[diffCode];
+      }
+      items[i] = rec;
+    }
+    return { items: items.filter(Boolean), shardIds };
+  }
+  return {
+    items: Array.isArray(baseDoc?.items) ? baseDoc.items : [],
+    shardIds: Array.isArray(baseDoc?.shardIds) ? baseDoc.shardIds : []
+  };
+}
+
 async function loadMergedBenchmarksGdrive(env) {
-  const [baseDoc, overlay] = await Promise.all([
-    gdriveLoadJson(env, 'benchmarks', 600000, { items: [] }),
+  let baseDoc = null;
+  if (env?.GDRIVE_FETCH_OVERRIDE && Object.prototype.hasOwnProperty.call(env.GDRIVE_FETCH_OVERRIDE, 'benchmarks')) {
+    baseDoc = env.GDRIVE_FETCH_OVERRIDE.benchmarks;
+  } else if (GDRIVE_DB?.files?.benchmarksV2) {
+    baseDoc = await gdriveLoadJson(env, 'benchmarksV2', 600000, null);
+  }
+  if (!baseDoc) {
+    baseDoc = await gdriveLoadJson(env, 'benchmarks', 600000, { items: [] });
+  }
+  const [{ items: baseItems, shardIds }, overlay] = await Promise.all([
+    Promise.resolve(decodeBenchmarksBaseDoc(baseDoc)),
     kvReadJson(env, 'benchmarks_overlay', { upserts: {} })
   ]);
   const map = new Map();
-  for (const r of (baseDoc?.items || [])) {
+  for (const r of baseItems) {
     if (r && r.id) map.set(r.id, r);
   }
   const upserts = overlay?.upserts && typeof overlay.upserts === 'object' ? overlay.upserts : {};
   for (const [id, r] of Object.entries(upserts)) {
     if (r) map.set(id, r);
   }
-  return { items: [...map.values()], overlay: { upserts: { ...upserts } } };
+  return { items: [...map.values()], overlay: { upserts: { ...upserts } }, shardIds };
+}
+
+async function hydrateBenchmarkItemsGdrive(env, shardIds, list) {
+  if (!Array.isArray(list) || !list.length) return list;
+  const hasShards = Array.isArray(shardIds) && shardIds.length > 0;
+  const hasOverride = Boolean(env?.GDRIVE_FETCH_OVERRIDE);
+  if (!hasShards && !hasOverride) {
+    for (const r of list) {
+      if (r && Object.prototype.hasOwnProperty.call(r, '_shard')) delete r._shard;
+    }
+    return list;
+  }
+  const needed = new Set();
+  for (const r of list) {
+    if (r && Number.isInteger(r._shard) && r._shard >= 0 && (!r.coverUrl || !r.authorId)) {
+      needed.add(r._shard);
+    }
+  }
+  if (needed.size) {
+    const loaded = new Map();
+    await Promise.all([...needed].map(async sIdx => {
+      const shardDoc = await gdriveLoadBenchmarkShard(env, sIdx, hasShards ? shardIds[sIdx] : '');
+      if (shardDoc && shardDoc.items && typeof shardDoc.items === 'object') {
+        loaded.set(sIdx, shardDoc.items);
+      }
+    }));
+    for (const r of list) {
+      if (!r || !Number.isInteger(r._shard) || r._shard < 0) continue;
+      const metaMap = loaded.get(r._shard);
+      const entry = metaMap ? metaMap[r.id] : null;
+      if (Array.isArray(entry)) {
+        if (!r.coverUrl && entry[0]) r.coverUrl = entry[0];
+        if (!r.authorId && entry[1]) r.authorId = entry[1];
+        if (entry[2]) r.sourceUrl = entry[2];
+      } else if (entry && typeof entry === 'object') {
+        if (!r.coverUrl && entry.coverUrl) r.coverUrl = entry.coverUrl;
+        if (!r.authorId && entry.authorId) r.authorId = entry.authorId;
+        if (entry.sourceUrl) r.sourceUrl = entry.sourceUrl;
+      }
+    }
+  }
+  for (const r of list) {
+    if (r && Object.prototype.hasOwnProperty.call(r, '_shard')) delete r._shard;
+  }
+  return list;
 }
 
 async function handleBenchmarksGdrive(request, env, url) {
@@ -6620,11 +6802,12 @@ async function handleBenchmarksGdrive(request, env, url) {
   if ((route === '' || route === '/') && request.method === 'GET') {
     const excludeDrama = url.searchParams.get('excludeDrama') !== '0';
     const relevantOnly = url.searchParams.get('relevantOnly') !== '0';
-    const { items: rawAll } = await loadMergedBenchmarksGdrive(env);
+    const { items: rawAll, shardIds } = await loadMergedBenchmarksGdrive(env);
+    const dramaExcludedCount = excludeDrama ? rawAll.filter(isDramaBenchmarkRow).length : 0;
     const afterDrama = excludeDrama ? rawAll.filter(r => !isDramaBenchmarkRow(r)) : rawAll;
     const offTopicExcludedCount = relevantOnly ? afterDrama.filter(isOffTopicOrLiveActionRow).length : 0;
     const all = relevantOnly ? afterDrama.filter(r => !isOffTopicOrLiveActionRow(r)) : afterDrama;
-    const page = Math.max(1, Math.min(1000, Number(url.searchParams.get('page') || 1) || 1));
+    const page = Math.max(1, Math.min(5000, Number(url.searchParams.get('page') || 1) || 1));
     const limit = Math.max(1, Math.min(100, Number(url.searchParams.get('limit') || 30) || 30));
     const offset = (page - 1) * limit;
     const q = (url.searchParams.get('q') || '').trim().toLowerCase().slice(0, 80);
@@ -6639,7 +6822,7 @@ async function handleBenchmarksGdrive(request, env, url) {
     const days = Math.max(0, Math.min(3650, Number(url.searchParams.get('days') || 0) || 0));
     const cutoffDay = days > 0 ? new Date(Date.now() - days * 86400 * 1000).toISOString().slice(0, 10) : '';
     const sortParam = url.searchParams.get('sort') || 'likes';
-    const recTerms = ['kol', '达人', '建联', '海外', '出海', '智能体', 'agent', '工作流', '一人公司', '提效', '教程'];
+    const recTerms = ['kol', '达人', '建联', '海外', '出海', '智能体', 'agent', '工作流', '一人公司', '提效', '教程', '跨境', '猫', '绘本'];
 
     let douyin = 0, xiaohongshu = 0, tenK = 0;
     const difficultyStats = { easy: 0, standard: 0, hard: 0, extreme: 0 };
@@ -6689,28 +6872,32 @@ async function handleBenchmarksGdrive(request, env, url) {
 
     const categories = [...catCount.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
     const total = filtered.length;
+    const paged = filtered.slice(offset, offset + limit);
+    await hydrateBenchmarkItemsGdrive(env, shardIds, paged);
     return response({
       ok: true,
       total,
+      rawTotal: rawAll.length,
       page,
       limit,
       totalPages: Math.max(1, Math.ceil(total / limit)),
       excludeDrama,
       relevantOnly,
+      dramaExcludedCount,
       offTopicExcludedCount,
       categories,
       stats: { total: rawAll.length, executableTotal: all.length, douyin, xiaohongshu, tenK, difficultyStats },
-      items: filtered.slice(offset, offset + limit)
+      items: paged
     });
   }
 
   if (route === '/creators' && request.method === 'GET') {
     const excludeDrama = url.searchParams.get('excludeDrama') !== '0';
     const relevantOnly = url.searchParams.get('relevantOnly') !== '0';
-    const { items: rawAll } = await loadMergedBenchmarksGdrive(env);
+    const { items: rawAll, shardIds } = await loadMergedBenchmarksGdrive(env);
     const afterDrama = excludeDrama ? rawAll.filter(r => !isDramaBenchmarkRow(r)) : rawAll;
     const all = relevantOnly ? afterDrama.filter(r => !isOffTopicOrLiveActionRow(r)) : afterDrama;
-    const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit') || 120) || 120));
+    const limit = Math.max(1, Math.min(500, Number(url.searchParams.get('limit') || 120) || 120));
     const q = (url.searchParams.get('q') || '').trim().toLowerCase().slice(0, 80);
     const platform = (url.searchParams.get('platform') || '').trim().slice(0, 30);
     const category = (url.searchParams.get('category') || '').trim().slice(0, 40);
@@ -6730,7 +6917,7 @@ async function handleBenchmarksGdrive(request, env, url) {
           platform: r.platform, author: r.author, authorId: r.authorId || '',
           postCount: 0, totalLikes: 0, maxLikes: -1, category: cat,
           categories: [], _catSet: new Set(), latestDate: '', latestScrapedAt: '',
-          sampleId: '', sampleTitle: '', sampleUrl: '', sampleCover: '', topVideos: []
+          sampleId: '', sampleTitle: '', sampleUrl: '', sampleCover: '', _sampleShard: -1, topVideos: []
         };
         byCreator.set(key, c);
       }
@@ -6745,7 +6932,8 @@ async function handleBenchmarksGdrive(request, env, url) {
       c.topVideos.push({
         id: r.id, title: r.title, likes, collects: Number(r.collects || 0),
         publishDate: r.publishDate || '', updatedAt: r.updatedAt || '',
-        category: cat, sourceUrl: r.sourceUrl || '', coverUrl: r.coverUrl || ''
+        category: cat, sourceUrl: r.sourceUrl || '', coverUrl: r.coverUrl || '',
+        _shard: Number.isInteger(r._shard) ? r._shard : -1
       });
       if (likes > c.maxLikes) {
         c.maxLikes = likes;
@@ -6754,6 +6942,7 @@ async function handleBenchmarksGdrive(request, env, url) {
         c.sampleTitle = r.title;
         c.sampleUrl = r.sourceUrl || '';
         c.sampleCover = r.coverUrl || '';
+        c._sampleShard = Number.isInteger(r._shard) ? r._shard : -1;
       }
     }
     const filtered = [...byCreator.values()].map(c => {
@@ -6773,8 +6962,22 @@ async function handleBenchmarksGdrive(request, env, url) {
       if (sortParam === 'posts') return (b.postCount - a.postCount) || (b.totalLikes - a.totalLikes);
       return (b.totalLikes - a.totalLikes) || (b.postCount - a.postCount);
     });
+    const topCreators = filtered.slice(0, limit);
+    const toHydrate = [];
+    for (const c of topCreators) {
+      for (const v of c.topVideos) toHydrate.push(v);
+    }
+    await hydrateBenchmarkItemsGdrive(env, shardIds, toHydrate);
+    for (const c of topCreators) {
+      const lead = c.topVideos.find(v => v.id === c.sampleId) || c.topVideos[0];
+      if (lead) {
+        if (!c.sampleCover && lead.coverUrl) c.sampleCover = lead.coverUrl;
+        if (!c.sampleUrl && lead.sourceUrl) c.sampleUrl = lead.sourceUrl;
+      }
+      delete c._sampleShard;
+    }
     const categories = [...catCount.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
-    return response({ ok: true, total: filtered.length, categories, items: filtered.slice(0, limit) });
+    return response({ ok: true, total: filtered.length, rawTotal: rawAll.length, categories, items: topCreators });
   }
 
   const authError = mediaAuthorizeWrite(request, url);
@@ -6828,12 +7031,14 @@ async function handleBenchmarksGdrive(request, env, url) {
     const { targetFactory } = spec;
     const workDate = typeof body.workDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.workDate) ? body.workDate : mediaDeriveWorkDate('', '', null);
 
-    const [{ items: allBm }, { projects, overlay: canvasOverlay }, bgmDoc] = await Promise.all([
+    const [{ items: allBm, shardIds }, { projects, overlay: canvasOverlay }, bgmDoc] = await Promise.all([
       loadMergedBenchmarksGdrive(env),
       loadMergedCanvasGdrive(env),
       gdriveLoadJson(env, 'bgm', 600000, null)
     ]);
     const bmMap = new Map(allBm.map(x => [x.id, x]));
+    const matchedBm = ids.map(bmId => bmMap.get(bmId)).filter(Boolean);
+    await hydrateBenchmarkItemsGdrive(env, shardIds, matchedBm);
     const existingByUrl = new Map();
     const existingById = new Map();
     let maxOrder = 0;
@@ -8492,13 +8697,28 @@ async function handleMaterialImageSearch(request, env, url) {
   const rawCandidates = [];
 
   if (useGdriveStore(env)) {
-    const [{ items: bmItems }, { videos }] = await Promise.all([
+    const [{ items: bmItems, shardIds }, { videos }] = await Promise.all([
       loadMergedBenchmarksGdrive(env),
       loadMergedVideosGdrive(env)
     ]);
+    const scoredBm = [];
     for (const r of bmItems || []) {
-      if (!r?.coverUrl) continue;
+      if (!r?.id) continue;
+      if (!r.coverUrl && !Number.isInteger(r._shard)) continue;
       if (excludeDrama && isDramaBenchmarkRow(r)) continue;
+      const hay = `${r.title || ''} ${r.keyword || ''} ${r.category || ''} ${r.author || ''}`.toLowerCase();
+      let hits = 0;
+      for (const kw of queryKeywords) {
+        if (hay.includes(String(kw || '').toLowerCase())) hits++;
+      }
+      if (hits === 0 && scoredBm.length >= 60) continue;
+      scoredBm.push({ r, score: hits * 1000000 + Number(r.likes || 0) });
+    }
+    scoredBm.sort((a, b) => b.score - a.score);
+    const topBm = scoredBm.slice(0, 60).map(x => x.r);
+    await hydrateBenchmarkItemsGdrive(env, shardIds, topBm);
+    for (const r of topBm) {
+      if (!r?.coverUrl) continue;
       rawCandidates.push({
         id: r.id || '',
         title: r.title || '',

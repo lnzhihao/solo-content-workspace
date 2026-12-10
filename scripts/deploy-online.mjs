@@ -159,16 +159,24 @@ function runDeployBaselineGuard({ allowDirty, forceBehind }) {
         `安全中止：检测到未提交的代码改动，请先提交或使用独立 git worktree 再部署（如需强制忽略请加 --allow-dirty）：\n${dirtyOut}`
       );
     }
-    execFileSync('git', ['fetch', 'origin', 'codex/ip-workbench-prototype'], { cwd: REPO_ROOT, stdio: 'pipe' });
+    const currentBranch = execFileSync(
+      'git',
+      ['rev-parse', '--abbrev-ref', 'HEAD'],
+      { cwd: REPO_ROOT, encoding: 'utf8' }
+    ).trim();
+    const preferredBranch = (process.env.DEPLOY_BASE_BRANCH || '').trim()
+      || (['main', 'codex/ip-workbench-prototype'].includes(currentBranch) ? currentBranch : 'main');
+    execFileSync('git', ['fetch', 'origin', preferredBranch], { cwd: REPO_ROOT, stdio: 'pipe' });
+    const remoteRef = `origin/${preferredBranch}`;
     const behindStr = execFileSync(
       'git',
-      ['rev-list', '--count', 'HEAD..origin/codex/ip-workbench-prototype'],
+      ['rev-list', '--count', `HEAD..${remoteRef}`],
       { cwd: REPO_ROOT, encoding: 'utf8' }
     ).trim();
     const behindCount = Number(behindStr || '0');
     if (Number.isFinite(behindCount) && behindCount > 0 && !forceBehind) {
       throw new Error(
-        `安全中止：当前分支落后 origin/codex/ip-workbench-prototype 共 ${behindCount} 个提交，禁止覆盖线上接口，请先 rebase/merge（如需强制请加 --force-behind）`
+        `安全中止：当前分支落后 ${remoteRef} 共 ${behindCount} 个提交，禁止覆盖线上接口，请先 rebase/merge（如需强制请加 --force-behind）`
       );
     }
   } catch (err) {
