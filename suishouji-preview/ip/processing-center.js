@@ -53,6 +53,8 @@
   let backlogWindowFilter = '';
   let backlogFilter = '';
   let backlogTypeFilter = '';
+  let backlogTierFilter = '';
+  let backlogSeriesFilter = '';
   let backlogQuery = '';
   let maxConcurrency = loadMaxConcurrency();
   let scriptMaxConcurrency = loadScriptMaxConcurrency();
@@ -874,6 +876,7 @@
   function describeProjectFactory(proj = {}) {
     const qs = U.deriveQueueStatus(proj);
     if (qs === 'completed') return 'completed';
+    if (U.isPreservedScriptProject?.(proj)) return 'script';
     if (qs === 'queued' || qs === 'paused') return 'backlog';
     const phase = U.deriveWorkflowPhase(proj);
     return (phase === 'stage1' || phase === 'handoff_ready') ? 'script' : 'video';
@@ -1974,9 +1977,13 @@
     const sched = U.partitionBacklogSchedule
       ? U.partitionBacklogSchedule(projects, U.BACKLOG_SCHEDULE_LIMIT || 20)
       : { activeWindow: U.partitionFactories(projects).backlog.slice(0, 20) };
-    const candidates = (sched.activeWindow || []).filter(p => U.deriveQueueStatus(p) === 'queued').slice(0, slots);
+    const candidates = (sched.activeWindow || []).filter(p => {
+      if (U.deriveQueueStatus(p) !== 'queued') return false;
+      const brief = U.normalizeSelectionBrief ? U.normalizeSelectionBrief(p?.selectionBrief, p) : { tier: '' };
+      return brief.tier === 'S' || brief.tier === 'A';
+    }).slice(0, slots);
     if (!candidates.length) {
-      toast('待加工库 Top 20 中暂无可补位素材');
+      toast('待加工库 Top 20 中暂无已立项的 S/A 级素材，请先通过「🎯 选片立项」评定后再补位');
       return;
     }
     openReconstructConfirmDialog(candidates, { mode: 'bulk', destination: 'script' });
@@ -4101,6 +4108,151 @@
     if (!dlg.open) dlg.showModal();
   }
 
+  function renderContentLifecycleBarHtml(activeView = 'processing-backlog') {
+    const lc = U.summarizeContentLifecycle
+      ? U.summarizeContentLifecycle(projects, videos)
+      : { backlogTotal: 0, curatedSA: 0, scriptActive: 0, scriptHandoffReady: 0, scriptPreserved: 0, videoActive: 0, videoCompleted: 0, samplePending: 0, sampleApproved: 0, publishScheduled: 0, published: 0, avgCompletenessPct: 0 };
+    const stages = [
+      { view: 'data', step: '① 爆款选片', count: 'S/A 立项', sub: `完整度均值 ${lc.avgCompletenessPct}%` },
+      { view: 'processing-backlog', step: '② 待选立项池', count: `${lc.backlogTotal} 条`, sub: `已立项 S/A ${lc.curatedSA}` },
+      { view: 'script-factory', step: '③ 剧本加工', count: `${lc.scriptActive + lc.scriptHandoffReady + lc.scriptPreserved} 条`, sub: `保留 ${lc.scriptPreserved} · 定稿 ${lc.scriptHandoffReady}` },
+      { view: 'processing-center', step: '④ 视频出片', count: `${lc.videoActive} 在制`, sub: `已出片 ${lc.videoCompleted}` },
+      { view: 'video-preview', step: '⑤ 样片审核', count: `${lc.samplePending} 待审`, sub: `已通过 ${lc.sampleApproved}` },
+      { view: 'sample-review', step: '⑥ 成片待发布', count: `${lc.sampleApproved} 待排`, sub: `改稿 ${lc.sampleRevision || 0}` },
+      { view: 'publish-schedule', step: '⑦ 排期发布', count: `${lc.publishScheduled} 待发`, sub: `已发布 ${lc.published}` }
+    ];
+    return `
+      <div class="pc-lifecycle-bar" role="navigation" aria-label="内容开发 7 步全链路">
+        ${stages.map(st => `
+          <button type="button" class="pc-lifecycle-node ${activeView === st.view ? 'is-active' : ''}" data-pc-jump-view="${esc(st.view)}">
+            <span class="pc-lifecycle-title">${esc(st.step)}</span>
+            <strong class="pc-lifecycle-count">${esc(st.count)}</strong>
+            <small class="pc-lifecycle-sub">${esc(st.sub)}</small>
+          </button>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  let selectionBriefDialog = null;
+  function ensureSelectionBriefDialog() {
+    if (selectionBriefDialog) return selectionBriefDialog;
+    selectionBriefDialog = document.createElement('dialog');
+    selectionBriefDialog.id = 'pc-selection-brief-dialog';
+    selectionBriefDialog.className = 'vp-dialog pc-bh-dialog';
+    document.body.append(selectionBriefDialog);
+    return selectionBriefDialog;
+  }
+
+  function openSelectionBriefDialog(pid) {
+    const proj = projects.find(p => p.id === pid);
+    if (!proj) return;
+    const dlg = ensureSelectionBriefDialog();
+    const brief = U.normalizeSelectionBrief ? U.normalizeSelectionBrief(proj.selectionBrief, proj) : {};
+    const seriesPresets = Array.isArray(U.CONTENT_SERIES_PRESETS) ? U.CONTENT_SERIES_PRESETS : [];
+    const tierOptions = Array.isArray(U.SELECTION_TIERS) ? U.SELECTION_TIERS : [];
+    const decisionOptions = Array.isArray(U.SELECTION_DECISIONS) ? U.SELECTION_DECISIONS : [];
+    const videosById = new Map((Array.isArray(videos) ? videos : []).filter(v => v?.id).map(v => [v.id, v]));
+    const comp = U.evaluateContentCompleteness ? U.evaluateContentCompleteness(proj, videosById) : { doneCount: 0, total: 5, pct: 0, missingLabels: [] };
+    const embedVal = proj.embedHiCreator === true ? 'true' : (proj.embedHiCreator === false ? 'false' : 'unset');
+
+    dlg.innerHTML = `
+      <div class="vp-dialog-head">
+        <div>
+          <h2>🎯 精细化选片立项卡</h2>
+          <p class="pc-rc-sub">完整度 ${comp.doneCount}/${comp.total}（${comp.pct}%）${comp.missingLabels.length ? ` · 待补：${esc(comp.missingLabels.join(' / '))}` : ' · 全链路齐全'}</p>
+        </div>
+        <button type="button" class="secondary" id="pc-sb-close">关闭</button>
+      </div>
+      <form id="pc-sb-form" class="pc-bh-body">
+        <div class="pc-bh-meta">
+          <strong>${esc(proj.title)}</strong>
+          <div class="pc-bh-meta-sub">
+            <span>ID: <code>${esc(proj.id)}</code></span>
+            <span>阶段: ${esc(U.PHASE_LABELS?.[U.deriveWorkflowPhase(proj)] || proj.status || '待处理')}</span>
+            <span>剧本镜头: ${Array.isArray(proj.scriptTable) ? proj.scriptTable.length : 0} 镜</span>
+          </div>
+        </div>
+        <div class="pc-bh-row">
+          <label class="pc-bh-field">内容系列归属
+            <select id="pc-sb-series">
+              <option value="">未分配系列</option>
+              ${seriesPresets.map(s => `<option value="${esc(s.key)}" ${brief.series === s.key ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="pc-bh-field">选片评级（S/A 可进排产）
+            <select id="pc-sb-tier">
+              ${tierOptions.map(t => `<option value="${esc(t.key)}" ${brief.tier === t.key ? 'selected' : ''}>${esc(t.label)} · ${esc(t.desc)}</option>`).join('')}
+            </select>
+          </label>
+        </div>
+        <div class="pc-bh-row">
+          <label class="pc-bh-field">立项结论
+            <select id="pc-sb-decision">
+              ${decisionOptions.map(d => `<option value="${esc(d.key)}" ${brief.decision === d.key ? 'selected' : ''}>${esc(d.label)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="pc-bh-field">hiCreator 植入策略
+            <select id="pc-sb-hc">
+              <option value="true" ${embedVal === 'true' ? 'selected' : ''}>🏷️ 嵌入 hiCreator（口播读 Hi Creator）</option>
+              <option value="false" ${embedVal === 'false' ? 'selected' : ''}>🚫 不嵌入 hiCreator（纯内容）</option>
+              <option value="unset" ${embedVal === 'unset' ? 'selected' : ''}>❔ 待定</option>
+            </select>
+          </label>
+        </div>
+        <label class="pc-bh-field">爆款复用点 / 钩子拆解（为什么选它）
+          <input id="pc-sb-hook" maxlength="200" value="${esc(brief.hookAngle || '')}" placeholder="例如：前 3 秒痛点对比强、评论区高意向询盘、适配系列3暗黑口播">
+        </label>
+        <label class="pc-bh-field">目标受众与转化承接
+          <input id="pc-sb-audience" maxlength="120" value="${esc(brief.targetAudience || '')}" placeholder="例如：出海独立站/TikTok Shop 卖家 · 评论区领建联模板">
+        </label>
+        <label class="pc-bh-field">选片评估备注
+          <textarea id="pc-sb-note" rows="3" maxlength="400" placeholder="记录视觉节奏要求、是否需要真人口播/猫狗拟人等精细化要求">${esc(brief.selectionNote || '')}</textarea>
+        </label>
+        <div class="pc-rc-foot">
+          <button type="button" class="pc-btn" id="pc-sb-cancel">取消</button>
+          <button type="submit" class="pc-btn primary" id="pc-sb-save">保存选片立项卡</button>
+        </div>
+      </form>
+    `;
+
+    dlg.querySelector('#pc-sb-close').onclick = () => dlg.close();
+    dlg.querySelector('#pc-sb-cancel').onclick = () => dlg.close();
+    dlg.querySelector('#pc-sb-form').onsubmit = async e => {
+      e.preventDefault();
+      const saveBtn = dlg.querySelector('#pc-sb-save');
+      saveBtn.disabled = true;
+      const hcSel = dlg.querySelector('#pc-sb-hc').value;
+      const nextBrief = {
+        series: dlg.querySelector('#pc-sb-series').value,
+        tier: dlg.querySelector('#pc-sb-tier').value,
+        decision: dlg.querySelector('#pc-sb-decision').value,
+        hookAngle: dlg.querySelector('#pc-sb-hook').value.trim(),
+        targetAudience: dlg.querySelector('#pc-sb-audience').value.trim(),
+        selectionNote: dlg.querySelector('#pc-sb-note').value.trim(),
+        reviewedAt: new Date().toISOString()
+      };
+      proj.selectionBrief = nextBrief;
+      proj.embedHiCreator = hcSel === 'true' ? true : (hcSel === 'false' ? false : null);
+      if (nextBrief.decision === 'preserve_script' && (Array.isArray(proj.scriptTable) && proj.scriptTable.length >= 6 || proj.gates?.scriptApproved)) {
+        proj.queueStatus = 'paused';
+        proj.status = '已暂停·剧本已保留';
+        proj.lastLog = '已按精细化选片归入剧本保留库，待后续人工立项进出片';
+      } else if (nextBrief.decision === 'hold' && U.deriveQueueStatus(proj) === 'queued') {
+        proj.queueStatus = 'paused';
+        proj.status = '已关停·待精细化选片';
+      }
+      try {
+        await saveProject(proj, `已保存精细化选片立项卡：${proj.title}`);
+        dlg.close();
+      } catch (err) {
+        toast('保存失败：' + (err?.message || '请重试'));
+        saveBtn.disabled = false;
+      }
+    };
+    if (!dlg.open) dlg.showModal();
+  }
+
   function renderBacklog() {
     if (!backlogRoot || backlogRoot.hidden) return;
     const prevFocus = document.activeElement?.id === 'pb-search-input';
@@ -4128,30 +4280,42 @@
     const backlogDates = [...dateCounts.keys()].sort((a, b) => b.localeCompare(a));
 
     const ctx = getVisualContext();
+    const videosById = new Map((Array.isArray(videos) ? videos : []).filter(v => v?.id).map(v => [v.id, v]));
+    const seriesPresets = Array.isArray(U.CONTENT_SERIES_PRESETS) ? U.CONTENT_SERIES_PRESETS : [];
+    const seriesLabelMap = new Map(seriesPresets.map(s => [s.key, s.label]));
     const q = backlogQuery.trim().toLowerCase();
     const filtered = backlog.filter(p => {
       const qs = U.deriveQueueStatus(p);
       const tt = U.deriveTaskType ? U.deriveTaskType(p) : 'video';
       const rank = backlogRankById.get(p.id) ?? 999;
+      const brief = U.normalizeSelectionBrief ? U.normalizeSelectionBrief(p.selectionBrief, p) : { tier: '', series: '' };
       if (backlogWindowFilter === 'top20' && rank >= scheduleLimit) return false;
       if (backlogWindowFilter === 'reserve' && rank < scheduleLimit) return false;
       if (backlogFilter && qs !== backlogFilter) return false;
       if (backlogTypeFilter && tt !== backlogTypeFilter) return false;
+      if (backlogTierFilter === 'SA' && brief.tier !== 'S' && brief.tier !== 'A') return false;
+      else if (backlogTierFilter === 'unrated' && brief.tier) return false;
+      else if (backlogTierFilter && !['SA', 'unrated'].includes(backlogTierFilter) && brief.tier !== backlogTierFilter) return false;
+      if (backlogSeriesFilter && brief.series !== backlogSeriesFilter) return false;
       if (backlogDateFilter && (p.workDate || '未标日期') !== backlogDateFilter) return false;
       if (q) {
-        const hay = [p.id, p.title, p.groupName, p.sourcePlatform, p.sourceAuthor, p.claimedAlias, p.claimedConvTitle].join(' ').toLowerCase();
+        const hay = [p.id, p.title, p.groupName, p.sourcePlatform, p.sourceAuthor, p.claimedAlias, p.claimedConvTitle, brief.hookAngle, brief.selectionNote].join(' ').toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-    const top20Eligible = sched.activeWindow.filter(p => U.deriveQueueStatus(p) === 'queued');
+    const saEligible = backlog.filter(p => {
+      const brief = U.normalizeSelectionBrief ? U.normalizeSelectionBrief(p.selectionBrief, p) : { tier: '' };
+      return U.deriveQueueStatus(p) === 'queued' && (brief.tier === 'S' || brief.tier === 'A');
+    });
 
     backlogRoot.innerHTML = `
       <div class="pc-shell">
+        ${renderContentLifecycleBarHtml('processing-backlog')}
         <div class="pc-mode-bar">
           <div class="pb-head-left">
-            <span class="pc-count-pill">共 ${backlog.length} 条</span>
-            <span class="pc-count-pill is-schedule" title="排期窗口仅发 1–20 条，剩余缓慢递进补位">排期窗口 ${sched.scheduledCount}/${scheduleLimit} · 候补递进 ${sched.reserveCount}</span>
+            <span class="pc-count-pill">待选池 ${backlog.length} 条</span>
+            <span class="pc-count-pill is-schedule" title="仅推进经过 S/A 精细化评级立项的选题">已立项 S/A ${saEligible.length} 条 · 排期窗口 ${sched.scheduledCount}/${scheduleLimit}</span>
             <span class="pc-conc-pill ${sfCap.isOverCapacity ? 'is-over' : ''}" title="剧本加工厂并发上限 5 条">剧本并发 ${sfCap.activeCount}/${sfCap.maxConcurrency}</span>
             <span class="pc-conc-pill ${summary.isOverCapacity ? 'is-over' : ''}">视频并发 ${summary.activeConcurrency}/${summary.maxConcurrency}</span>
           </div>
@@ -4160,7 +4324,7 @@
             <button type="button" class="pc-btn" id="pb-import-btn">导入</button>
             <button type="button" class="pc-btn" id="pb-add-graphic-btn">+ 图文</button>
             <button type="button" class="pc-btn" id="pb-add-btn">+ 视频</button>
-            <button type="button" class="pc-btn primary" id="pb-reconstruct-all-btn" ${top20Eligible.length ? '' : 'disabled'} title="仅从 1–20 排期窗口按剧本并发空位递进发送（剩 ${sched.reserveCount} 条待前 20 消化后补位）">重构 Top 20 剧本 (${Math.min(top20Eligible.length, Math.max(1, sfCap.availableSlots || top20Eligible.length))})</button>
+            <button type="button" class="pc-btn primary" id="pb-reconstruct-all-btn" ${saEligible.length ? '' : 'disabled'} title="${saEligible.length ? '按剧本并发空位推送已评定 S/A 的立项选题' : '请先通过「🎯 选片立项」评定 S/A 级后再推送，告别无评估批量生产'}">🎯 推送已立项 S/A 剧本 (${Math.min(saEligible.length, Math.max(1, sfCap.availableSlots || saEligible.length))})</button>
           </div>
         </div>
         <div class="pc-cluster-strip-host">${renderRunnerStripHtml()}</div>
@@ -4196,7 +4360,19 @@
             <option value="queued" ${backlogFilter === 'queued' ? 'selected' : ''}>排队中</option>
             <option value="paused" ${backlogFilter === 'paused' ? 'selected' : ''}>已暂停</option>
           </select>
-          <input type="search" id="pb-search-input" value="${esc(backlogQuery)}" placeholder="搜索标题、来源平台或分身…">
+          <select id="pb-tier-filter" aria-label="筛选选片评级">
+            <option value="">全部评级</option>
+            <option value="SA" ${backlogTierFilter === 'SA' ? 'selected' : ''}>⭐ S/A 已立项</option>
+            <option value="S" ${backlogTierFilter === 'S' ? 'selected' : ''}>S 必做标杆</option>
+            <option value="A" ${backlogTierFilter === 'A' ? 'selected' : ''}>A 优选排产</option>
+            <option value="B" ${backlogTierFilter === 'B' ? 'selected' : ''}>B 备选观察</option>
+            <option value="unrated" ${backlogTierFilter === 'unrated' ? 'selected' : ''}>未评级</option>
+          </select>
+          <select id="pb-series-filter" aria-label="筛选内容系列">
+            <option value="">全部内容系列</option>
+            ${seriesPresets.map(s => `<option value="${esc(s.key)}" ${backlogSeriesFilter === s.key ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}
+          </select>
+          <input type="search" id="pb-search-input" value="${esc(backlogQuery)}" placeholder="搜索标题、来源平台或钩子…">
         </div>
 
         <div class="pb-card-grid" aria-label="待加工卡片列表（支持拖拽排序）">
@@ -4250,6 +4426,12 @@
 
             const absRank = backlogRankById.has(p.id) ? backlogRankById.get(p.id) : idx;
             const inTopWindow = absRank < scheduleLimit;
+            const brief = U.normalizeSelectionBrief ? U.normalizeSelectionBrief(p.selectionBrief, p) : { tier: '', series: '' };
+            const comp = U.evaluateContentCompleteness ? U.evaluateContentCompleteness(p, videosById) : { doneCount: 0, total: 5 };
+            const seriesText = brief.series ? (seriesLabelMap.get(brief.series) || brief.series).split('·')[0].trim() : '未定系列';
+            const tierBadge = brief.tier
+              ? `<span class="pc-tier-pill is-${esc(brief.tier.toLowerCase())}">${esc(brief.tier)}级</span>`
+              : `<span class="pc-tier-pill is-none">未评级</span>`;
             return `
               <article class="pb-card ${inTopWindow ? 'is-top20' : 'is-reserve'}" draggable="true" data-project-id="${esc(p.id)}" data-qstatus="${esc(qs)}" data-task-type="${esc(tt)}">
                 <div class="pb-media-wrap">
@@ -4264,6 +4446,7 @@
                   ${titleNode}
                   ${subMeta ? `<div class="pb-card-sub">${esc(subMeta)}</div>` : ''}
                   ${ownerTag ? `<div class="pb-card-sub">${esc(ownerTag)}</div>` : ''}
+                  <div class="pc-selection-row">${tierBadge}<span class="pc-series-pill">${esc(seriesText)}</span><span class="pc-comp-pill">完整度 ${comp.doneCount}/${comp.total}</span></div>
                   <div class="pc-card-est">${esc(scriptBadge)}</div>
                   <div class="pc-hc-card-row">${renderEmbedHcPill(p)}</div>
                   ${(tt !== 'graphic' || projEst.mode === 'actual') ? `<div class="pc-card-est ${projEst.mode === 'actual' ? 'is-actual' : ''}" title="${esc(projEst.detail)}">${esc(projEst.shortBadge)}</div>` : ''}
@@ -4272,7 +4455,10 @@
                   ${inTopWindow
                     ? `<button type="button" class="pc-btn primary pb-start-btn" data-pb-to-script="${esc(p.id)}">${tt === 'graphic' ? '▶ 放入文案加工' : '▶ 放入剧本加工'}</button>`
                     : `<button type="button" class="pc-btn pb-start-btn" data-pb-promote="${esc(p.id)}">↑ 升入 Top ${scheduleLimit} 排期</button>`}
-                  <button type="button" class="pc-btn pb-video-btn" data-pb-to-video="${esc(p.id)}">${tt === 'graphic' ? '🖼️ 放入出图加工' : '🎬 放入视频加工'}</button>
+                  <div class="pb-foot-split">
+                    <button type="button" class="pc-btn" data-pb-select-brief="${esc(p.id)}">🎯 选片立项</button>
+                    <button type="button" class="pc-btn pb-video-btn" data-pb-to-video="${esc(p.id)}">${tt === 'graphic' ? '🖼️ 放入出图' : '🎬 进视频'}</button>
+                  </div>
                   <div class="pb-foot-split">
                     <button type="button" class="pc-btn" data-sf-view-script="${esc(p.id)}">📖 查看剧本</button>
                     <button type="button" class="pc-btn danger pb-del-btn" data-pc-delete="${esc(p.id)}">移出</button>
@@ -4295,8 +4481,11 @@
       addDialog.showModal();
     };
     backlogRoot.querySelector('#pb-reconstruct-all-btn')?.addEventListener('click', () => {
-      const targets = top20Eligible.length ? top20Eligible : sched.activeWindow;
-      openReconstructConfirmDialog(targets, { mode: 'bulk', destination: 'script' });
+      if (!saEligible.length) {
+        toast('请先通过「🎯 选片立项」评定 S/A 级后再推送剧本');
+        return;
+      }
+      openReconstructConfirmDialog(saEligible, { mode: 'bulk', destination: 'script' });
     });
     backlogRoot.querySelectorAll('[data-pb-window]').forEach(btn => {
       btn.onclick = () => {
@@ -4316,7 +4505,15 @@
     });
     backlogRoot.querySelector('#pb-type-filter')?.addEventListener('change', e => { backlogTypeFilter = e.target.value; renderBacklog(); });
     backlogRoot.querySelector('#pb-status-filter').onchange = e => { backlogFilter = e.target.value; renderBacklog(); };
+    backlogRoot.querySelector('#pb-tier-filter')?.addEventListener('change', e => { backlogTierFilter = e.target.value; renderBacklog(); });
+    backlogRoot.querySelector('#pb-series-filter')?.addEventListener('change', e => { backlogSeriesFilter = e.target.value; renderBacklog(); });
     backlogRoot.querySelector('#pb-search-input').oninput = e => { backlogQuery = e.target.value; renderBacklog(); };
+    backlogRoot.querySelectorAll('[data-pb-select-brief]').forEach(btn => {
+      btn.onclick = () => openSelectionBriefDialog(btn.dataset.pbSelectBrief);
+    });
+    backlogRoot.querySelectorAll('[data-pc-jump-view]').forEach(btn => {
+      btn.onclick = () => document.querySelector(`.nav[data-view="${btn.dataset.pcJumpView}"]`)?.click();
+    });
 
     backlogRoot.querySelectorAll('[data-pb-to-script]').forEach(btn => {
       btn.onclick = () => {
@@ -4516,7 +4713,12 @@
     const sched = U.partitionBacklogSchedule
       ? U.partitionBacklogSchedule(projects, U.BACKLOG_SCHEDULE_LIMIT || 20)
       : { activeWindow: [] };
-    const fillEligibleCount = Math.min(sfCap.availableSlots, (sched.activeWindow || []).filter(p => U.deriveQueueStatus(p) === 'queued').length);
+    const saFillPool = (sched.activeWindow || []).filter(p => {
+      if (U.deriveQueueStatus(p) !== 'queued') return false;
+      const brief = U.normalizeSelectionBrief ? U.normalizeSelectionBrief(p.selectionBrief, p) : { tier: '' };
+      return brief.tier === 'S' || brief.tier === 'A';
+    });
+    const fillEligibleCount = Math.min(sfCap.availableSlots, saFillPool.length);
     const clusterCap = U.summarizeClusterCapacity
       ? U.summarizeClusterCapacity(runnerCloudState.runners, projects, maxConcurrency)
       : { hasOnlineCluster: false, onlineCount: 0, activeConcurrency: summary.activeConcurrency, maxConcurrency: summary.maxConcurrency, isOverCapacity: summary.isOverCapacity };
@@ -4532,7 +4734,7 @@
       <span class="pc-conc-pill ${clusterCap.isOverCapacity ? 'is-over' : ''}" title="当前在线集群实际执行占用与待认领任务数">
         ${clusterCap.hasOnlineCluster ? `执行 ${clusterCap.runningSlots ?? clusterCap.activeConcurrency}/${clusterCap.maxConcurrency} · 待领 ${clusterCap.waitingClaimCount ?? 0}` : `并发 ${clusterCap.activeConcurrency} / ${clusterCap.maxConcurrency}`}
       </span>
-      <button type="button" class="pc-btn primary" id="sf-fill-concurrency-btn" ${fillEligibleCount > 0 ? '' : 'disabled'} title="从待加工 Top 20 按当前空位递进拉取进入剧本并发">⚡ 顺位补齐 (${fillEligibleCount})</button>
+      <button type="button" class="pc-btn primary" id="sf-fill-concurrency-btn" ${fillEligibleCount > 0 ? '' : 'disabled'} title="${fillEligibleCount > 0 ? '从待加工 Top 20 中按空位拉取 S/A 已立项素材' : '请先在待加工库评定 S/A 级后再补齐'}">⚡ 顺位补齐 S/A (${fillEligibleCount})</button>
       <button type="button" class="pc-btn" id="sf-refresh-btn">${loading ? '载入中…' : '刷新'}</button>
     `;
     topControls.querySelector('#sf-conc-dec').onclick = () => { saveScriptMaxConcurrency(scriptMaxConcurrency - 1); renderAll(); };
@@ -4557,9 +4759,19 @@
 
     const sfVideoCount = scriptFactory.filter(p => (U.deriveTaskType ? U.deriveTaskType(p) : 'video') === 'video').length;
     const sfGraphicCount = scriptFactory.filter(p => (U.deriveTaskType ? U.deriveTaskType(p) : 'video') === 'graphic').length;
-    const sfDeconstructCount = scriptFactory.filter(p => U.deriveWorkflowPhase(p) !== 'handoff_ready' && U.deriveStep(p) === 'deconstruct').length;
-    const sfScriptCount = scriptFactory.filter(p => U.deriveWorkflowPhase(p) !== 'handoff_ready' && (U.deriveStep(p) === 'script' || U.deriveStep(p) === 'copy')).length;
+    const sfDeconstructCount = scriptFactory.filter(p => {
+      const ph = U.deriveWorkflowPhase(p);
+      return ph !== 'handoff_ready' && ph !== 'script_preserved' && U.deriveStep(p) === 'deconstruct';
+    }).length;
+    const sfScriptCount = scriptFactory.filter(p => {
+      const ph = U.deriveWorkflowPhase(p);
+      const st = U.deriveStep(p);
+      return ph !== 'handoff_ready' && ph !== 'script_preserved' && (st === 'script' || st === 'copy');
+    }).length;
     const sfHandoffCount = scriptFactory.filter(p => U.deriveWorkflowPhase(p) === 'handoff_ready').length;
+    const sfPreservedCount = scriptFactory.filter(p => U.deriveWorkflowPhase(p) === 'script_preserved').length;
+    const videosById = new Map((Array.isArray(videos) ? videos : []).filter(v => v?.id).map(v => [v.id, v]));
+    const seriesLabelMap = new Map((Array.isArray(U.CONTENT_SERIES_PRESETS) ? U.CONTENT_SERIES_PRESETS : []).map(s => [s.key, s.label]));
 
     const q = sfSearchQuery.trim().toLowerCase();
     const filtered = scriptFactory.filter(p => {
@@ -4568,8 +4780,9 @@
       const phase = U.deriveWorkflowPhase(p);
       if (sfTypeFilter && tt !== sfTypeFilter) return false;
       if (sfStepFilter === 'handoff_ready' && phase !== 'handoff_ready') return false;
-      else if (sfStepFilter === 'deconstruct' && (phase === 'handoff_ready' || step !== 'deconstruct')) return false;
-      else if (sfStepFilter === 'script' && (phase === 'handoff_ready' || (step !== 'script' && step !== 'copy'))) return false;
+      else if (sfStepFilter === 'script_preserved' && phase !== 'script_preserved') return false;
+      else if (sfStepFilter === 'deconstruct' && (phase === 'handoff_ready' || phase === 'script_preserved' || step !== 'deconstruct')) return false;
+      else if (sfStepFilter === 'script' && (phase === 'handoff_ready' || phase === 'script_preserved' || (step !== 'script' && step !== 'copy'))) return false;
       if (sfRunnerFilter === '__unassigned__' && p.claimedBy) return false;
       else if (sfRunnerFilter && sfRunnerFilter !== '__unassigned__' && p.claimedBy !== sfRunnerFilter && p.targetRunnerId !== sfRunnerFilter) return false;
       if (q) {
@@ -4582,6 +4795,7 @@
     const runnerFilterOpts = (runnerCloudState.runners || []).map(r => `<option value="${esc(r.runnerId)}" ${sfRunnerFilter === r.runnerId ? 'selected' : ''}>${esc(r.displayName || getRunnerDisplayName(r.runnerId))}</option>`).join('');
 
     queuePane.innerHTML = `
+      ${renderContentLifecycleBarHtml('script-factory')}
       <div class="pc-status-bar">
         <div class="pc-status-pills" role="group" aria-label="剧本加工阶段筛选">
           <button type="button" class="pc-funnel-pill" aria-pressed="${sfStepFilter === '' && sfTypeFilter === ''}" data-sf-step="">全部 (${scriptFactory.length})</button>
@@ -4590,6 +4804,7 @@
           <button type="button" class="pc-funnel-pill" aria-pressed="${sfStepFilter === 'deconstruct'}" data-sf-step="deconstruct">02 截帧拉片 (${sfDeconstructCount})</button>
           <button type="button" class="pc-funnel-pill" aria-pressed="${sfStepFilter === 'script'}" data-sf-step="script">03 剧本编写 (${sfScriptCount})</button>
           <button type="button" class="pc-funnel-pill is-handoff" aria-pressed="${sfStepFilter === 'handoff_ready'}" data-sf-step="handoff_ready">已定稿 (${sfHandoffCount})</button>
+          <button type="button" class="pc-funnel-pill is-preserved" aria-pressed="${sfStepFilter === 'script_preserved'}" data-sf-step="script_preserved">📌 剧本已保留 (${sfPreservedCount})</button>
         </div>
         <div class="pc-status-right">
           <select id="sf-runner-filter" class="pc-runner-filter-select" aria-label="按接单电脑分身筛选">
@@ -4618,7 +4833,12 @@
             const shotCount = Array.isArray(p.scriptTable) ? p.scriptTable.length : 0;
             const castText = p?.characterSpec?.mode === 'dual' ? '双人对话' : '单人旁白';
             const projEst = estimateProjectCredits(p);
-            const statusText = phase === 'handoff_ready' ? '✓ 剧本已定稿' : (step === 'deconstruct' ? '02 拉片拆镜中' : (tt === 'graphic' ? '03 裂变文案中' : '03 6板块剧本中'));
+            const brief = U.normalizeSelectionBrief ? U.normalizeSelectionBrief(p.selectionBrief, p) : { tier: '', series: '' };
+            const comp = U.evaluateContentCompleteness ? U.evaluateContentCompleteness(p, videosById) : { doneCount: 0, total: 5 };
+            const seriesText = brief.series ? (seriesLabelMap.get(brief.series) || brief.series).split('·')[0].trim() : '';
+            const statusText = phase === 'script_preserved'
+              ? '📌 剧本已保留 · 视频暂缓'
+              : (phase === 'handoff_ready' ? '✓ 剧本已定稿' : (step === 'deconstruct' ? '02 拉片拆镜中' : (tt === 'graphic' ? '03 裂变文案中' : '03 6板块剧本中')));
 
             const fallbackThumb = `
               <div class="pc-cover-poster">
@@ -4634,7 +4854,18 @@
             const isSfExpanded = expandedScriptIds.has(p.id);
             let actionsHtml = '';
             let extraActionsHtml = '';
-            if (phase === 'handoff_ready') {
+            if (phase === 'script_preserved') {
+              actionsHtml = `
+                <button type="button" class="pc-btn primary" data-sf-view-script="${esc(p.id)}">📖 查看剧本</button>
+                <button type="button" class="pc-btn" data-sf-open-editor="${esc(p.id)}">6板块表格</button>
+                <button type="button" class="pc-btn" data-pb-select-brief="${esc(p.id)}">🎯 选片立项</button>
+              `;
+              extraActionsHtml = `
+                <button type="button" class="pc-btn" data-pc-start-stage2="${esc(p.id)}">▶ 人工立项进视频</button>
+                ${tt !== 'graphic' ? `<button type="button" class="pc-btn" data-pc-export-csv="${esc(p.id)}">导出 Excel</button>` : ''}
+                <button type="button" class="pc-btn" data-pc-copy-stage2="${esc(p.id)}">对话2指令</button>
+              `;
+            } else if (phase === 'handoff_ready') {
               actionsHtml = `
                 <button type="button" class="pc-btn primary" data-pc-start-stage2="${esc(p.id)}">送视频加工 →</button>
                 <button type="button" class="pc-btn" data-sf-open-editor="${esc(p.id)}">6板块表格</button>
@@ -4678,7 +4909,7 @@
                   <div class="pc-card-top">
                     <div class="pc-card-title-row">
                       <span class="pc-type-badge is-${esc(tt)}">${tt === 'graphic' ? '图文' : '视频'}</span>
-                      <span class="pc-status-pill" data-qstatus="${phase === 'handoff_ready' ? 'waiting_review' : 'processing'}">${esc(statusText)}</span>
+                      <span class="pc-status-pill" data-qstatus="${phase === 'handoff_ready' ? 'waiting_review' : (phase === 'script_preserved' ? 'paused' : 'processing')}">${esc(statusText)}</span>
                       <h3 class="pc-card-title">${esc(p.title)}</h3>
                       <span class="pc-assign-pill ${p.claimedBy ? 'is-claimed' : 'is-unclaimed'}" title="接单电脑与执笔对话">${esc(assigneeName)}${convInfo.convTitle ? ` · ${esc(convInfo.convTitle)}` : (convInfo.convId ? ` · ${esc(convInfo.convId.slice(0, 8))}` : '')}</span>
                       <span class="pc-sha-pill ${integrity.hasSha ? 'is-ok' : ''}" title="${esc(integrity.label)}">${integrity.hasSha ? `SHA ${esc(integrity.shortSha)}` : '未签名'}</span>
@@ -4700,6 +4931,9 @@
                   </div>
 
                   <div class="pc-resource-row">
+                    ${brief.tier ? `<span class="pc-tier-pill is-${esc(brief.tier.toLowerCase())}">${esc(brief.tier)}级</span>` : ''}
+                    ${seriesText ? `<span class="pc-series-pill">${esc(seriesText)}</span>` : ''}
+                    <span class="pc-comp-pill">完整度 ${comp.doneCount}/${comp.total}</span>
                     <span class="pc-chip">${tt === 'graphic' ? `裂变 ${p.graphicMeta?.variantCount || 3} 版 · 3:4` : `6板块剧本 · ${shotCount} 镜 · ${sliceRule.sliceSec}s切片`}</span>
                     <span class="pc-chip">${esc(castText)} · 整条连贯音轨</span>
                     ${(tt !== 'graphic' || projEst.mode === 'actual') ? `<span class="pc-chip pc-chip-est ${projEst.mode === 'actual' ? 'is-actual' : ''}" title="${esc(projEst.detail)}">${esc(projEst.shortBadge)}</span>` : ''}
@@ -4787,6 +5021,12 @@
     scope.querySelectorAll('[data-sf-view-script]').forEach(btn => {
       btn.onclick = () => openScriptPlanViewerDialog(btn.dataset.sfViewScript);
     });
+    scope.querySelectorAll('[data-pb-select-brief]').forEach(btn => {
+      btn.onclick = () => openSelectionBriefDialog(btn.dataset.pbSelectBrief);
+    });
+    scope.querySelectorAll('[data-pc-jump-view]').forEach(btn => {
+      btn.onclick = () => document.querySelector(`.nav[data-view="${btn.dataset.pcJumpView}"]`)?.click();
+    });
     scope.querySelectorAll('[data-pb-toggle-hc]').forEach(btn => {
       btn.onclick = () => void toggleProjectEmbedHiCreator(projects.find(p => p.id === btn.dataset.pbToggleHc));
     });
@@ -4833,6 +5073,7 @@
       btn.onclick = async () => {
         const proj = projects.find(p => p.id === btn.dataset.pcStartStage2);
         if (!proj) return;
+        if (U.deriveWorkflowPhase(proj) === 'script_preserved' && !confirm(`确定将该已保留剧本「${proj.title}」人工立项送入视频加工厂出片？`)) return;
         await sendProjectToVideoFactory(proj, { fromScript: true, copyCmd: true });
       };
     });
@@ -6036,6 +6277,7 @@
     const runnerFilterOpts = (runnerCloudState.runners || []).map(r => `<option value="${esc(r.runnerId)}" ${runnerFilter === r.runnerId ? 'selected' : ''}>${esc(r.displayName || getRunnerDisplayName(r.runnerId))}</option>`).join('');
 
     queuePane.innerHTML = `
+      ${renderContentLifecycleBarHtml('processing-center')}
       <div class="pc-status-bar">
         <div class="pc-status-pills" role="group" aria-label="视频生产阶段筛选">
           <button type="button" class="pc-funnel-pill" aria-pressed="${stepFilter === '' && statusFilter === '' && !ultraOnly && taskTypeFilter === ''}" data-pc-step="">全部 (${centerList.length})</button>
@@ -6343,6 +6585,9 @@
         expandedCenterIds.add(pid);
         renderCenter();
       };
+    });
+    root.querySelectorAll('[data-pc-jump-view]').forEach(btn => {
+      btn.onclick = () => document.querySelector(`.nav[data-view="${btn.dataset.pcJumpView}"]`)?.click();
     });
     root.querySelectorAll('[data-pc-open-voices]').forEach(btn => {
       btn.onclick = () => openVoiceLibraryDialog('');

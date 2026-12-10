@@ -1799,6 +1799,7 @@ function buildCanonicalDispatchEnvelope(p = {}) {
     backgroundCore: canvasSanitizeBackgroundCore(p.backgroundCore, p.title || ''),
     scriptTable: canvasSanitizeScriptTable(p.scriptTable),
     embedHiCreator: canvasNormalizeEmbedHiCreator(p.embedHiCreator),
+    selectionBrief: canvasSanitizeSelectionBrief(p.selectionBrief),
     scriptPlan: canvasSanitizeScriptPlan(p.scriptPlan),
     rollArchitecture: canvasSanitizeRollArchitecture(p.rollArchitecture),
     beatSyncSpec: canvasSanitizeBeatSyncSpec(p.beatSyncSpec),
@@ -1969,6 +1970,24 @@ function canvasNormalizeEmbedHiCreator(val) {
   return null;
 }
 
+const SELECTION_TIER_VALUES = new Set(['', 'S', 'A', 'B']);
+const SELECTION_DECISION_VALUES = new Set(['pending', 'approved_script', 'preserve_script', 'approved_video', 'hold']);
+
+function canvasSanitizeSelectionBrief(raw = null) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const tierRaw = String(src.tier || '').trim().toUpperCase();
+  const decisionRaw = String(src.decision || '').trim();
+  return {
+    tier: SELECTION_TIER_VALUES.has(tierRaw) ? tierRaw : '',
+    series: typeof src.series === 'string' ? src.series.trim().slice(0, 60) : '',
+    hookAngle: typeof src.hookAngle === 'string' ? src.hookAngle.trim().slice(0, 200) : '',
+    targetAudience: typeof src.targetAudience === 'string' ? src.targetAudience.trim().slice(0, 120) : '',
+    selectionNote: typeof src.selectionNote === 'string' ? src.selectionNote.trim().slice(0, 400) : '',
+    decision: SELECTION_DECISION_VALUES.has(decisionRaw) ? decisionRaw : 'pending',
+    reviewedAt: typeof src.reviewedAt === 'string' ? src.reviewedAt.trim().slice(0, 40) : ''
+  };
+}
+
 function canvasSanitizeScriptPlan(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const coverIn = raw.coverSpec && typeof raw.coverSpec === 'object' ? raw.coverSpec : {};
@@ -2107,6 +2126,7 @@ function canvasFormatProject(row) {
     backgroundCore: canvasSanitizeBackgroundCore(parsed.backgroundCore, row.title),
     scriptTable: canvasSanitizeScriptTable(parsed.scriptTable),
     embedHiCreator: canvasNormalizeEmbedHiCreator(parsed.embedHiCreator),
+    selectionBrief: canvasSanitizeSelectionBrief(parsed.selectionBrief),
     scriptPlan: canvasSanitizeScriptPlan(parsed.scriptPlan),
     rollArchitecture: canvasSanitizeRollArchitecture(parsed.rollArchitecture),
     beatSyncSpec: canvasSanitizeBeatSyncSpec(parsed.beatSyncSpec),
@@ -2294,6 +2314,7 @@ async function handleCanvas(request, env, url) {
       backgroundCore: canvasSanitizeBackgroundCore(body.backgroundCore ?? prev?.backgroundCore, title),
       scriptTable: canvasSanitizeScriptTable(body.scriptTable !== undefined ? body.scriptTable : prev?.scriptTable),
       embedHiCreator: body.embedHiCreator !== undefined ? canvasNormalizeEmbedHiCreator(body.embedHiCreator) : canvasNormalizeEmbedHiCreator(prev?.embedHiCreator),
+      selectionBrief: body.selectionBrief !== undefined ? canvasSanitizeSelectionBrief(body.selectionBrief) : canvasSanitizeSelectionBrief(prev?.selectionBrief),
       scriptPlan: body.scriptPlan !== undefined ? canvasSanitizeScriptPlan(body.scriptPlan) : (prev?.scriptPlan || null),
       rollArchitecture: body.rollArchitecture !== undefined ? canvasSanitizeRollArchitecture(body.rollArchitecture) : canvasSanitizeRollArchitecture(prev?.rollArchitecture),
       beatSyncSpec: body.beatSyncSpec !== undefined ? canvasSanitizeBeatSyncSpec(body.beatSyncSpec) : canvasSanitizeBeatSyncSpec(prev?.beatSyncSpec),
@@ -4434,8 +4455,16 @@ async function handleRunner(request, env, url) {
             : (prevUsage.creditsNote || 'Google One 实耗已确认')
         })
       : prevUsage;
+    const nextLinkedVideoIdD1 = [
+      body.linkedVideoId,
+      body.videoId,
+      body.artifactManifest?.linkedVideoId,
+      mergedManifest?.linkedVideoId,
+      current.linkedVideoId
+    ].find(v => typeof v === 'string' && MEDIA_ID_RE.test(v.trim()))?.trim() || '';
     const updatedRaw = {
       ...current,
+      linkedVideoId: nextLinkedVideoIdD1,
       dispatchMode: body.dispatchMode !== undefined ? canvasNormalizeDispatchMode(body.dispatchMode) : current.dispatchMode,
       targetRunnerId: typeof body.targetRunnerId === 'string' ? body.targetRunnerId.trim().slice(0, 80) : current.targetRunnerId,
       stage: nextStage,
@@ -4458,6 +4487,7 @@ async function handleRunner(request, env, url) {
       gates: mergedGates,
       directorApprovedAt,
       embedHiCreator: body.embedHiCreator !== undefined ? canvasNormalizeEmbedHiCreator(body.embedHiCreator) : current.embedHiCreator,
+      selectionBrief: body.selectionBrief !== undefined ? canvasSanitizeSelectionBrief(body.selectionBrief) : canvasSanitizeSelectionBrief(current.selectionBrief),
       scriptPlan: body.scriptPlan !== undefined ? canvasSanitizeScriptPlan(body.scriptPlan) : current.scriptPlan,
       usageMetrics: nextUsageMetrics,
       artifactManifest: mergedManifest,
@@ -4466,9 +4496,9 @@ async function handleRunner(request, env, url) {
     };
     const updated = await stampDispatchEnvelope(updatedRaw, current);
     await env.DB.prepare(
-      'UPDATE canvas_projects SET stage=?, status=?, dispatch_mode=?, target_runner_id=?, envelope_version=?, envelope_sha256=?, artifact_manifest_json=?, graphic_meta_json=?, payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?'
+      'UPDATE canvas_projects SET stage=?, status=?, linked_video_id=?, dispatch_mode=?, target_runner_id=?, envelope_version=?, envelope_sha256=?, artifact_manifest_json=?, graphic_meta_json=?, payload_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?'
     ).bind(
-      nextStage, nextStatus, updated.dispatchMode, updated.targetRunnerId, updated.envelopeVersion, updated.envelopeSha256,
+      nextStage, nextStatus, updated.linkedVideoId || '', updated.dispatchMode, updated.targetRunnerId, updated.envelopeVersion, updated.envelopeSha256,
       JSON.stringify(updated.artifactManifest), JSON.stringify(updated.graphicMeta), JSON.stringify(updated), id
     ).run();
     await appendDispatchEventD1(env.DB, {
@@ -6217,6 +6247,7 @@ function formatGdriveCanvasItem(p) {
     backgroundCore: canvasSanitizeBackgroundCore(p.backgroundCore, p.title || p.id),
     scriptTable: canvasSanitizeScriptTable(p.scriptTable),
     embedHiCreator: canvasNormalizeEmbedHiCreator(p.embedHiCreator),
+    selectionBrief: canvasSanitizeSelectionBrief(p.selectionBrief),
     scriptPlan: canvasSanitizeScriptPlan(p.scriptPlan),
     rollArchitecture: canvasSanitizeRollArchitecture(p.rollArchitecture),
     beatSyncSpec: canvasSanitizeBeatSyncSpec(p.beatSyncSpec),
@@ -6481,6 +6512,7 @@ async function handleCanvasGdrive(request, env, url) {
       backgroundCore: canvasSanitizeBackgroundCore(body.backgroundCore ?? prev?.backgroundCore, title),
       scriptTable: canvasSanitizeScriptTable(body.scriptTable !== undefined ? body.scriptTable : prev?.scriptTable),
       embedHiCreator: body.embedHiCreator !== undefined ? canvasNormalizeEmbedHiCreator(body.embedHiCreator) : canvasNormalizeEmbedHiCreator(prev?.embedHiCreator),
+      selectionBrief: body.selectionBrief !== undefined ? canvasSanitizeSelectionBrief(body.selectionBrief) : canvasSanitizeSelectionBrief(prev?.selectionBrief),
       scriptPlan: body.scriptPlan !== undefined ? canvasSanitizeScriptPlan(body.scriptPlan) : (prev?.scriptPlan || null),
       rollArchitecture: body.rollArchitecture !== undefined ? canvasSanitizeRollArchitecture(body.rollArchitecture) : canvasSanitizeRollArchitecture(prev?.rollArchitecture),
       beatSyncSpec: body.beatSyncSpec !== undefined ? canvasSanitizeBeatSyncSpec(body.beatSyncSpec) : canvasSanitizeBeatSyncSpec(prev?.beatSyncSpec),
@@ -7510,6 +7542,7 @@ async function handleRunnerGdrive(request, env, url) {
       gates: mergedGates,
       directorApprovedAt,
       embedHiCreator: body.embedHiCreator !== undefined ? canvasNormalizeEmbedHiCreator(body.embedHiCreator) : current.embedHiCreator,
+      selectionBrief: body.selectionBrief !== undefined ? canvasSanitizeSelectionBrief(body.selectionBrief) : canvasSanitizeSelectionBrief(current.selectionBrief),
       scriptPlan: body.scriptPlan !== undefined ? canvasSanitizeScriptPlan(body.scriptPlan) : current.scriptPlan,
       usageMetrics: nextUsageMetrics,
       artifactManifest: mergedManifest,

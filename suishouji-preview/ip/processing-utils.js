@@ -34,9 +34,74 @@
   const PHASE_LABELS = {
     stage1: '① 编导定稿中',
     handoff_ready: '✓ 编导已定稿·待生成',
+    script_preserved: '📌 剧本已保留·待精细化立项',
     stage2: '② 生成出片中',
     completed: '已出片'
   };
+
+  const CONTENT_SERIES_PRESETS = [
+    { key: 'series1_pet', label: '系列1 · 萌宠拟人品牌剧场', desc: '猫狗对话反转 · hiCreator 品牌资产' },
+    { key: 'series2_anime', label: '系列2 · 真人转动漫名场面', desc: '高完播反转剧情 · 爆款引流' },
+    { key: 'series3_ip', label: '系列3 · 真人口播 IP 干货', desc: '暗黑曜石专业男声 · 信任与转化' },
+    { key: 'series4_workflow', label: '系列4 · AI工具/工作流实测', desc: '接入 hiCreator 前后实测 · 高客单转化' },
+    { key: 'standalone', label: '独立爆款 / 图文专题', desc: '热点实验或专项图文裂变' }
+  ];
+  const CONTENT_SERIES_KEYS = new Set(CONTENT_SERIES_PRESETS.map(x => x.key));
+
+  const SELECTION_TIERS = [
+    { key: 'S', label: 'S 必做标杆', desc: '高转化/强对标，优先单条精做' },
+    { key: 'A', label: 'A 优选排产', desc: '结构清晰，纳入精细化排期' },
+    { key: 'B', label: 'B 备选观察', desc: '先保留灵感，不抢算力' },
+    { key: '', label: '未评级', desc: '待人工选片评估' }
+  ];
+  const SELECTION_TIER_SET = new Set(['', 'S', 'A', 'B']);
+
+  const SELECTION_DECISIONS = [
+    { key: 'pending', label: '待评估' },
+    { key: 'approved_script', label: '立项做剧本' },
+    { key: 'preserve_script', label: '保留剧本待排' },
+    { key: 'approved_video', label: '立项进出片' },
+    { key: 'hold', label: '暂缓观察' }
+  ];
+  const SELECTION_DECISION_SET = new Set(SELECTION_DECISIONS.map(x => x.key));
+
+  function inferSeriesKeyFromProject(project = {}) {
+    const hay = `${project?.id || ''} ${project?.title || ''} ${project?.groupName || ''}`.toLowerCase();
+    if (/series1|catdog|猫猫狗狗|双猫|萌宠/.test(hay)) return 'series1_pet';
+    if (/series2|real2anime|转动漫|动漫反转|ktv/.test(hay)) return 'series2_anime';
+    if (/series3|talkinghead|真人口播|比高|personal_ip/.test(hay)) return 'series3_ip';
+    if (/series4|workflow|chatgpt|codex|deepseek|工作流|实测/.test(hay)) return 'series4_workflow';
+    return '';
+  }
+
+  function normalizeSelectionBrief(raw = null, project = null) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const rawTier = String(src.tier || '').trim().toUpperCase();
+    const tier = SELECTION_TIER_SET.has(rawTier) ? rawTier : '';
+    const rawSeries = String(src.series || '').trim();
+    const series = CONTENT_SERIES_KEYS.has(rawSeries) ? rawSeries : (inferSeriesKeyFromProject(project) || '');
+    const rawDecision = String(src.decision || '').trim();
+    const decision = SELECTION_DECISION_SET.has(rawDecision) ? rawDecision : 'pending';
+    return {
+      tier,
+      series,
+      hookAngle: String(src.hookAngle || '').trim().slice(0, 200),
+      targetAudience: String(src.targetAudience || '').trim().slice(0, 120),
+      selectionNote: String(src.selectionNote || '').trim().slice(0, 400),
+      decision,
+      reviewedAt: String(src.reviewedAt || '').trim().slice(0, 40)
+    };
+  }
+
+  function isPreservedScriptProject(project = {}) {
+    if (!project) return false;
+    if (deriveQueueStatus(project) !== 'paused') return false;
+    const statusText = String(project.status || '');
+    const hasApprovedGate = Boolean(project?.gates?.scriptApproved);
+    const hasStructuredScript = Array.isArray(project?.scriptTable) && project.scriptTable.length >= 6;
+    const hasPreservedLabel = /剧本已保留|剧本已定稿|剧本已重构/.test(statusText);
+    return hasApprovedGate || hasStructuredScript || hasPreservedLabel;
+  }
   const STEP_MAP = new Map(STEPS.map((s, idx) => [s.key, { ...s, index: idx }]));
   const GRAPHIC_STEP_MAP = new Map(GRAPHIC_STEPS.map((s, idx) => [s.key, { ...s, index: idx }]));
   const VALID_QUEUE_STATUSES = new Set(['queued', 'processing', 'waiting_review', 'paused', 'completed']);
@@ -122,6 +187,7 @@
     const step = deriveStep(project);
     const tt = deriveTaskType(project);
     if (qs === 'completed' || step === 'done') return 'completed';
+    if (isPreservedScriptProject(project)) return 'script_preserved';
     if (tt === 'graphic') {
       if (qs === 'waiting_review' && (step === 'copy' || (Boolean(project?.gates?.scriptApproved) && step === 'image'))) {
         return 'handoff_ready';
@@ -238,16 +304,16 @@
 
     for (const p of projects) {
       const qs = deriveQueueStatus(p);
-      if (qs === 'queued' || qs === 'paused') {
-        backlogCount += 1;
-        continue;
-      }
       if (qs === 'completed') {
         completedCount += 1;
         continue;
       }
+      if (qs === 'queued' || (qs === 'paused' && !isPreservedScriptProject(p))) {
+        backlogCount += 1;
+        continue;
+      }
       const phase = deriveWorkflowPhase(p);
-      if (phase === 'stage1' || phase === 'handoff_ready') scriptFactoryCount += 1;
+      if (phase === 'stage1' || phase === 'handoff_ready' || phase === 'script_preserved') scriptFactoryCount += 1;
       else videoFactoryCount += 1;
       if (qs !== 'processing') continue;
 
@@ -286,18 +352,24 @@
     const ordered = sortQueue(projects);
     const backlog = [];
     const scriptFactory = [];
+    const preservedScripts = [];
     const videoFactory = [];
     const activeVideo = [];
     const completed = [];
     for (const p of ordered) {
       const qs = deriveQueueStatus(p);
-      if (qs === 'queued' || qs === 'paused') {
-        backlog.push(p);
-        continue;
-      }
       if (qs === 'completed') {
         completed.push(p);
         videoFactory.push(p);
+        continue;
+      }
+      if (isPreservedScriptProject(p)) {
+        preservedScripts.push(p);
+        scriptFactory.push(p);
+        continue;
+      }
+      if (qs === 'queued' || qs === 'paused') {
+        backlog.push(p);
         continue;
       }
       const phase = deriveWorkflowPhase(p);
@@ -308,7 +380,100 @@
         videoFactory.push(p);
       }
     }
-    return { backlog, scriptFactory, videoFactory, activeVideo, completed };
+    return { backlog, scriptFactory, preservedScripts, videoFactory, activeVideo, completed };
+  }
+
+  function evaluateContentCompleteness(project = {}, mediaVideosById = null) {
+    const brief = normalizeSelectionBrief(project?.selectionBrief, project);
+    const qs = deriveQueueStatus(project);
+    const linkedId = String(project?.linkedVideoId || '').trim();
+    const linkedVideo = linkedId && mediaVideosById && typeof mediaVideosById.get === 'function'
+      ? mediaVideosById.get(linkedId)
+      : null;
+
+    const selection = Boolean(brief.tier) && Boolean(brief.series) && (project?.embedHiCreator === true || project?.embedHiCreator === false);
+    const script = Boolean(project?.gates?.scriptApproved) || (Array.isArray(project?.scriptTable) && project.scriptTable.length >= 6);
+    const gridHasFrames = Array.isArray(project?.storyboardGrid?.groups) && project.storyboardGrid.groups.some(g => Boolean(g?.imageUrl) || (Array.isArray(g?.cells) && g.cells.some(c => Boolean(c?.imageUrl))));
+    const visual = Boolean(project?.gates?.imagesApproved) || gridHasFrames || Boolean(project?.artifactManifest?.steps?.image?.verified);
+    const sample = qs === 'completed' || Boolean(project?.gates?.videoReady) || Boolean(linkedVideo) || Boolean(linkedId);
+    const vStatus = String(linkedVideo?.status || '').trim();
+    const publish = ['审核通过', '已通过', '已排期', '已发布'].includes(vStatus);
+
+    const gates = { selection, script, visual, sample, publish };
+    const labels = [
+      ['selection', '选片立项'],
+      ['script', '6板块剧本'],
+      ['visual', '分镜锁图'],
+      ['sample', '成片送审'],
+      ['publish', '终审排期']
+    ];
+    let doneCount = 0;
+    const missingLabels = [];
+    for (const [k, label] of labels) {
+      if (gates[k]) doneCount += 1;
+      else missingLabels.push(label);
+    }
+    return {
+      doneCount,
+      total: 5,
+      pct: Math.round((doneCount / 5) * 100),
+      gates,
+      missingLabels
+    };
+  }
+
+  function summarizeContentLifecycle(projects = [], mediaVideos = []) {
+    const { backlog, scriptFactory, preservedScripts, activeVideo, completed } = partitionFactories(projects);
+    const videosById = new Map((Array.isArray(mediaVideos) ? mediaVideos : []).filter(v => v?.id).map(v => [v.id, v]));
+    let curatedSA = 0;
+    let unratedBacklog = 0;
+    for (const p of backlog) {
+      const brief = normalizeSelectionBrief(p?.selectionBrief, p);
+      if (brief.tier === 'S' || brief.tier === 'A') curatedSA += 1;
+      else if (!brief.tier) unratedBacklog += 1;
+    }
+    let scriptActive = 0;
+    let scriptHandoffReady = 0;
+    for (const p of scriptFactory) {
+      const phase = deriveWorkflowPhase(p);
+      if (phase === 'handoff_ready') scriptHandoffReady += 1;
+      else if (phase === 'stage1' && deriveQueueStatus(p) === 'processing') scriptActive += 1;
+    }
+    let samplePending = 0;
+    let sampleRevision = 0;
+    let sampleApproved = 0;
+    let publishScheduled = 0;
+    let published = 0;
+    for (const v of Array.isArray(mediaVideos) ? mediaVideos : []) {
+      const st = String(v?.status || '待审片').trim();
+      if (st === '已淘汰') continue;
+      if (st === '已发布') published += 1;
+      else if (st === '已排期') publishScheduled += 1;
+      else if (st === '审核通过' || st === '已通过') sampleApproved += 1;
+      else if (st === '需修改') sampleRevision += 1;
+      else samplePending += 1;
+    }
+    const activeSet = projects.filter(p => String(p?.status || '') !== '已淘汰');
+    const avgCompletenessPct = activeSet.length
+      ? Math.round(activeSet.reduce((sum, p) => sum + evaluateContentCompleteness(p, videosById).pct, 0) / activeSet.length)
+      : 0;
+    return {
+      backlogTotal: backlog.length,
+      curatedSA,
+      unratedBacklog,
+      scriptFactoryTotal: scriptFactory.length,
+      scriptActive,
+      scriptHandoffReady,
+      scriptPreserved: preservedScripts.length,
+      videoActive: activeVideo.length,
+      videoCompleted: completed.length,
+      samplePending,
+      sampleRevision,
+      sampleApproved,
+      publishScheduled,
+      published,
+      avgCompletenessPct
+    };
   }
 
   function partitionProjects(projects = []) {
@@ -2508,6 +2673,13 @@
     GRAPHIC_SCRIPT_STEP_KEYS,
     GRAPHIC_VIDEO_STEP_KEYS,
     PHASE_LABELS,
+    CONTENT_SERIES_PRESETS,
+    SELECTION_TIERS,
+    SELECTION_DECISIONS,
+    normalizeSelectionBrief,
+    isPreservedScriptProject,
+    evaluateContentCompleteness,
+    summarizeContentLifecycle,
     QUEUE_STATUS_LABELS,
     CREDIT_ROUTES,
     DEFAULT_LAYER_PRIORITY_SPEC,
