@@ -2004,3 +2004,74 @@ test('9/15-grid storyboard generator, R-Roll audio/visual conflict validator, an
   assert.equal(dispatchRes.envelope.storyboardGrid.cellsPerGrid, 15);
   assert.equal(dispatchRes.envelope.voiceTrack.id, 'female-shaonv-jingpin');
 });
+
+test('backlog Top 20 progressive schedule, script factory max-5 concurrency, and multi-grid prompt canvas integration', async () => {
+  const utilsCode = await readFile(new URL('../suishouji-preview/ip/processing-utils.js', import.meta.url), 'utf8');
+  const studioCode = await readFile(new URL('../suishouji-preview/ip/script-layers-studio.js', import.meta.url), 'utf8');
+  const pcCode = await readFile(new URL('../suishouji-preview/ip/processing-center.js', import.meta.url), 'utf8');
+  const vcCode = await readFile(new URL('../suishouji-preview/ip/video-canvas.js', import.meta.url), 'utf8');
+
+  const sandbox = { globalThis: {} };
+  runInNewContext(utilsCode, sandbox);
+  runInNewContext(studioCode, sandbox);
+  const U = sandbox.globalThis.ProcessingUtils;
+  const S = sandbox.globalThis.ScriptLayersStudio;
+
+  // 1) Backlog Top 20 progressive schedule window + reserve pool (#21+)
+  const mixed = [];
+  for (let i = 1; i <= 25; i++) {
+    mixed.push({
+      id: `cp-b-${String(i).padStart(2, '0')}`,
+      title: `待加工素材 #${i}`,
+      queueStatus: 'queued',
+      currentStep: 'queued',
+      queueOrder: i * 10
+    });
+  }
+  const sched = U.partitionBacklogSchedule(mixed, 20);
+  assert.equal(sched.limit, 20);
+  assert.equal(sched.scheduledCount, 20);
+  assert.equal(sched.reserveCount, 5);
+  assert.equal(sched.activeWindow[0].id, 'cp-b-01');
+  assert.equal(sched.activeWindow[19].id, 'cp-b-20');
+  assert.equal(sched.reservePool[0].id, 'cp-b-21');
+
+  // When item #01 enters script processing, #21 progresses into Top 20 (#20)
+  mixed[0].queueStatus = 'processing';
+  mixed[0].currentStep = 'script';
+  const schedAfter = U.partitionBacklogSchedule(mixed, 20);
+  assert.equal(schedAfter.scheduledCount, 20);
+  assert.equal(schedAfter.reserveCount, 4);
+  assert.equal(schedAfter.activeWindow[19].id, 'cp-b-21');
+
+  // 2) Script factory independent concurrency capped at 5
+  assert.equal(U.clampScriptConcurrency(9), 5);
+  assert.equal(U.clampScriptConcurrency(0), 1);
+  assert.equal(U.clampScriptConcurrency(null, 5), 5);
+  const scriptPool = [
+    ...mixed,
+    { id: 'cp-s-2', queueStatus: 'processing', currentStep: 'deconstruct' },
+    { id: 'cp-s-3', queueStatus: 'processing', currentStep: 'script' },
+    { id: 'cp-v-1', queueStatus: 'processing', currentStep: 'video' }
+  ];
+  const sfCap = U.summarizeScriptFactoryConcurrency(scriptPool, 8);
+  assert.equal(sfCap.maxConcurrency, 5);
+  assert.equal(sfCap.activeCount, 3);
+  assert.equal(sfCap.availableSlots, 2);
+  assert.equal(sfCap.isOverCapacity, false);
+
+  // 3) Multi-grid prompt builder + interactive canvas hooks in both ScriptLayersStudio & VideoCanvas
+  const proj = { id: 'cp-grid-prompt', title: '比高 TK 15宫格测试', aspect: '9:16' };
+  const promptText = U.buildStoryboardGridPrompt(proj, 0);
+  assert.ok(promptText.includes('5x3 (15-panel)'));
+  assert.ok(promptText.includes('Panel #01'));
+  assert.ok(promptText.includes('Panel #15'));
+
+  const canvasHtml = S.renderStoryboardCanvasHtml(proj);
+  assert.ok(canvasHtml.includes('data-sls-copy-grid-prompt="1"'));
+  assert.ok(canvasHtml.includes('data-sls-grid-img-url'));
+  assert.ok(canvasHtml.includes('data-sls-cell-prompt="1"'));
+  assert.ok(pcCode.includes('重构 Top 20 剧本'));
+  assert.ok(pcCode.includes('sf-conc-inc'));
+  assert.ok(vcCode.includes('vc-grid-canvas-host'));
+});

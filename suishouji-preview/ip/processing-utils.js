@@ -56,11 +56,21 @@
   };
   const CONSUMING_STEPS = new Set(['deconstruct', 'script', 'copy', 'image', 'video', 'voice', 'bgm', 'post', 'qa']);
 
+  const BACKLOG_SCHEDULE_LIMIT = 20;
+  const SCRIPT_MAX_CONCURRENCY = 5;
+
   function clampConcurrency(value, fallback = 3) {
     if (value === null || value === undefined || String(value).trim() === '') return fallback;
     const num = Number(value);
     if (!Number.isFinite(num)) return fallback;
     return Math.max(1, Math.min(8, Math.round(num)));
+  }
+
+  function clampScriptConcurrency(value, fallback = SCRIPT_MAX_CONCURRENCY) {
+    if (value === null || value === undefined || String(value).trim() === '') return fallback;
+    const num = Number(value);
+    if (!Number.isFinite(num)) return fallback;
+    return Math.max(1, Math.min(SCRIPT_MAX_CONCURRENCY, Math.round(num)));
   }
 
   function deriveTaskType(project) {
@@ -412,6 +422,63 @@
       counts,
       byStep,
       byPhase,
+      activeItems
+    };
+  }
+
+  function partitionBacklogSchedule(projects = [], limit = BACKLOG_SCHEDULE_LIMIT) {
+    const cap = Math.max(1, Math.min(50, Math.round(Number(limit) || BACKLOG_SCHEDULE_LIMIT)));
+    const { backlog } = partitionFactories(projects);
+    const activeWindow = backlog.slice(0, cap);
+    const reservePool = backlog.slice(cap);
+    return {
+      limit: cap,
+      activeWindow,
+      reservePool,
+      scheduledCount: activeWindow.length,
+      reserveCount: reservePool.length,
+      totalBacklog: backlog.length
+    };
+  }
+
+  function computeScheduleWindowCapacity(projects = [], limit = BACKLOG_SCHEDULE_LIMIT) {
+    const cap = Math.max(1, Math.min(50, Math.round(Number(limit) || BACKLOG_SCHEDULE_LIMIT)));
+    const { backlog, scriptFactory, videoFactory } = partitionFactories(projects);
+    const inFlightCount = projects.filter(p => {
+      const qs = deriveQueueStatus(p);
+      return qs === 'processing' || qs === 'waiting_review';
+    }).length;
+    const activeWindow = backlog.slice(0, cap);
+    const reservePool = backlog.slice(cap);
+    const remainingScheduleSlots = Math.max(0, cap - inFlightCount);
+    return {
+      limit: cap,
+      inFlightCount,
+      scriptFactoryCount: scriptFactory.length,
+      videoActiveCount: videoFactory.filter(p => deriveQueueStatus(p) !== 'completed').length,
+      backlogTotal: backlog.length,
+      topWindowCount: activeWindow.length,
+      reserveCount: reservePool.length,
+      remainingScheduleSlots,
+      canScheduleCount: Math.min(activeWindow.length, remainingScheduleSlots),
+      isScheduleFull: inFlightCount >= cap
+    };
+  }
+
+  function summarizeScriptFactoryConcurrency(projects = [], scriptMaxConcurrency = SCRIPT_MAX_CONCURRENCY) {
+    const max = clampScriptConcurrency(scriptMaxConcurrency, SCRIPT_MAX_CONCURRENCY);
+    const { scriptFactory } = partitionFactories(projects);
+    const activeItems = scriptFactory.filter(p => deriveQueueStatus(p) === 'processing');
+    const handoffReadyItems = scriptFactory.filter(p => deriveWorkflowPhase(p) === 'handoff_ready');
+    const activeCount = activeItems.length;
+    return {
+      maxConcurrency: max,
+      hardLimit: SCRIPT_MAX_CONCURRENCY,
+      activeCount,
+      handoffReadyCount: handoffReadyItems.length,
+      totalScriptFactory: scriptFactory.length,
+      availableSlots: Math.max(0, max - activeCount),
+      isOverCapacity: activeCount > max,
       activeItems
     };
   }
@@ -1700,6 +1767,31 @@
     };
   }
 
+  function buildStoryboardGridPrompt(project = {}, groupOrIndex = 0) {
+    const sg = project?.storyboardGrid && Array.isArray(project.storyboardGrid.groups) && project.storyboardGrid.groups.length
+      ? project.storyboardGrid
+      : buildStoryboardGridPlan(project);
+    const grp = typeof groupOrIndex === 'object' && groupOrIndex && Array.isArray(groupOrIndex.cells)
+      ? groupOrIndex
+      : (sg.groups[Math.max(0, Math.min(sg.groups.length - 1, Number(groupOrIndex) || 0))] || sg.groups[0]);
+    if (!grp) return '';
+    const cols = Number(sg.cols || 5);
+    const rows = Number(sg.rows || 3);
+    const aspect = project?.aspect || '9:16';
+    const title = String(project?.title || 'AI 短视频分镜宫格图').trim();
+    const lines = [
+      `Generate a high-density ${cols}x${rows} (${sg.cellsPerGrid}-panel) storyboard prompt contact sheet image for "${title}" (Group ${grp.groupIndex}/${sg.groupCount}, ${grp.timeRange}).`,
+      `Visual style: Dark obsidian #06080F tech aesthetic, champagne gold #D4AF37 accents, crisp Swiss grid borders, NO digital human/avatar, aspect ratio per panel ${aspect}, clear top-left panel number badge (#01-#${String(sg.cellsPerGrid).padStart(2, '0')}).`,
+      `Point-to-point A-F+R Roll panel instructions:`
+    ];
+    for (const cell of grp.cells || []) {
+      lines.push(
+        `Panel #${String(cell.cellNo).padStart(2, '0')} [${cell.timecode} | ${cell.shotNo} | ${cell.primaryRoll}]: Visual="${cell.visualPrompt || ''}" | Audio="${cell.audioCue || ''}" | SFX="${cell.sfxCue || ''}" | R-Roll="${cell.rRollNote || ''}"`
+      );
+    }
+    return lines.join('\n');
+  }
+
   function validateMultiTrackLogic(project = {}, timelineInput = null, gridPlan = null) {
     const timeline = Array.isArray(timelineInput) ? timelineInput : (Array.isArray(project?.secondTimeline) ? project.secondTimeline : []);
     const issues = [];
@@ -2400,8 +2492,11 @@
     STEPS,
     GRAPHIC_STEPS,
     FEMALE_TEST_VOICES,
+    BACKLOG_SCHEDULE_LIMIT,
+    SCRIPT_MAX_CONCURRENCY,
     getAvailableTestVoices,
     buildStoryboardGridPlan,
+    buildStoryboardGridPrompt,
     validateMultiTrackLogic,
     autoFixMultiTrackLogic,
     MANDATORY_STEP_KEYS,
@@ -2439,6 +2534,7 @@
     buildScriptPlanMarkdown,
     exportScriptTableCsv,
     clampConcurrency,
+    clampScriptConcurrency,
     deriveTaskType,
     getStepsForProject,
     deriveQueueStatus,
@@ -2465,6 +2561,9 @@
     summarizeWorkbenchOverview,
     partitionProjects,
     partitionFactories,
+    partitionBacklogSchedule,
+    computeScheduleWindowCapacity,
+    summarizeScriptFactoryConcurrency,
     sortQueue,
     summarizePipeline,
     buildStage1Instruction,

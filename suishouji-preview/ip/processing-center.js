@@ -6,6 +6,7 @@
 
   const U = globalThis.ProcessingUtils;
   const CONCURRENCY_KEY = 'pa-processing-max-concurrency';
+  const SCRIPT_CONCURRENCY_KEY = 'pa-script-factory-max-concurrency';
   const ACCEL_BASE = 'http://127.0.0.1:8769';
   const CONSENSUS_SYNC_CMD = 'mkdir -p ~/.gemini/config/skills/suishouji-three-mac-cluster && curl -fsSL https://work.suishouji.wang/skills/three-mac-cluster/SKILL.md -o ~/.gemini/config/skills/suishouji-three-mac-cluster/SKILL.md';
   const MAC_RUNNER_INSTALL_CMD = 'curl -fsSL https://work.suishouji.wang/runner/install.sh | bash';
@@ -49,10 +50,12 @@
   let sfSearchQuery = '';
   let sfActiveEditorProjectId = '';
   let backlogDateFilter = '';
+  let backlogWindowFilter = '';
   let backlogFilter = '';
   let backlogTypeFilter = '';
   let backlogQuery = '';
   let maxConcurrency = loadMaxConcurrency();
+  let scriptMaxConcurrency = loadScriptMaxConcurrency();
   let systemState = { online: false, data: null, checkedAt: 0 };
   let systemTimer = null;
   let runnerTimer = null;
@@ -761,6 +764,25 @@
     }
   }
 
+  function loadScriptMaxConcurrency() {
+    try {
+      const fn = U.clampScriptConcurrency || ((v, fb = 5) => Math.max(1, Math.min(5, Number(v) || fb)));
+      return fn(localStorage.getItem(SCRIPT_CONCURRENCY_KEY), 5);
+    } catch {
+      return 5;
+    }
+  }
+
+  function saveScriptMaxConcurrency(next) {
+    const fn = U.clampScriptConcurrency || ((v, fb = 5) => Math.max(1, Math.min(5, Number(v) || fb)));
+    scriptMaxConcurrency = fn(next, 5);
+    try {
+      localStorage.setItem(SCRIPT_CONCURRENCY_KEY, String(scriptMaxConcurrency));
+    } catch {
+      /* Ignore storage quota errors. */
+    }
+  }
+
   function todayBeijingYMD() {
     return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
   }
@@ -999,9 +1021,11 @@
   }
 
   async function sendProjectToScriptFactory(proj) {
-    const summary = U.summarizePipeline(projects, maxConcurrency);
-    if (U.deriveQueueStatus(proj) !== 'processing' && summary.activeConcurrency >= maxConcurrency) {
-      if (!confirm(`当前产线并发已达 ${summary.activeConcurrency}/${maxConcurrency} 条上限，确定仍要放入剧本加工厂吗？`)) return proj;
+    const sfCap = U.summarizeScriptFactoryConcurrency
+      ? U.summarizeScriptFactoryConcurrency(projects, scriptMaxConcurrency)
+      : { activeCount: 0, maxConcurrency: scriptMaxConcurrency, availableSlots: scriptMaxConcurrency };
+    if (U.deriveQueueStatus(proj) !== 'processing' && sfCap.activeCount >= sfCap.maxConcurrency) {
+      if (!confirm(`剧本加工厂并发已达 ${sfCap.activeCount}/${sfCap.maxConcurrency} 条上限（最多同时 5 条），确定仍要强行放入吗？`)) return proj;
     }
     ensureDefaultMediaSpecs(proj);
     if (U.autoFixMultiTrackLogic) U.autoFixMultiTrackLogic(proj);
@@ -1911,6 +1935,50 @@
     scopeList[targetIdx].queueOrder = tmp;
     await saveProject(scopeList[idx]);
     await saveProject(scopeList[targetIdx], '顺序已更新');
+  }
+
+  async function promoteBacklogToTopWindow(pid) {
+    const { backlog } = U.partitionFactories(projects);
+    const limit = U.BACKLOG_SCHEDULE_LIMIT || 20;
+    const fromIdx = backlog.findIndex(p => p.id === pid);
+    if (fromIdx < 0) return;
+    if (fromIdx < limit) {
+      toast(`该素材已在 Top ${limit} 排期窗口（#${String(fromIdx + 1).padStart(2, '0')}）`);
+      return;
+    }
+    const ordered = [...backlog];
+    const [moved] = ordered.splice(fromIdx, 1);
+    const targetIdx = Math.min(limit - 1, ordered.length);
+    ordered.splice(targetIdx, 0, moved);
+    ordered.forEach((item, idx) => { item.queueOrder = (idx + 1) * 10; });
+    renderBacklog();
+    await Promise.all(ordered.map(item => saveProject(item)));
+    toast(`已将「${U.parseBacklogTitle(moved.title).cleanTitle}」升入本期排期 #${String(targetIdx + 1).padStart(2, '0')}/${limit}`);
+  }
+
+  async function fillScriptConcurrencyFromBacklog() {
+    const sfCap = U.summarizeScriptFactoryConcurrency
+      ? U.summarizeScriptFactoryConcurrency(projects, scriptMaxConcurrency)
+      : { activeCount: 0, maxConcurrency: scriptMaxConcurrency, availableSlots: scriptMaxConcurrency };
+    const schedCap = U.computeScheduleWindowCapacity
+      ? U.computeScheduleWindowCapacity(projects, U.BACKLOG_SCHEDULE_LIMIT || 20)
+      : { remainingScheduleSlots: 20 };
+    const slots = Math.min(sfCap.availableSlots, Math.max(0, schedCap.remainingScheduleSlots));
+    if (slots <= 0) {
+      toast(sfCap.availableSlots <= 0
+        ? `剧本加工厂并发已满 ${sfCap.activeCount}/${sfCap.maxConcurrency}（上限 5 条）`
+        : '本期 20 条排期窗口已满，待现有任务完成后自动递进');
+      return;
+    }
+    const sched = U.partitionBacklogSchedule
+      ? U.partitionBacklogSchedule(projects, U.BACKLOG_SCHEDULE_LIMIT || 20)
+      : { activeWindow: U.partitionFactories(projects).backlog.slice(0, 20) };
+    const candidates = (sched.activeWindow || []).filter(p => U.deriveQueueStatus(p) === 'queued').slice(0, slots);
+    if (!candidates.length) {
+      toast('待加工库 Top 20 中暂无可补位素材');
+      return;
+    }
+    openReconstructConfirmDialog(candidates, { mode: 'bulk', destination: 'script' });
   }
 
   async function deleteProjectById(pid) {
@@ -3593,7 +3661,16 @@
   }
 
   function openReconstructConfirmDialog(targetProjects = [], opts = {}) {
-    const list = (Array.isArray(targetProjects) ? targetProjects : [targetProjects]).filter(Boolean);
+    const rawList = (Array.isArray(targetProjects) ? targetProjects : [targetProjects]).filter(Boolean);
+    const sfCap = U.summarizeScriptFactoryConcurrency
+      ? U.summarizeScriptFactoryConcurrency(projects, scriptMaxConcurrency)
+      : { activeCount: 0, maxConcurrency: scriptMaxConcurrency, availableSlots: scriptMaxConcurrency };
+    const schedCap = U.computeScheduleWindowCapacity
+      ? U.computeScheduleWindowCapacity(projects, U.BACKLOG_SCHEDULE_LIMIT || 20)
+      : { limit: 20, inFlightCount: 0, remainingScheduleSlots: 20 };
+    const list = opts.mode === 'bulk'
+      ? rawList.slice(0, Math.max(1, Math.min(20, sfCap.availableSlots > 0 ? sfCap.availableSlots : rawList.length)))
+      : rawList;
     if (!list.length) {
       toast('当前没有待加工素材需要重构');
       return;
@@ -3604,7 +3681,9 @@
       p.id,
       p.embedHiCreator === true ? true : (p.embedHiCreator === false ? false : fallbackDefault)
     ]));
-    const modeLabel = list.length > 1 ? `批量重构待加工素材（${list.length} 条）` : `放入剧本加工前确认（1 条）`;
+    const modeLabel = list.length > 1
+      ? `批量重构（本次按剧本并发空位取前 ${list.length} 条 · 剧本并发 ${sfCap.activeCount}/${sfCap.maxConcurrency} · 排期占用 ${schedCap.inFlightCount}/${schedCap.limit}）`
+      : `放入剧本加工前确认（剧本并发 ${sfCap.activeCount}/${sfCap.maxConcurrency}）`;
 
     const renderDlg = () => {
       const ctx = getVisualContext();
@@ -3997,6 +4076,17 @@
     const selEnd = prevFocus ? document.activeElement.selectionEnd : null;
 
     const { backlog } = U.partitionFactories(projects);
+    const scheduleLimit = U.BACKLOG_SCHEDULE_LIMIT || 20;
+    const sched = U.partitionBacklogSchedule
+      ? U.partitionBacklogSchedule(projects, scheduleLimit)
+      : { limit: scheduleLimit, activeWindow: backlog.slice(0, scheduleLimit), reservePool: backlog.slice(scheduleLimit), scheduledCount: Math.min(backlog.length, scheduleLimit), reserveCount: Math.max(0, backlog.length - scheduleLimit) };
+    const schedCap = U.computeScheduleWindowCapacity
+      ? U.computeScheduleWindowCapacity(projects, scheduleLimit)
+      : { limit: scheduleLimit, inFlightCount: 0, remainingScheduleSlots: scheduleLimit, canScheduleCount: sched.scheduledCount };
+    const sfCap = U.summarizeScriptFactoryConcurrency
+      ? U.summarizeScriptFactoryConcurrency(projects, scriptMaxConcurrency)
+      : { activeCount: 0, maxConcurrency: scriptMaxConcurrency, availableSlots: scriptMaxConcurrency };
+    const backlogRankById = new Map(backlog.map((p, i) => [p.id, i]));
     const summary = U.summarizePipeline(projects, maxConcurrency);
     const dateCounts = new Map();
     for (const p of backlog) {
@@ -4010,6 +4100,9 @@
     const filtered = backlog.filter(p => {
       const qs = U.deriveQueueStatus(p);
       const tt = U.deriveTaskType ? U.deriveTaskType(p) : 'video';
+      const rank = backlogRankById.get(p.id) ?? 999;
+      if (backlogWindowFilter === 'top20' && rank >= scheduleLimit) return false;
+      if (backlogWindowFilter === 'reserve' && rank < scheduleLimit) return false;
       if (backlogFilter && qs !== backlogFilter) return false;
       if (backlogTypeFilter && tt !== backlogTypeFilter) return false;
       if (backlogDateFilter && (p.workDate || '未标日期') !== backlogDateFilter) return false;
@@ -4019,23 +4112,33 @@
       }
       return true;
     });
+    const top20Eligible = sched.activeWindow.filter(p => U.deriveQueueStatus(p) === 'queued');
 
     backlogRoot.innerHTML = `
       <div class="pc-shell">
         <div class="pc-mode-bar">
           <div class="pb-head-left">
             <span class="pc-count-pill">共 ${backlog.length} 条</span>
-            <span class="pc-conc-pill ${summary.isOverCapacity ? 'is-over' : ''}">并发 ${summary.activeConcurrency}/${summary.maxConcurrency}</span>
+            <span class="pc-count-pill is-schedule" title="排期窗口仅发 1–20 条，剩余缓慢递进补位">排期窗口 ${sched.scheduledCount}/${scheduleLimit} · 候补递进 ${sched.reserveCount}</span>
+            <span class="pc-conc-pill ${sfCap.isOverCapacity ? 'is-over' : ''}" title="剧本加工厂并发上限 5 条">剧本并发 ${sfCap.activeCount}/${sfCap.maxConcurrency}</span>
+            <span class="pc-conc-pill ${summary.isOverCapacity ? 'is-over' : ''}">视频并发 ${summary.activeConcurrency}/${summary.maxConcurrency}</span>
           </div>
           <div class="pc-top-controls">
             <button type="button" class="pc-btn" id="pb-refresh-btn">${loading ? '载入中…' : '刷新'}</button>
             <button type="button" class="pc-btn" id="pb-import-btn">导入</button>
             <button type="button" class="pc-btn" id="pb-add-graphic-btn">+ 图文</button>
             <button type="button" class="pc-btn" id="pb-add-btn">+ 视频</button>
-            <button type="button" class="pc-btn primary" id="pb-reconstruct-all-btn" ${backlog.length ? '' : 'disabled'}>重构全部剧本 (${backlog.length})</button>
+            <button type="button" class="pc-btn primary" id="pb-reconstruct-all-btn" ${top20Eligible.length ? '' : 'disabled'} title="仅从 1–20 排期窗口按剧本并发空位递进发送（剩 ${sched.reserveCount} 条待前 20 消化后补位）">重构 Top 20 剧本 (${Math.min(top20Eligible.length, Math.max(1, sfCap.availableSlots || top20Eligible.length))})</button>
           </div>
         </div>
         <div class="pc-cluster-strip-host">${renderRunnerStripHtml()}</div>
+
+        <div class="pb-window-strip" role="group" aria-label="排期窗口分段筛选">
+          <button type="button" class="pb-date-pill" aria-pressed="${backlogWindowFilter === ''}" data-pb-window="">全部排队 (${backlog.length})</button>
+          <button type="button" class="pb-date-pill" aria-pressed="${backlogWindowFilter === 'top20'}" data-pb-window="top20">🔥 本期排期 1-${scheduleLimit} (${sched.scheduledCount})</button>
+          <button type="button" class="pb-date-pill" aria-pressed="${backlogWindowFilter === 'reserve'}" data-pb-window="reserve">⏳ 候补递进 #${scheduleLimit + 1}+ (${sched.reserveCount})</button>
+          <span class="pb-window-note">在制/待审 ${schedCap.inFlightCount}/${scheduleLimit} · 仅排发 1–20，消化 1 条自动递进补位 1 条</span>
+        </div>
 
         ${backlogDates.length ? `
           <div class="pb-date-strip" role="group" aria-label="待加工日期总览">
@@ -4113,13 +4216,15 @@
                 ? `已备 ${shotCount} 镜框架 · ${p.sliceSpec?.sliceSec || sliceRule.sliceSec}s切片`
                 : `待分流 · ${sliceRule.sliceSec}s切片 · 整条音轨`);
 
+            const absRank = backlogRankById.has(p.id) ? backlogRankById.get(p.id) : idx;
+            const inTopWindow = absRank < scheduleLimit;
             return `
-              <article class="pb-card" draggable="true" data-project-id="${esc(p.id)}" data-qstatus="${esc(qs)}" data-task-type="${esc(tt)}">
+              <article class="pb-card ${inTopWindow ? 'is-top20' : 'is-reserve'}" draggable="true" data-project-id="${esc(p.id)}" data-qstatus="${esc(qs)}" data-task-type="${esc(tt)}">
                 <div class="pb-media-wrap">
                   ${coverWrap}
                   <div class="pb-overlay-top">
-                    <span class="pc-order-no">#${String(idx + 1).padStart(2, '0')} <span class="pc-type-badge is-${esc(tt)}">${tt === 'graphic' ? '🖼️ 图文' : '🎬 视频'}</span></span>
-                    <span class="pc-status-pill" data-qstatus="${esc(qs)}">${qs === 'paused' ? '已暂停' : '待加工排队'}</span>
+                    <span class="pc-order-no">#${String(absRank + 1).padStart(2, '0')} <span class="pc-type-badge is-${esc(tt)}">${tt === 'graphic' ? '🖼️ 图文' : '🎬 视频'}</span></span>
+                    <span class="pc-status-pill" data-qstatus="${esc(qs)}">${qs === 'paused' ? '已暂停' : (inTopWindow ? `排期 ${absRank + 1}/${scheduleLimit}` : '候补递进')}</span>
                   </div>
                   <div class="pb-overlay-bottom">${metricBadge}<span class="pb-drag-hint" title="支持拖拽排序">⠿ 拖动</span></div>
                 </div>
@@ -4132,7 +4237,9 @@
                   ${(tt !== 'graphic' || projEst.mode === 'actual') ? `<div class="pc-card-est ${projEst.mode === 'actual' ? 'is-actual' : ''}" title="${esc(projEst.detail)}">${esc(projEst.shortBadge)}</div>` : ''}
                 </div>
                 <div class="pb-card-foot">
-                  <button type="button" class="pc-btn primary pb-start-btn" data-pb-to-script="${esc(p.id)}">${tt === 'graphic' ? '▶ 放入文案加工' : '▶ 放入剧本加工'}</button>
+                  ${inTopWindow
+                    ? `<button type="button" class="pc-btn primary pb-start-btn" data-pb-to-script="${esc(p.id)}">${tt === 'graphic' ? '▶ 放入文案加工' : '▶ 放入剧本加工'}</button>`
+                    : `<button type="button" class="pc-btn pb-start-btn" data-pb-promote="${esc(p.id)}">↑ 升入 Top ${scheduleLimit} 排期</button>`}
                   <button type="button" class="pc-btn pb-video-btn" data-pb-to-video="${esc(p.id)}">${tt === 'graphic' ? '🖼️ 放入出图加工' : '🎬 放入视频加工'}</button>
                   <div class="pb-foot-split">
                     <button type="button" class="pc-btn" data-sf-view-script="${esc(p.id)}">📖 查看剧本</button>
@@ -4156,8 +4263,17 @@
       addDialog.showModal();
     };
     backlogRoot.querySelector('#pb-reconstruct-all-btn')?.addEventListener('click', () => {
-      const targets = filtered.length ? filtered : backlog;
+      const targets = top20Eligible.length ? top20Eligible : sched.activeWindow;
       openReconstructConfirmDialog(targets, { mode: 'bulk', destination: 'script' });
+    });
+    backlogRoot.querySelectorAll('[data-pb-window]').forEach(btn => {
+      btn.onclick = () => {
+        backlogWindowFilter = btn.dataset.pbWindow || '';
+        renderBacklog();
+      };
+    });
+    backlogRoot.querySelectorAll('[data-pb-promote]').forEach(btn => {
+      btn.onclick = () => void promoteBacklogToTopWindow(btn.dataset.pbPromote);
     });
     backlogRoot.querySelectorAll('[data-pb-date]').forEach(btn => {
       btn.onclick = () => {
@@ -4362,16 +4478,34 @@
 
     const { scriptFactory } = U.partitionFactories(projects);
     const summary = U.summarizePipeline(projects, maxConcurrency);
+    const sfCap = U.summarizeScriptFactoryConcurrency
+      ? U.summarizeScriptFactoryConcurrency(projects, scriptMaxConcurrency)
+      : { activeCount: scriptFactory.filter(p => U.deriveQueueStatus(p) === 'processing').length, maxConcurrency: scriptMaxConcurrency, availableSlots: Math.max(0, scriptMaxConcurrency), isOverCapacity: false };
+    const sched = U.partitionBacklogSchedule
+      ? U.partitionBacklogSchedule(projects, U.BACKLOG_SCHEDULE_LIMIT || 20)
+      : { activeWindow: [] };
+    const fillEligibleCount = Math.min(sfCap.availableSlots, (sched.activeWindow || []).filter(p => U.deriveQueueStatus(p) === 'queued').length);
     const clusterCap = U.summarizeClusterCapacity
       ? U.summarizeClusterCapacity(runnerCloudState.runners, projects, maxConcurrency)
       : { hasOnlineCluster: false, onlineCount: 0, activeConcurrency: summary.activeConcurrency, maxConcurrency: summary.maxConcurrency, isOverCapacity: summary.isOverCapacity };
 
     topControls.innerHTML = `
+      <span class="pc-conc-pill ${sfCap.isOverCapacity ? 'is-over' : ''}" title="剧本加工厂独立并发控制（一次性最多并发 5 条）">
+        剧本并发 ${sfCap.activeCount}/${sfCap.maxConcurrency} (上限5)
+        <span class="pc-conc-ctrl" aria-label="调整剧本加工并发上限">
+          <button type="button" id="sf-conc-dec" title="减少剧本并发">－</button>
+          <button type="button" id="sf-conc-inc" title="增加剧本并发">＋</button>
+        </span>
+      </span>
       <span class="pc-conc-pill ${clusterCap.isOverCapacity ? 'is-over' : ''}" title="当前在线集群实际执行占用与待认领任务数">
         ${clusterCap.hasOnlineCluster ? `执行 ${clusterCap.runningSlots ?? clusterCap.activeConcurrency}/${clusterCap.maxConcurrency} · 待领 ${clusterCap.waitingClaimCount ?? 0}` : `并发 ${clusterCap.activeConcurrency} / ${clusterCap.maxConcurrency}`}
       </span>
+      <button type="button" class="pc-btn primary" id="sf-fill-concurrency-btn" ${fillEligibleCount > 0 ? '' : 'disabled'} title="从待加工 Top 20 按当前空位递进拉取进入剧本并发">⚡ 顺位补齐 (${fillEligibleCount})</button>
       <button type="button" class="pc-btn" id="sf-refresh-btn">${loading ? '载入中…' : '刷新'}</button>
     `;
+    topControls.querySelector('#sf-conc-dec').onclick = () => { saveScriptMaxConcurrency(scriptMaxConcurrency - 1); renderAll(); };
+    topControls.querySelector('#sf-conc-inc').onclick = () => { saveScriptMaxConcurrency(scriptMaxConcurrency + 1); renderAll(); };
+    topControls.querySelector('#sf-fill-concurrency-btn').onclick = () => void fillScriptConcurrencyFromBacklog();
     topControls.querySelector('#sf-refresh-btn').onclick = () => void loadProjects(true);
 
     const clusterHost = scriptFactoryRoot.querySelector('#sf-cluster-strip-host');
@@ -5027,6 +5161,8 @@
       globalThis.ScriptLayersStudio.mountInto(layersHost, proj, {
         getVisualContext,
         onExportTimelineCsv: p => exportProjectPerSecondCsv(p),
+        onToast: msg => toast(msg),
+        onChange: () => {},
         onMutate: (_proj, msg) => {
           if (msg) {
             toast(msg);

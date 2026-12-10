@@ -3862,3 +3862,11 @@ button.pc-chip-est:hover{filter:brightness(0.97);}
 .pc-bh-field input:focus,.pc-bh-field select:focus,.pc-bh-field textarea:focus{outline:none;border-color:#176334;box-shadow:0 0 0 3px rgba(23,99,52,0.12);}
 .pc-bh-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
 .pc-bh-row input,.pc-bh-row select{flex:1;min-width:160px;}
+
+/* Top 20 排期窗口与候补递进样式 */
+.pc-count-pill.is-schedule{background:#eef8f1;border:1px solid #9bd8ae;color:#14532d;font-weight:700;}
+.pb-window-strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 2px 2px;}
+.pb-window-note{font-size:12px;color:#4f6859;margin-left:auto;}
+.pb-card.is-top20{border-color:#9bd8ae;box-shadow:0 6px 18px rgba(23,99,52,0.06);}
+.pb-card.is-reserve{opacity:0.92;border-style:dashed;border-color:#d4dfd7;background:#fbfdfb;}
+

@@ -226,6 +226,85 @@
     return { candidates: merged, queryKeywords, slotMatches };
   }
 
+  function toGridPreviewUrl(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    const m = /\/d\/([A-Za-z0-9_-]{15,})|[?&]id=([A-Za-z0-9_-]{15,})/.exec(s);
+    const id = m ? (m[1] || m[2] || '') : (/^[A-Za-z0-9_-]{15,}$/.test(s) ? s : '');
+    if (id) return `/api/media/gdrive-thumb/${encodeURIComponent(id)}?sz=w900`;
+    return toThumbUrl(s);
+  }
+
+  function renderStoryboardCanvasHtml(project = {}) {
+    ensureProjectLayerFields(project);
+    const sg = project.storyboardGrid || {};
+    const sgGroups = Array.isArray(sg.groups) ? sg.groups : [];
+    const sgIdx = Math.max(0, Math.min(Math.max(0, sgGroups.length - 1), Number(sg.selectedGroupIndex || 0)));
+    const activeGroup = sgGroups[sgIdx] || sgGroups[0] || { groupIndex: 1, timeRange: '00:00-00:15', cells: [] };
+    const secTimeline = Array.isArray(project.secondTimeline) ? project.secondTimeline : [];
+    const logicVal = sg.logicValidation || (U.validateMultiTrackLogic ? U.validateMultiTrackLogic(project, secTimeline, sg) : { ok: true, issueCount: 0, summary: '校验通过' });
+    const boundImgUrl = toGridPreviewUrl(sg.renderedImageUrl || '');
+    return `
+        <div class="sls-module-card" data-sls-grid-canvas="1" aria-label="九宫格或十五宫格分镜图生成与音画校验">
+          <div class="sls-module-head">
+            <h4>板块 ②-B · 九宫格 / 十五宫格分镜图生成 · 提示词画布（连贯流第 2 步 · 点对点 A-F+R Roll）</h4>
+            <div class="sls-beat-actions">
+              <button type="button" class="sls-btn" data-sls-grid-fix="1">🛡️ 一键修复音画错位</button>
+              <button type="button" class="sls-btn" data-sls-copy-grid-prompt="1">📋 复制整组宫格生图提示词</button>
+              <button type="button" class="sls-btn primary" data-sls-grid-export="1">🎨 生成并下载提示词画布 PNG</button>
+            </div>
+          </div>
+          <div class="sls-controls-row">
+            <label>宫格规格
+              <select data-sls-grid-mode>
+                <option value="15grid" ${sg.gridMode !== '9grid' ? 'selected' : ''}>十五宫格 (5×3 · 每15s一组)</option>
+                <option value="9grid" ${sg.gridMode === '9grid' ? 'selected' : ''}>九宫格 (3×3 · 每9s一组)</option>
+              </select>
+            </label>
+            <label>全片参考时长(s)
+              <select data-sls-grid-dur>
+                ${[30, 60, 120, 180, 300].map(sec => `<option value="${sec}" ${Number(sg.totalDurationSec || 30) === sec ? 'selected' : ''}>${sec}s (${Math.ceil(sec / Number(sg.segmentSec || 15))}组宫格)</option>`).join('')}
+              </select>
+            </label>
+            <label>当前组别
+              <select data-sls-grid-group>
+                ${sgGroups.map((g, gi) => `<option value="${gi}" ${gi === sgIdx ? 'selected' : ''}>第 ${g.groupIndex}/${sgGroups.length} 组 · ${esc(g.timeRange)}</option>`).join('')}
+              </select>
+            </label>
+            <span class="sls-badge-p0" style="${logicVal.ok ? '' : 'background:#fee2e2;color:#991b1b;border-color:#fca5a5;'}">${esc(logicVal.summary || '校验通过')}</span>
+          </div>
+          <div class="sls-grid-bind-bar">
+            <label class="sls-grid-bind-label">已生成多宫格大图（Drive ID / URL）
+              <input type="text" class="sls-search-input" data-sls-grid-img-url value="${esc(sg.renderedImageUrl || '')}" placeholder="复制上方提示词去 Gemini / Flow 出图后，粘贴 Drive ID 或图片链接联动预览">
+            </label>
+            ${sg.approved ? '<span class="sls-badge-sep">✅ 宫格提示词画布已就绪</span>' : '<span class="sls-badge-p0">待生成/锁定宫格图</span>'}
+          </div>
+          ${boundImgUrl ? `
+            <div class="sls-grid-rendered-preview">
+              <img src="${esc(boundImgUrl)}" alt="已生成多宫格提示词图预览" loading="lazy" referrerpolicy="no-referrer">
+              <div class="sls-grid-rendered-caption">已绑定第 ${activeGroup.groupIndex}/${sg.groupCount || 1} 组（${sg.cellsPerGrid || 15} 宫格）提示词成图 · 可直接用于 04 锁图与 05 Flow 切片</div>
+            </div>
+          ` : ''}
+          <div class="sls-storyboard-grid is-cols-${Number(sg.cols || 5)}" aria-label="点对点分镜宫格图预览">
+            ${(activeGroup.cells || []).map(cell => {
+              const cellThumb = toThumbUrl(cell.bgImageUrl || '');
+              return `
+              <div class="sls-grid-cell" data-sls-cell-no="${Number(cell.cellNo)}">
+                <div class="sls-grid-cell-head">
+                  <strong>#${String(cell.cellNo).padStart(2, '0')} · ${esc(cell.timecode)}</strong>
+                  <span>${esc(cell.shotNo)} · ${esc(cell.primaryRoll)}</span>
+                </div>
+                ${cellThumb ? `<div class="sls-grid-cell-thumb"><img src="${esc(cellThumb)}" alt="格#${cell.cellNo}" loading="lazy" referrerpolicy="no-referrer"></div>` : ''}
+                <textarea class="sls-grid-cell-prompt" rows="2" data-sls-cell-prompt="${Number(cell.cellNo)}" aria-label="第${cell.cellNo}格画面提示词">${esc(String(cell.visualPrompt || ''))}</textarea>
+                <div class="sls-grid-cell-line">音：${esc(String(cell.audioCue || '').slice(0, 32))}</div>
+                <div class="sls-grid-cell-meta">效：${esc(String(cell.sfxCue || '').slice(0, 24))} | R：${esc(String(cell.rRollNote || '').slice(0, 22))}</div>
+              </div>
+            `;
+            }).join('')}
+          </div>
+        </div>`;
+  }
+
   function renderStudioHtml(project, opts = {}) {
     ensureProjectLayerFields(project);
     const lp = project.layerPrioritySpec;
@@ -251,11 +330,6 @@
     const filteredTimeline = activeShotFilter === 'ALL' ? secTimeline : secTimeline.filter(t => t.shotNo === activeShotFilter);
     const isExpanded = timelineExpandedByProject.get(project.id) === true;
     const shownTimeline = isExpanded ? filteredTimeline : filteredTimeline.slice(0, 8);
-    const sg = project.storyboardGrid || {};
-    const sgGroups = Array.isArray(sg.groups) ? sg.groups : [];
-    const sgIdx = Math.max(0, Math.min(Math.max(0, sgGroups.length - 1), Number(sg.selectedGroupIndex || 0)));
-    const activeGroup = sgGroups[sgIdx] || sgGroups[0] || { groupIndex: 1, timeRange: '00:00-00:15', cells: [] };
-    const logicVal = sg.logicValidation || (U.validateMultiTrackLogic ? U.validateMultiTrackLogic(project, secTimeline, sg) : { ok: true, issueCount: 0, summary: '校验通过' });
 
     return `
       <section class="sls-panel" data-sls-root="${esc(project.id)}" aria-label="背景层与动效层分离双核心工程">
@@ -381,47 +455,7 @@
           </div>
         </div>
 
-        <div class="sls-module-card" aria-label="九宫格或十五宫格分镜图生成与音画校验">
-          <div class="sls-module-head">
-            <h4>板块 ②-B · 九宫格 / 十五宫格分镜图生成（连贯流第 2 步 · 点对点 A-F+R Roll）</h4>
-            <div class="sls-beat-actions">
-              <button type="button" class="sls-btn" data-sls-grid-fix="1">🛡️ 一键修复音画错位</button>
-              <button type="button" class="sls-btn primary" data-sls-grid-export="1">🎨 生成并下载宫格分镜 PNG</button>
-            </div>
-          </div>
-          <div class="sls-controls-row">
-            <label>宫格规格
-              <select data-sls-grid-mode>
-                <option value="15grid" ${sg.gridMode !== '9grid' ? 'selected' : ''}>十五宫格 (5×3 · 每15s一组)</option>
-                <option value="9grid" ${sg.gridMode === '9grid' ? 'selected' : ''}>九宫格 (3×3 · 每9s一组)</option>
-              </select>
-            </label>
-            <label>全片参考时长(s)
-              <select data-sls-grid-dur>
-                ${[30, 60, 120, 180, 300].map(sec => `<option value="${sec}" ${Number(sg.totalDurationSec || 30) === sec ? 'selected' : ''}>${sec}s (${Math.ceil(sec / Number(sg.segmentSec || 15))}组宫格)</option>`).join('')}
-              </select>
-            </label>
-            <label>当前组别
-              <select data-sls-grid-group>
-                ${sgGroups.map((g, gi) => `<option value="${gi}" ${gi === sgIdx ? 'selected' : ''}>第 ${g.groupIndex}/${sgGroups.length} 组 · ${esc(g.timeRange)}</option>`).join('')}
-              </select>
-            </label>
-            <span class="sls-badge-p0" style="${logicVal.ok ? '' : 'background:#fee2e2;color:#991b1b;border-color:#fca5a5;'}">${esc(logicVal.summary || '校验通过')}</span>
-          </div>
-          <div class="sls-storyboard-grid is-cols-${Number(sg.cols || 5)}" aria-label="点对点分镜宫格图预览">
-            ${(activeGroup.cells || []).map(cell => `
-              <div class="sls-grid-cell">
-                <div class="sls-grid-cell-head">
-                  <strong>#${String(cell.cellNo).padStart(2, '0')} · ${esc(cell.timecode)}</strong>
-                  <span>${esc(cell.shotNo)} · ${esc(cell.primaryRoll)}</span>
-                </div>
-                <div class="sls-grid-cell-line">画：${esc(String(cell.visualPrompt || '').slice(0, 36))}</div>
-                <div class="sls-grid-cell-line">音：${esc(String(cell.audioCue || '').slice(0, 32))}</div>
-                <div class="sls-grid-cell-meta">效：${esc(String(cell.sfxCue || '').slice(0, 24))} | R：${esc(String(cell.rRollNote || '').slice(0, 22))}</div>
-              </div>
-            `).join('')}
-          </div>
-        </div>
+        ${renderStoryboardCanvasHtml(project)}
 
         <div class="sls-module-card" aria-label="剪映工程级多轨拆解板块">
           <div class="sls-module-head">
@@ -556,6 +590,107 @@
         </div>
       </section>
     `;
+  }
+
+  function bindStoryboardCanvasEvents(hostEl, project, callbacks = {}) {
+    if (!hostEl || !project) return;
+    ensureProjectLayerFields(project);
+    const onChange = typeof callbacks.onChange === 'function' ? callbacks.onChange : null;
+    const onToast = typeof callbacks.onToast === 'function' ? callbacks.onToast : null;
+    const onMutate = typeof callbacks.onMutate === 'function' ? callbacks.onMutate : null;
+    const reRender = typeof callbacks.onRerender === 'function'
+      ? callbacks.onRerender
+      : () => mountInto(hostEl, project, callbacks);
+    const notify = (msg, rerender = false) => {
+      if (msg && onToast) onToast(msg);
+      if (onChange) onChange(project);
+      if (onMutate) onMutate(project, msg);
+      if (rerender) reRender();
+    };
+
+    hostEl.querySelector('[data-sls-grid-mode]')?.addEventListener('change', e => {
+      const nextMode = e.target.value === '9grid' ? '9grid' : '15grid';
+      if (U.buildStoryboardGridPlan) {
+        project.storyboardGrid = U.buildStoryboardGridPlan(project, {
+          gridMode: nextMode,
+          segmentSec: nextMode === '9grid' ? 9 : 15,
+          totalDurationSec: project.storyboardGrid?.totalDurationSec || project.sliceSpec?.totalDurationSec || 30,
+          selectedGroupIndex: 0
+        });
+      }
+      notify(`已切换为${nextMode === '9grid' ? '九宫格 (3×3)' : '十五宫格 (5×3)'}提示词画布`, true);
+    });
+
+    hostEl.querySelector('[data-sls-grid-dur]')?.addEventListener('change', e => {
+      const dur = Math.max(15, Math.min(300, Number(e.target.value) || 30));
+      if (U.buildStoryboardGridPlan) {
+        project.storyboardGrid = U.buildStoryboardGridPlan(project, {
+          gridMode: project.storyboardGrid?.gridMode || '15grid',
+          totalDurationSec: dur,
+          selectedGroupIndex: 0
+        });
+      }
+      notify(`已按 ${dur}s 拆出 ${project.storyboardGrid?.groupCount || 1} 组宫格分镜`, true);
+    });
+
+    hostEl.querySelector('[data-sls-grid-group]')?.addEventListener('change', e => {
+      if (project.storyboardGrid) {
+        project.storyboardGrid.selectedGroupIndex = Math.max(0, Number(e.target.value) || 0);
+      }
+      if (onChange) onChange(project);
+      reRender();
+    });
+
+    hostEl.querySelector('[data-sls-grid-fix]')?.addEventListener('click', () => {
+      if (U.autoFixMultiTrackLogic) {
+        const res = U.autoFixMultiTrackLogic(project);
+        notify(`已完成 R-Roll/多轨音画校验修正：${res.validation?.summary || '通过'}`, true);
+      }
+    });
+
+    hostEl.querySelector('[data-sls-copy-grid-prompt]')?.addEventListener('click', async () => {
+      const sg = project.storyboardGrid;
+      const idx = Math.max(0, Number(sg?.selectedGroupIndex || 0));
+      const promptText = U.buildStoryboardGridPrompt ? U.buildStoryboardGridPrompt(project, idx) : '';
+      if (promptText) {
+        await navigator.clipboard?.writeText(promptText).catch(() => {});
+        const msg = `已复制第 ${idx + 1}/${sg?.groupCount || 1} 组 ${sg?.cellsPerGrid || 15}宫格 Gemini 生图提示词`;
+        if (onToast) onToast(msg);
+        else if (onMutate) onMutate(project, msg);
+      }
+    });
+
+    hostEl.querySelector('[data-sls-grid-img-url]')?.addEventListener('change', e => {
+      if (!project.storyboardGrid) return;
+      project.storyboardGrid.renderedImageUrl = String(e.target.value || '').trim();
+      if (project.storyboardGrid.renderedImageUrl) {
+        project.storyboardGrid.approved = true;
+      }
+      notify('已绑定多宫格提示词成图，画布已同步预览', true);
+    });
+
+    hostEl.querySelectorAll('[data-sls-cell-prompt]').forEach(ta => {
+      ta.addEventListener('change', e => {
+        const cellNo = Number(e.target.dataset.slsCellPrompt);
+        const sg = project.storyboardGrid;
+        const grp = sg?.groups?.[Math.max(0, Number(sg?.selectedGroupIndex || 0))];
+        const cell = grp?.cells?.find(c => Number(c.cellNo) === cellNo);
+        if (cell) {
+          cell.visualPrompt = String(e.target.value || '').trim();
+          notify('', false);
+        }
+      });
+    });
+
+    hostEl.querySelector('[data-sls-grid-export]')?.addEventListener('click', () => {
+      const sg = project.storyboardGrid || (U.buildStoryboardGridPlan ? U.buildStoryboardGridPlan(project) : null);
+      if (sg) {
+        project.storyboardGrid = sg;
+        project.storyboardGrid.approved = true;
+        renderGridCanvasAndDownload(project, sg, sg.selectedGroupIndex || 0);
+        notify(`已生成并导出第 ${(sg.selectedGroupIndex || 0) + 1}/${sg.groupCount || 1} 组 ${sg.cellsPerGrid || 15}宫格分镜提示词画布 PNG`, true);
+      }
+    });
   }
 
   function mountInto(hostEl, project, callbacks = {}) {
@@ -715,54 +850,7 @@
       });
     });
 
-    hostEl.querySelector('[data-sls-grid-mode]')?.addEventListener('change', e => {
-      const nextMode = e.target.value === '9grid' ? '9grid' : '15grid';
-      if (U.buildStoryboardGridPlan) {
-        project.storyboardGrid = U.buildStoryboardGridPlan(project, {
-          gridMode: nextMode,
-          segmentSec: nextMode === '9grid' ? 9 : 15,
-          totalDurationSec: project.storyboardGrid?.totalDurationSec || project.sliceSpec?.totalDurationSec || 30,
-          selectedGroupIndex: 0
-        });
-      }
-      notify(`已切换为${nextMode === '9grid' ? '九宫格 (3×3)' : '十五宫格 (5×3)'}分镜方案`, true);
-    });
-
-    hostEl.querySelector('[data-sls-grid-dur]')?.addEventListener('change', e => {
-      const dur = Math.max(15, Math.min(300, Number(e.target.value) || 30));
-      if (U.buildStoryboardGridPlan) {
-        project.storyboardGrid = U.buildStoryboardGridPlan(project, {
-          gridMode: project.storyboardGrid?.gridMode || '15grid',
-          totalDurationSec: dur,
-          selectedGroupIndex: 0
-        });
-      }
-      notify(`已按 ${dur}s 拆出 ${project.storyboardGrid?.groupCount || 1} 组宫格分镜`, true);
-    });
-
-    hostEl.querySelector('[data-sls-grid-group]')?.addEventListener('change', e => {
-      if (project.storyboardGrid) {
-        project.storyboardGrid.selectedGroupIndex = Math.max(0, Number(e.target.value) || 0);
-      }
-      mountInto(hostEl, project, callbacks);
-    });
-
-    hostEl.querySelector('[data-sls-grid-fix]')?.addEventListener('click', () => {
-      if (U.autoFixMultiTrackLogic) {
-        const res = U.autoFixMultiTrackLogic(project);
-        notify(`已完成 R-Roll/多轨音画校验修正：${res.validation?.summary || '通过'}`, true);
-      }
-    });
-
-    hostEl.querySelector('[data-sls-grid-export]')?.addEventListener('click', () => {
-      const sg = project.storyboardGrid || (U.buildStoryboardGridPlan ? U.buildStoryboardGridPlan(project) : null);
-      if (sg) {
-        project.storyboardGrid = sg;
-        project.storyboardGrid.approved = true;
-        renderGridCanvasAndDownload(project, sg, sg.selectedGroupIndex || 0);
-        notify(`已生成并导出第 ${(sg.selectedGroupIndex || 0) + 1}/${sg.groupCount || 1} 组 ${sg.cellsPerGrid || 15}宫格分镜图 PNG`, true);
-      }
-    });
+    bindStoryboardCanvasEvents(hostEl, project, callbacks);
 
     hostEl.querySelector('[data-sls-bpm]')?.addEventListener('change', e => {
       const bpm = Math.min(200, Math.max(55, Number(e.target.value) || 120));
@@ -925,6 +1013,8 @@
   globalThis.ScriptLayersStudio = {
     ensureProjectLayerFields,
     searchMaterialImagesForProject,
+    renderStoryboardCanvasHtml,
+    bindStoryboardCanvasEvents,
     renderStudioHtml,
     mountInto,
     renderCompactSummary
