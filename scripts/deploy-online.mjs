@@ -41,8 +41,59 @@ function parseArgs(argv) {
   const flags = new Set(argv);
   return {
     dryRun: flags.has('--dry-run'),
-    skipTests: flags.has('--skip-tests')
+    skipTests: flags.has('--skip-tests'),
+    skipGitCheck: flags.has('--skip-git-check'),
+    allowDowngrade: flags.has('--allow-downgrade')
   };
+}
+
+export function compareWorkspaceVersions(a, b) {
+  const parse = v => {
+    const m = /^v?(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(String(v || '').trim());
+    return m ? m.slice(1).map(Number) : null;
+  };
+  const pa = parse(a);
+  const pb = parse(b);
+  if (!pa || !pb) return 0;
+  for (let i = 0; i < 4; i++) {
+    if (pa[i] !== pb[i]) return pa[i] > pb[i] ? 1 : -1;
+  }
+  return 0;
+}
+
+function checkGitBaseline() {
+  try {
+    execFileSync('git', ['fetch', 'origin', 'codex/ip-workbench-prototype'], { cwd: REPO_ROOT, stdio: 'pipe', timeout: 20000 });
+  } catch (err) {
+    throw new Error(`安全中止：git fetch origin codex/ip-workbench-prototype 失败（可用 --skip-git-check 跳过）：${err?.message || err}`);
+  }
+  try {
+    execFileSync('git', ['merge-base', '--is-ancestor', 'origin/codex/ip-workbench-prototype', 'HEAD'], { cwd: REPO_ROOT, stdio: 'ignore' });
+  } catch {
+    const localHead = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
+    const remoteHead = execFileSync('git', ['rev-parse', '--short', 'origin/codex/ip-workbench-prototype'], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
+    throw new Error(`安全中止：当前 HEAD (${localHead}) 落后于 origin/codex/ip-workbench-prototype (${remoteHead})，严禁直接部署旧版本覆盖线上！请先 git pull/merge origin/codex/ip-workbench-prototype`);
+  }
+}
+
+async function checkLiveVersionDrift(targetVersion, allowDowngrade) {
+  try {
+    const res = await fetch('https://work.suishouji.wang/api/system/catalog', {
+      headers: { 'User-Agent': 'suishouji-runner/1.0' },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    const liveVersion = typeof data?.version === 'string' ? data.version.trim() : '';
+    if (liveVersion && targetVersion !== 'unknown' && compareWorkspaceVersions(liveVersion, targetVersion) > 0 && !allowDowngrade) {
+      throw new Error(`安全中止：线上当前版本 (${liveVersion}) 高于本地待发布版本 (${targetVersion})，严禁降级覆盖（如确需回滚请传 --allow-downgrade）`);
+    }
+    return liveVersion;
+  } catch (err) {
+    if (String(err?.message || '').startsWith('安全中止：')) throw err;
+    return null;
+  }
 }
 
 function parseEnvToken(content) {
@@ -110,7 +161,12 @@ function runStep(label, args) {
 }
 
 async function main() {
-  const { dryRun, skipTests } = parseArgs(process.argv.slice(2));
+  const { dryRun, skipTests, skipGitCheck, allowDowngrade } = parseArgs(process.argv.slice(2));
+
+  if (!dryRun && !skipGitCheck) {
+    console.log('==> 校验 Git 远端基线（防旧提交覆盖线上）...');
+    checkGitBaseline();
+  }
 
   runStep('构建 build/online-worker.mjs', ['scripts/build-online.mjs']);
   runStep('语法检查 build/online-worker.mjs', ['--check', 'build/online-worker.mjs']);
@@ -125,6 +181,7 @@ async function main() {
   const lineCount = bundleText.split('\n').length;
   const byteSize = Buffer.byteLength(bundleText, 'utf8');
 
+  const liveVersionBefore = await checkLiveVersionDrift(targetVersion, allowDowngrade);
   const { token, source } = await resolveCloudflareToken();
 
   if (dryRun) {
@@ -136,6 +193,7 @@ async function main() {
       expectedD1Id: EXPECTED_D1_ID,
       keepBindings: KEEP_BINDINGS,
       targetVersion,
+      liveVersionBefore: liveVersionBefore || 'unknown',
       bundleLines: lineCount,
       bundleBytes: byteSize,
       tokenConfigured: Boolean(token),
@@ -207,23 +265,45 @@ async function main() {
   }
 
   console.log('==> 校验线上响应与目标版本...');
-  const [siteRes, workRes, streamRes] = await Promise.all([
-    fetch('https://suishouji.wang/', { cache: 'no-store' }),
-    fetch('https://work.suishouji.wang/', { cache: 'no-store' }),
+  const runnerHeaders = {
+    'User-Agent': 'suishouji-runner/1.0',
+    'Content-Type': 'application/json',
+    'X-Workspace-Id': 'a0000000-0000-4000-8000-000000000001'
+  };
+  const [siteRes, workRes, streamRes, catalogRes, ttsProbeRes, driveProbeRes] = await Promise.all([
+    fetch('https://suishouji.wang/', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
+    fetch('https://work.suishouji.wang/', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
     fetch(`https://work.suishouji.wang/api/media/gdrive-stream/${VERIFY_GDRIVE_FILE_ID}`, {
       method: 'HEAD',
+      headers: { 'User-Agent': 'suishouji-runner/1.0' },
       cache: 'no-store'
-    })
+    }),
+    fetch('https://work.suishouji.wang/api/system/catalog', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
+    fetch('https://work.suishouji.wang/api/runner/tts', { method: 'POST', headers: runnerHeaders, body: '{}', cache: 'no-store' }),
+    fetch('https://work.suishouji.wang/api/runner/drive/status', { method: 'POST', headers: runnerHeaders, body: '{}', cache: 'no-store' })
   ]);
-  const [liveHtml, workHtml] = await Promise.all([siteRes.text(), workRes.text()]);
+  const [liveHtml, workHtml, catalogJson] = await Promise.all([
+    siteRes.text(),
+    workRes.text(),
+    catalogRes.json().catch(() => ({}))
+  ]);
   if (!siteRes.ok || !workRes.ok) {
     throw new Error(`线上校验异常: suishouji=${siteRes.status}, work=${workRes.status}`);
   }
   if (targetVersion !== 'unknown' && !liveHtml.includes(targetVersion) && !workHtml.includes(targetVersion)) {
     throw new Error(`线上页面未检测到版本 ${targetVersion}`);
   }
+  if (targetVersion !== 'unknown' && catalogJson?.version && catalogJson.version !== targetVersion) {
+    throw new Error(`线上 /api/system/catalog 版本不一致: expected=${targetVersion}, got=${catalogJson.version}`);
+  }
   if (![200, 206].includes(streamRes.status)) {
     throw new Error(`线上 /api/media/gdrive-stream 校验失败: HTTP ${streamRes.status}`);
+  }
+  if ([404, 500, 502].includes(ttsProbeRes.status)) {
+    throw new Error(`线上 /api/runner/tts 路由异常: HTTP ${ttsProbeRes.status}`);
+  }
+  if ([404, 500, 502].includes(driveProbeRes.status)) {
+    throw new Error(`线上 /api/runner/drive/status 路由异常: HTTP ${driveProbeRes.status}`);
   }
 
   console.log(JSON.stringify({
@@ -232,9 +312,12 @@ async function main() {
     deployedId: putData.result?.id || SCRIPT_NAME,
     etag: putData.result?.etag || '',
     targetVersion,
+    catalogVersion: catalogJson?.version || '',
     d1Preserved: EXPECTED_D1_ID,
     liveStatus: siteRes.status,
-    gdriveStreamStatus: streamRes.status
+    gdriveStreamStatus: streamRes.status,
+    ttsProbeStatus: ttsProbeRes.status,
+    driveProbeStatus: driveProbeRes.status
   }, null, 2));
 }
 

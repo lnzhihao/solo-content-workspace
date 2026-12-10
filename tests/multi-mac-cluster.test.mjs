@@ -995,3 +995,120 @@ test('POST /api/runner/tts enforces token auth, blocks deprecated voice, and pro
   assert.equal(seenCalls[0].body.voice_setting.voice_id, 'male-qn-jingying-jingpin');
   assert.equal(seenCalls[0].body.voice_setting.speed, 1.14);
 });
+
+test('POST /api/runner/drive/* enforces token auth, creates subpath, issues resumable upload URL, shares & registers preview video', async () => {
+  const { default: worker } = await import(`../build/online-worker.mjs?drive_proxy=${Date.now()}`);
+  const { compareWorkspaceVersions } = await import('../scripts/deploy-online.mjs');
+  assert.equal(compareWorkspaceVersions('v2026.12.10.04', 'v2026.12.10.03'), 1);
+  assert.equal(compareWorkspaceVersions('v2026.12.10.02', 'v2026.12.10.03'), -1);
+  assert.equal(compareWorkspaceVersions('v2026.12.10.03', 'v2026.12.10.03'), 0);
+
+  const driveCalls = [];
+  const baseEnv = makeGdriveEnv([]);
+  const unconfiguredEnv = { ...baseEnv, RUNNER_DRIVE_TOKEN: 'drive-tok-1234' };
+  const unconfRes = await worker.fetch(new Request(`${BASE}/api/runner/drive/status`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'x-runner-drive-token': 'drive-tok-1234', 'content-type': 'application/json' },
+    body: '{}'
+  }), unconfiguredEnv);
+  assert.equal(unconfRes.status, 503);
+  const unconfData = await unconfRes.json();
+  assert.equal(unconfData.configured, false);
+  assert.ok(unconfData.missingEnv.includes('GOOGLE_DRIVE_REFRESH_TOKEN'));
+
+  const env = {
+    ...baseEnv,
+    RUNNER_DRIVE_TOKEN: 'drive-tok-1234',
+    GOOGLE_DRIVE_CLIENT_ID: 'client-id-test',
+    GOOGLE_DRIVE_CLIENT_SECRET: 'client-secret-test',
+    GOOGLE_DRIVE_REFRESH_TOKEN: 'refresh-tok-test',
+    DRIVE_FETCH: async (url, init = {}) => {
+      driveCalls.push({ url: String(url), method: init.method || 'GET', body: init.body || '' });
+      if (String(url) === 'https://oauth2.googleapis.com/token') {
+        return new Response(JSON.stringify({ access_token: 'goog-access-tok', expires_in: 3600 }), { status: 200 });
+      }
+      if (String(url).startsWith('https://www.googleapis.com/drive/v3/files?q=') && String(init.method || 'GET') === 'GET') {
+        if (String(url).includes('runtime-tasks')) {
+          return new Response(JSON.stringify({ files: [] }), { status: 200 });
+        }
+        return new Response(JSON.stringify({
+          files: [{ id: '1FakeVideoFileId123456', name: 'final.mp4', size: '2048000', mimeType: 'video/mp4', modifiedTime: '2026-12-10T04:00:00Z' }]
+        }), { status: 200 });
+      }
+      if (String(url).startsWith('https://www.googleapis.com/drive/v3/files?supportsAllDrives=true')) {
+        const payload = JSON.parse(String(init.body || '{}'));
+        return new Response(JSON.stringify({ id: `folder_${payload.name}_123456789`, name: payload.name }), { status: 200 });
+      }
+      if (String(url).startsWith('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable')) {
+        return new Response('', {
+          status: 200,
+          headers: { Location: 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=abc123' }
+        });
+      }
+      if (String(url).includes('/permissions?')) {
+        return new Response(JSON.stringify({ id: 'anyoneWithLink', role: 'reader', type: 'anyone' }), { status: 200 });
+      }
+      if (String(url).includes('/files/1FakeVideoFileId123456?')) {
+        return new Response(JSON.stringify({ id: '1FakeVideoFileId123456', name: 'demo.mp4', size: '1048576', mimeType: 'video/mp4' }), { status: 200 });
+      }
+      if (String(url).includes('/files/1FakeCoverFileId123456?')) {
+        return new Response(JSON.stringify({ id: '1FakeCoverFileId123456', name: 'demo-cover.png', size: '51200', mimeType: 'image/png' }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    }
+  };
+
+  const noTokRes = await worker.fetch(apiReq('/api/runner/drive/init-upload', 'POST', { fileName: 'a.mp4' }), env);
+  assert.equal(noTokRes.status, 401);
+
+  const initRes = await worker.fetch(new Request(`${BASE}/api/runner/drive/init-upload`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'x-runner-drive-token': 'drive-tok-1234', 'content-type': 'application/json' },
+    body: JSON.stringify({ fileName: 'demo.mp4', mimeType: 'video/mp4', fileSizeBytes: 1048576, subpath: 'runtime-tasks/cp-test-1' })
+  }), env);
+  assert.equal(initRes.status, 200);
+  const initData = await initRes.json();
+  assert.equal(initData.ok, true);
+  assert.ok(initData.uploadUrl.includes('upload_id=abc123'));
+  assert.equal(initData.targetFolderId, 'folder_cp-test-1_123456789');
+
+  const finRes = await worker.fetch(new Request(`${BASE}/api/runner/drive/finalize`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'authorization': 'Bearer drive-tok-1234', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      videoFileId: '1FakeVideoFileId123456',
+      coverFileId: '1FakeCoverFileId123456',
+      shareAnyoneReader: true,
+      registerVideo: {
+        id: 'vid-proxy-test-01',
+        title: '受鉴权代理直传成片测试',
+        groupName: '成片',
+        durationText: '00:15'
+      }
+    })
+  }), env);
+  assert.equal(finRes.status, 200);
+  const finData = await finRes.json();
+  assert.equal(finData.ok, true);
+  assert.equal(finData.driveFileId, '1FakeVideoFileId123456');
+  assert.equal(finData.coverDriveId, '1FakeCoverFileId123456');
+  assert.equal(finData.streamUrl, '/api/media/gdrive-stream/1FakeVideoFileId123456');
+  assert.equal(finData.fileSizeBytes, 1048576 + 51200);
+  assert.equal(finData.video.id, 'vid-proxy-test-01');
+
+  const listVideosRes = await worker.fetch(new Request(`${BASE}/api/media/videos`), env);
+  assert.equal(listVideosRes.status, 200);
+  const videosData = await listVideosRes.json();
+  assert.ok(videosData.videos.some(v => v.id === 'vid-proxy-test-01' && v.videoUrl.includes('1FakeVideoFileId123456')));
+
+  const listFolderRes = await worker.fetch(new Request(`${BASE}/api/runner/drive/list`, {
+    method: 'POST',
+    headers: { 'x-workspace-id': WORKSPACE_ID, 'x-runner-drive-token': 'drive-tok-1234', 'content-type': 'application/json' },
+    body: JSON.stringify({ folderId: '1ltcdd4og1PctipggHrzv5RxlTThfjbzi' })
+  }), env);
+  assert.equal(listFolderRes.status, 200);
+  const listFolderData = await listFolderRes.json();
+  assert.equal(listFolderData.ok, true);
+  assert.equal(listFolderData.files[0].id, '1FakeVideoFileId123456');
+  assert.ok(driveCalls.some(c => c.url.includes('/permissions?')));
+});

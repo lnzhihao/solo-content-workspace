@@ -3,6 +3,7 @@ import { readFile, writeFile, stat, access } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { basename } from 'node:path';
+import { loadDriveProxyConfig, uploadFileViaProxy, finalizeDriveUpload, DEFAULT_RUNNER_UA } from './upload-drive.mjs';
 
 const execFileAsync = promisify(execFile);
 const DEFAULT_BASE = process.env.SOLO_PREVIEW_BASE || 'https://solo-content-workspace.duibiao-ads.workers.dev';
@@ -23,18 +24,21 @@ function parseArgs(argv) {
   return out;
 }
 
-async function runGdrive(args, retries = 7) {
+async function runGdrive(args, retries = 2) {
   let lastErr;
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
-      const { stdout, stderr } = await execFileAsync('gdrive', args, { maxBuffer: 10 * 1024 * 1024, timeout: 180000 });
+      const { stdout, stderr } = await execFileAsync('gdrive', args, { maxBuffer: 10 * 1024 * 1024, timeout: 45000 });
       return { stdout, stderr };
     } catch (err) {
       lastErr = err;
       const msg = (err.stderr || err.message || '');
+      if (msg.includes('Quota exceeded') || msg.includes('quotaExceeded')) {
+        throw err;
+      }
       const isRate = msg.includes('rateLimitExceeded') || msg.includes('RATE_LIMIT_EXCEEDED') || msg.includes('403') || msg.includes('500') || msg.includes('503');
       if (attempt < retries && isRate) {
-        const waitMs = attempt * 2500;
+        const waitMs = attempt * 1500;
         process.stderr.write(`  [gdrive retry ${attempt}/${retries}] waiting ${waitMs}ms...\n`);
         await new Promise(r => setTimeout(r, waitMs));
         continue;
@@ -56,7 +60,9 @@ async function shareAnyoneReader(fileId) {
 
 async function resolveFolderId(folderId, folderName) {
   if (folderId) {
-    await shareAnyoneReader(folderId);
+    if (folderId !== DEFAULT_FOLDER_ID) {
+      await shareAnyoneReader(folderId);
+    }
     return folderId;
   }
   const { stdout } = await runGdrive(['readonly', 'search', '--name-exact', folderName, '--json']);
@@ -187,7 +193,7 @@ export async function validatePreviewCover(coverPath, { allowNoCover = false, al
 async function registerVideo(base, payload) {
   const res = await fetch(`${base}/api/media/videos`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-workspace-id': WORKSPACE_ID },
+    headers: { 'content-type': 'application/json', 'x-workspace-id': WORKSPACE_ID, 'user-agent': DEFAULT_RUNNER_UA },
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(30000)
   });
@@ -272,7 +278,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       if (args.cleanup === 'true') {
         const res = await fetch(`${base}/api/media/cleanup-orphans`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-workspace-id': WORKSPACE_ID },
+          headers: { 'content-type': 'application/json', 'x-workspace-id': WORKSPACE_ID, 'user-agent': DEFAULT_RUNNER_UA },
           body: '{}'
         });
         console.log('Cleanup orphans:', await res.text());
@@ -285,11 +291,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     }
     const resolvedCover = args.cover || await resolveSiblingCover(args.video);
     await validatePreviewCover(resolvedCover, { allowNoCover, allowLandscapeCover });
-    const folderId = await resolveFolderId(args['folder-id'] || DEFAULT_FOLDER_ID, args.folder || DEFAULT_FOLDER_NAME);
-    const existingMap = await listFolderMap(folderId);
-    const vid = await uploadToDrive(args.video, folderId, existingMap);
-    const cov = resolvedCover ? await uploadToDrive(resolvedCover, folderId, existingMap) : null;
-    const saved = await registerVideo(base, {
+    const proxyCfg = loadDriveProxyConfig();
+    const forceCli = process.env.SOLO_GDRIVE_FORCE_CLI === '1' || args['use-cli'] === 'true';
+    const videoDriveIdArg = args['video-drive-id'] || '';
+    const coverDriveIdArg = args['cover-drive-id'] || '';
+    const skipList = args['skip-list'] === 'true';
+
+    const videoMetaPayload = {
       id: args.id,
       title: args.title,
       groupName: args.group || '成片',
@@ -297,8 +305,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       storageProvider: 'gdrive',
       videoFileId: '',
       coverFileId: '',
-      ...driveUrls(vid.id, cov?.id || ''),
-      fileSizeBytes: vid.sizeBytes + (cov?.sizeBytes || 0),
       durationText: args.duration || '',
       specText: args.spec || '',
       douyinTitle: args['douyin-title'] || '',
@@ -317,6 +323,41 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       ...(args['estimated-credits'] !== undefined ? { estimatedCredits: Number(args['estimated-credits']) } : {}),
       ...(args['credits-note'] ? { estimatedCreditsNote: args['credits-note'] } : {}),
       ...(args['production-time'] ? { productionTime: args['production-time'] } : {})
+    };
+
+    let vid = null;
+    let cov = null;
+    if (!videoDriveIdArg && !forceCli && proxyCfg.configured) {
+      if (args.base) proxyCfg.apiBase = args.base.replace(/\/+$/, '');
+      const folderId = args['folder-id'] || DEFAULT_FOLDER_ID;
+      console.log(`  [drive-proxy] 使用受鉴权 Resumable 直传至目录 ${folderId}...`);
+      vid = await uploadFileViaProxy(proxyCfg, args.video, { folderId, finalize: false });
+      cov = resolvedCover ? await uploadFileViaProxy(proxyCfg, resolvedCover, { folderId, finalize: false }) : null;
+      const fin = await finalizeDriveUpload(proxyCfg, {
+        videoFileId: vid.id,
+        coverFileId: cov?.id || '',
+        shareAnyoneReader: true,
+        registerVideo: videoMetaPayload
+      });
+      if (fin.video) {
+        console.log(JSON.stringify(fin.video, null, 2));
+        process.exit(0);
+      }
+    } else if (videoDriveIdArg) {
+      const vst = await stat(args.video);
+      const cst = resolvedCover ? await stat(args.cover || resolvedCover) : { size: 0 };
+      vid = { id: videoDriveIdArg, sizeBytes: vst.size };
+      cov = coverDriveIdArg ? { id: coverDriveIdArg, sizeBytes: cst.size } : null;
+    } else {
+      const folderId = await resolveFolderId(args['folder-id'] || DEFAULT_FOLDER_ID, args.folder || DEFAULT_FOLDER_NAME);
+      const existingMap = skipList ? new Map() : await listFolderMap(folderId);
+      vid = await uploadToDrive(args.video, folderId, existingMap);
+      cov = resolvedCover ? await uploadToDrive(resolvedCover, folderId, existingMap) : null;
+    }
+    const saved = await registerVideo(base, {
+      ...videoMetaPayload,
+      ...driveUrls(vid.id, cov?.id || ''),
+      fileSizeBytes: vid.sizeBytes + (cov?.sizeBytes || 0)
     });
     console.log(JSON.stringify(saved, null, 2));
   }

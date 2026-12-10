@@ -4030,6 +4030,7 @@ async function handleRunner(request, env, url) {
   if (authError) return authError;
 
   if (route === '/tts' && request.method === 'POST') return handleRunnerTtsProxy(request, env);
+  if (route.startsWith('/drive/') && request.method === 'POST') return handleRunnerDriveProxy(request, env, route);
 
   if (route === '/config' && request.method === 'POST') {
     let body = {};
@@ -4616,6 +4617,460 @@ async function handleRunnerTtsProxy(request, env) {
   });
 }
 
+const DEFAULT_PREVIEW_DRIVE_FOLDER_ID = '1ltcdd4og1PctipggHrzv5RxlTThfjbzi';
+const DEFAULT_STUDIO_DRIVE_FOLDER_ID = '1DSf73WGCPsU0r3VjFaMGHaIZiZBa8cPs';
+const _driveAccessTokenCache = new Map();
+
+function driveBase64UrlEncode(input) {
+  const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : new Uint8Array(input);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function resolveDriveCredentialConfig(env) {
+  const expectedToken = typeof env?.RUNNER_DRIVE_TOKEN === 'string' ? env.RUNNER_DRIVE_TOKEN.trim() : '';
+  const clientId = typeof env?.GOOGLE_DRIVE_CLIENT_ID === 'string' ? env.GOOGLE_DRIVE_CLIENT_ID.trim() : '';
+  const clientSecret = typeof env?.GOOGLE_DRIVE_CLIENT_SECRET === 'string' ? env.GOOGLE_DRIVE_CLIENT_SECRET.trim() : '';
+  const refreshToken = typeof env?.GOOGLE_DRIVE_REFRESH_TOKEN === 'string' ? env.GOOGLE_DRIVE_REFRESH_TOKEN.trim() : '';
+
+  let saEmail = typeof env?.GOOGLE_SERVICE_ACCOUNT_EMAIL === 'string' ? env.GOOGLE_SERVICE_ACCOUNT_EMAIL.trim() : '';
+  let saKey = typeof env?.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY === 'string' ? env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY.replace(/\\n/g, '\n').trim() : '';
+  const saJsonRaw = typeof env?.GOOGLE_SERVICE_ACCOUNT_JSON === 'string' ? env.GOOGLE_SERVICE_ACCOUNT_JSON.trim() : '';
+  if (saJsonRaw && (!saEmail || !saKey)) {
+    try {
+      const parsed = JSON.parse(saJsonRaw);
+      if (typeof parsed?.client_email === 'string') saEmail = parsed.client_email.trim();
+      if (typeof parsed?.private_key === 'string') saKey = parsed.private_key.replace(/\\n/g, '\n').trim();
+    } catch { /* ignore malformed service account json */ }
+  }
+
+  const hasOauth = Boolean(clientId && clientSecret && refreshToken);
+  const hasServiceAccount = Boolean(saEmail && saKey);
+  const missingEnv = [];
+  if (!expectedToken) missingEnv.push('RUNNER_DRIVE_TOKEN');
+  if (!hasOauth && !hasServiceAccount) {
+    if (!clientId) missingEnv.push('GOOGLE_DRIVE_CLIENT_ID');
+    if (!clientSecret) missingEnv.push('GOOGLE_DRIVE_CLIENT_SECRET');
+    if (!refreshToken) missingEnv.push('GOOGLE_DRIVE_REFRESH_TOKEN');
+  }
+  return {
+    expectedToken,
+    mode: hasOauth ? 'oauth_refresh' : (hasServiceAccount ? 'service_account' : 'unconfigured'),
+    configured: Boolean(expectedToken && (hasOauth || hasServiceAccount)),
+    missingEnv,
+    oauth: { clientId, clientSecret, refreshToken },
+    serviceAccount: { email: saEmail, privateKeyPem: saKey }
+  };
+}
+
+async function importPkcs8PrivateKey(pem) {
+  const b64 = String(pem || '')
+    .replace(/-----BEGIN PRIVATE KEY-----/g, '')
+    .replace(/-----END PRIVATE KEY-----/g, '')
+    .replace(/\s+/g, '');
+  const bin = atob(b64);
+  const der = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) der[i] = bin.charCodeAt(i);
+  return crypto.subtle.importKey('pkcs8', der.buffer, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+}
+
+async function getRunnerDriveAccessToken(env, credCfg, fetcher) {
+  const cacheKey = credCfg.mode === 'oauth_refresh'
+    ? `oauth:${credCfg.oauth.clientId}:${credCfg.oauth.refreshToken.slice(-8)}`
+    : `sa:${credCfg.serviceAccount.email}`;
+  const cached = _driveAccessTokenCache.get(cacheKey);
+  const now = Date.now();
+  if (cached && cached.expiresAtMs > now + 60_000 && !env?.DRIVE_FETCH) {
+    return cached.accessToken;
+  }
+
+  let tokenBody;
+  if (credCfg.mode === 'oauth_refresh') {
+    tokenBody = new URLSearchParams({
+      client_id: credCfg.oauth.clientId,
+      client_secret: credCfg.oauth.clientSecret,
+      refresh_token: credCfg.oauth.refreshToken,
+      grant_type: 'refresh_token'
+    });
+  } else {
+    const iat = Math.floor(now / 1000);
+    const header = driveBase64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+    const claims = driveBase64UrlEncode(JSON.stringify({
+      iss: credCfg.serviceAccount.email,
+      scope: 'https://www.googleapis.com/auth/drive',
+      aud: 'https://oauth2.googleapis.com/token',
+      iat,
+      exp: iat + 3600
+    }));
+    const signingInput = `${header}.${claims}`;
+    const key = await importPkcs8PrivateKey(credCfg.serviceAccount.privateKeyPem);
+    const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(signingInput));
+    const assertion = `${signingInput}.${driveBase64UrlEncode(sig)}`;
+    tokenBody = new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion
+    });
+  }
+
+  const tokRes = await fetcher('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: tokenBody.toString(),
+    signal: AbortSignal.timeout(15000)
+  });
+  const tokJson = await tokRes.json().catch(() => ({}));
+  const accessToken = typeof tokJson?.access_token === 'string' ? tokJson.access_token.trim() : '';
+  if (!tokRes.ok || !accessToken) {
+    throw new Error(`DRIVE_OAUTH_FAILED:${tokRes.status}:${tokJson?.error || 'token_exchange_failed'}`);
+  }
+  const expiresIn = Math.max(300, Number(tokJson.expires_in || 3600));
+  if (!env?.DRIVE_FETCH) {
+    _driveAccessTokenCache.set(cacheKey, { accessToken, expiresAtMs: now + expiresIn * 1000 });
+  }
+  return accessToken;
+}
+
+function sanitizeDriveSubpathSegments(subpath) {
+  const raw = String(subpath || '').trim();
+  if (!raw) return [];
+  const parts = raw.split('/').map(s => s.trim()).filter(Boolean);
+  if (parts.length > 6) throw new Error('INVALID_SUBPATH');
+  for (const p of parts) {
+    if (p === '.' || p === '..' || /[\r\n\0'"]/.test(p) || p.length > 100) {
+      throw new Error('INVALID_SUBPATH');
+    }
+  }
+  return parts;
+}
+
+async function resolveDriveFolderBySubpath(accessToken, rootFolderId, subpath, { createIfMissing = true, fetcher = fetch } = {}) {
+  let currentId = rootFolderId;
+  const segments = sanitizeDriveSubpathSegments(subpath);
+  for (const name of segments) {
+    const escaped = name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const q = `name='${escaped}' and '${currentId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`;
+    const listUrl = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name)&pageSize=5&supportsAllDrives=true&includeItemsFromAllDrives=true`;
+    const res = await fetcher(listUrl, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(15000)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`DRIVE_FOLDER_LOOKUP_FAILED:${res.status}`);
+    const found = Array.isArray(data?.files) && data.files[0]?.id ? data.files[0].id : '';
+    if (found) {
+      currentId = found;
+      continue;
+    }
+    if (!createIfMissing) return { exists: false, folderId: '' };
+    const createRes = await fetcher('https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id,name', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        name,
+        mimeType: 'application/vnd.google-apps.folder',
+        parents: [currentId]
+      }),
+      signal: AbortSignal.timeout(15000)
+    });
+    const created = await createRes.json().catch(() => ({}));
+    if (!createRes.ok || !created?.id) throw new Error(`DRIVE_FOLDER_CREATE_FAILED:${createRes.status}`);
+    currentId = created.id;
+  }
+  return { exists: true, folderId: currentId };
+}
+
+async function handleRunnerDriveProxy(request, env, route) {
+  const credCfg = resolveDriveCredentialConfig(env);
+  if (!credCfg.expectedToken) {
+    return response({
+      error: 'DRIVE_PROXY_NOT_CONFIGURED',
+      message: '云端 Drive 上传代理尚未配置访问令牌（RUNNER_DRIVE_TOKEN）',
+      missingEnv: credCfg.missingEnv
+    }, 503);
+  }
+  const headerToken = (request.headers.get('x-runner-drive-token') || '').trim();
+  const authHeader = (request.headers.get('authorization') || '').trim();
+  const bearerToken = /^Bearer\s+(.+)$/i.test(authHeader) ? authHeader.replace(/^Bearer\s+/i, '').trim() : '';
+  const providedToken = headerToken || bearerToken;
+  if (!providedToken || !constantTimeEqual(providedToken, credCfg.expectedToken)) {
+    return response({ error: 'INVALID_DRIVE_TOKEN', message: 'Drive 代理令牌无效或缺失' }, 401);
+  }
+
+  let body = {};
+  try { body = await request.json(); } catch { return response({ error: 'INVALID_JSON' }, 400); }
+  const fetcher = typeof env?.DRIVE_FETCH === 'function' ? env.DRIVE_FETCH : fetch;
+
+  if (route === '/drive/status') {
+    const result = {
+      ok: credCfg.configured,
+      configured: credCfg.configured,
+      mode: credCfg.mode,
+      missingEnv: credCfg.missingEnv,
+      defaultPreviewFolderId: DEFAULT_PREVIEW_DRIVE_FOLDER_ID,
+      defaultStudioFolderId: DEFAULT_STUDIO_DRIVE_FOLDER_ID
+    };
+    if (body?.verifyToken && credCfg.configured) {
+      try {
+        const accessToken = await getRunnerDriveAccessToken(env, credCfg, fetcher);
+        const aboutRes = await fetcher('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName),storageQuota(limit,usage)', {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${accessToken}` },
+          signal: AbortSignal.timeout(12000)
+        });
+        const about = await aboutRes.json().catch(() => ({}));
+        result.tokenVerified = aboutRes.ok;
+        result.accountEmail = about?.user?.emailAddress || '';
+        result.storageQuota = about?.storageQuota || null;
+      } catch (err) {
+        result.tokenVerified = false;
+        result.verifyError = err?.message || String(err);
+      }
+    }
+    return response(result, credCfg.configured ? 200 : 503);
+  }
+
+  if (!credCfg.configured) {
+    return response({
+      error: 'DRIVE_PROXY_NOT_CONFIGURED',
+      message: '云端 Drive 上传代理尚未配置 Google OAuth Refresh Token 或 Service Account 密钥',
+      mode: credCfg.mode,
+      missingEnv: credCfg.missingEnv
+    }, 503);
+  }
+
+  let accessToken;
+  try {
+    accessToken = await getRunnerDriveAccessToken(env, credCfg, fetcher);
+  } catch (err) {
+    return response({ error: 'DRIVE_AUTH_FAILED', message: err?.message || 'Google Drive 令牌交换失败' }, 502);
+  }
+
+  if (route === '/drive/init-upload') {
+    const fileName = typeof body?.fileName === 'string' ? body.fileName.trim().slice(0, 200) : '';
+    if (!fileName || /[\/\\\0]/.test(fileName)) {
+      return response({ error: 'INVALID_FILE_NAME', message: 'fileName 不能为空且不能包含路径分隔符' }, 400);
+    }
+    const mimeType = typeof body?.mimeType === 'string' && body.mimeType.trim()
+      ? body.mimeType.trim().slice(0, 120)
+      : 'application/octet-stream';
+    const rawSize = body?.fileSizeBytes !== undefined ? Number(body.fileSizeBytes) : 0;
+    const fileSizeBytes = Number.isFinite(rawSize) && rawSize > 0 ? Math.floor(rawSize) : 0;
+    const rawFolderId = typeof body?.folderId === 'string' ? body.folderId.trim() : '';
+    const rawParentId = typeof body?.parentFolderId === 'string' ? body.parentFolderId.trim() : '';
+    const subpath = typeof body?.subpath === 'string' ? body.subpath.trim() : '';
+    if (rawFolderId && !GDRIVE_ID_RE.test(rawFolderId)) {
+      return response({ error: 'INVALID_FOLDER_ID', message: 'folderId 格式无效' }, 400);
+    }
+    if (rawParentId && !GDRIVE_ID_RE.test(rawParentId)) {
+      return response({ error: 'INVALID_PARENT_FOLDER_ID', message: 'parentFolderId 格式无效' }, 400);
+    }
+
+    let targetFolderId = rawFolderId || DEFAULT_PREVIEW_DRIVE_FOLDER_ID;
+    if (subpath && !rawFolderId) {
+      try {
+        const resolved = await resolveDriveFolderBySubpath(
+          accessToken,
+          rawParentId || DEFAULT_STUDIO_DRIVE_FOLDER_ID,
+          subpath,
+          { createIfMissing: true, fetcher }
+        );
+        targetFolderId = resolved.folderId;
+      } catch (err) {
+        return response({ error: 'DRIVE_FOLDER_ERROR', message: err?.message || '目标目录解析失败' }, 400);
+      }
+    }
+
+    const initHeaders = {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json; charset=UTF-8',
+      'X-Upload-Content-Type': mimeType
+    };
+    if (fileSizeBytes > 0) {
+      initHeaders['X-Upload-Content-Length'] = String(fileSizeBytes);
+    }
+    const initRes = await fetcher('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true', {
+      method: 'POST',
+      headers: initHeaders,
+      body: JSON.stringify({
+        name: fileName,
+        parents: [targetFolderId],
+        mimeType
+      }),
+      signal: AbortSignal.timeout(15000)
+    });
+    const uploadUrl = initRes.headers.get('location') || '';
+    if (!initRes.ok || !uploadUrl) {
+      const errText = await initRes.text().catch(() => '');
+      return response({
+        error: 'DRIVE_INIT_UPLOAD_FAILED',
+        status: initRes.status,
+        message: errText.slice(0, 240) || '申请 Resumable Upload Session 失败'
+      }, 502);
+    }
+    return response({
+      ok: true,
+      uploadUrl,
+      targetFolderId,
+      fileName,
+      mimeType,
+      fileSizeBytes,
+      chunkHintBytes: 8 * 1024 * 1024,
+      expiresHintSec: 3600
+    });
+  }
+
+  if (route === '/drive/finalize') {
+    const fileId = typeof body?.fileId === 'string' ? body.fileId.trim() : '';
+    const videoFileId = typeof body?.videoFileId === 'string' ? body.videoFileId.trim() : fileId;
+    const coverFileId = typeof body?.coverFileId === 'string' ? body.coverFileId.trim() : '';
+    const targetIds = [...new Set([fileId, videoFileId, coverFileId].filter(Boolean))];
+    if (!targetIds.length || targetIds.some(id => !GDRIVE_ID_RE.test(id))) {
+      return response({ error: 'INVALID_DRIVE_ID', message: '请提供有效的 fileId / videoFileId' }, 400);
+    }
+    const shareAnyoneReader = body?.shareAnyoneReader !== false;
+    const fileDetails = {};
+    for (const id of targetIds) {
+      if (shareAnyoneReader) {
+        const permRes = await fetcher(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}/permissions?supportsAllDrives=true`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ role: 'reader', type: 'anyone' }),
+          signal: AbortSignal.timeout(15000)
+        });
+        if (!permRes.ok) {
+          const errText = await permRes.text().catch(() => '');
+          return response({
+            error: 'DRIVE_SHARE_FAILED',
+            fileId: id,
+            status: permRes.status,
+            message: errText.slice(0, 240) || '设置 anyone: reader 权限失败'
+          }, 502);
+        }
+      }
+      const metaRes = await fetcher(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=id,name,size,mimeType,webViewLink,webContentLink&supportsAllDrives=true`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(15000)
+      });
+      const meta = await metaRes.json().catch(() => ({ id }));
+      if (!metaRes.ok) {
+        return response({ error: 'DRIVE_META_FAILED', fileId: id, status: metaRes.status }, 502);
+      }
+      fileDetails[id] = {
+        id: meta.id || id,
+        name: meta.name || '',
+        sizeBytes: Number(meta.size || 0),
+        mimeType: meta.mimeType || '',
+        webViewLink: meta.webViewLink || '',
+        webContentLink: meta.webContentLink || ''
+      };
+    }
+
+    const primaryId = videoFileId || targetIds[0];
+    const primaryMeta = fileDetails[primaryId] || {};
+    const coverMeta = coverFileId ? (fileDetails[coverFileId] || {}) : null;
+    const externalVideoUrl = `https://drive.google.com/file/d/${primaryId}/preview`;
+    const externalDownloadUrl = `https://drive.google.com/uc?export=download&id=${primaryId}`;
+    const externalCoverUrl = coverFileId ? `https://drive.google.com/thumbnail?id=${coverFileId}&sz=w800` : '';
+    const totalSizeBytes = Number(primaryMeta.sizeBytes || 0) + Number(coverMeta?.sizeBytes || 0);
+
+    let registeredVideo = null;
+    if (body?.registerVideo && typeof body.registerVideo === 'object') {
+      if (!useGdriveStore(env)) {
+        return response({ error: 'STORAGE_NOT_CONFIGURED', message: '当前存储后端不支持 GDrive 预览直登' }, 503);
+      }
+      const regPayload = {
+        ...body.registerVideo,
+        externalVideoUrl: body.registerVideo.externalVideoUrl || externalVideoUrl,
+        externalDownloadUrl: body.registerVideo.externalDownloadUrl || externalDownloadUrl,
+        externalCoverUrl: body.registerVideo.externalCoverUrl || externalCoverUrl,
+        fileSizeBytes: body.registerVideo.fileSizeBytes !== undefined ? body.registerVideo.fileSizeBytes : totalSizeBytes
+      };
+      const upserted = await upsertGdriveVideoRecord(env, regPayload);
+      if (upserted.error) {
+        return response(upserted.error, upserted.status || 400);
+      }
+      registeredVideo = upserted.video;
+    }
+
+    return response({
+      ok: true,
+      driveFileId: primaryId,
+      coverDriveId: coverFileId || '',
+      sharedAnyoneReader: shareAnyoneReader,
+      streamUrl: `/api/media/gdrive-stream/${encodeURIComponent(primaryId)}`,
+      thumbUrl: `/api/media/gdrive-thumb/${encodeURIComponent(coverFileId || primaryId)}`,
+      externalVideoUrl,
+      externalDownloadUrl,
+      externalCoverUrl,
+      fileSizeBytes: totalSizeBytes,
+      files: fileDetails,
+      ...(registeredVideo ? { video: registeredVideo } : {})
+    });
+  }
+
+  if (route === '/drive/list') {
+    const rawFolderId = typeof body?.folderId === 'string' ? body.folderId.trim() : '';
+    const rawParentId = typeof body?.parentFolderId === 'string' ? body.parentFolderId.trim() : '';
+    const subpath = typeof body?.subpath === 'string' ? body.subpath.trim() : '';
+    if (rawFolderId && !GDRIVE_ID_RE.test(rawFolderId)) {
+      return response({ error: 'INVALID_FOLDER_ID', message: 'folderId 格式无效' }, 400);
+    }
+    if (rawParentId && !GDRIVE_ID_RE.test(rawParentId)) {
+      return response({ error: 'INVALID_PARENT_FOLDER_ID', message: 'parentFolderId 格式无效' }, 400);
+    }
+    let targetFolderId = rawFolderId || DEFAULT_STUDIO_DRIVE_FOLDER_ID;
+    if (subpath && !rawFolderId) {
+      try {
+        const resolved = await resolveDriveFolderBySubpath(
+          accessToken,
+          rawParentId || DEFAULT_STUDIO_DRIVE_FOLDER_ID,
+          subpath,
+          { createIfMissing: Boolean(body?.createIfMissing), fetcher }
+        );
+        if (!resolved.exists) {
+          return response({ ok: true, exists: false, folderId: '', files: [] });
+        }
+        targetFolderId = resolved.folderId;
+      } catch (err) {
+        return response({ error: 'DRIVE_FOLDER_ERROR', message: err?.message || '目录查询失败' }, 400);
+      }
+    }
+    const pageSize = Math.min(200, Math.max(1, Number(body?.pageSize || 100) || 100));
+    const q = `'${targetFolderId}' in parents and trashed=false`;
+    const listUrl = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name,size,mimeType,modifiedTime)&pageSize=${pageSize}&supportsAllDrives=true&includeItemsFromAllDrives=true`;
+    const listRes = await fetcher(listUrl, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(15000)
+    });
+    const listData = await listRes.json().catch(() => ({}));
+    if (!listRes.ok) {
+      return response({ error: 'DRIVE_LIST_FAILED', status: listRes.status }, 502);
+    }
+    const files = (Array.isArray(listData?.files) ? listData.files : []).map(f => ({
+      id: f.id,
+      name: f.name || '',
+      sizeBytes: Number(f.size || 0),
+      mimeType: f.mimeType || '',
+      modifiedTime: f.modifiedTime || '',
+      streamUrl: `/api/media/gdrive-stream/${encodeURIComponent(f.id)}`,
+      downloadUrl: `https://drive.google.com/uc?export=download&id=${encodeURIComponent(f.id)}`
+    }));
+    return response({ ok: true, exists: true, folderId: targetFolderId, files });
+  }
+
+  return response({ error: 'NOT_FOUND' }, 404);
+}
+
 function useGdriveStore(env) {
   return Boolean(env && env.STATE_KV && GDRIVE_DB && GDRIVE_DB.files && GDRIVE_DB.files.videos);
 }
@@ -4844,6 +5299,66 @@ async function loadMergedVideosGdrive(env) {
   return { videos: merged, overlay: { upserts: { ...(overlay?.upserts || {}) }, deletes: Array.isArray(overlay?.deletes) ? [...overlay.deletes] : [] } };
 }
 
+async function upsertGdriveVideoRecord(env, body = {}) {
+  const title = typeof body.title === 'string' ? body.title.trim() : '';
+  const externalVideoUrl = typeof body.externalVideoUrl === 'string' ? body.externalVideoUrl.trim() : '';
+  const externalCoverUrl = typeof body.externalCoverUrl === 'string' ? body.externalCoverUrl.trim() : '';
+  const externalDownloadUrl = typeof body.externalDownloadUrl === 'string' ? body.externalDownloadUrl.trim() : '';
+  if (!title || title.length > 160) return { error: { error: 'INVALID_VIDEO', message: '视频标题无效' }, status: 400 };
+  if (!/^https:\/\/(drive\.google\.com|lh3\.googleusercontent\.com)\//i.test(externalVideoUrl)) {
+    return { error: { error: 'INVALID_EXTERNAL_URL', message: '请提供有效的 Google Drive 视频链接' }, status: 400 };
+  }
+  if ((externalCoverUrl && !/^https:\/\//i.test(externalCoverUrl)) || (externalDownloadUrl && !/^https:\/\//i.test(externalDownloadUrl))) {
+    return { error: { error: 'INVALID_EXTERNAL_URL', message: '外部媒体链接须为 HTTPS' }, status: 400 };
+  }
+  const id = typeof body.id === 'string' && MEDIA_ID_RE.test(body.id) ? body.id : 'vid-' + crypto.randomUUID();
+  const status = typeof body.status === 'string' && MEDIA_STATUSES.has(body.status) ? body.status : '待审片';
+  const groupName = typeof body.groupName === 'string' && body.groupName.trim() ? body.groupName.trim().slice(0, 60) : '成片';
+  const fileSizeBytes = Number.isSafeInteger(Number(body.fileSizeBytes)) && Number(body.fileSizeBytes) >= 0 ? Number(body.fileSizeBytes) : 0;
+  const str = (v, max = 8000) => typeof v === 'string' ? v.slice(0, max) : '';
+  const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  const { videos, overlay } = await loadMergedVideosGdrive(env);
+  const prev = videos.find(v => v.id === id);
+  const record = formatGdriveVideoItem({
+    id,
+    title,
+    groupName,
+    status,
+    storageProvider: 'gdrive',
+    workDate: mediaDeriveWorkDate(body.workDate, id, prev?.createdAt || null),
+    videoSizeBytes: fileSizeBytes || prev?.videoSizeBytes || 0,
+    videoUrl: str(externalVideoUrl, 500),
+    coverUrl: str(externalCoverUrl, 500),
+    downloadUrl: str(externalDownloadUrl, 500),
+    durationText: str(body.durationText, 40),
+    specText: str(body.specText, 120),
+    douyinTitle: str(body.douyinTitle, 300),
+    douyinBody: str(body.douyinBody, 4000),
+    douyinTags: str(body.douyinTags, 500),
+    xhsTitle: str(body.xhsTitle, 300),
+    xhsBody: str(body.xhsBody, 4000),
+    xhsTags: str(body.xhsTags, 500),
+    notes: str(body.notes, 4000),
+    sourcePath: str(body.sourcePath, 400),
+    bgmTrack: canvasSanitizeBgmTrack(body.bgmTrack !== undefined ? body.bgmTrack : prev?.bgmTrack),
+    voiceTrack: canvasSanitizeVoiceTrack(body.voiceTrack !== undefined ? body.voiceTrack : prev?.voiceTrack),
+    featured: body.featured !== undefined ? Boolean(body.featured) : Boolean(prev?.featured),
+    priorityLabel: body.priorityLabel !== undefined ? str(body.priorityLabel, 40) : (prev?.priorityLabel || ''),
+    requester: mediaNormalizeRequester(body.requester !== undefined ? body.requester : prev?.requester, { groupName, title, notes: str(body.notes, 4000), id, sender: body.sender }),
+    actualCredits: body.actualCredits !== undefined ? body.actualCredits : prev?.actualCredits,
+    creditsSource: body.creditsSource !== undefined ? str(body.creditsSource, 24) : prev?.creditsSource,
+    estimatedCredits: body.estimatedCredits !== undefined ? body.estimatedCredits : prev?.estimatedCredits,
+    estimatedCreditsNote: body.estimatedCreditsNote !== undefined ? str(body.estimatedCreditsNote, 120) : (prev?.estimatedCreditsNote || ''),
+    productionTime: body.productionTime !== undefined ? str(body.productionTime, 32) : (prev?.productionTime || ''),
+    createdAt: prev?.createdAt || nowIso,
+    updatedAt: nowIso
+  });
+  overlay.upserts[id] = record;
+  overlay.deletes = overlay.deletes.filter(x => x !== id);
+  await kvWriteJson(env, 'media_overlay', overlay);
+  return { video: record };
+}
+
 async function handleMediaGdrive(request, env, url, route) {
   if (route === '/videos' && request.method === 'GET') {
     const { videos } = await loadMergedVideosGdrive(env);
@@ -4873,63 +5388,9 @@ async function handleMediaGdrive(request, env, url, route) {
   }
 
   if (route === '/videos' && request.method === 'POST') {
-    const title = typeof body.title === 'string' ? body.title.trim() : '';
-    const externalVideoUrl = typeof body.externalVideoUrl === 'string' ? body.externalVideoUrl.trim() : '';
-    const externalCoverUrl = typeof body.externalCoverUrl === 'string' ? body.externalCoverUrl.trim() : '';
-    const externalDownloadUrl = typeof body.externalDownloadUrl === 'string' ? body.externalDownloadUrl.trim() : '';
-    if (!title || title.length > 160) return response({ error: 'INVALID_VIDEO', message: '视频标题无效' }, 400);
-    if (!/^https:\/\/(drive\.google\.com|lh3\.googleusercontent\.com)\//i.test(externalVideoUrl)) {
-      return response({ error: 'INVALID_EXTERNAL_URL', message: '请提供有效的 Google Drive 视频链接' }, 400);
-    }
-    if ((externalCoverUrl && !/^https:\/\//i.test(externalCoverUrl)) || (externalDownloadUrl && !/^https:\/\//i.test(externalDownloadUrl))) {
-      return response({ error: 'INVALID_EXTERNAL_URL', message: '外部媒体链接须为 HTTPS' }, 400);
-    }
-    const id = typeof body.id === 'string' && MEDIA_ID_RE.test(body.id) ? body.id : 'vid-' + crypto.randomUUID();
-    const status = typeof body.status === 'string' && MEDIA_STATUSES.has(body.status) ? body.status : '待审片';
-    const groupName = typeof body.groupName === 'string' && body.groupName.trim() ? body.groupName.trim().slice(0, 60) : '成片';
-    const fileSizeBytes = Number.isSafeInteger(Number(body.fileSizeBytes)) && Number(body.fileSizeBytes) >= 0 ? Number(body.fileSizeBytes) : 0;
-    const str = (v, max = 8000) => typeof v === 'string' ? v.slice(0, max) : '';
-    const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
-    const { videos, overlay } = await loadMergedVideosGdrive(env);
-    const prev = videos.find(v => v.id === id);
-    const record = formatGdriveVideoItem({
-      id,
-      title,
-      groupName,
-      status,
-      storageProvider: 'gdrive',
-      workDate: mediaDeriveWorkDate(body.workDate, id, prev?.createdAt || null),
-      videoSizeBytes: fileSizeBytes || prev?.videoSizeBytes || 0,
-      videoUrl: str(externalVideoUrl, 500),
-      coverUrl: str(externalCoverUrl, 500),
-      downloadUrl: str(externalDownloadUrl, 500),
-      durationText: str(body.durationText, 40),
-      specText: str(body.specText, 120),
-      douyinTitle: str(body.douyinTitle, 300),
-      douyinBody: str(body.douyinBody, 4000),
-      douyinTags: str(body.douyinTags, 500),
-      xhsTitle: str(body.xhsTitle, 300),
-      xhsBody: str(body.xhsBody, 4000),
-      xhsTags: str(body.xhsTags, 500),
-      notes: str(body.notes, 4000),
-      sourcePath: str(body.sourcePath, 400),
-      bgmTrack: canvasSanitizeBgmTrack(body.bgmTrack !== undefined ? body.bgmTrack : prev?.bgmTrack),
-      voiceTrack: canvasSanitizeVoiceTrack(body.voiceTrack !== undefined ? body.voiceTrack : prev?.voiceTrack),
-      featured: body.featured !== undefined ? Boolean(body.featured) : Boolean(prev?.featured),
-      priorityLabel: body.priorityLabel !== undefined ? str(body.priorityLabel, 40) : (prev?.priorityLabel || ''),
-      requester: mediaNormalizeRequester(body.requester !== undefined ? body.requester : prev?.requester, { groupName, title, notes: str(body.notes, 4000), id, sender: body.sender }),
-      actualCredits: body.actualCredits !== undefined ? body.actualCredits : prev?.actualCredits,
-      creditsSource: body.creditsSource !== undefined ? str(body.creditsSource, 24) : prev?.creditsSource,
-      estimatedCredits: body.estimatedCredits !== undefined ? body.estimatedCredits : prev?.estimatedCredits,
-      estimatedCreditsNote: body.estimatedCreditsNote !== undefined ? str(body.estimatedCreditsNote, 120) : (prev?.estimatedCreditsNote || ''),
-      productionTime: body.productionTime !== undefined ? str(body.productionTime, 32) : (prev?.productionTime || ''),
-      createdAt: prev?.createdAt || nowIso,
-      updatedAt: nowIso
-    });
-    overlay.upserts[id] = record;
-    overlay.deletes = overlay.deletes.filter(x => x !== id);
-    await kvWriteJson(env, 'media_overlay', overlay);
-    return response({ ok: true, video: record });
+    const upserted = await upsertGdriveVideoRecord(env, body);
+    if (upserted.error) return response(upserted.error, upserted.status || 400);
+    return response({ ok: true, video: upserted.video });
   }
 
   if (route.startsWith('/videos/')) {
@@ -5975,6 +6436,7 @@ async function handleRunnerGdrive(request, env, url) {
   if (authError) return authError;
 
   if (route === '/tts' && request.method === 'POST') return handleRunnerTtsProxy(request, env);
+  if (route.startsWith('/drive/') && request.method === 'POST') return handleRunnerDriveProxy(request, env, route);
 
   if (route === '/config' && request.method === 'POST') {
     let body = {};
@@ -6428,6 +6890,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261210-04',
+    ts: '2026-12-10T12:45:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.10.04 · 受鉴权 Google Drive Resumable 上传代理 + 部署防覆盖基线校验',
+    detail: '1) 新增 /api/runner/drive/status、/api/runner/drive/init-upload、/api/runner/drive/finalize 与 /api/runner/drive/list 四端受鉴权代理，由客户端直传大文件到 Google Resumable Upload Session（零 Worker 带宽/CPU）并自动设 anyone: reader 与直登内容预览；2) 提供 scripts/upload-drive.mjs 并升级 upload-preview-gdrive.mjs 与 mac-runner.mjs（强制 suishouji-runner/1.0 UA 规避 Cloudflare 1010 拦截）；3) deploy-online.mjs 新增部署前 git fetch 落后检查与线上版本防降级覆盖门禁。'
+  },
+  {
     id: 'log-20261210-03',
     ts: '2026-12-10T11:55:00+08:00',
     category: '版本发布',
@@ -6673,7 +7142,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.10.03',
+    version: 'v2026.12.10.04',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -6688,7 +7157,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.10.03',
+      version: 'v2026.12.10.04',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',
