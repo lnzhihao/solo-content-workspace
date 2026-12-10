@@ -7123,6 +7123,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261210-07',
+    ts: '2026-12-10T13:18:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.10.07 · 三机全量最新制片规则同步上线（样片审核自评分 + TTS/Drive 全链路兜底）',
+    detail: '1) 同步升级线上 /skills/three-mac-cluster/SKILL.md (v2026.12.10.07)：固化「样片审核 → 排期发布」人工终审流程、make_video.mjs 一键成片与 5 维参考自评、D1 updated_at 乐观锁 CAS + 零陈旧缓存防 1102 协议与 .revoked 防误杀细则；2) 仓库收录 scripts/mac-runner/minimax_tts_cli.py 并接入 sync-peer-bundle.sh 一键同步 2/3 号机。'
+  },
+  {
     id: 'log-20261210-06',
     ts: '2026-12-10T13:10:00+08:00',
     category: '版本发布',
@@ -7389,7 +7396,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.10.06',
+    version: 'v2026.12.10.07',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -7404,7 +7411,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.10.06',
+      version: 'v2026.12.10.07',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',

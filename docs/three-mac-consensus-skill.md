@@ -1,7 +1,7 @@
 ---
 name: suishouji-three-mac-cluster
 description: 个人助理看板（suishouji.wang）三台 Mac（视频分身 1/2/3 号）并行协作、视频与图文双产线接单、全站现行规章制度、多开对话岗前培训 SOP 及全链路无损派发唯一共识规范。
-version: 2026.12.09.24
+version: 2026.12.10.07
 ---
 
 # 三台 Mac 并行协同 · 现行规章制度 · 多开对话岗前培训共识（唯一真相源）
@@ -44,18 +44,19 @@ version: 2026.12.09.24
    - 工作台 UI 保持清爽**白绿浅色**，禁止黑灰后台感；
    - **AI 博主视频**强制：**深色曜石科技视觉（`#06080F` + 拉丝香槟金）+ 100% 纯高密动态视觉**，**严禁浅色底板、严禁出现数字人 / 虚拟人像**（含右下角 PiP 数字人贴图）。
 2. **固定音色、发音与 BGM 混音铁律**：
-   - 主力固定男声：`male-qn-jingying-jingpin`（精英青年音色-beta，`speed = 1.14x`），配合沉稳高管/播报男声；**严禁使用女声与已停用音色 `xisha_ip_20261208`**；
+   - 主力固定男声：`male-qn-jingying-jingpin`（精英青年音色-beta，`speed = 1.14x`），配合沉稳高管/播报男声；**严禁使用女声与已停用音色 `xisha_ip_20261208`**；无本地 `MINIMAX_API_KEY` 的 2/3 号机统一使用新版 `minimax_tts_cli.py`（自动读取 `~/.config/suishouji-runner/tts-proxy.json` 回落云端 `/api/runner/tts` 代理，支持 `--subtitle-enable` 单条直出句级精确时间轴，彻底消除 `waiting_credentials`）；
    - **脚本规则 · 必嵌 `hiCreator` 广告点与功能点（2026-12-09 固化）**：所有产出的视频与内容脚本必须在「核心解法」或「结尾转折/收口」自然嵌入 `hiCreator` 的**广告转化点**与**具体功能点**（如：海外达人池精准筛选、多邮箱自动化批量建联、回复率/寄样与 ROI 追踪；D 类剧情片尾极简品牌落版/彩蛋带出），并在 6 板块剧本第 3/4/6 栏同步落地；口播稿中的英文品牌（如 `Hi Creator`、`ROI`、`BD`）前后必须独立空格隔离，禁止紧接中文冒号防吞音，比例读全称（如「百分之八十」）；
-   - 加工中心入队/开跑必须匹配 **2,000 首免费轻音乐库 BGM**，使用人声侧链闪避（`-28 LUFS` 压低，全片终混锁死 **`-14.8 LUFS`**）。
+   - 加工中心入队/开跑必须匹配 **2,000 首免费轻音乐库 BGM**（首选 `bright_piano_light_bgm.mp3` 或 `bgm_catalog_2000.json`），使用人声侧链闪避（`-28 LUFS` 压低，全片终混锁死 **`-14.8 LUFS`**）；**永久停用 `tech_clean_bgm.mp3` 与 `bgm_bencky1.wav`**。
 3. **极简 9:16 封面规范（`guizang-social-card` × `xhs-viral-cover-lab`）**：
    - 深色曜石微网格 + 瓷白/香槟金标题，**全图文字块严格 ≤ 2 处**（1 主标题 + 1 带左金竖线副标题），下方放 1 张核心高密看板/3D 资产（或「从夯到拉」评级/双栏对比证据卡）；严禁多胶囊堆砌、粗黑描边与数字人贴图；
    - 主标题与核心卡片必须落入 `9:16` 中央 `3:4` 安全区（`y: 240..1680px`），同时适配小红书信息流与抖音播放；完整 85 张爆款样式与钩子库见 `https://work.suishouji.wang/skills/xhs-viral-cover-lab/SKILL.md`。
 4. **选品范围与算力扣费优先级**：
    - AI 短剧 / 漫剧 / 多角色剧情短片暂不承接（爆款榜默认隐藏）；
    - 算力优先级：**`Google AI Ultra（Gemini 生图 + Google Flow Veo 3.1 + Drive 20TB，0 额外积分）` > `本地 0 积分渲染（Remotion / FFmpeg）` > `MiniMax TTS` > `第三方付费（LibTV 480p 必须先向用户报价确认，严禁私自扣分）`**。
-5. **两段式视频交接与盲审硬闸门**：
+5. **两段式交接、一键成片引擎与「样片审核 → 排期发布」人工终审流（2026-12-10 升级）**：
+   - **优先复用一键端到端成片工具**：日常批量/对标爆款优先运行 `node scripts/one-click-video-factory/make_video.mjs --id <taskId>`（支持 `--url`、`--plan` 与断点续跑），内置 EveryInfra 低耗拉片、60FPS 暗黑曜石无数字人渲染、Guizang 9:16 极简封面、`-14.8 LUFS` 单条直出男声混音、技术硬质检 CLI 与 5 维参考自评（`自评 XX/100`）；
    - **对话 1（编导定稿）**：`01 入队` → `02 0积分 ffprobe 拉片` → `03 1:1 逐镜脚本`（落盘 `director_brief.md` 与 `handoff.json`，**必须已嵌入 `hiCreator` 广告点与功能点**，**严禁调付费生图/视频**）→ 过闸门 `scriptApproved`；
-   - **对话 2（生成出片）**：按交接包执行 `04 Gemini 首尾帧` → `05 Flow/60FPS` → `06 沉稳男声` → `07 2000首 BGM` → `08 终混(-14.8 LUFS)` → `09 封面与盲审`（**< 88 分或存在 P0 硬伤 / 缺失 `hiCreator` 广告与功能点直接打回 02 拉片重修**）→ `10 Google Drive 内容预览定版`。
+   - **对话 2（生成出片 → 人工终审 → 排期）**：按交接包或 `make_video.mjs` 执行渲染、混音与 `qa_video_audit.py` 技术硬质检（60FPS / `-14.8 LUFS` / 零黑屏 / 零中心黑洞 / 9:16 封面 / `hiCreator` 植入 PASS）；**取消机器盲审打回拦截**，改为连同 5 维参考自评分数（`自评 XX/100`）以 `status="待审片"` 上传至 Google Drive（`scripts/upload-preview-gdrive.mjs`，代理未配时自动回落本地 `gdrive` CLI）送入工作台 **「样片审核」**；**仅老板在「样片审核」人工点击「审核通过」后，才进入「排期发布」板块分发**。
 6. **飞书单口收发与交付顺序红线**：
    - **飞书单口收发铁律**：飞书群巡检与话题回复仅由 **1 号机（家里 Air）** 统一承接；2/3 号机抢到带 `feishuOrigin` 的线上任务后严禁直回飞书群，完成后传 Drive 并上报 `/api/runner/report` 标记 `completed`，由 1 号机统一在原话题回 1 条最终交付。
    - 必须先上 `suishouji.wang`「1.4 内容预览」审片定版，**定版后再写入飞书留存表**；
@@ -75,11 +76,12 @@ version: 2026.12.09.24
 
 ---
 
-## 四、防双跑扣积分与分身对话归属协议
+## 四、防双跑扣积分、D1 CAS 自愈与分身对话归属协议
 
-1. **原子认领与 `leaseEpoch`**：每次 `POST /api/runner/claim` 递增 `leaseEpoch (+1)` 并锁定 `claimedBy = runnerId`（租约 300s），同时写入 **`claimedConvId`** 与 **`claimedConvTitle`**，让看板直显「**`视频分身 X 号 · 对话「标题」`**」。
-2. **付费步超时保护**：处于 `image` / `video` 付费生成步且租约过期时，云端标记为 `lease_expired_paid`，**禁止其他机器静默重跑**，必须人工确认后点「转交接管」。
-3. **收到 `409` 立即止损**：上报或心跳遇到 `409 LEASE_LOST`、`409 ENVELOPE_CHANGED` 或 `revokedIds` 时，本地必须立刻停手，严禁继续调用任何扣费接口。
+1. **原子认领与 `leaseEpoch`**：每次 `POST /api/runner/claim` 递增 `leaseEpoch (+1)` 并锁定 `claimedBy = runnerId`（租约 300s），同时写入 **`claimedConvId`** 与 **`claimedConvTitle`**，让看板直显「**`视频分身 X 号 · 对话「标题」`**」。服务端 `canvas_overlay` 禁止跨请求长缓存、采用 **D1 `updated_at` 乐观锁 CAS 重试 + 零陈旧解析缓存 + 合并引用缓存**，彻底消除 Error `1102` CPU 超限与旧 KV 快照回滚导致的 `409 LEASE_LOST`。
+2. **精准防误杀与连续失败退出**：`/heartbeat` 返回 `revokedDetails`，`mac-runner` 对 `already_completed` / `handoff_completed` 仅写 `.done` 释放本地槽位，严禁误写 `.revoked` 停机锁；`waiting_credentials` 与 `stalled` 任务在 `/claim` 自动跳过防死循环；`mac-runner` 对话空闲超时放宽至 15 分钟且连续失败 3 次自动退出同机循环。
+3. **付费步超时保护**：处于 `image` / `video` 付费生成步且租约过期时，云端标记为 `lease_expired_paid`，**禁止其他机器静默重跑**，必须人工确认后点「转交接管」。
+4. **收到 `409` 立即止损**：上报或心跳遇到 `409 LEASE_LOST`、`409 ENVELOPE_CHANGED` 或真实 `revokedIds` 抢占时，本地必须立刻停手，严禁继续调用任何扣费接口。
 
 ---
 
@@ -100,6 +102,6 @@ version: 2026.12.09.24
 2. **Step 2 · 亮明分身与绑定对话**：确认当前所在电脑是 **`视频分身 1 号`** / **`视频分身 2 号`** / **`视频分身 3 号`**，并把当前对话 ID（`claimedConvId`）与标题（`claimedConvTitle`）随 `POST /api/runner/report` 或 `/api/canvas/projects` 写回看板，确保老板在看板上一眼看到是谁接了单。
 3. **Step 3 · 校验无损派单包与断点**：读取任务完整派单包（`GET /api/canvas/projects/<id>/dispatch` 或本地 `<taskId>.dispatch.json`），核验 `envelopeSha256`、`leaseEpoch` 与 `artifactManifest` 已完成步骤，**严禁重跑已完成步骤或跳过前置门禁**。
 4. **Step 4 · 过一遍红线清单**：
-   - 视频：深色曜石无数字人？固定男声 `male-qn-jingying-jingpin` + 2000 首 BGM `-14.8 LUFS`？**脚本必嵌 `hiCreator` 广告点与功能点（读 `Hi Creator`）**？Google Ultra 优先（LibTV 绝不私自扣分）？对话 1 到脚本定稿停机，对话 2 出片盲审 ≥ 88？
+   - 视频：深色曜石无数字人？固定男声 `male-qn-jingying-jingpin`（1.14x）+ 2000 首 BGM `-14.8 LUFS`（禁 `tech_clean_bgm.mp3`/`bgm_bencky1.wav`）？**脚本必嵌 `hiCreator` 广告点与功能点（读 `Hi Creator`）**？Google Ultra 优先（LibTV 绝不私自扣分）？优先 `make_video.mjs`，过硬质检并附 5 维参考自评（`自评 XX/100`）以 `待审片` 上传「样片审核」等待老板通过？
    - 图文：原图顺序完整？3 版实质不同？图片/标题/正文/标签 0 硬广？精确 3:4？评论区自然植入 `hiCreator` 广告点与功能点 + 六列 Excel？
 5. **Step 5 · 冲突与交付收尾**：若收到 `409 LEASE_LOST` / `ENVELOPE_CHANGED` 立刻停手；完成后把产物传 Drive + 登记 `artifactManifest` / 内容预览，审片定版后再同步飞书（消息开头带 `xisha ai分身`）。

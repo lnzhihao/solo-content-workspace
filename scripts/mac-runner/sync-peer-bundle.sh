@@ -31,10 +31,29 @@ else
   fi
 fi
 
-# 2. 更新工作区与 mac-runner LaunchAgent
+# 2. 更新工作区、安装新版 minimax_tts_cli.py、同步最新三机共识 Skill 并重启 mac-runner LaunchAgent
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -d "${HOME}/solo-content-workspace/.git" ]]; then
   git -C "${HOME}/solo-content-workspace" pull --ff-only origin codex/ip-workbench-prototype || true
   bash "${HOME}/solo-content-workspace/scripts/mac-runner/install.sh"
+fi
+
+TTS_SRC="${HOME}/solo-content-workspace/scripts/mac-runner/minimax_tts_cli.py"
+if [[ ! -f "${TTS_SRC}" && -f "${SCRIPT_DIR}/minimax_tts_cli.py" ]]; then
+  TTS_SRC="${SCRIPT_DIR}/minimax_tts_cli.py"
+fi
+if [[ -f "${TTS_SRC}" ]]; then
+  mkdir -p "${HOME}/.gemini/config/skills/herness/scripts"
+  cp "${TTS_SRC}" "${HOME}/.gemini/config/skills/herness/scripts/minimax_tts_cli.py"
+  chmod +x "${HOME}/.gemini/config/skills/herness/scripts/minimax_tts_cli.py"
+  echo "✅ 已更新 ~/.gemini/config/skills/herness/scripts/minimax_tts_cli.py（支持 cloud TTS proxy 回落与 --subtitle-enable）"
+fi
+
+mkdir -p "${HOME}/.gemini/config/skills/suishouji-three-mac-cluster"
+if curl -fsSL "${API_BASE}/skills/three-mac-cluster/SKILL.md" -o "${HOME}/.gemini/config/skills/suishouji-three-mac-cluster/SKILL.md"; then
+  echo "✅ 已从线上同步最新 ~/.gemini/config/skills/suishouji-three-mac-cluster/SKILL.md"
+elif [[ -f "${HOME}/solo-content-workspace/docs/three-mac-consensus-skill.md" ]]; then
+  cp "${HOME}/solo-content-workspace/docs/three-mac-consensus-skill.md" "${HOME}/.gemini/config/skills/suishouji-three-mac-cluster/SKILL.md"
 fi
 
 # 3. 校验 cloud TTS proxy & Google Drive CLI
