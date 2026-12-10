@@ -8,6 +8,8 @@ version: 2026.12.10.10
 
 > **在线 Skill 直链**：`https://work.suishouji.wang/skills/three-mac-cluster/SKILL.md`  
 > **在线文档镜像**：`https://work.suishouji.wang/docs/three-mac-consensus.md`  
+> **电脑交接 MCP**：`https://work.suishouji.wang/mcp/handoff`（指南 `/docs/computer-handoff-mcp.md`｜单文件 `/computer-handoff-mcp.mjs`）  
+> **公司飞书交接文档**：`https://superlinear.feishu.cn/docx/OnMTdg7mRoH863xTUWLcix3YnFh`  
 > **源码仓库**：`https://github.com/lnzhihao/solo-content-workspace`（唯一主干分支：`main`；`codex/ip-workbench-prototype` 保持镜像兼容）
 
 本文件为 **3 台 Mac 与所有多开 Antigravity / Codex 对话** 共同遵守的唯一共识规范。**任何新开对话在领取或推进看板任务前，必须先完成本文件第六章的「多开对话岗前培训 5 步自检」。**
@@ -16,14 +18,14 @@ version: 2026.12.10.10
 
 ## 一、三台 Mac 官方分身身份与分工
 
-> **当前运行模式（2026-12-10 新规则）**：视频统一先由 **视频分身 1 号（家里 Air）** 单机稳态慢慢做（默认并发 **`1`**）；**视频分身 2 号（公司 MBP）与 3 号机（Ruby 电脑）保持 `paused: true` 暂不抢单，飞书巡检同步暂停处理 2 号机回复**，待 1 号机整套产线与模板打磨完善后再统一一次性接入 2 号机。
+> **当前运行模式（2026-12-10 18:16 升级）**：**巡检与执行同时并发上限严格为 `3` 个视频，超过 `3` 个的新视频需求自动进入「排队中」（回执原话题排队位次，完 1 补 1）**；因 1 号机（家里 Air）晚上需要关机，夜间由 **公司电脑（2 号机及公司侧 AI）** 接入 **「电脑交接 MCP（`computer-handoff`）」** 与公司飞书交接文档（`OnMTdg7mRoH863xTUWLcix3YnFh`）直接无缝接手全部视频制作规范与在途任务。
 
 三台电脑运行同一套通用执行器（`scripts/mac-runner/mac-runner.mjs`），通过 `~/.config/suishouji-runner/config.json` 区分身份，**严禁在源码中硬编码任何 `/Users/xxx/...` 绝对路径**。
 
 | 分身编号 | 节点 ID / 主机名 | 看板显示别名 | 建议并发 | 允许任务 | 专属职责 / 风控红线 |
 | :--- | :--- | :--- | :---: | :---: | :--- |
-| **视频分身 1 号** | `linzhihaodeMacBook-Air.local` | `视频分身 1 号 · 家里 Air` | `1`（稳态慢跑） | `video`, `graphic` | **当前唯一主力生产机 + 唯一飞书单口收发 + 唯一 `home-publish` 标签**：单并发稳态制作视频，负责飞书巡检拆解入队与完工统一 1 条回帖，以及社媒平台固定家庭宽带 IP 定时分发 |
-| **视频分身 2 号** | `macdeMacBook-Pro.local` | `视频分身 2 号 · 公司 MBP` | `0（暂挂 paused: true）` | `video`, `graphic` | **当前阶段暂挂待命（不抢单、飞书暂不响应其回复）**；待 1 号机产线完善后一次性接入，恢复纯线上抢单 + `agentapi` 自动执行，**严禁开启飞书巡检或直回飞书群** |
+| **视频分身 1 号** | `linzhihaodeMacBook-Air.local` | `视频分身 1 号 · 家里 Air` | `3`（白天主力，夜间关机） | `video`, `graphic` | **白天主力生产机 + 飞书单口收发 + `home-publish`**：同时并发上限 `3` 个视频，超 3 回复「排队中」完 1 补 1；晚上关机前保持线上状态与交接文档同步 |
+| **视频分身 2 号** | `macdeMacBook-Pro.local` | `视频分身 2 号 · 公司 MBP` | `3`（夜间/公司侧接手） | `video`, `graphic` | **夜间 1 号机关机后的公司主力接手机**：通过「电脑交接 MCP（`computer-handoff`）」与公司飞书交接文档加载全部 Harness 接手在途任务，同样守 `3` 并发上限与余单排队中；协同回群守 `视频制作分身` 前缀与回读规范 |
 | **视频分身 3 号** | `mac-home-2`（默认主机名兼容 `mac-home-2.local`） | `视频分身 3 号 · Ruby 电脑` | `0（暂挂 paused: true）` | `video`, `graphic` | **当前阶段暂挂待命**；后续纯线上抢单 + `agentapi` 自动执行（`RUNNER_SLOT=3` 一键接入、FFmpeg 终混与批量 3:4 图文），**严禁开启飞书巡检或直回飞书群** |
 
 - **看板热控制**：在 `1.2 剧本加工厂` 与 `1.3 视频加工厂` 顶部集群条上随时可切换任意分身的 `[🎬 视频]`、`[🖼️ 图文]`、`[⏸ 暂停接单 / ▶ 恢复接单]`、`[⏸ 全部暂停]` 和 `[并发 -/+]`；Runner 每 25s 心跳自动同步并服从云端热配置，认领后自动通过本机 `agentapi` 拉起轻对话开跑。

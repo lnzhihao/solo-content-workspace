@@ -33,6 +33,14 @@ const protocol = await read('src/server/assistant-mcp.mjs') + '\nconst respondAs
   JSON.stringify(catalogue.AssistantSkills) + ',' + JSON.stringify(catalogue.AssistantAgents) + ');\n';
 const portable = protocol + await read('scripts/assistant-stdio.mjs');
 files['/personal-assistant.mjs'] = {body:portable,type:'text/javascript; charset=utf-8'};
+const handoffBundle = JSON.parse(await read('docs/handoff-bundle.json'));
+const handoffProtocolCode = await read('src/server/handoff-mcp.mjs') + '\nconst HANDOFF_BUNDLE = ' +
+  JSON.stringify(handoffBundle) + ';\nconst respondHandoff = handoffProtocol(HANDOFF_BUNDLE);\n';
+const handoffPortable = handoffProtocolCode + await read('scripts/handoff-stdio.mjs');
+files['/computer-handoff-mcp.mjs'] = {body:handoffPortable,type:'text/javascript; charset=utf-8'};
+const handoffGuideDoc = await read('docs/computer-handoff-mcp.md');
+files['/docs/computer-handoff-mcp.md'] = {body:handoffGuideDoc,type:'text/markdown; charset=utf-8'};
+files['/skills/computer-handoff/SKILL.md'] = {body:handoffGuideDoc,type:'text/markdown; charset=utf-8'};
 files['/connect'] = {body:await read('online/connect.html'),type:'text/html; charset=utf-8'};
 const consensusDoc = await read('docs/three-mac-consensus-skill.md');
 files['/skills/three-mac-cluster/SKILL.md'] = {body:consensusDoc,type:'text/markdown; charset=utf-8'};
@@ -52,7 +60,7 @@ try {
 } catch {
   gdriveDbConfig = {};
 }
-const worker = protocol + (await read('src/server/worker-template.mjs'))
+const worker = protocol + handoffProtocolCode + (await read('src/server/worker-template.mjs'))
   .replace('__ASSET_MAP__', () => JSON.stringify(files))
   .replace('/*__GDRIVE_DB_CONFIG__*/{}', () => JSON.stringify(gdriveDbConfig));
 await mkdir(new URL('../build/',import.meta.url),{recursive:true});
@@ -61,8 +69,12 @@ const workerTarget = new URL('../build/online-worker.mjs',import.meta.url);
 const workerTmp = new URL(`../build/online-worker.mjs${tmpSuffix}`,import.meta.url);
 const portableTarget = new URL('../build/personal-assistant.mjs',import.meta.url);
 const portableTmp = new URL(`../build/personal-assistant.mjs${tmpSuffix}`,import.meta.url);
+const handoffTarget = new URL('../build/computer-handoff-mcp.mjs',import.meta.url);
+const handoffTmp = new URL(`../build/computer-handoff-mcp.mjs${tmpSuffix}`,import.meta.url);
 await writeFile(workerTmp,worker);
 await rename(workerTmp,workerTarget);
 await writeFile(portableTmp,portable);
 await rename(portableTmp,portableTarget);
-console.log('已构建工作台与个人助理 MCP');
+await writeFile(handoffTmp,handoffPortable);
+await rename(handoffTmp,handoffTarget);
+console.log('已构建工作台、个人助理 MCP 与电脑交接 MCP');

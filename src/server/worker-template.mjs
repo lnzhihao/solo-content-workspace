@@ -30,6 +30,7 @@ function serveAsset(request,asset){
 export default {async fetch(request,env){
   const url=new URL(request.url);
   if (url.pathname === "/mcp") return serveAssistant(request);
+  if (url.pathname === "/mcp/handoff") return serveHandoffMcp(request);
   if (request.method === 'GET' && url.pathname === '/portfolio') {
     return new Response(null, { status: 302, headers: { location: url.origin + '/#portfolio', 'cache-control': 'no-store' } });
   }
@@ -371,6 +372,71 @@ async function serveAssistant(request) {
   catch { return Response.json({jsonrpc:'2.0',id:null,error:{code:-32700,message:'Parse error'}},{status:400}); }
   const reply = respondAssistant(message);
   return reply ? Response.json(reply,{headers:{'cache-control':'no-store'}}) : new Response(null,{status:202});
+}
+
+async function serveHandoffMcp(request) {
+  const url = new URL(request.url);
+  const cors = {
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET, POST, OPTIONS',
+    'access-control-allow-headers': 'content-type, mcp-protocol-version',
+    'cache-control': 'no-store',
+  };
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+  if (request.method === 'GET') {
+    return Response.json(
+      {
+        ok: true,
+        name: HANDOFF_BUNDLE?.name || 'computer-handoff',
+        title: HANDOFF_BUNDLE?.displayName || '电脑交接 MCP',
+        version: HANDOFF_BUNDLE?.version || '1.0.0',
+        updatedAt: HANDOFF_BUNDLE?.updatedAt || '',
+        concurrencyLimit: HANDOFF_BUNDLE?.meta?.concurrencyLimit || 3,
+        feishuDocUrl: HANDOFF_BUNDLE?.meta?.feishuDocUrl || '',
+        endpoint: url.origin + '/mcp/handoff',
+        stdioDownload: url.origin + '/computer-handoff-mcp.mjs',
+        guide: url.origin + '/docs/computer-handoff-mcp.md',
+        modules: (HANDOFF_BUNDLE?.modules || []).map(m => ({ id: m.id, title: m.title, category: m.category, chars: m.chars })),
+        tools: ['handoff_get_overview', 'handoff_list_modules', 'handoff_read_module', 'handoff_search_rules'],
+      },
+      { headers: cors },
+    );
+  }
+  if (request.method !== 'POST') return new Response(null, { status: 405, headers: { ...cors, Allow: 'GET, POST, OPTIONS' } });
+  const ctype = (request.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (ctype && ctype !== 'application/json') return new Response(null, { status: 415, headers: cors });
+  const version = request.headers.get('MCP-Protocol-Version');
+  if (version && !['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'].includes(version)) {
+    return new Response('Unsupported protocol version', { status: 400, headers: cors });
+  }
+  const reader = request.body?.getReader();
+  let bytes = 0, input = '';
+  const decoder = new TextDecoder();
+  if (reader) {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > 65536) {
+        await reader.cancel();
+        return new Response(null, { status: 413, headers: cors });
+      }
+      input += decoder.decode(value, { stream: true });
+    }
+    input += decoder.decode();
+  }
+  let message;
+  try {
+    message = JSON.parse(input);
+  } catch {
+    return Response.json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, { status: 400, headers: cors });
+  }
+  if (Array.isArray(message)) {
+    const replies = message.map(item => respondHandoff(item)).filter(Boolean);
+    return replies.length ? Response.json(replies, { headers: cors }) : new Response(null, { status: 202, headers: cors });
+  }
+  const reply = respondHandoff(message);
+  return reply ? Response.json(reply, { headers: cors }) : new Response(null, { status: 202, headers: cors });
 }
 
 const MEDIA_PREFIX = '/api/media';
@@ -7694,6 +7760,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261210-14',
+    ts: '2026-12-10T18:30:00+08:00',
+    category: '版本发布',
+    title: 'v2026.12.10.14 · 上线电脑交接 MCP（/mcp/handoff）与 3 视频并发排队同步',
+    detail: '1) 新增「电脑交接 MCP（computer-handoff）」Streamable HTTP (/mcp/handoff) 与零依赖单文件 stdio (/computer-handoff-mcp.mjs)，完整封装全部脱敏 Harness 规范与夜间跨机接手 SOP；2) 更新飞书巡检门卫与多机共识：同时并发上限严格锁死 3 个视频，超 3 自动回复「排队中」并完 1 补 1；3) 在 /connect 页接入一键复制 MCP 配置与公司飞书交接文档直链。'
+  },
+  {
     id: 'log-20261210-13',
     ts: '2026-12-10T17:50:00+08:00',
     category: '版本发布',
@@ -8009,7 +8082,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.10.13',
+    version: 'v2026.12.10.14',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -8024,7 +8097,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.10.13',
+      version: 'v2026.12.10.14',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',
