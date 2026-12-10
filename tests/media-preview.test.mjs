@@ -897,3 +897,31 @@ test('sample-review revision requeues linked canvas project to 1.3 video, media_
     globalThis.fetch = origFetch;
   }
 });
+
+test('studio status alias works and video-preview jumps to Google Drive while sample-review keeps inline + iframe fallback', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { default: builtWorker } = await import('../build/online-worker.mjs');
+  const statusNoStoreRes = await builtWorker.fetch(new Request(`${ORIGIN}/api/studio/status`), { EVERYINFRA_API_KEY: 'k1', GEMINI_API_KEY: 'k2' });
+  assert.equal(statusNoStoreRes.status, 200);
+  const statusNoStore = await statusNoStoreRes.json();
+  assert.equal(statusNoStore.everyinfra, true);
+  assert.equal(statusNoStore.bailian, true);
+  assert.equal(statusNoStore.storage, false);
+
+  const statusRes = await builtWorker.fetch(new Request(`${ORIGIN}/api/studio/status`), {
+    EVERYINFRA_API_KEY: 'k1',
+    GEMINI_API_KEY: 'k2',
+    STATE_KV: { get: async () => null }
+  });
+  assert.equal(statusRes.status, 200);
+  const statusJson = await statusRes.json();
+  assert.equal(statusJson.storage, true);
+
+  const vpJs = await readFile(new URL('../suishouji-preview/ip/video-preview.js', import.meta.url), 'utf8');
+  assert.ok(vpJs.includes('https://drive.google.com/file/d/${driveId}/view'));
+  assert.ok(vpJs.includes('data-vp-review'));
+
+  const srJs = await readFile(new URL('../suishouji-preview/ip/sample-review.js', import.meta.url), 'utf8');
+  assert.ok(srJs.includes('sr-dlg-gdrive'));
+  assert.ok(srJs.includes('https://drive.google.com/file/d/${driveId}/preview'));
+});

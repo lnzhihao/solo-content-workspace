@@ -100,6 +100,7 @@
       <div class="sr-dialog-body">
         <div class="sr-player-box">
           <video id="sr-dlg-video" controls playsinline preload="metadata"></video>
+          <iframe id="sr-dlg-gdrive" hidden allow="autoplay; fullscreen" referrerpolicy="no-referrer" title="Google Drive 视频预览"></iframe>
           <div class="sr-speed-row">
             <button type="button" class="sr-btn" data-sr-rate="1">1.0x</button>
             <button type="button" class="sr-btn" data-sr-rate="1.25">1.25x</button>
@@ -133,11 +134,15 @@
     document.body.appendChild(dlg);
     dlg.querySelector('#sr-dlg-close').onclick = () => {
       dlg.querySelector('#sr-dlg-video').pause();
+      const gframe = dlg.querySelector('#sr-dlg-gdrive');
+      if (gframe) { gframe.src = 'about:blank'; gframe.hidden = true; }
       dlg.close();
     };
     dlg.addEventListener('close', () => {
       const vid = dlg.querySelector('#sr-dlg-video');
       if (vid) vid.pause();
+      const gframe = dlg.querySelector('#sr-dlg-gdrive');
+      if (gframe) { gframe.src = 'about:blank'; gframe.hidden = true; }
     });
     dlg.querySelectorAll('[data-sr-rate]').forEach(btn => {
       btn.onclick = () => {
@@ -234,10 +239,25 @@
     dlg.querySelector('#sr-dlg-title').textContent = v.title || v.id;
     dlg.querySelector('#sr-dlg-sub').textContent = [v.workDate, v.groupName, v.status || '待审片', v.durationText].filter(Boolean).join(' · ');
     const vidEl = dlg.querySelector('#sr-dlg-video');
+    const gframeEl = dlg.querySelector('#sr-dlg-gdrive');
+    const driveId = extractDriveId(v.videoUrl) || extractDriveId(v.downloadUrl);
+    if (gframeEl) {
+      gframeEl.src = 'about:blank';
+      gframeEl.hidden = true;
+    }
+    vidEl.hidden = false;
+    vidEl.onerror = () => {
+      if (driveId && gframeEl) {
+        vidEl.pause();
+        vidEl.hidden = true;
+        gframeEl.src = `https://drive.google.com/file/d/${driveId}/preview`;
+        gframeEl.hidden = false;
+      }
+    };
     vidEl.src = resolveStreamUrl(v);
     vidEl.poster = resolveThumbUrl(v);
     const driveEl = dlg.querySelector('#sr-dlg-drive');
-    driveEl.href = v.videoUrl || '#';
+    driveEl.href = driveId ? `https://drive.google.com/file/d/${driveId}/view` : (v.videoUrl || '#');
     const scoreEl = dlg.querySelector('#sr-dlg-score');
     const sc = extractSampleScore(v);
     if (sc !== null) {

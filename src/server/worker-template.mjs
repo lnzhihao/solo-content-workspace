@@ -68,6 +68,7 @@ export default {async fetch(request,env){
   if(url.pathname.startsWith('/api/media/gdrive-stream/')) return handleGdriveStream(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-stream/'.length)), env);
   if(url.pathname.startsWith('/api/media/gdrive-thumb/')) return handleGdriveThumb(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-thumb/'.length)));
   if(url.pathname === '/api/media/cover-proxy') return handleCoverProxy(request, url);
+  if(url.pathname==='/api/studio/status'&&request.method==='GET')return response({everyinfra:Boolean(env.EVERYINFRA_API_KEY&&String(env.EVERYINFRA_API_KEY).trim()),bailian:Boolean((env.DASHSCOPE_API_KEY&&String(env.DASHSCOPE_API_KEY).trim())||(env.GEMINI_API_KEY&&String(env.GEMINI_API_KEY).trim())),storage:Boolean(env.DB||useGdriveStore(env))});
   if(!env.DB && !useGdriveStore(env))return response({error:'STORAGE_NOT_CONFIGURED',message:'云端数据库尚未接入'},503);
   if(url.pathname === DOUYIN_PREFIX + '/callback' && request.method === 'GET') return handleDouyinCallback(request,env);
   if(url.pathname.startsWith('/api/media/')) return handleMedia(request,env,url);
