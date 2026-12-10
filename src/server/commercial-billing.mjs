@@ -971,7 +971,7 @@ async function handleCommercialApi(request, env, url) {
   const path = url.pathname;
   const method = request.method;
 
-  if (path === '/api/health' && method === 'GET') {
+  if ((path === '/api/health' || path === '/api/commercial/health') && method === 'GET') {
     return cJson({
       ok: true,
       version: 'v2026.12.10.15',

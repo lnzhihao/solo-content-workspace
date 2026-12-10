@@ -85,6 +85,7 @@ export default {async fetch(request,env){
   if(url.pathname==='/api/studio/status'&&request.method==='GET')return response({everyinfra:Boolean(env.EVERYINFRA_API_KEY&&String(env.EVERYINFRA_API_KEY).trim()),bailian:Boolean((env.DASHSCOPE_API_KEY&&String(env.DASHSCOPE_API_KEY).trim())||(env.GEMINI_API_KEY&&String(env.GEMINI_API_KEY).trim())),storage:Boolean(env.DB||useGdriveStore(env))});
   if(typeof handleCommercialApi==='function' && (
     url.pathname === '/api/health' ||
+    url.pathname === '/api/commercial/health' ||
     url.pathname.startsWith('/api/auth/') ||
     url.pathname === '/api/keys' || url.pathname.startsWith('/api/keys/') ||
     url.pathname.startsWith('/api/billing/') ||
