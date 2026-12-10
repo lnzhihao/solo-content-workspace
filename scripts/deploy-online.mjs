@@ -41,7 +41,9 @@ function parseArgs(argv) {
   const flags = new Set(argv);
   return {
     dryRun: flags.has('--dry-run'),
-    skipTests: flags.has('--skip-tests')
+    skipTests: flags.has('--skip-tests'),
+    allowDirty: flags.has('--allow-dirty'),
+    forceBehind: flags.has('--force-behind')
   };
 }
 
@@ -109,8 +111,42 @@ function runStep(label, args) {
   execFileSync(process.execPath, args, { cwd: REPO_ROOT, stdio: 'inherit' });
 }
 
+function runDeployBaselineGuard({ allowDirty, forceBehind }) {
+  try {
+    const dirtyOut = execFileSync(
+      'git',
+      ['status', '--porcelain', '--', 'src', 'online', 'suishouji-preview', 'scripts'],
+      { cwd: REPO_ROOT, encoding: 'utf8' }
+    ).trim();
+    if (dirtyOut && !allowDirty) {
+      throw new Error(
+        `安全中止：检测到未提交的代码改动，请先提交或使用独立 git worktree 再部署（如需强制忽略请加 --allow-dirty）：\n${dirtyOut}`
+      );
+    }
+    execFileSync('git', ['fetch', 'origin', 'codex/ip-workbench-prototype'], { cwd: REPO_ROOT, stdio: 'pipe' });
+    const behindStr = execFileSync(
+      'git',
+      ['rev-list', '--count', 'HEAD..origin/codex/ip-workbench-prototype'],
+      { cwd: REPO_ROOT, encoding: 'utf8' }
+    ).trim();
+    const behindCount = Number(behindStr || '0');
+    if (Number.isFinite(behindCount) && behindCount > 0 && !forceBehind) {
+      throw new Error(
+        `安全中止：当前分支落后 origin/codex/ip-workbench-prototype 共 ${behindCount} 个提交，禁止覆盖线上接口，请先 rebase/merge（如需强制请加 --force-behind）`
+      );
+    }
+  } catch (err) {
+    if (String(err?.message || '').startsWith('安全中止：')) throw err;
+    console.warn(`⚠️ 部署基线 Git 检查跳过: ${err?.message || String(err)}`);
+  }
+}
+
 async function main() {
-  const { dryRun, skipTests } = parseArgs(process.argv.slice(2));
+  const { dryRun, skipTests, allowDirty, forceBehind } = parseArgs(process.argv.slice(2));
+
+  if (!dryRun) {
+    runDeployBaselineGuard({ allowDirty, forceBehind });
+  }
 
   runStep('构建 build/online-worker.mjs', ['scripts/build-online.mjs']);
   runStep('语法检查 build/online-worker.mjs', ['--check', 'build/online-worker.mjs']);

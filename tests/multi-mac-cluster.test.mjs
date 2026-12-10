@@ -995,3 +995,96 @@ test('POST /api/runner/tts enforces token auth, blocks deprecated voice, and pro
   assert.equal(seenCalls[0].body.voice_setting.voice_id, 'male-qn-jingying-jingpin');
   assert.equal(seenCalls[0].body.voice_setting.speed, 1.14);
 });
+
+test('POST /api/runner/drive/init-upload & /finalize enforce auth, check OAuth config, and proxy Drive resumable upload', async () => {
+  const { default: worker } = await import(`../build/online-worker.mjs?drive_proxy=${Date.now()}`);
+
+  const baseEnv = {
+    ...makeGdriveEnv([]),
+    RUNNER_TTS_TOKEN: 'secret-proxy-token-test-1234'
+  };
+
+  // 1. Missing/wrong token -> 401
+  const noTok = await worker.fetch(apiReq('/api/runner/drive/init-upload', 'POST', { fileName: 'demo.mp4' }), baseEnv);
+  assert.equal(noTok.status, 401);
+
+  // 2. Valid token but missing OAuth secrets -> 503 DRIVE_PROXY_NOT_CONFIGURED
+  const unconf = await worker.fetch(new Request(`${BASE}/api/runner/drive/init-upload`, {
+    method: 'POST',
+    headers: {
+      'x-workspace-id': WORKSPACE_ID,
+      'x-runner-token': 'secret-proxy-token-test-1234',
+      'content-type': 'application/json'
+    },
+    body: JSON.stringify({ fileName: 'demo.mp4' })
+  }), baseEnv);
+  assert.equal(unconf.status, 503);
+  const unconfData = await unconf.json();
+  assert.equal(unconfData.error, 'DRIVE_PROXY_NOT_CONFIGURED');
+  assert.deepEqual(unconfData.missing, ['GDRIVE_OAUTH_CLIENT_ID', 'GDRIVE_OAUTH_CLIENT_SECRET', 'GDRIVE_OAUTH_REFRESH_TOKEN']);
+
+  // 3. Full OAuth config with mock DRIVE_FETCH -> init-upload + finalize succeed
+  const driveCalls = [];
+  const fullEnv = {
+    ...baseEnv,
+    GDRIVE_OAUTH_CLIENT_ID: 'client-id-123',
+    GDRIVE_OAUTH_CLIENT_SECRET: 'client-sec-456',
+    GDRIVE_OAUTH_REFRESH_TOKEN: 'refresh-tok-789',
+    DRIVE_FETCH: async (url, init) => {
+      driveCalls.push({ url, method: init.method, headers: init.headers, body: init.body });
+      if (url.startsWith('https://oauth2.googleapis.com/token')) {
+        return new Response(JSON.stringify({ access_token: 'ya29.mock-access', expires_in: 3600 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+      if (url.startsWith('https://www.googleapis.com/upload/drive/v3/files')) {
+        return new Response('', {
+          status: 200,
+          headers: { Location: 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=abc123' }
+        });
+      }
+      if (url.includes('/permissions')) {
+        return new Response(JSON.stringify({ id: 'anyoneWithLink', role: 'reader', type: 'anyone' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+      throw new Error('unexpected URL: ' + url);
+    }
+  };
+
+  const initRes = await worker.fetch(new Request(`${BASE}/api/runner/drive/init-upload`, {
+    method: 'POST',
+    headers: {
+      'x-workspace-id': WORKSPACE_ID,
+      'x-runner-token': 'secret-proxy-token-test-1234',
+      'content-type': 'application/json'
+    },
+    body: JSON.stringify({ fileName: 'v1_final.mp4', mimeType: 'video/mp4', sizeBytes: 123456 })
+  }), fullEnv);
+  assert.equal(initRes.status, 200);
+  const initData = await initRes.json();
+  assert.equal(initData.ok, true);
+  assert.equal(initData.uploadUrl, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=abc123');
+  assert.equal(initData.folderId, '1ltcdd4og1PctipggHrzv5RxlTThfjbzi');
+
+  const finRes = await worker.fetch(new Request(`${BASE}/api/runner/drive/finalize`, {
+    method: 'POST',
+    headers: {
+      'x-workspace-id': WORKSPACE_ID,
+      'x-runner-token': 'secret-proxy-token-test-1234',
+      'content-type': 'application/json'
+    },
+    body: JSON.stringify({ fileId: '1AbCdEfGhIjKlMnOpQrStUvWxYz' })
+  }), fullEnv);
+  assert.equal(finRes.status, 200);
+  const finData = await finRes.json();
+  assert.equal(finData.ok, true);
+  assert.equal(finData.publicReadable, true);
+  assert.equal(finData.streamUrl, '/api/media/gdrive-stream/1AbCdEfGhIjKlMnOpQrStUvWxYz');
+  assert.equal(finData.thumbUrl, '/api/media/gdrive-thumb/1AbCdEfGhIjKlMnOpQrStUvWxYz');
+  assert.equal(driveCalls.length, 3);
+  assert.equal(JSON.parse(driveCalls[2].body).role, 'reader');
+  assert.equal(JSON.parse(driveCalls[2].body).type, 'anyone');
+});
