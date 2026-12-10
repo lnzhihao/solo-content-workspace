@@ -294,7 +294,7 @@ async function main() {
     'Content-Type': 'application/json',
     'X-Workspace-Id': 'a0000000-0000-4000-8000-000000000001'
   };
-  const [siteRes, workRes, streamRes, catalogRes, ttsProbeRes, driveProbeRes] = await Promise.all([
+  const [siteRes, workRes, streamRes, catalogRes, ttsProbeRes, driveProbeRes, appJsRes, consoleAppRes, commercialHealthRes] = await Promise.all([
     fetch('https://suishouji.wang/', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
     fetch('https://work.suishouji.wang/', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
     fetch(`https://work.suishouji.wang/api/media/gdrive-stream/${VERIFY_GDRIVE_FILE_ID}`, {
@@ -304,15 +304,28 @@ async function main() {
     }),
     fetch('https://work.suishouji.wang/api/system/catalog', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
     fetch('https://work.suishouji.wang/api/runner/tts', { method: 'POST', headers: runnerHeaders, body: '{}', cache: 'no-store' }),
-    fetch('https://work.suishouji.wang/api/runner/drive/status', { method: 'POST', headers: runnerHeaders, body: '{}', cache: 'no-store' })
+    fetch('https://work.suishouji.wang/api/runner/drive/status', { method: 'POST', headers: runnerHeaders, body: '{}', cache: 'no-store' }),
+    fetch('https://suishouji.wang/app.js?v=0925i', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
+    fetch('https://suishouji.wang/app?checkout=success&order=healthcheck', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' }),
+    fetch('https://suishouji.wang/api/commercial/health', { headers: { 'User-Agent': 'suishouji-runner/1.0' }, cache: 'no-store' })
   ]);
-  const [liveHtml, workHtml, catalogJson] = await Promise.all([
+  const [liveHtml, workHtml, catalogJson, consoleHtml] = await Promise.all([
     siteRes.text(),
     workRes.text(),
-    catalogRes.json().catch(() => ({}))
+    catalogRes.json().catch(() => ({})),
+    consoleAppRes.text()
   ]);
   if (!siteRes.ok || !workRes.ok) {
     throw new Error(`线上校验异常: suishouji=${siteRes.status}, work=${workRes.status}`);
+  }
+  if (!appJsRes.ok) {
+    throw new Error(`线上 /app.js?v=0925i 异常（可能存在路由冲突）: HTTP ${appJsRes.status}`);
+  }
+  if (!consoleAppRes.ok || !consoleHtml.includes('随手记视频引擎')) {
+    throw new Error(`线上 /app 商业控制台异常: HTTP ${consoleAppRes.status}`);
+  }
+  if (!commercialHealthRes.ok) {
+    throw new Error(`线上 /api/commercial/health 异常: HTTP ${commercialHealthRes.status}`);
   }
   if (targetVersion !== 'unknown' && !liveHtml.includes(targetVersion) && !workHtml.includes(targetVersion)) {
     throw new Error(`线上页面未检测到版本 ${targetVersion}`);
@@ -339,6 +352,9 @@ async function main() {
     catalogVersion: catalogJson?.version || '',
     d1Preserved: EXPECTED_D1_ID,
     liveStatus: siteRes.status,
+    appJsStatus: appJsRes.status,
+    consoleStatus: consoleAppRes.status,
+    commercialHealthStatus: commercialHealthRes.status,
     gdriveStreamStatus: streamRes.status,
     ttsProbeStatus: ttsProbeRes.status,
     driveProbeStatus: driveProbeRes.status

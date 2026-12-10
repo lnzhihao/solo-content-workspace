@@ -602,3 +602,34 @@ test('auth, API keys, MCP metered billing, 0-cost failure, Stripe checkout idemp
     globalThis.fetch = origFetch;
   }
 });
+
+test('suishouji.wang /app console, /app.js origin asset fallback, and /portfolio redirect', async () => {
+  const env = { DB: createInMemoryD1() };
+
+  const consoleRes = await worker.fetch(new Request('https://suishouji.wang/app?checkout=success&order=ord_1'), env);
+  assert.equal(consoleRes.status, 200);
+  const consoleHtml = await consoleRes.text();
+  assert.ok(consoleHtml.includes('随手记视频引擎'));
+
+  const portfolioRes = await worker.fetch(new Request('https://suishouji.wang/portfolio'), env);
+  assert.equal(portfolioRes.status, 302);
+  assert.equal(portfolioRes.headers.get('location'), 'https://suishouji.wang/#portfolio');
+
+  const origFetch = globalThis.fetch;
+  let proxiedUrl = '';
+  globalThis.fetch = async (input) => {
+    proxiedUrl = typeof input === 'string' ? input : input.url;
+    return new Response('console.log("legacy-app-boot");', {
+      status: 200,
+      headers: { 'content-type': 'text/javascript; charset=utf-8' }
+    });
+  };
+  try {
+    const appJsRes = await worker.fetch(new Request('https://suishouji.wang/app.js?v=0925i'), env);
+    assert.equal(appJsRes.status, 200);
+    assert.equal(proxiedUrl, 'https://suishouji.duibiao-ads.workers.dev/app.js?v=0925i');
+    assert.ok((await appJsRes.text()).includes('legacy-app-boot'));
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

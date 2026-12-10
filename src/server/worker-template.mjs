@@ -77,7 +77,27 @@ export default {async fetch(request,env){
       .replace('</body>', () => '<script data-workspace-origin="'+WORKSPACE_FRAME_ORIGIN+'">'+script+'</script></body>');
     return new Response(page,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
   }
-  if(!url.pathname.startsWith('/api/'))return serveAsset(request,ASSETS[url.pathname==='/'?'/index.html':url.pathname]);
+  if(!url.pathname.startsWith('/api/')){
+    const asset = ASSETS[url.pathname==='/'?'/index.html':url.pathname];
+    if (asset) return serveAsset(request, asset);
+    if (url.hostname === 'suishouji.wang' && !url.pathname.startsWith('/mcp')) {
+      try {
+        const upstreamUrl = new URL(url.pathname + url.search, 'https://suishouji.duibiao-ads.workers.dev');
+        const fwdHeaders = new Headers();
+        for (const h of ['accept', 'accept-encoding', 'if-none-match', 'if-modified-since', 'range']) {
+          const v = request.headers.get(h);
+          if (v) fwdHeaders.set(h, v);
+        }
+        return await fetch(upstreamUrl.href, {
+          method: request.method,
+          headers: fwdHeaders,
+          body: (request.method === 'GET' || request.method === 'HEAD') ? undefined : request.body,
+          signal: AbortSignal.timeout(8000)
+        });
+      } catch { /* fall through to 404 */ }
+    }
+    return serveAsset(request, null);
+  }
   if(url.pathname.startsWith('/api/v2/'))return response({error:'IDENTITY_NOT_CONFIGURED',message:'可信登录与实体存储尚未配置'},503);
   if(url.pathname.startsWith('/api/media/gdrive-stream/')) return handleGdriveStream(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-stream/'.length)), env);
   if(url.pathname.startsWith('/api/media/gdrive-thumb/')) return handleGdriveThumb(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-thumb/'.length)));
@@ -7787,6 +7807,13 @@ async function handleWorkspaceKv(request, env, workspace) {
 
 const DEFAULT_SYSTEM_LOGS = [
   {
+    id: 'log-20261210-18',
+    ts: '2026-12-10T22:35:00+08:00',
+    category: '故障修复',
+    title: 'v2026.12.10.18 · 修复主站 /app* 路由拦截 /app.js 白屏卡死，增补根站资产回源兜底与启动自愈',
+    detail: '1) 修复 Cloudflare Zone 路由冲突与 /portfolio 跳转；2) Worker 对未内置的 suishouji.wang 根站静态资源自动回源代理 suishouji.duibiao-ads.workers.dev 防 404；3) workspace-shell.js 新增 2.5s 启动自愈防止 #boot 绿条无限加载；4) deploy-online.mjs 增补 /app.js、/app 与 /api/commercial/health 发布后巡检。'
+  },
+  {
     id: 'log-20261210-17',
     ts: '2026-12-10T22:10:00+08:00',
     category: '版本发布',
@@ -8130,7 +8157,7 @@ async function handleSystemCatalog(request, env) {
   return response({
     ok: true,
     checkedAt: new Date().toISOString(),
-    version: 'v2026.12.10.17',
+    version: 'v2026.12.10.18',
     storageBackend: useGdriveStore(env) ? 'Google Drive 20 TB + Cloudflare STATE_KV' : 'Cloudflare D1',
     counts: {
       videos: videos.length,
@@ -8145,7 +8172,7 @@ async function handleSystemCatalog(request, env) {
     },
     architectureBlueprint: {
       title: '个人助理看板 · 线上零数据库读架构与自动化运行方案',
-      version: 'v2026.12.10.17',
+      version: 'v2026.12.10.18',
       endToEndFlow: [
         {
           step: '01 · 爆款选片入库',
