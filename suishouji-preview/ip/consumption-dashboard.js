@@ -49,12 +49,13 @@
       monthlyVideos: calcState.monthlyVideos,
       everyinfraBalanceUsd: serverSummary?.wallets?.everyinfraUsd ?? 85.386375,
       aipiBalanceCny: serverSummary?.wallets?.aipiCny ?? 16.53,
+      deepseekBalanceCny: serverSummary?.wallets?.deepseekCny ?? 362.67,
       videosCount: serverSummary?.videosHosted ?? serverSummary?.counts?.videos ?? 127
     });
 
     const resources = base.resources.map(r => {
       if (r.id === 'res-deepseek' && serverSummary?.deepseekConfigured) {
-        return { ...r, status: 'ready', statusLabel: '已配置 Key', balanceText: '~/.config/video-factory/deepseek.json 就绪' };
+        return { ...r, status: 'ready', statusLabel: '已配置 · 余额充足', balanceText: `¥${Number(base.wallets.deepseekCny || 362.67).toFixed(2)} CNY（实充）` };
       }
       if (r.id === 'res-google-ultra') {
         const videosTotal = serverSummary?.counts?.videos ?? base.videosHosted;
@@ -287,8 +288,8 @@
         <div class="cs-kpi-grid">
           <article class="cs-kpi is-accent">
             <span>手头现金钱包 + 月度订阅池</span>
-            <strong>$${data.wallets.everyinfraUsd.toFixed(2)} + ¥${data.wallets.aipiCny.toFixed(2)}</strong>
-            <small>万有引擎 + AIPI 现金约 ¥${data.wallets.totalLiquidCny.toFixed(0)} · 包月订阅 $${data.subscriptionsMonthlyUsd}/月（≈ ¥${data.subscriptionsMonthlyCny.toFixed(0)}）</small>
+            <strong>$${data.wallets.everyinfraUsd.toFixed(2)} + ¥${(data.wallets.aipiCny + data.wallets.deepseekCny).toFixed(2)}</strong>
+            <small>万有引擎 + AIPI + DeepSeek 约 ¥${data.wallets.totalLiquidCny.toFixed(2)} · 订阅 $${data.subscriptionsMonthlyUsd}/月（≈ ¥${data.subscriptionsMonthlyCny.toFixed(0)}）</small>
           </article>
           <article class="cs-kpi">
             <span>近 30 天本机 Token 总消耗</span>

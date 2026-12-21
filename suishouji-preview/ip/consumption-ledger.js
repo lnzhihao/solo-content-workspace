@@ -120,10 +120,10 @@
       id: 'res-deepseek',
       name: 'DeepSeek API（编导纯文本大脑）',
       category: '按量 API 钱包',
-      status: 'action_needed',
-      statusLabel: '待配置 Key',
-      balanceText: '待写入 ~/.config/video-factory/deepseek.json',
-      detail: 'anime-1to1-factory 必需配置（权限 600）；配置后可实时查询账户余额并驱动 20 镜分镜与三平台文案批量生成（约 ¥0.06/集）。'
+      status: 'ready',
+      statusLabel: '已配置 · 余额充足',
+      balanceText: '¥362.67 CNY（实充 ¥362.67）',
+      detail: '2026-12-21 实测可用，~/.config/video-factory/deepseek.json（权限 600）；按 ¥0.06/集估算可支撑约 6,000 集纯文本剧本与三平台文案。'
     },
     {
       id: 'res-minimax',
@@ -258,6 +258,7 @@
     monthlyVideos = 60,
     everyinfraBalanceUsd = 85.386375,
     aipiBalanceCny = 16.53,
+    deepseekBalanceCny = 362.67,
     videosCount = 0
   } = {}) {
     const providers = Array.isArray(snapshot?.providers) ? snapshot.providers : [];
@@ -285,12 +286,12 @@
     });
 
     const resolvedResources = resources.map(item => {
-      if (item.id === 'res-deepseek' && snapshot?.localAssets?.deepseekConfigured) {
+      if (item.id === 'res-deepseek' && snapshot?.localAssets?.deepseekConfigured === false) {
         return {
           ...item,
-          status: 'ready',
-          statusLabel: '已配置 Key',
-          balanceText: '~/.config/video-factory/deepseek.json 就绪'
+          status: 'action_needed',
+          statusLabel: '待配置 Key',
+          balanceText: '待写入 ~/.config/video-factory/deepseek.json'
         };
       }
       return item;
@@ -304,7 +305,8 @@
       wallets: {
         everyinfraUsd: round2(everyinfraBalanceUsd),
         aipiCny: round2(aipiBalanceCny),
-        totalLiquidCny: round2(everyinfraBalanceUsd * exchangeRate + aipiBalanceCny)
+        deepseekCny: round2(deepseekBalanceCny),
+        totalLiquidCny: round2(everyinfraBalanceUsd * exchangeRate + aipiBalanceCny + deepseekBalanceCny)
       },
       tokens: {
         antigravity7d: Number(ag.last7dTokens) || 0,

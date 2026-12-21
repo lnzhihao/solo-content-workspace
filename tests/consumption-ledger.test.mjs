@@ -63,6 +63,7 @@ test('summarizeConsumption aggregates snapshot tokens, liquid wallets, and deeps
   assert.equal(summary.tokens.total30dTokens, 18541276140);
   assert.equal(summary.wallets.everyinfraUsd, 85.39);
   assert.equal(summary.wallets.aipiCny, 16.53);
+  assert.equal(summary.wallets.deepseekCny, 362.67);
   assert.equal(summary.videosHosted, 127);
   assert.match(formatTokensCn(18541276140), /185\.41 亿/);
   const deepseekRes = summary.resources.find(r => r.id === 'res-deepseek');
