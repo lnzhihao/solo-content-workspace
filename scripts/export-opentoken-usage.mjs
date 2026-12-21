@@ -139,10 +139,31 @@ async function scanLocalAssets() {
     const ds = await readJsonSafe(deepseekConfigPath);
     deepseekConfigured = Boolean(ds && typeof ds.apiKey === 'string' && ds.apiKey.trim() && !ds.apiKey.includes('填入'));
   }
+  const batchLedgerPath = path.join(desktopVideoDir, 'anime-1to1-ruby-batch-01', 'batch_ledger.json');
+  let flowBatchLedger = null;
+  if (existsSync(batchLedgerPath)) {
+    const bl = await readJsonSafe(batchLedgerPath);
+    if (bl && typeof bl === 'object') {
+      const items = Object.values(bl.items || {});
+      flowBatchLedger = {
+        batchId: bl.batchId || 'anime-1to1-ruby-batch-01',
+        status: bl.status || 'unknown',
+        creditsSpent: Number(bl.creditsSpent) || 0,
+        flowCreditsBalanceBefore: Number(bl.flowCreditsBalanceBefore) || null,
+        flowCreditsBalanceAfter: Number(bl.flowCreditsBalanceAfter) || null,
+        marginalCashSpentCny: Number(bl.marginalCashSpentCny) || 0,
+        keyframesDone: items.filter(x => x.type === 'keyframe' && x.status === 'done').length,
+        videosDone: items.filter(x => x.type === 'video' && x.status === 'done').length,
+        updatedAt: bl.updatedAt || null,
+        blockerSummary: bl.blocker?.message || null
+      };
+    }
+  }
   return {
     localVideoCount: videoCount,
     localVideoBytes: totalBytes,
-    deepseekConfigured
+    deepseekConfigured,
+    flowBatchLedger
   };
 }
 

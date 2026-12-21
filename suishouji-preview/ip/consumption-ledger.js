@@ -285,6 +285,7 @@
       usdToCny: exchangeRate
     });
 
+    const flowLedger = snapshot?.localAssets?.flowBatchLedger || snapshot?.flowBatchLedger || null;
     const resolvedResources = resources.map(item => {
       if (item.id === 'res-deepseek' && snapshot?.localAssets?.deepseekConfigured === false) {
         return {
@@ -292,6 +293,18 @@
           status: 'action_needed',
           statusLabel: '待配置 Key',
           balanceText: '待写入 ~/.config/video-factory/deepseek.json'
+        };
+      }
+      if (item.id === 'res-google-ultra' && flowLedger) {
+        const rem = Number(flowLedger.flowCreditsBalanceAfter);
+        const spent = Number(flowLedger.creditsSpent) || 0;
+        const isPaused = flowLedger.status === 'paused_auth_401';
+        return {
+          ...item,
+          status: isPaused ? 'action_needed' : item.status,
+          statusLabel: isPaused ? '需 Chrome 重登 Ultra' : item.statusLabel,
+          balanceText: Number.isFinite(rem) ? `${rem.toLocaleString('zh-CN')} Flow 积分 · $99.99/月` : item.balanceText,
+          detail: `${item.detail} 实测批次 ${flowLedger.batchId}：已完成 ${flowLedger.keyframesDone || 0} 张首帧 + ${flowLedger.videosDone || 0} 条视频镜（实耗 ${spent} Flow 积分，剩 ${Number.isFinite(rem) ? rem.toLocaleString('zh-CN') : '未知'} 积分）。`
         };
       }
       return item;
@@ -327,6 +340,7 @@
       },
       videosHosted: Number(videosCount) || 0,
       localAssets: snapshot?.localAssets || null,
+      flowBatchLedger: flowLedger,
       resources: resolvedResources,
       rubyTrialPlan: RUBY_TRIAL_PLAN
     };

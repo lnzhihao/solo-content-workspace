@@ -60,9 +60,13 @@
       if (r.id === 'res-google-ultra') {
         const videosTotal = serverSummary?.counts?.videos ?? base.videosHosted;
         const sizeMb = serverSummary?.counts?.videosBytes ? (serverSummary.counts.videosBytes / 1048576).toFixed(0) : '2579';
+        const fl = base.flowBatchLedger;
+        const batchTxt = fl
+          ? ` 实测批次 ${fl.batchId}：首帧 ${fl.keyframesDone || 0} 张 + 视频镜 ${fl.videosDone || 0} 条（实耗 ${fl.creditsSpent || 0} 积分，余 ${fl.flowCreditsBalanceAfter ?? '未知'} 积分）。`
+          : ' Chrome 需登录公司独立 Ultra 账号核对 Flow 剩余积分。';
         return {
           ...r,
-          detail: `包含 Antigravity + Gemini / Nano Banana Pro（0 分生图）+ Google Flow（Veo 3.1 Lite 5 分/镜）+ 20 TB 云盘（已托管 ${videosTotal} 条成片 / ${sizeMb} MB）；Chrome 需登录公司独立 Ultra 账号核对 Flow 剩余积分。`
+          detail: `包含 Antigravity + Gemini / Nano Banana Pro（0 分生图）+ Google Flow（Veo 3.1 Lite 5 分/镜）+ 20 TB 云盘（已托管 ${videosTotal} 条成片 / ${sizeMb} MB）；${batchTxt}`
         };
       }
       return r;
