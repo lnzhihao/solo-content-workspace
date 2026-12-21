@@ -13,7 +13,8 @@ if(!Number.isInteger(port)||port<1024||port>65535)throw new Error('SOLO_DEV_PORT
 const origin=`http://${host}:${port}`;
 await mkdir(dataDir,{recursive:true});
 const repository=new LocalRepository(resolve(dataDir,'workspace.sqlite'));repository.migrate();
-const api=createApiHandler({repository,env:process.env,authenticate:async request=>request.method==='GET' || request.headers.get('origin')===origin});
+async function readLocalUsageSnapshot(){try{return JSON.parse(await readFile(resolve('..','..','ai-usage-snapshot.json'),'utf8'));}catch{return null;}}
+const api=createApiHandler({repository,env:process.env,getUsageSnapshot:readLocalUsageSnapshot,authenticate:async request=>request.method==='GET' || request.headers.get('origin')===origin});
 // The trusted identity provider is intentionally absent; v2 remains fail-closed.
 const entityApi=createEntityApi({migration:new EntityMigration(repository.db),workspace:new EntityWorkspace(repository.db)});
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.webmanifest':'application/manifest+json'};

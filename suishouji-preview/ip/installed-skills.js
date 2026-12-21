@@ -20,6 +20,26 @@ globalThis.AssistantSkills = [
     "example": "按 herness 规范检查一条新 AI 博主视频脚本、音色和深色视觉参数。"
   },
   {
+    "name": "anime-1to1-factory（公司单机版 1:1 动画片批量生产 SOP）",
+    "code": "anime-1to1-factory",
+    "contentType": "视频",
+    "version": "v2.0",
+    "mountStatus": "✅ 已配置到本机与桌面 Orca",
+    "usedIn": "公司单机批量动画产线（4 大高变现赛道 + 双画幅直出）",
+    "summary": "单台 macOS 独立全自动运行：DeepSeek 剧本与三平台文案（~¥0.06/集）+ Nano Banana Pro 0 积分链式首帧 + Veo 3.1 Lite（5 分/镜）低频实拍（40–50 积分/集）+ 20 镜快剪双画幅直出与 QA_RC=0 硬检。",
+    "inputs": "4 大风格赛道（family_warm / kids_edu / long_healing / comedy_gag）、DeepSeek Key 与 Google AI Ultra 登录态",
+    "outputs": "16:9 横屏主片 + 9:16 竖屏双语词卡剧场版、6/12 宫格 QA 证据包与抖音/小红书/YouTube 文案 JSON",
+    "module": "动画批量产线",
+    "sourceUrl": "https://github.com/lnzhihao/solo-content-workspace",
+    "prompt": "读取 ~/.gemini/config/skills/anime-1to1-factory/SKILL.md，检查 DeepSeek Key 与 Google Ultra 登录态，按 40–50 Flow 积分/集完成 1:1 动画片双画幅直出与 QA_RC=0 质检。",
+    "category": "文案与视频制作",
+    "steps": [
+      "DeepSeek 批量产出「1 场景 4 机位」20 镜剧本与三平台文案 JSON。",
+      "Nano Banana Pro 0 积分链式首帧肉眼验收 → Veo 3.1 Lite（5 分/镜）单线程低频实拍 → 20 镜快剪双画幅输出与 QA_RC=0 门禁。"
+    ],
+    "example": "按 anime-1to1-factory 规范产出 3 条试产动画（family_warm / kids_edu / comedy_gag）交付审片。"
+  },
+  {
     "name": "video-1to1-iteration-engine v4（视频迭代与质检引擎）",
     "code": "video-1to1-iteration-engine",
     "contentType": "视频",

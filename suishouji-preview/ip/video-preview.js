@@ -1627,6 +1627,7 @@
             <button type="button" class="vp-chip is-ultra" aria-pressed="${ultraOnly}" data-vp-ultra="1">Google 直出 (${ultraCount})</button>
             <button type="button" class="vp-chip is-nobgm" aria-pressed="${noBgmOnly}" data-vp-nobgm="1">无音乐 (${noBgmCount})</button>
             <button type="button" class="vp-chip is-novoice" aria-pressed="${noVoiceOnly}" data-vp-novoice="1">缺音色 (${noVoiceCount})</button>
+            <button type="button" class="vp-chip is-consumption" data-vp-consumption="1" title="查看手头资源、Token 消耗与单集视频成本">📊 消费看板</button>
             ${activePrefix ? `<button type="button" class="vp-chip" aria-pressed="true" data-vp-group="">${esc(activePrefix)} (${rows.length}) ×</button>` : ''}
             <select id="vp-group-select" aria-label="按系列分组筛选">
               <option value="">全部分组 (${groups.length})</option>
@@ -1735,6 +1736,11 @@
       btn.onclick = () => {
         noVoiceOnly = !noVoiceOnly;
         render();
+      };
+    });
+    galleryPane.querySelectorAll('[data-vp-consumption]').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelector('.nav[data-view="consumption"]')?.click();
       };
     });
     const groupSelect = galleryPane.querySelector('#vp-group-select');

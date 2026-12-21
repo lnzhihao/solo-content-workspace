@@ -35,7 +35,8 @@
     ${group('skills', '技能中心', [
       ['skills', 'Skill 仓库'],
       ['projects', '代码仓库'],
-      ['apis', 'API 接口']
+      ['apis', 'API 接口'],
+      ['consumption', '消费看板']
     ])}
     ${group('system', '系统记录', [
       ['updates', '系统日志'],

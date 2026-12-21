@@ -231,6 +231,7 @@ export default {async fetch(request,env,ctx){
   if(url.pathname === '/api/media/cover-proxy') return handleCoverProxy(request, url);
   if(url.pathname==='/api/studio/status'&&request.method==='GET')return response({everyinfra:Boolean(env.EVERYINFRA_API_KEY&&String(env.EVERYINFRA_API_KEY).trim()),bailian:Boolean((env.DASHSCOPE_API_KEY&&String(env.DASHSCOPE_API_KEY).trim())||(env.GEMINI_API_KEY&&String(env.GEMINI_API_KEY).trim())),storage:Boolean(env.DB||useGdriveStore(env))});
   if(url.pathname==='/api/studio/sync-status'&&request.method==='GET')return response({ok:true,mode:'primary',upstreamBase:'self',storageBackend:useGdriveStore(env)?'gdrive+kv':(env.DB?'d1':'none'),dualTargetConfigured:Boolean(env.XHS_BOARD_SYNC_URL&&env.XHS_BOARD_SYNC_TOKEN)});
+  if(url.pathname==='/api/consumption/summary'&&request.method==='GET')return handleConsumptionSummary(request,env,url);
   if(typeof handleCommercialApi==='function' && (
     url.pathname === '/api/health' ||
     url.pathname.startsWith('/api/commercial/') ||
@@ -3080,6 +3081,42 @@ async function recordRunnerCreditUsage(env, runnerId, projectId, body = {}) {
   } catch {
     return null;
   }
+}
+
+async function handleConsumptionSummary(request, env, url) {
+  const monthlyRaw = Number(url?.searchParams?.get('monthlyVideos') || 60);
+  const monthlyVideos = Number.isFinite(monthlyRaw) && monthlyRaw > 0 ? Math.min(500, Math.round(monthlyRaw)) : 60;
+  const rateRaw = Number(url?.searchParams?.get('usdToCny') || 7.3);
+  const exchangeRate = Number.isFinite(rateRaw) && rateRaw > 0 ? rateRaw : 7.3;
+  let videosCount = 0;
+  let videosBytes = 0;
+  if (useGdriveStore(env)) {
+    try {
+      const vRes = await loadMergedVideosGdrive(env);
+      const list = Array.isArray(vRes?.videos) ? vRes.videos : [];
+      videosCount = list.length;
+      videosBytes = list.reduce((s, v) => s + Number(v.videoSizeBytes || 0), 0);
+    } catch { /* keep defaults */ }
+  } else if (env.DB) {
+    try {
+      await mediaSchema(env.DB);
+      const row = await env.DB.prepare('SELECT COUNT(*) AS cnt, COALESCE(SUM(file_size_bytes), 0) AS bytes FROM media_videos').first();
+      videosCount = Number(row?.cnt || 0);
+      videosBytes = Number(row?.bytes || 0);
+    } catch { /* keep defaults */ }
+  }
+  const snapshot = globalThis.ConsumptionSnapshot || null;
+  const ledger = globalThis.ConsumptionLedger;
+  const summary = ledger && typeof ledger.summarizeConsumption === 'function'
+    ? ledger.summarizeConsumption({ snapshot, monthlyVideos, exchangeRate, videosCount })
+    : { generatedAt: new Date().toISOString(), videosHosted: videosCount, unitCosts: {}, resources: [] };
+  return response({
+    ok: true,
+    ...summary,
+    counts: { videos: videosCount, videosBytes },
+    deepseekConfigured: Boolean((env.DEEPSEEK_API_KEY && String(env.DEEPSEEK_API_KEY).trim()) || snapshot?.localAssets?.deepseekConfigured),
+    snapshot
+  });
 }
 
 async function handleCreditsLive(request, env, url) {

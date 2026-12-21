@@ -1,17 +1,31 @@
 import { fetchDouyinPosts, generateScript, ProviderError } from './providers.mjs';
 import { collectPage } from './domain/collect-service.mjs';
+import { summarizeConsumption } from './domain/consumption-ledger.mjs';
 
 const json = (value, status = 200) => new Response(JSON.stringify(value), {status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 /** Integrator must provide verified server-side authentication; absent means deny. */
-export function createApiHandler({authenticate, env = {}, fetcher = fetch, repository = null} = {}) {
+export function createApiHandler({authenticate, env = {}, fetcher = fetch, repository = null, getUsageSnapshot = null} = {}) {
   return async function handle(request) {
     const url = new URL(request.url);
-    if (!['/api/status','/api/workspace','/api/collect/user-posts','/api/generate'].includes(url.pathname)) return json({error:'NOT_FOUND'},404);
+    if (!['/api/status','/api/consumption/summary','/api/workspace','/api/collect/user-posts','/api/generate'].includes(url.pathname)) return json({error:'NOT_FOUND'},404);
     let permitted=false;try{permitted=typeof authenticate==='function' && Boolean(await authenticate(request));}catch{permitted=false;}
     if (!permitted) return json({error:'UNAUTHORIZED',message:'请先完成服务授权'},401);
     if (url.pathname === '/api/status') {
       if (request.method !== 'GET') return json({error:'METHOD_NOT_ALLOWED'},405);
       return json({everyinfra: Boolean(env.EVERYINFRA_API_KEY), bailian: Boolean(env.DASHSCOPE_API_KEY)});
+    }
+    if (url.pathname === '/api/consumption/summary') {
+      if (request.method !== 'GET') return json({error:'METHOD_NOT_ALLOWED'},405);
+      const snapshot = typeof getUsageSnapshot === 'function' ? await getUsageSnapshot() : null;
+      const monthlyRaw = Number(url.searchParams.get('monthlyVideos') || 60);
+      const monthlyVideos = Number.isFinite(monthlyRaw) && monthlyRaw > 0 ? Math.min(500, Math.round(monthlyRaw)) : 60;
+      const summary = summarizeConsumption({ snapshot, monthlyVideos });
+      return json({
+        ok: true,
+        ...summary,
+        deepseekConfigured: Boolean((env.DEEPSEEK_API_KEY && String(env.DEEPSEEK_API_KEY).trim()) || snapshot?.localAssets?.deepseekConfigured),
+        snapshot
+      });
     }
     if(url.pathname==='/api/workspace'&&request.method==='GET')return repository?json(repository.loadWorkspace()):json({error:'STORAGE_NOT_CONFIGURED',message:'存储尚未接入'},503);
     if (request.method !== 'POST') return json({error:'METHOD_NOT_ALLOWED'},405);
