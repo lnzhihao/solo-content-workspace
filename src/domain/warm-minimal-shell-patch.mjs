@@ -968,6 +968,75 @@ export const WARM_MINIMAL_SHELL_CSS = `
       border: 1px solid #DFDFD8;
       color: #181816;
       box-shadow: 0 6px 18px rgba(24, 24, 22, 0.08);
+      padding: 8px 11px;
+      line-height: 1.55;
+      max-width: min(320px, calc(100% - 24px));
+    }
+    #view-consumption .cs-tooltip .is-raw-num {
+      color: #7D7D76;
+      font-size: 11px;
+    }
+    #view-consumption .cs-tooltip .is-missing-txt {
+      color: #B45309;
+      font-weight: 600;
+    }
+    #view-consumption .cs-coverage-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px 12px;
+      margin-bottom: 10px;
+      padding: 7px 11px;
+      border-radius: 10px;
+      background: #F8F8F5;
+      border: 1px solid #ECECE6;
+      font-size: 11.5px;
+      color: #5A5A54;
+      font-variant-numeric: tabular-nums;
+    }
+    #view-consumption .cs-cov-dates {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 12px;
+    }
+    #view-consumption .cs-cov-missing {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      color: #92400E;
+    }
+    #view-consumption .cs-missing-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 640;
+      background: #FEF3C7;
+      border: 1px solid #FDE68A;
+      color: #92400E;
+      white-space: nowrap;
+    }
+    #view-consumption .cs-cov-ok {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      background: #EDF7F0;
+      border: 1px solid #D5ECD9;
+      color: #166534;
+      white-space: nowrap;
+    }
+    #view-consumption .cs-raw-sub {
+      display: block;
+      font-size: 10.5px;
+      color: #8E8E86;
+      font-weight: 450;
     }
     #view-consumption details.cs-more {
       background: #FFFFFF;
@@ -1365,7 +1434,23 @@ export const CENTERED_MODULE_HEADER_HTML = `    <main class="studio-main">
 export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
 (() => {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
-  const fmtTok = n => { n = Number(n) || 0; if (n >= 1e8) return (n/1e8).toFixed(2)+' 亿'; if (n >= 1e6) return (n/1e6).toFixed(1)+' M'; if (n >= 1e4) return (n/1e4).toFixed(1)+' 万'; return n.toLocaleString('zh-CN'); };
+  const fmtYi = num => {
+    if (num === null || num === undefined) return '数据缺失';
+    const n = Number(num);
+    if (!Number.isFinite(n)) return '数据缺失';
+    if (n === 0) return '0 亿';
+    const abs = Math.abs(n), sign = n < 0 ? '-' : '', yi = abs / 1e8;
+    let formatted;
+    if (yi >= 0.1) formatted = yi.toFixed(2);
+    else if (yi >= 0.01) formatted = yi.toFixed(3);
+    else if (yi >= 0.001) formatted = yi.toFixed(4);
+    else if (yi >= 0.0001) formatted = yi.toFixed(5);
+    else if (yi >= 0.000001) { formatted = yi.toFixed(6).replace(/0+$/, '').replace(/\.$/, ''); if (Number(formatted) === 0) formatted = yi.toFixed(6); }
+    else { formatted = yi.toFixed(8).replace(/0+$/, '').replace(/\.$/, ''); if (Number(formatted) === 0) formatted = yi.toExponential(2); }
+    return sign + formatted + ' 亿';
+  };
+  const fmtTok = fmtYi;
+  const fmtRawTok = v => (v === null || v === undefined) ? '数据缺失' : Math.round(Number(v) || 0).toLocaleString('zh-CN') + ' Tok';
   const round2 = n => Math.round((Number(n) || 0) * 100) / 100;
   const round1 = n => Math.round((Number(n) || 0) * 10) / 10;
   const clampPct = n => { const v = Number(n); return Number.isFinite(v) ? Math.max(0, Math.min(100, round1(v))) : 0; };
@@ -1443,7 +1528,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
   let data = null;
   let customSnap = null;
   let loading = false;
-  let rangeDays = 3;
+  let rangeDays = 3; // 3 | 7 | 90 | 'all'
   let categoryFilter = 'all';
   let metricTab = 'tokens';
   let searchQuery = '';
@@ -1451,6 +1536,9 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
   let chartRO = null;
   let lastChartWidth = 0;
   let calc = { profileId: 'anime_1to1_lite', shots: 9, includeTts: false, monthlyVideos: 60, usdToCny: 7.3 };
+
+  const rangeFullLabel = r => r === 'all' ? '全部历史' : ('近 ' + r + ' 天');
+  const rangeCompactLabel = r => r === 'all' ? '全部历史' : ('近' + r + '天');
 
   function fmtBeijing(iso) {
     if (!iso) return '同步中';
@@ -1480,23 +1568,73 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
     return { shots, flowCredits, marginalCny, allInCny, b30Cred: flowCredits * 30, b30Marg: round2(marginalCny * 30) };
   }
 
-  function sliceSeries(raw, days) {
-    const arr = Array.isArray(raw) ? [...raw].sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))) : [];
-    const firstActive = arr.find(p => ((Number(p.totalTokens) || ((Number(p.agTokens)||0)+(Number(p.codexTokens)||0))) > 0) || (Number(p.flowCredits)||0) > 0 || (Number(p.apiCashCny)||0) > 0);
-    const pts = arr.slice(-days).map(p => ({
-      date: String(p.date || ''),
-      agTokens: Number(p.agTokens) || 0,
-      codexTokens: Number(p.codexTokens) || 0,
-      totalTokens: Number(p.totalTokens) || ((Number(p.agTokens)||0)+(Number(p.codexTokens)||0)),
-      flowCredits: Number(p.flowCredits) || 0,
-      apiCashCny: round2(p.apiCashCny || 0)
-    }));
+  function toNullableNum(v) {
+    if (v === null || v === undefined) return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function collectNullRanges(pts, key) {
+    const ranges = [];
+    let start = null, prev = null;
+    for (const p of pts) {
+      if (p[key] === null) { if (!start) start = p.date; prev = p.date; }
+      else if (start) { ranges.push({ start, end: prev }); start = null; prev = null; }
+    }
+    if (start) ranges.push({ start, end: prev });
+    return ranges;
+  }
+
+  function sliceSeries(raw, range) {
+    const isAll = String(range || '').toLowerCase() === 'all';
+    const arr = Array.isArray(raw) ? [...raw].sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).map(p => {
+      const agTokens = toNullableNum(p.agTokens);
+      const codexTokens = toNullableNum(p.codexTokens);
+      const totalTokens = (agTokens === null && codexTokens === null) ? null : (toNullableNum(p.totalTokens) ?? ((agTokens || 0) + (codexTokens || 0)));
+      return {
+        date: String(p.date || ''),
+        agTokens,
+        codexTokens,
+        totalTokens,
+        flowCredits: Number(p.flowCredits) || 0,
+        apiCashCny: round2(p.apiCashCny || 0)
+      };
+    }) : [];
+    const firstActive = arr.find(p => (p.agTokens !== null && p.agTokens > 0) || (p.codexTokens !== null && p.codexTokens > 0) || p.flowCredits > 0 || p.apiCashCny > 0);
+    const firstNonMissingIdx = arr.findIndex(p => p.agTokens !== null || p.codexTokens !== null || p.flowCredits > 0 || p.apiCashCny > 0);
+    const agCovered = arr.filter(p => p.agTokens !== null);
+    const cxCovered = arr.filter(p => p.codexTokens !== null);
+    const firstAgPos = arr.find(p => p.agTokens !== null && p.agTokens > 0);
+    const firstCxPos = arr.find(p => p.codexTokens !== null && p.codexTokens > 0);
+    const providerRanges = {
+      agStartDate: firstAgPos?.date || agCovered[0]?.date || null,
+      agEndDate: agCovered.length ? agCovered[agCovered.length - 1].date : null,
+      codexStartDate: firstCxPos?.date || cxCovered[0]?.date || null,
+      codexEndDate: cxCovered.length ? cxCovered[cxCovered.length - 1].date : null
+    };
+    const pts = isAll ? (firstNonMissingIdx >= 0 ? arr.slice(firstNonMissingIdx) : []) : arr.slice(-(Number(range) || 3));
     const totals = pts.reduce((a, p) => {
-      a.agTokens += p.agTokens; a.codexTokens += p.codexTokens; a.totalTokens += p.totalTokens;
-      a.flowCredits += p.flowCredits; a.apiCashCny = round2(a.apiCashCny + p.apiCashCny);
+      if (p.agTokens !== null) a.agTokens += p.agTokens;
+      if (p.codexTokens !== null) a.codexTokens += p.codexTokens;
+      a.flowCredits += p.flowCredits;
+      a.apiCashCny = round2(a.apiCashCny + p.apiCashCny);
       return a;
     }, { agTokens: 0, codexTokens: 0, totalTokens: 0, flowCredits: 0, apiCashCny: 0 });
-    return { pts, totals, dataStartDate: firstActive?.date || arr[0]?.date || '' };
+    totals.totalTokens = totals.agTokens + totals.codexTokens;
+    return {
+      pts,
+      totals,
+      providerRanges,
+      missing: {
+        agMissingDays: pts.filter(p => p.agTokens === null).length,
+        codexMissingDays: pts.filter(p => p.codexTokens === null).length,
+        bothMissingDays: pts.filter(p => p.totalTokens === null).length,
+        agMissingRanges: collectNullRanges(pts, 'agTokens'),
+        codexMissingRanges: collectNullRanges(pts, 'codexTokens'),
+        bothMissingRanges: collectNullRanges(pts, 'totalTokens')
+      },
+      dataStartDate: firstActive?.date || arr[0]?.date || ''
+    };
   }
 
   function sortCards(list) {
@@ -1524,7 +1662,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
   }
 
   function buildCardsAndGroups(d, snap, sliced) {
-    const tag = '近' + rangeDays + '天';
+    const tag = rangeCompactLabel(rangeDays);
     const orca = Array.isArray(snap.orcaReadings) ? snap.orcaReadings : [];
     const agWk = orca.find(r => r.key === 'local|antigravity|default|gemini-weekly');
     const ag5h = orca.find(r => r.key === 'local|antigravity|default|gemini-5h');
@@ -1544,8 +1682,10 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
     const cxUsedPct = cxWk ? clampPct(cxWk.latestValue) : 2;
     const cxRemPct = round1(100 - cxUsedPct);
 
-    const agTok = sliced.pts.length ? sliced.totals.agTokens : (Number(d.tokens?.['antigravity' + rangeDays + 'd']) || 0);
-    const cxTok = sliced.pts.length ? sliced.totals.codexTokens : (Number(d.tokens?.['codex' + rangeDays + 'd']) || 0);
+    const agFallback = rangeDays === 'all' ? (Number(d.tokens?.antigravityAll) || Number(d.tokens?.antigravity90d) || 0) : (Number(d.tokens?.['antigravity' + rangeDays + 'd']) || 0);
+    const cxFallback = rangeDays === 'all' ? (Number(d.tokens?.codexAll) || Number(d.tokens?.codex90d) || 0) : (Number(d.tokens?.['codex' + rangeDays + 'd']) || 0);
+    const agTok = sliced.pts.length ? sliced.totals.agTokens : agFallback;
+    const cxTok = sliced.pts.length ? sliced.totals.codexTokens : cxFallback;
     const flowWin = sliced.pts.length ? sliced.totals.flowCredits : flowSpent;
     const dsSpent = round2(sliced.totals.apiCashCny || 0);
     const dsBal = round2(wallets.deepseekCny || 362.67);
@@ -1559,7 +1699,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
       {
         id: 'res-antigravity', name: 'Antigravity', categoryGroup: 'thinking', subTag: '推理 / 代码',
         modelSpec: 'Gemini 4 Neon / Hydrogen / Carbon', status: 'ready', statusLabel: '正常',
-        consumedLabel: tag, consumedText: fmtTok(agTok) + ' Tok',
+        consumedLabel: tag, consumedText: fmtYi(agTok) + ' Tok', rawTokens: agTok,
         remainingText: '$' + AG_MONTHLY_USD.toFixed(2) + '/月 · Ultra 20x',
         usedPct: agUsedPct, remainingPct: agRemPct,
         usedBarLabel: '周滚动已用 ' + agUsedPct + '% (5h ' + ag5hVal + '%)',
@@ -1569,7 +1709,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
       {
         id: 'res-chatgpt-codex', name: 'ChatGPT / Codex', categoryGroup: 'thinking', subTag: '代码 / 推理',
         modelSpec: 'GPT-6.2 / 6.3-Astra', status: 'ready', statusLabel: '正常',
-        consumedLabel: tag, consumedText: fmtTok(cxTok) + ' Tok',
+        consumedLabel: tag, consumedText: fmtYi(cxTok) + ' Tok', rawTokens: cxTok,
         remainingText: '$' + CX_MONTHLY_USD + '/月 · 滚动周限额',
         usedPct: cxUsedPct, remainingPct: cxRemPct,
         usedBarLabel: '周滚动已用 ' + cxUsedPct + '%',
@@ -1642,36 +1782,37 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
       }
     ]);
 
+    const rawTotalTok = sliced.totals.totalTokens;
     const overviewGroups = OVERVIEW_GROUPS.map(g => {
       const items = sortCards(cards.filter(c => g.matchCategories.includes(c.categoryGroup)));
       const summaryText = g.id === 'thinking'
-        ? tag + ' ' + fmtTok(sliced.totals.totalTokens) + ' Tok · 余额 ¥' + dsBal.toFixed(2) + ' · 订阅 $' + SUB_MONTHLY_USD.toFixed(2) + '/月'
+        ? tag + ' ' + fmtYi(rawTotalTok) + ' Tok · 余额 ¥' + dsBal.toFixed(2) + ' · 订阅 $' + SUB_MONTHLY_USD.toFixed(2) + '/月'
         : tag + ' ' + Math.round(flowWin).toLocaleString('zh-CN') + ' 积分 · 剩 ' + flowRem.toLocaleString('zh-CN') + ' 积分 · 余额 $' + evBal.toFixed(2) + ' + ¥' + aipiBal.toFixed(2);
-      return { ...g, summaryText, items };
+      return { ...g, summaryText, rawTotalTokens: g.id === 'thinking' ? rawTotalTok : undefined, items };
     });
 
     const categoryGroups = CATEGORIES.map(cat => {
       const items = sortCards(cards.filter(c => c.categoryGroup === cat.id));
       let summaryText = '';
-      if (cat.id === 'thinking') summaryText = tag + ' ' + fmtTok(sliced.totals.totalTokens) + ' Tok · 余额 ¥' + dsBal.toFixed(2) + ' · 订阅 $' + SUB_MONTHLY_USD.toFixed(2) + '/月';
+      if (cat.id === 'thinking') summaryText = tag + ' ' + fmtYi(rawTotalTok) + ' Tok · 余额 ¥' + dsBal.toFixed(2) + ' · 订阅 $' + SUB_MONTHLY_USD.toFixed(2) + '/月';
       else if (cat.id === 'video') summaryText = tag + ' ' + Math.round(flowWin).toLocaleString('zh-CN') + ' 积分 · 剩 ' + flowRem.toLocaleString('zh-CN') + ' 积分 · 余额 ¥' + aipiBal.toFixed(2);
       else if (cat.id === 'audio') summaryText = tag + ' ¥0.00 · ¥0.30/条 · 代理就绪';
       else summaryText = tag + ' $0.00 · 余额 $' + evBal.toFixed(2);
-      return { ...cat, summaryText, items };
+      return { ...cat, summaryText, rawTotalTokens: cat.id === 'thinking' ? rawTotalTok : undefined, items };
     });
 
     return { cards, overviewGroups, categoryGroups, flow: { initialBalance: flowInitial, spent: flowSpent, remaining: flowRem }, wallets: { deepseekCny: dsBal, everyinfraUsd: evBal, aipiCny: aipiBal, totalLiquidCny: Number(wallets.totalLiquidCny || 1002.55) } };
   }
 
   function fmtVal(v, tab) {
-    if (tab === 'tokens') return fmtTok(v);
+    if (tab === 'tokens') return fmtYi(v);
     if (tab === 'flow') return Math.round(Number(v) || 0).toLocaleString('zh-CN') + ' 积分';
     return '¥' + (Number(v) || 0).toFixed(2);
   }
 
   function getSeriesDefs(tab) {
     return tab === 'tokens'
-      ? [{ key: 'agTokens', color: '#181816', fill: 'rgba(24,24,22,0.08)' }, { key: 'codexTokens', color: '#94A3B8', fill: 'rgba(148,163,184,0.10)' }]
+      ? [{ key: 'agTokens', color: '#181816', fill: 'rgba(24,24,22,0.08)' }, { key: 'codexTokens', color: '#64748B', fill: 'rgba(100,116,139,0.12)' }]
       : tab === 'flow'
         ? [{ key: 'flowCredits', color: '#16A34A', fill: 'rgba(34,197,94,0.12)' }]
         : [{ key: 'apiCashCny', color: '#0F766E', fill: 'rgba(15,118,110,0.12)' }];
@@ -1679,23 +1820,61 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
 
   function calcSeriesMax(pts, defs) {
     let maxVal = 0;
-    for (const p of pts) for (const s of defs) { const v = Number(p[s.key]) || 0; if (v > maxVal) maxVal = v; }
+    for (const p of pts) for (const s of defs) { if (p[s.key] === null || p[s.key] === undefined) continue; const v = Number(p[s.key]) || 0; if (v > maxVal) maxVal = v; }
     return maxVal;
   }
 
+  function fmtSpan(r) { return r.start === r.end ? r.start : (r.start + ' ~ ' + r.end); }
+
+  function renderCoverageBar(sliced, d, snap) {
+    if (metricTab !== 'tokens') return '';
+    const cov = snap.coverage || d.coverage || {};
+    const pr = sliced.providerRanges || {};
+    const agStart = cov.antigravity?.startDate || pr.agStartDate || '未采集';
+    const agEnd = cov.antigravity?.endDate || pr.agEndDate || '';
+    const cxStart = cov.codex?.startDate || pr.codexStartDate || '未采集';
+    const cxEnd = cov.codex?.endDate || pr.codexEndDate || '';
+    const missing = sliced.missing || {};
+    const bothRanges = missing.bothMissingRanges || [];
+    const agOnlyRanges = (missing.agMissingRanges || []).filter(r => !bothRanges.some(b => b.start === r.start && b.end === r.end));
+    const cxOnlyRanges = (missing.codexMissingRanges || []).filter(r => !bothRanges.some(b => b.start === r.start && b.end === r.end));
+    const missParts = [];
+    if (bothRanges.length) missParts.push('两家未采集：' + bothRanges.map(fmtSpan).join('、'));
+    if (agOnlyRanges.length) {
+      const agNote = agOnlyRanges.map(r => {
+        const s = (bothRanges.length && r.start < (cov.codex?.startDate || '')) ? (cov.codex?.startDate || r.start) : r.start;
+        return s <= r.end ? (s + ' ~ ' + r.end) : fmtSpan(r);
+      });
+      missParts.push('AG 未采集：' + agNote.join('、'));
+    }
+    if (cxOnlyRanges.length) missParts.push('Codex 未采集：' + cxOnlyRanges.map(fmtSpan).join('、'));
+    if (rangeDays === 'all' && cov.preNov5HasRealUsage === false) missParts.push('2026-11-05 前本机无历史日志');
+
+    return '<div class="cs-coverage-bar" id="cs-coverage-bar">' +
+      '<div class="cs-cov-dates">' +
+        '<span><strong>Antigravity 覆盖：</strong>' + esc(agStart) + (agEnd ? ' ~ ' + esc(agEnd) : '') + '</span>' +
+        '<span><strong>Codex 覆盖：</strong>' + esc(cxStart) + (cxEnd ? ' ~ ' + esc(cxEnd) : '') + '</span>' +
+      '</div>' +
+      (missParts.length
+        ? '<div class="cs-cov-missing"><span class="cs-missing-badge">数据缺失 · 未补零</span><span>' + esc(missParts.join('；')) + '</span></div>'
+        : '<div class="cs-cov-dates"><span class="cs-cov-ok">当前区间双端覆盖完整</span><span>2026-11-05 前无本地日志</span></div>') +
+    '</div>';
+  }
+
   function renderZeroStrip(sliced, viewMeta) {
+    const lbl = rangeFullLabel(rangeDays);
     if (!sliced.pts.length) {
-      return '<div class="cs-zero-strip" data-zero-state="no-data"><div class="cs-zero-strip-left"><span class="cs-zero-badge is-missing">暂无采集数据</span><span>尚未同步近 ' + rangeDays + ' 天日粒度快照，请点击底部「刷新」或导入快照。</span></div></div>';
+      return '<div class="cs-zero-strip" data-zero-state="no-data"><div class="cs-zero-strip-left"><span class="cs-zero-badge is-missing">暂无采集数据</span><span>尚未同步' + esc(lbl) + '日粒度快照，请点击底部「刷新」或导入快照。</span></div></div>';
     }
     if (metricTab === 'cash') {
       const w = viewMeta.wallets;
-      return '<div class="cs-zero-strip" data-zero-state="verified-zero"><div class="cs-zero-strip-left"><span class="cs-zero-badge">已核实真实 ¥0.00</span><span>近 ' + rangeDays + ' 天按量 API 现金实耗 ¥0.00（已核对钱包与批次账本，无新增现金扣费）</span></div><span class="cs-zero-strip-right">当前钱包总余额 ¥' + Number(w.totalLiquidCny || 0).toFixed(2) + '（DeepSeek ¥' + w.deepseekCny.toFixed(2) + ' · EveryInfra $' + w.everyinfraUsd.toFixed(2) + ' · AIPI ¥' + w.aipiCny.toFixed(2) + '）</span></div>';
+      return '<div class="cs-zero-strip" data-zero-state="verified-zero"><div class="cs-zero-strip-left"><span class="cs-zero-badge">已核实真实 ¥0.00</span><span>' + esc(lbl) + '按量 API 现金实耗 ¥0.00（已核对钱包与批次账本，无新增现金扣费）</span></div><span class="cs-zero-strip-right">当前钱包总余额 ¥' + Number(w.totalLiquidCny || 0).toFixed(2) + '（DeepSeek ¥' + w.deepseekCny.toFixed(2) + ' · EveryInfra $' + w.everyinfraUsd.toFixed(2) + ' · AIPI ¥' + w.aipiCny.toFixed(2) + '）</span></div>';
     }
     if (metricTab === 'flow') {
       const f = viewMeta.flow;
-      return '<div class="cs-zero-strip" data-zero-state="verified-zero"><div class="cs-zero-strip-left"><span class="cs-zero-badge">已核实真实 0 积分</span><span>近 ' + rangeDays + ' 天 Google Flow 实耗 0 积分</span></div><span class="cs-zero-strip-right">当前剩余 ' + f.remaining.toLocaleString('zh-CN') + ' / ' + f.initialBalance.toLocaleString('zh-CN') + ' 积分</span></div>';
+      return '<div class="cs-zero-strip" data-zero-state="verified-zero"><div class="cs-zero-strip-left"><span class="cs-zero-badge">已核实真实 0 积分</span><span>' + esc(lbl) + ' Google Flow 实耗 0 积分</span></div><span class="cs-zero-strip-right">当前剩余 ' + f.remaining.toLocaleString('zh-CN') + ' / ' + f.initialBalance.toLocaleString('zh-CN') + ' 积分</span></div>';
     }
-    return '<div class="cs-zero-strip" data-zero-state="verified-zero"><div class="cs-zero-strip-left"><span class="cs-zero-badge">已核实真实 0 Tok</span><span>近 ' + rangeDays + ' 天 Antigravity / Codex 消耗均为 0</span></div></div>';
+    return '<div class="cs-zero-strip" data-zero-state="verified-zero"><div class="cs-zero-strip-left"><span class="cs-zero-badge">已核实真实 0 亿 Tok</span><span>' + esc(lbl) + ' Antigravity / Codex 消耗均为 0</span></div></div>';
   }
 
   function renderIsotropicChart(slotEl, sliced, viewMeta) {
@@ -1709,10 +1888,10 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
     }
     const rawW = Math.floor(slotEl.clientWidth || slotEl.parentElement?.clientWidth - 36 || 760);
     const W = Math.max(220, rawW - 18);
-    const H = W < 420 ? 180 : 210;
-    const padL = W < 420 ? 48 : 62;
+    const H = W < 420 ? 190 : 220;
+    const padL = W < 420 ? 54 : 68;
     const padR = 16;
-    const padT = 16;
+    const padT = 18;
     const padB = 26;
     const plotW = Math.max(110, W - padL - padR);
     const plotH = H - padT - padB;
@@ -1724,12 +1903,50 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
     const step = Math.max(1, Math.ceil(pts.length / maxLabels));
     const xLabels = pts.map((p, i) => ({ i, date: p.date.slice(5) })).filter((_, idx, arr) => idx === 0 || idx === arr.length - 1 || idx % step === 0);
 
+    let missingBandsSvg = '';
+    if (metricTab === 'tokens') {
+      const dateToIdx = new Map(pts.map((p, i) => [p.date, i]));
+      const drawBand = (span, fill, stroke, label) => {
+        const i0 = dateToIdx.get(span.start), i1 = dateToIdx.get(span.end);
+        if (i0 === undefined || i1 === undefined) return '';
+        const halfStep = pts.length > 1 ? (plotW / (pts.length - 1)) * 0.45 : 8;
+        const x1 = Math.max(padL, xOf(i0) - halfStep);
+        const x2 = Math.min(W - padR, xOf(i1) + halfStep);
+        const bw = Math.max(4, x2 - x1);
+        return '<rect x="' + x1.toFixed(1) + '" y="' + padT + '" width="' + bw.toFixed(1) + '" height="' + plotH + '" fill="' + fill + '" stroke="' + stroke + '" stroke-dasharray="3 3" stroke-width="1"/>' +
+          (bw >= 54 ? '<text x="' + (x1 + bw / 2).toFixed(1) + '" y="' + (padT + 13) + '" text-anchor="middle" font-size="10" fill="#92400E">' + esc(label) + '</text>' : '');
+      };
+      for (const sp of (sliced.missing?.bothMissingRanges || [])) {
+        missingBandsSvg += drawBand(sp, 'rgba(148,163,184,0.10)', '#CBD5E1', '两家未采集');
+      }
+      const agOnlyStart = pts.findIndex(p => p.agTokens === null && p.codexTokens !== null);
+      if (agOnlyStart >= 0) {
+        let agOnlyEnd = agOnlyStart;
+        while (agOnlyEnd + 1 < pts.length && pts[agOnlyEnd + 1].agTokens === null && pts[agOnlyEnd + 1].codexTokens !== null) agOnlyEnd++;
+        missingBandsSvg += drawBand({ start: pts[agOnlyStart].date, end: pts[agOnlyEnd].date }, 'rgba(217,119,6,0.06)', '#F59E0B', 'AG 未采集（断线不补零）');
+      }
+    }
+
     const paths = defs.map(s => {
-      const coords = pts.map((p, i) => [xOf(i), yOf(p[s.key])]);
-      const lineD = coords.map(([x, y], i) => (i === 0 ? 'M' : 'L') + x.toFixed(1) + ',' + y.toFixed(1)).join(' ');
-      const areaD = lineD + ' L' + coords[coords.length - 1][0].toFixed(1) + ',' + (padT + plotH).toFixed(1) + ' L' + coords[0][0].toFixed(1) + ',' + (padT + plotH).toFixed(1) + ' Z';
-      const dots = pts.length <= 14 ? coords.map(([x, y], i) => '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="3.5" fill="#fff" stroke="' + s.color + '" stroke-width="2" data-pt-idx="' + i + '"/>').join('') : '';
-      return '<path d="' + areaD + '" fill="' + s.fill + '"/><path d="' + lineD + '" fill="none" stroke="' + s.color + '" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>' + dots;
+      const segs = [];
+      let cur = [];
+      for (let i = 0; i < pts.length; i++) {
+        const val = pts[i][s.key];
+        if (val === null || val === undefined) { if (cur.length) { segs.push(cur); cur = []; } }
+        else cur.push([xOf(i), yOf(val), i]);
+      }
+      if (cur.length) segs.push(cur);
+      const showDots = pts.length <= 14;
+      return segs.map(seg => {
+        if (seg.length === 1) {
+          const [x, y, i] = seg[0];
+          return '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="4" fill="#fff" stroke="' + s.color + '" stroke-width="2" data-pt-idx="' + i + '"/>';
+        }
+        const lineD = seg.map(([x, y], i) => (i === 0 ? 'M' : 'L') + x.toFixed(1) + ',' + y.toFixed(1)).join(' ');
+        const areaD = lineD + ' L' + seg[seg.length - 1][0].toFixed(1) + ',' + (padT + plotH).toFixed(1) + ' L' + seg[0][0].toFixed(1) + ',' + (padT + plotH).toFixed(1) + ' Z';
+        const dots = showDots ? seg.map(([x, y, i]) => '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="3.5" fill="#fff" stroke="' + s.color + '" stroke-width="2" data-pt-idx="' + i + '"/>').join('') : '';
+        return '<path d="' + areaD + '" fill="' + s.fill + '"/><path d="' + lineD + '" fill="none" stroke="' + s.color + '" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>' + dots;
+      }).join('');
     }).join('');
 
     const hits = pts.map((_, i) => {
@@ -1738,6 +1955,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
     }).join('');
 
     slotEl.innerHTML = '<div class="cs-chart-box" id="cs-chart-box"><div class="cs-tooltip" id="cs-chart-tip" hidden></div><svg class="cs-chart-svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid meet" style="width:' + W + 'px;height:' + H + 'px;max-width:100%;" role="img" aria-label="资源消耗趋势曲线">' +
+      missingBandsSvg +
       yTicks.map(t => '<line x1="' + padL + '" y1="' + t.y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + t.y.toFixed(1) + '" stroke="#EFEFEA" stroke-width="1"/><text x="' + (padL - 8) + '" y="' + (t.y + 4).toFixed(1) + '" text-anchor="end" font-size="11" fill="#8E8E86">' + esc(fmtVal(t.val, metricTab)) + '</text>').join('') +
       paths +
       xLabels.map(l => '<text x="' + xOf(l.i).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" font-size="11" fill="#8E8E86">' + esc(l.date) + '</text>').join('') +
@@ -1746,18 +1964,36 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
 
     const tip = slotEl.querySelector('#cs-chart-tip');
     const hLine = slotEl.querySelector('#cs-hover-line');
-    slotEl.querySelectorAll('[data-hover-idx]').forEach(r => r.addEventListener('mouseenter', () => {
-      const idx = Number(r.dataset.hoverIdx), p = pts[idx];
+    const showTip = idx => {
+      const p = pts[idx];
       if (!p || !tip) return;
       const cx = xOf(idx);
       if (hLine) { hLine.setAttribute('x1', cx.toFixed(1)); hLine.setAttribute('x2', cx.toFixed(1)); hLine.hidden = false; }
-      tip.innerHTML = metricTab === 'tokens'
-        ? '<strong>' + esc(p.date) + '</strong><br>AG：' + esc(fmtTok(p.agTokens)) + '<br>Codex：' + esc(fmtTok(p.codexTokens))
-        : metricTab === 'flow'
-          ? '<strong>' + esc(p.date) + '</strong><br>Flow：' + p.flowCredits.toLocaleString('zh-CN') + ' 积分'
-          : '<strong>' + esc(p.date) + '</strong><br>现金：¥' + p.apiCashCny.toFixed(2);
+      if (cx > padL + plotW * 0.55) { tip.style.left = '12px'; tip.style.right = 'auto'; }
+      else { tip.style.right = '12px'; tip.style.left = 'auto'; }
+      if (metricTab === 'tokens') {
+        const agLine = p.agTokens === null
+          ? 'AG：<span class="is-missing-txt">数据缺失（未采集）</span>'
+          : 'AG：<strong>' + esc(fmtYi(p.agTokens)) + '</strong> <span class="is-raw-num">(' + esc(fmtRawTok(p.agTokens)) + ')</span>';
+        const cxLine = p.codexTokens === null
+          ? 'Codex：<span class="is-missing-txt">数据缺失（未采集）</span>'
+          : 'Codex：<strong>' + esc(fmtYi(p.codexTokens)) + '</strong> <span class="is-raw-num">(' + esc(fmtRawTok(p.codexTokens)) + ')</span>';
+        const daySum = (p.agTokens || 0) + (p.codexTokens || 0);
+        const totLine = (p.agTokens === null && p.codexTokens === null)
+          ? '当日合计：<span class="is-missing-txt">数据缺失（未补零）</span>'
+          : '当日合计：<strong>' + esc(fmtYi(daySum)) + '</strong> <span class="is-raw-num">(' + esc(fmtRawTok(daySum)) + ')</span>' + ((p.agTokens === null || p.codexTokens === null) ? ' <span class="is-raw-num">仅已采集端</span>' : '');
+        tip.innerHTML = '<strong>' + esc(p.date) + '</strong><br>' + agLine + '<br>' + cxLine + '<br>' + totLine;
+      } else if (metricTab === 'flow') {
+        tip.innerHTML = '<strong>' + esc(p.date) + '</strong><br>Flow：' + p.flowCredits.toLocaleString('zh-CN') + ' 积分';
+      } else {
+        tip.innerHTML = '<strong>' + esc(p.date) + '</strong><br>现金：¥' + p.apiCashCny.toFixed(2);
+      }
       tip.hidden = false;
-    }));
+    };
+    slotEl.querySelectorAll('[data-hover-idx]').forEach(r => {
+      r.addEventListener('mouseenter', () => showTip(Number(r.dataset.hoverIdx)));
+      r.addEventListener('click', () => showTip(Number(r.dataset.hoverIdx)));
+    });
     slotEl.querySelector('#cs-chart-box')?.addEventListener('mouseleave', () => { if (tip) tip.hidden = true; if (hLine) hLine.hidden = true; });
   }
 
@@ -1771,10 +2007,11 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
     const usedPct = clampPct(r.usedPct);
     const remPct = clampPct(r.remainingPct ?? (100 - usedPct));
     const split = usedPct > 0 && remPct > 0;
+    const rawAttr = r.rawTokens !== undefined && r.rawTokens !== null ? (' title="精确原数：' + esc(fmtRawTok(r.rawTokens)) + '" data-raw-tokens="' + esc(r.rawTokens) + '"') : '';
     return '<article class="cs-res-card' + (idx === 0 ? ' is-top' : '') + '" data-resource-id="' + esc(r.id) + '" data-category="' + esc(r.categoryGroup) + '">' +
       '<div class="cs-res-top"><span class="cs-res-name-wrap"><span class="cs-res-name">' + esc(r.name) + '</span><span class="cs-subtag is-' + esc(r.categoryGroup) + '">' + esc(r.subTag) + '</span></span><span class="cs-dot-wrap"><i class="cs-dot is-' + esc(r.status || 'ready') + '"></i>' + esc(r.statusLabel || '正常') + '</span></div>' +
       (r.modelSpec ? '<div class="cs-res-spec">' + esc(r.modelSpec) + '</div>' : '') +
-      '<div class="cs-res-val"><strong>' + esc(r.consumedText) + '</strong><span class="cs-range-badge">' + esc(r.consumedLabel) + '</span></div>' +
+      '<div class="cs-res-val"><strong' + rawAttr + '>' + esc(r.consumedText) + '</strong><span class="cs-range-badge">' + esc(r.consumedLabel) + '</span></div>' +
       '<div class="cs-res-rem">' + esc(r.remainingText) + '</div>' +
       '<div class="cs-dual-bar" role="img" aria-label="已使用 ' + usedPct + '%，剩余 ' + remPct + '%"><span class="cs-dual-used' + (split ? ' has-split' : '') + '" style="width:' + usedPct + '%"></span><span class="cs-dual-rem" style="width:' + remPct + '%"></span></div>' +
       '<div class="cs-bar-foot"><span class="is-used-txt">' + esc(r.usedBarLabel) + '</span><span class="is-rem-txt">' + esc(r.remBarLabel) + '</span></div>' +
@@ -1782,7 +2019,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
   }
 
   function exportJsonNow() {
-    const blob = new Blob([JSON.stringify({ format: 'suishouji-consumption-ledger-v3', exportedAt: new Date().toISOString(), rangeDays, searchQuery, data, calc: computeCost() }, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ format: 'suishouji-consumption-ledger-v4', exportedAt: new Date().toISOString(), rangeDays, searchQuery, data, calc: computeCost() }, null, 2)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'consumption-ledger-' + new Date().toISOString().slice(0, 10) + '.json'; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
@@ -1799,12 +2036,13 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
     }
     return {
       matchedCardsCount,
-      html: filteredGroups.map(g =>
-        '<section class="cs-group-section" data-group-id="' + esc(g.id) + '">' +
-          '<div class="cs-group-head"><div class="cs-group-title"><h3>' + esc(g.fullTitle) + '</h3><span class="cs-group-sub">' + esc(g.subtitle) + '</span></div><span class="cs-group-summary">' + esc(g.summaryText) + '</span></div>' +
+      html: filteredGroups.map(g => {
+        const sumTitle = g.rawTotalTokens !== undefined ? (' title="精确原数合计：' + esc(fmtRawTok(g.rawTotalTokens)) + '"') : '';
+        return '<section class="cs-group-section" data-group-id="' + esc(g.id) + '">' +
+          '<div class="cs-group-head"><div class="cs-group-title"><h3>' + esc(g.fullTitle) + '</h3><span class="cs-group-sub">' + esc(g.subtitle) + '</span></div><span class="cs-group-summary"' + sumTitle + '>' + esc(g.summaryText) + '</span></div>' +
           '<div class="cs-res-grid ' + gridClass(g.items.length) + '">' + g.items.map((r, idx) => renderCard(r, idx)).join('') + '</div>' +
-        '</section>'
-      ).join('')
+        '</section>';
+      }).join('')
     };
   }
 
@@ -1815,11 +2053,11 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
     return {
       matchedModelsCount: agFiltered.length + cxFiltered.length,
       html:
-        '<div class="cs-table-wrap"><table class="cs-table"><thead><tr><th>Antigravity 模型</th><th class="num">调用</th><th class="num">总 Token</th></tr></thead><tbody>' +
-          (agFiltered.slice(0, 8).map(m => '<tr><td><code>' + esc(m.model) + '</code></td><td class="num">' + (m.calls || 0).toLocaleString('zh-CN') + '</td><td class="num"><strong>' + esc(fmtTok(m.total)) + '</strong></td></tr>').join('') || '<tr><td colspan="3">无匹配模型</td></tr>') +
+        '<div class="cs-table-wrap"><table class="cs-table"><thead><tr><th>Antigravity 模型</th><th class="num">调用</th><th class="num">总 Token（亿）</th></tr></thead><tbody>' +
+          (agFiltered.slice(0, 8).map(m => '<tr><td><code>' + esc(m.model) + '</code></td><td class="num">' + (m.calls || 0).toLocaleString('zh-CN') + '</td><td class="num" title="精确原数：' + esc(fmtRawTok(m.total)) + '"><strong>' + esc(fmtYi(m.total)) + '</strong><span class="cs-raw-sub">' + Number(m.total || 0).toLocaleString('zh-CN') + '</span></td></tr>').join('') || '<tr><td colspan="3">无匹配模型</td></tr>') +
         '</tbody></table></div>' +
-        '<div class="cs-table-wrap"><table class="cs-table"><thead><tr><th>Codex 模型</th><th class="num">轮次</th><th class="num">总 Token</th></tr></thead><tbody>' +
-          (cxFiltered.slice(0, 8).map(m => '<tr><td><code>' + esc(m.model) + '</code></td><td class="num">' + (m.turns || 0).toLocaleString('zh-CN') + '</td><td class="num"><strong>' + esc(fmtTok(m.total)) + '</strong></td></tr>').join('') || '<tr><td colspan="3">无匹配模型</td></tr>') +
+        '<div class="cs-table-wrap"><table class="cs-table"><thead><tr><th>Codex 模型</th><th class="num">轮次</th><th class="num">总 Token（亿）</th></tr></thead><tbody>' +
+          (cxFiltered.slice(0, 8).map(m => '<tr><td><code>' + esc(m.model) + '</code></td><td class="num">' + (m.turns || 0).toLocaleString('zh-CN') + '</td><td class="num" title="精确原数：' + esc(fmtRawTok(m.total)) + '"><strong>' + esc(fmtYi(m.total)) + '</strong><span class="cs-raw-sub">' + Number(m.total || 0).toLocaleString('zh-CN') + '</span></td></tr>').join('') || '<tr><td colspan="3">无匹配模型</td></tr>') +
         '</tbody></table></div>'
     };
   }
@@ -1896,28 +2134,30 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
     const resOut = buildResourcesHtml(visibleGroups);
     const modOut = buildModelTablesHtml(agModels, cxModels);
     const trimmedQ = String(searchQuery || '').trim();
+    const fullLbl = rangeFullLabel(rangeDays);
 
     const kpiHtml = metricTab === 'tokens'
-      ? '<div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#181816"></i>Antigravity</span><strong>' + esc(fmtTok(sliced.totals.agTokens)) + '</strong></div>' +
-        '<div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#94A3B8"></i>Codex</span><strong>' + esc(fmtTok(sliced.totals.codexTokens)) + '</strong></div>' +
-        '<div class="cs-chart-kpi"><span>近 ' + rangeDays + ' 天合计</span><strong>' + esc(fmtTok(sliced.totals.totalTokens)) + '</strong></div>'
+      ? '<div class="cs-chart-kpi" title="精确原数：' + esc(fmtRawTok(sliced.totals.agTokens)) + '"><span><i class="cs-legend-dot" style="background:#181816"></i>Antigravity</span><strong data-raw-tokens="' + esc(sliced.totals.agTokens) + '">' + esc(fmtYi(sliced.totals.agTokens)) + '</strong></div>' +
+        '<div class="cs-chart-kpi" title="精确原数：' + esc(fmtRawTok(sliced.totals.codexTokens)) + '"><span><i class="cs-legend-dot" style="background:#64748B"></i>Codex</span><strong data-raw-tokens="' + esc(sliced.totals.codexTokens) + '">' + esc(fmtYi(sliced.totals.codexTokens)) + '</strong></div>' +
+        '<div class="cs-chart-kpi" title="精确原数合计：' + esc(fmtRawTok(sliced.totals.totalTokens)) + '"><span>' + esc(fullLbl) + '合计</span><strong data-raw-tokens="' + esc(sliced.totals.totalTokens) + '">' + esc(fmtYi(sliced.totals.totalTokens)) + '</strong></div>'
       : metricTab === 'flow'
-        ? '<div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#16A34A"></i>近 ' + rangeDays + ' 天 Flow 实耗</span><strong>' + sliced.totals.flowCredits.toLocaleString('zh-CN') + ' 积分</strong></div>' +
+        ? '<div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#16A34A"></i>' + esc(fullLbl) + ' Flow 实耗</span><strong>' + sliced.totals.flowCredits.toLocaleString('zh-CN') + ' 积分</strong></div>' +
           '<div class="cs-chart-kpi"><span>当前剩余</span><strong>' + viewMeta.flow.remaining.toLocaleString('zh-CN') + ' / ' + viewMeta.flow.initialBalance.toLocaleString('zh-CN') + '</strong></div>'
-        : '<div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#0F766E"></i>近 ' + rangeDays + ' 天 API 现金</span><strong>¥' + sliced.totals.apiCashCny.toFixed(2) + '</strong></div>' +
+        : '<div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#0F766E"></i>' + esc(fullLbl) + ' API 现金</span><strong>¥' + sliced.totals.apiCashCny.toFixed(2) + '</strong></div>' +
           '<div class="cs-chart-kpi"><span>钱包总余额</span><strong>¥' + viewMeta.wallets.totalLiquidCny.toFixed(2) + '</strong></div>';
 
     root.innerHTML =
       '<div class="cs-wrap">' +
         '<section class="cs-topbar" id="cs-sec-topbar" aria-label="接口消耗看板控制栏">' +
           '<div class="cs-topbar-row">' +
-            '<div class="cs-title-wrap"><span class="cs-meta-inline">按近 ' + rangeDays + ' 天消耗降序 · 更新 ' + esc(bjtTime) + '</span></div>' +
+            '<div class="cs-title-wrap"><span class="cs-meta-inline">按' + esc(fullLbl) + '消耗降序 · 更新 ' + esc(bjtTime) + '</span></div>' +
             '<div class="cs-topbar-right">' +
               '<span class="cs-bar-legend" aria-label="双色柱体图例"><span><i class="cs-swatch is-used"></i>已使用（灰）</span><span><i class="cs-swatch is-rem"></i>剩余（绿）</span></span>' +
               '<div class="cs-seg" role="tablist" aria-label="全局时间范围">' +
                 '<button type="button" data-range="3" class="' + (rangeDays === 3 ? 'is-active' : '') + '">近 3 天</button>' +
                 '<button type="button" data-range="7" class="' + (rangeDays === 7 ? 'is-active' : '') + '">近 7 天</button>' +
                 '<button type="button" data-range="90" class="' + (rangeDays === 90 ? 'is-active' : '') + '">近 90 天</button>' +
+                '<button type="button" data-range="all" class="' + (rangeDays === 'all' ? 'is-active' : '') + '">全部历史</button>' +
               '</div>' +
             '</div>' +
           '</div>' +
@@ -1928,10 +2168,11 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
         '</section>' +
         '<div class="cs-groups" id="cs-sec-resources">' + resOut.html + '</div>' +
         '<section class="cs-panel" id="cs-sec-trend">' +
-          '<div class="cs-head' + (trendHasData ? '' : ' is-compact') + '"><h2>用量曲线 <span class="cs-meta-inline">近 ' + rangeDays + ' 天</span></h2><div class="cs-controls">' +
+          '<div class="cs-head' + (trendHasData ? '' : ' is-compact') + '"><h2>用量曲线 <span class="cs-meta-inline">' + esc(fullLbl) + '</span></h2><div class="cs-controls">' +
             '<div class="cs-seg" role="tablist" aria-label="曲线指标"><button type="button" data-metric="tokens" class="' + (metricTab === 'tokens' ? 'is-active' : '') + '">Token</button><button type="button" data-metric="flow" class="' + (metricTab === 'flow' ? 'is-active' : '') + '">Flow 积分</button><button type="button" data-metric="cash" class="' + (metricTab === 'cash' ? 'is-active' : '') + '">API 现金</button></div>' +
           '</div></div>' +
-          (trendHasData ? ('<div class="cs-chart-kpis">' + kpiHtml + (sliced.dataStartDate ? '<span class="cs-meta-inline" style="margin-left:auto;">起算 ' + esc(sliced.dataStartDate) + '</span>' : '') + '</div>') : '') +
+          (trendHasData ? ('<div class="cs-chart-kpis">' + kpiHtml + (sliced.dataStartDate ? '<span class="cs-meta-inline" style="margin-left:auto;">全量起算 ' + esc(sliced.dataStartDate) + ' · 单位：亿 Token</span>' : '') + '</div>') : '') +
+          renderCoverageBar(sliced, d, snap) +
           '<div id="cs-chart-slot"></div>' +
         '</section>' +
         '<details class="cs-more" id="cs-sec-other"' + (moreOpen ? ' open' : '') + '>' +
@@ -1988,7 +2229,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
       chartRO.observe(slotEl);
     }
 
-    root.querySelectorAll('[data-range]').forEach(b => b.addEventListener('click', () => { rangeDays = Number(b.dataset.range) || 3; render(); }));
+    root.querySelectorAll('[data-range]').forEach(b => b.addEventListener('click', () => { rangeDays = b.dataset.range === 'all' ? 'all' : (Number(b.dataset.range) || 3); render(); }));
     root.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => { categoryFilter = b.dataset.cat || 'all'; render(); }));
     root.querySelectorAll('[data-metric]').forEach(b => b.addEventListener('click', () => { metricTab = b.dataset.metric || 'tokens'; render(); }));
     root.querySelector('#cs-sec-other')?.addEventListener('toggle', e => { moreOpen = Boolean(e.currentTarget.open); });
@@ -2050,20 +2291,239 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
 })();
 </script>`;
 
+export const CONSUMPTION_YI_HISTORY_CSS_V207 = `
+    /* === CONSUMPTION YI & HISTORY v207 === */
+    #view-consumption .cs-tooltip {
+      padding: 8px 11px;
+      line-height: 1.55;
+      max-width: min(320px, calc(100% - 24px));
+    }
+    #view-consumption .cs-tooltip .is-raw-num {
+      color: #7D7D76;
+      font-size: 11px;
+    }
+    #view-consumption .cs-tooltip .is-missing-txt {
+      color: #B45309;
+      font-weight: 600;
+    }
+    #view-consumption .cs-coverage-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px 12px;
+      margin-bottom: 10px;
+      padding: 7px 11px;
+      border-radius: 10px;
+      background: #F8F8F5;
+      border: 1px solid #ECECE6;
+      font-size: 11.5px;
+      color: #5A5A54;
+      font-variant-numeric: tabular-nums;
+    }
+    #view-consumption .cs-cov-dates {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 12px;
+    }
+    #view-consumption .cs-cov-missing {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      color: #92400E;
+    }
+    #view-consumption .cs-missing-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 640;
+      background: #FEF3C7;
+      border: 1px solid #FDE68A;
+      color: #92400E;
+      white-space: nowrap;
+    }
+    #view-consumption .cs-cov-ok {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      background: #EDF7F0;
+      border: 1px solid #D5ECD9;
+      color: #166534;
+      white-space: nowrap;
+    }
+    #view-consumption .cs-raw-sub {
+      display: block;
+      font-size: 10.5px;
+      color: #8E8E86;
+      font-weight: 450;
+    }
+`;
+
 /**
- * Apply the Warm Minimal Shell v204 patch to /studio-unified.html.
+ * Build the live Worker tail block for /api/consumption/summary (v207).
+ * Strictly preserves Codex $20/月 and Thinking subscription total $249.99/月 (0 change vs v206).
+ */
+export function buildLiveWorkerConsumptionTail(snapshot) {
+  const safeSnapJson = JSON.stringify(snapshot, null, 2);
+  return `const __SSJ_CONSUMPTION_SNAPSHOT = ${safeSnapJson};
+
+function __ssjFmtTokCn(num) {
+  if (num === null || num === undefined) return '数据缺失';
+  const n = Number(num);
+  if (!Number.isFinite(n)) return '数据缺失';
+  if (n === 0) return '0 亿';
+  const abs = Math.abs(n);
+  const sign = n < 0 ? '-' : '';
+  const yi = abs / 1e8;
+  let formatted;
+  if (yi >= 0.1) formatted = yi.toFixed(2);
+  else if (yi >= 0.01) formatted = yi.toFixed(3);
+  else if (yi >= 0.001) formatted = yi.toFixed(4);
+  else if (yi >= 0.0001) formatted = yi.toFixed(5);
+  else if (yi >= 0.000001) {
+    formatted = yi.toFixed(6).replace(/0+$/, '').replace(/\\.$/, '');
+    if (Number(formatted) === 0) formatted = yi.toFixed(6);
+  } else {
+    formatted = yi.toFixed(8).replace(/0+$/, '').replace(/\\.$/, '');
+    if (Number(formatted) === 0) formatted = yi.toExponential(2);
+  }
+  return sign + formatted + ' 亿';
+}
+
+function __ssjFmtBjt(iso) {
+  const ms = Date.parse(String(iso || ''));
+  if (!Number.isFinite(ms)) return String(iso || '');
+  const d = new Date(ms + 8 * 3600 * 1000);
+  const pad = v => String(v).padStart(2, '0');
+  return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ' +08:00';
+}
+
+function __ssjSliceTotals(range) {
+  const arr = Array.isArray(__SSJ_CONSUMPTION_SNAPSHOT.dailySeries) ? __SSJ_CONSUMPTION_SNAPSHOT.dailySeries : [];
+  const isAll = String(range || '').toLowerCase() === 'all';
+  let pts;
+  if (isAll) {
+    const firstIdx = arr.findIndex(p => p.agTokens !== null || p.codexTokens !== null || (Number(p.flowCredits) || 0) > 0 || (Number(p.apiCashCny) || 0) > 0);
+    pts = firstIdx >= 0 ? arr.slice(firstIdx) : [];
+  } else {
+    pts = arr.slice(-(Number(range) || 3));
+  }
+  const totals = pts.reduce((a, p) => {
+    if (p.agTokens !== null && p.agTokens !== undefined) a.agTokens += Number(p.agTokens) || 0;
+    if (p.codexTokens !== null && p.codexTokens !== undefined) a.codexTokens += Number(p.codexTokens) || 0;
+    a.flowCredits += Number(p.flowCredits) || 0;
+    a.apiCashCny = Math.round((a.apiCashCny + (Number(p.apiCashCny) || 0)) * 100) / 100;
+    return a;
+  }, { agTokens: 0, codexTokens: 0, totalTokens: 0, flowCredits: 0, apiCashCny: 0 });
+  totals.totalTokens = totals.agTokens + totals.codexTokens;
+  return totals;
+}
+
+async function handleConsumptionSummary(request, env, url) {
+  let videosCount = 0, videosBytes = 0;
+  try {
+    if (typeof useGdriveStore === 'function' && useGdriveStore(env)) {
+      const vRes = await loadMergedVideosGdrive(env);
+      const list = Array.isArray(vRes?.videos) ? vRes.videos : [];
+      videosCount = list.length;
+      videosBytes = list.reduce((sum, v) => sum + Number(v.videoSizeBytes || 0), 0);
+    }
+  } catch {}
+  const rangeParam = String(url?.searchParams?.get('rangeDays') || '3').trim().toLowerCase();
+  const rangeDays = rangeParam === 'all' ? 'all' : ([3, 7, 90].includes(Number(rangeParam)) ? Number(rangeParam) : 3);
+  const tag = rangeDays === 'all' ? '全部历史' : ('近' + rangeDays + '天');
+  const s3 = __ssjSliceTotals(3);
+  const s7 = __ssjSliceTotals(7);
+  const s30 = __ssjSliceTotals(30);
+  const s90 = __ssjSliceTotals(90);
+  const sAll = __ssjSliceTotals('all');
+  const active = rangeDays === 'all' ? sAll : (rangeDays === 3 ? s3 : (rangeDays === 7 ? s7 : s90));
+  const subUsd = 249.99, rate = 7.3, everyUsd = 85.39, aipiCny = 16.53, deepseekCny = 362.67;
+  const flowLedger = __SSJ_CONSUMPTION_SNAPSHOT.localAssets?.flowBatchLedger || {};
+  const flowInitial = Number(flowLedger.initialBalance || flowLedger.flowCreditsBalanceBefore) || 23714;
+  const flowSpent = Number(flowLedger.creditsSpent) || 5280;
+  const flowRem = Number.isFinite(Number(flowLedger.flowCreditsBalanceAfter)) ? Number(flowLedger.flowCreditsBalanceAfter) : 18434;
+  const flowUsedPct = Math.round((flowSpent / flowInitial) * 1000) / 10;
+  const flowRemPct = Math.round((100 - flowUsedPct) * 10) / 10;
+  const orca = Array.isArray(__SSJ_CONSUMPTION_SNAPSHOT.orcaReadings) ? __SSJ_CONSUMPTION_SNAPSHOT.orcaReadings : [];
+  const agWk = Number(orca.find(r => r.key === 'local|antigravity|default|gemini-weekly')?.latestValue ?? 24);
+  const ag5h = Number(orca.find(r => r.key === 'local|antigravity|default|gemini-5h')?.latestValue ?? 4);
+  const cxWk = Number(orca.find(r => r.key === 'local|codex|default|weekly')?.latestValue ?? 2);
+  const agRemPct = Math.round((100 - agWk) * 10) / 10;
+  const cxRemPct = Math.round((100 - cxWk) * 10) / 10;
+  const agProv = (__SSJ_CONSUMPTION_SNAPSHOT.providers || []).find(p => p.match === 'antigravity') || {};
+  const cxProv = (__SSJ_CONSUMPTION_SNAPSHOT.providers || []).find(p => p.match === 'chatgpt') || {};
+  const agSessions = Number(agProv.sessions) || 0;
+  const cxSessions = Number(cxProv.sessions) || 0;
+
+  const resources = [
+    { id: 'res-antigravity', name: 'Antigravity', category: '思维模型', categoryGroup: 'thinking', subTag: '推理 / 代码', modelSpec: 'Gemini 4 Neon / Hydrogen / Carbon', status: 'ready', statusLabel: '正常', consumedLabel: tag, consumedText: __ssjFmtTokCn(active.agTokens) + ' Tok', rawTokens: active.agTokens, remainingText: '$199.99/月 · Ultra 20x', usedPct: agWk, remainingPct: agRemPct, progressPct: agWk, usedBarLabel: '周滚动已用 ' + agWk + '% (5h ' + ag5h + '%)', remBarLabel: '可用余量 ' + agRemPct + '%', consumptionScore: (active.agTokens / 1e6) + 0.02, balanceText: '$199.99/月' },
+    { id: 'res-chatgpt-codex', name: 'ChatGPT / Codex', category: '思维模型', categoryGroup: 'thinking', subTag: '代码 / 推理', modelSpec: 'GPT-6.2 / 6.3-Astra', status: 'ready', statusLabel: '正常', consumedLabel: tag, consumedText: __ssjFmtTokCn(active.codexTokens) + ' Tok', rawTokens: active.codexTokens, remainingText: '$20/月 · 滚动周限额', usedPct: cxWk, remainingPct: cxRemPct, progressPct: cxWk, usedBarLabel: '周滚动已用 ' + cxWk + '%', remBarLabel: '可用余量 ' + cxRemPct + '%', consumptionScore: (active.codexTokens / 1e6) + 0.01, balanceText: '$20/月' },
+    { id: 'res-deepseek', name: 'DeepSeek API', category: '思维模型', categoryGroup: 'thinking', subTag: '剧本 / 文本 API', modelSpec: '约 ¥0.06/集 · 按量计费', status: 'ready', statusLabel: '正常', consumedLabel: tag, consumedText: '¥' + active.apiCashCny.toFixed(2), remainingText: '余 ¥' + deepseekCny.toFixed(2), usedPct: 0, remainingPct: 100, progressPct: 0, usedBarLabel: '已用 ¥0.00', remBarLabel: '剩余 ¥' + deepseekCny.toFixed(2), consumptionScore: active.apiCashCny * 100 + 0.005, balanceText: '¥' + deepseekCny.toFixed(2) },
+    { id: 'res-supergrok', name: 'SuperGrok', category: '思维模型', categoryGroup: 'thinking', subTag: '搜索 / 推理', modelSpec: 'DeepSearch · 不限量订阅', status: 'ready', statusLabel: '正常', consumedLabel: tag, consumedText: '$30/月', remainingText: '不限量订阅 · 满额可用', usedPct: 0, remainingPct: 100, progressPct: 0, usedBarLabel: '不限量包月', remBarLabel: '剩余可用 100%', consumptionScore: 0.001, balanceText: '$30/月' },
+    { id: 'res-google-flow', name: 'Google Flow', category: '多模态 · 视频', categoryGroup: 'video', subTag: '视频 · 视频直出', modelSpec: 'Veo 3.1 / Omni 1.2 Flash · 与 Whisk 共享 25,000 池', status: 'ready', statusLabel: '正常', consumedLabel: tag, consumedText: active.flowCredits.toLocaleString('zh-CN') + ' 积分', remainingText: '剩 ' + flowRem.toLocaleString('zh-CN') + ' 积分 · 1月8日 20:25 北京时间重置', usedPct: flowUsedPct, remainingPct: flowRemPct, progressPct: flowUsedPct, usedBarLabel: '已耗 ' + flowSpent.toLocaleString('zh-CN') + ' (' + flowUsedPct + '%)', remBarLabel: '剩余 ' + flowRem.toLocaleString('zh-CN') + ' / ' + flowInitial.toLocaleString('zh-CN'), consumptionScore: (active.flowCredits || flowSpent) * 0.45 + 1, balanceText: '剩 ' + flowRem.toLocaleString('zh-CN') + ' / ' + flowInitial.toLocaleString('zh-CN') },
+    { id: 'res-everyinfra', name: '万有引擎 EveryInfra', category: '多模态 · 图像 / 数据聚合', categoryGroup: 'image_agg', subTag: '图像·聚合', modelSpec: '180 RPM · 媒体与社媒接口聚合', status: 'ready', statusLabel: '正常', consumedLabel: tag, consumedText: '$0.00', remainingText: '余 $' + everyUsd.toFixed(2), usedPct: 0, remainingPct: 100, progressPct: 0, usedBarLabel: '已用 $0.00', remBarLabel: '剩余 $' + everyUsd.toFixed(2), consumptionScore: 0.2, balanceText: '$' + everyUsd.toFixed(2) },
+    { id: 'res-aipi', name: 'AIPI / AI 派', category: '多模态 · 视频', categoryGroup: 'video', subTag: '视频 · 按次', modelSpec: '多模态视频按次计费钱包', status: 'ready', statusLabel: '正常', consumedLabel: tag, consumedText: '¥0.00', remainingText: '余 ¥' + aipiCny.toFixed(2), usedPct: 0, remainingPct: 100, progressPct: 0, usedBarLabel: '已用 ¥0.00', remBarLabel: '剩余 ¥' + aipiCny.toFixed(2), consumptionScore: 0.1, balanceText: '¥' + aipiCny.toFixed(2) },
+    { id: 'res-minimax', name: 'MiniMax TTS', category: '多模态 · 音频 / 声音', categoryGroup: 'audio', subTag: '音频·声音', modelSpec: 'speech-2.8-turbo · 代理就绪', status: 'ready', statusLabel: '就绪', consumedLabel: tag, consumedText: '¥0.00', remainingText: '¥0.30/条 · 代理就绪', usedPct: 0, remainingPct: 100, progressPct: 0, usedBarLabel: '已用 ¥0.00', remBarLabel: '代理就绪 · 按量可用', consumptionScore: 0.05, balanceText: '¥0.30/条' }
+  ].sort((a, b) => (Number(b.consumptionScore) || 0) - (Number(a.consumptionScore) || 0));
+
+  return response({
+    ok: true,
+    rangeDays,
+    generatedAt: __SSJ_CONSUMPTION_SNAPSHOT.generatedAt,
+    generatedAtBeijing: __ssjFmtBjt(__SSJ_CONSUMPTION_SNAPSHOT.generatedAt),
+    source: __SSJ_CONSUMPTION_SNAPSHOT.source,
+    subscriptionsMonthlyUsd: subUsd,
+    subscriptionsMonthlyCny: Math.round(subUsd * rate * 100) / 100,
+    wallets: { everyinfraUsd: everyUsd, aipiCny, deepseekCny, totalLiquidCny: Math.round((everyUsd * rate + aipiCny + deepseekCny) * 100) / 100 },
+    flow: { initialBalance: flowInitial, spent: flowSpent, remaining: flowRem, batchId: flowLedger.batchId || '20261222-suishouji-10-hicreator', resetNote: 'Resets Jan 8 at 8:25 PM', resetNoteCn: '1月8日 20:25 北京时间重置' },
+    tokens: {
+      antigravity3d: s3.agTokens, antigravity7d: s7.agTokens, antigravity30d: s30.agTokens, antigravity90d: s90.agTokens, antigravityAll: sAll.agTokens, antigravitySessions: agSessions,
+      codex3d: s3.codexTokens, codex7d: s7.codexTokens, codex30d: s30.codexTokens, codex90d: s90.codexTokens, codexAll: sAll.codexTokens, codexSessions: cxSessions,
+      total3dTokens: s3.totalTokens, total7dTokens: s7.totalTokens, total30dTokens: s30.totalTokens, total90dTokens: s90.totalTokens, totalAllTokens: sAll.totalTokens, totalSessions: agSessions + cxSessions,
+      modelBreakdown: __SSJ_CONSUMPTION_SNAPSHOT.modelBreakdown
+    },
+    coverage: __SSJ_CONSUMPTION_SNAPSHOT.coverage || null,
+    auditMeta: __SSJ_CONSUMPTION_SNAPSHOT.auditMeta || null,
+    dailyRange: __SSJ_CONSUMPTION_SNAPSHOT.dailyRange,
+    dailySeries: __SSJ_CONSUMPTION_SNAPSHOT.dailySeries,
+    unitCosts: {
+      animeSilentOrEn: { flowCredits: 45, marginalCny: 0.06, allInCny: 30.48, monthlyVideos: 60 },
+      animeCnVoice: { flowCredits: 45, marginalCny: 0.36, allInCny: 30.78, monthlyVideos: 60 }
+    },
+    videosHosted: videosCount,
+    counts: { videos: videosCount, videosBytes },
+    deepseekConfigured: true,
+    resources,
+    snapshot: __SSJ_CONSUMPTION_SNAPSHOT
+  });
+}
+`;
+}
+
+/**
+ * Apply the Warm Minimal Shell v204 + Consumption Yi/History v207 patch to studio HTML.
  * Throws if any expected structural anchor is missing so deployment never silently corrupts HTML.
  */
 export function patchStudioUnifiedHtml(sourceHtml) {
   let html = String(sourceHtml || '');
 
-  // 1. Append Warm Minimal Shell v204 CSS cleanly right before the first </style>
+  // 1. Append Warm Minimal Shell v204 CSS + v207 coverage/tooltip CSS cleanly right before the first </style>
   const firstStyleClose = html.indexOf('</style>');
   if (firstStyleClose === -1) {
     throw new Error('patchStudioUnifiedHtml: missing </style> anchor');
   }
   if (!html.includes('/* === WARM MINIMAL SHELL v204 === */')) {
-    html = html.slice(0, firstStyleClose) + '\n' + WARM_MINIMAL_SHELL_CSS + '\n  ' + html.slice(firstStyleClose);
+    html = html.slice(0, firstStyleClose) + '\n' + WARM_MINIMAL_SHELL_CSS + '\n' + CONSUMPTION_YI_HISTORY_CSS_V207 + '\n  ' + html.slice(firstStyleClose);
+  } else if (!html.includes('/* === CONSUMPTION YI & HISTORY v207 === */')) {
+    html = html.slice(0, firstStyleClose) + '\n' + CONSUMPTION_YI_HISTORY_CSS_V207 + '\n  ' + html.slice(firstStyleClose);
   }
 
   // 2. Replace <aside class="studio-sidebar" ...>...</aside> with warm minimal sidebar + mobile bar/drawer

@@ -235,12 +235,47 @@
     return `${yyyy}-${mm}-${dd} ${hh}:${mi} +08:00`;
   }
 
+  function formatTokensYi(num) {
+    if (num === null || num === undefined) return '数据缺失';
+    const n = Number(num);
+    if (!Number.isFinite(n)) return '数据缺失';
+    if (n === 0) return '0 亿';
+    const abs = Math.abs(n);
+    const sign = n < 0 ? '-' : '';
+    const yi = abs / 1e8;
+    let formatted;
+    if (yi >= 0.1) {
+      formatted = yi.toFixed(2);
+    } else if (yi >= 0.01) {
+      formatted = yi.toFixed(3);
+    } else if (yi >= 0.001) {
+      formatted = yi.toFixed(4);
+    } else if (yi >= 0.0001) {
+      formatted = yi.toFixed(5);
+    } else if (yi >= 0.000001) {
+      formatted = yi.toFixed(6).replace(/0+$/, '').replace(/\.$/, '');
+      if (Number(formatted) === 0) formatted = yi.toFixed(6);
+    } else {
+      formatted = yi.toFixed(8).replace(/0+$/, '').replace(/\.$/, '');
+      if (Number(formatted) === 0) formatted = yi.toExponential(2);
+    }
+    return `${sign}${formatted} 亿`;
+  }
+
   function formatTokensCn(num) {
-    const n = Number(num) || 0;
-    if (n >= 1e8) return (n / 1e8).toFixed(2) + ' 亿';
-    if (n >= 1e6) return (n / 1e6).toFixed(1) + ' M';
-    if (n >= 1e4) return (n / 1e4).toFixed(1) + ' 万';
-    return n.toLocaleString('zh-CN');
+    return formatTokensYi(num);
+  }
+
+  function normalizeRangeKey(range) {
+    if (String(range || '').toLowerCase() === 'all') return 'all';
+    const n = Number(range);
+    return [3, 7, 90].includes(n) ? n : 3;
+  }
+
+  function formatRangeLabel(range, compact = false) {
+    const key = normalizeRangeKey(range);
+    if (key === 'all') return '全部历史';
+    return compact ? `近${key}天` : `近 ${key} 天`;
   }
 
   function formatResetNoteCn(note) {
@@ -314,41 +349,116 @@
     };
   }
 
-  function sliceDailySeries(dailySeries, days = 3) {
+  function collectNullRanges(points, key) {
+    const ranges = [];
+    let start = null;
+    let prev = null;
+    for (const p of points) {
+      if (p[key] === null) {
+        if (!start) start = p.date;
+        prev = p.date;
+      } else if (start) {
+        ranges.push({ start, end: prev });
+        start = null;
+        prev = null;
+      }
+    }
+    if (start) ranges.push({ start, end: prev });
+    return ranges;
+  }
+
+  function toNullableTokenCount(val) {
+    if (val === null || val === undefined) return null;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function sliceDailySeries(dailySeries, range = 3) {
     const raw = Array.isArray(dailySeries) ? dailySeries : [];
-    const safeDays = Math.max(1, Math.min(365, Math.round(Number(days) || 3)));
+    const isAll = String(range || '').toLowerCase() === 'all';
+    const safeDays = isAll ? 'all' : Math.max(1, Math.min(3650, Math.round(Number(range) || 3)));
     if (!raw.length) {
       return {
         days: safeDays,
         points: [],
         totals: { agTokens: 0, codexTokens: 0, totalTokens: 0, flowCredits: 0, apiCashCny: 0 },
+        missing: { agMissingDays: 0, codexMissingDays: 0, bothMissingDays: 0, agMissingRanges: [], codexMissingRanges: [], bothMissingRanges: [] },
+        providerRanges: { agStartDate: null, agEndDate: null, codexStartDate: null, codexEndDate: null },
         dataStartDate: null,
         endDate: null
       };
     }
-    const sorted = [...raw].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
-    const firstActive = sorted.find(p => ((Number(p.totalTokens) || ((Number(p.agTokens) || 0) + (Number(p.codexTokens) || 0))) > 0) || (Number(p.flowCredits) || 0) > 0 || (Number(p.apiCashCny) || 0) > 0);
-    const points = sorted.slice(-safeDays).map(p => {
-      const agTokens = Number(p.agTokens) || 0;
-      const codexTokens = Number(p.codexTokens) || 0;
-      const totalTokens = Number(p.totalTokens) || (agTokens + codexTokens);
+    const sorted = [...raw].sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).map(p => {
+      const agTokens = toNullableTokenCount(p.agTokens);
+      const codexTokens = toNullableTokenCount(p.codexTokens);
+      const totalTokens = (agTokens === null && codexTokens === null)
+        ? null
+        : (toNullableTokenCount(p.totalTokens) ?? ((agTokens || 0) + (codexTokens || 0)));
       const flowCredits = Number(p.flowCredits) || 0;
       const apiCashCny = round2(p.apiCashCny || 0);
-      return { date: String(p.date || ''), agTokens, codexTokens, totalTokens, flowCredits, apiCashCny };
+      return {
+        date: String(p.date || ''),
+        agTokens,
+        codexTokens,
+        totalTokens,
+        agStatus: p.agStatus || (agTokens === null ? 'missing' : (agTokens > 0 ? 'recorded' : 'zero')),
+        codexStatus: p.codexStatus || (codexTokens === null ? 'missing' : (codexTokens > 0 ? 'recorded' : 'zero')),
+        flowCredits,
+        apiCashCny
+      };
     });
+
+    const firstAgIdx = sorted.findIndex(p => p.agTokens !== null && p.agTokens > 0);
+    const firstCxIdx = sorted.findIndex(p => p.codexTokens !== null && p.codexTokens > 0);
+    const firstAnyActiveIdx = sorted.findIndex(p =>
+      (p.agTokens !== null && p.agTokens > 0) ||
+      (p.codexTokens !== null && p.codexTokens > 0) ||
+      p.flowCredits > 0 ||
+      p.apiCashCny > 0
+    );
+    const firstNonMissingIdx = sorted.findIndex(p => p.agTokens !== null || p.codexTokens !== null || p.flowCredits > 0 || p.apiCashCny > 0);
+
+    const agCoveredPts = sorted.filter(p => p.agTokens !== null);
+    const cxCoveredPts = sorted.filter(p => p.codexTokens !== null);
+    const providerRanges = {
+      agStartDate: firstAgIdx >= 0 ? sorted[firstAgIdx].date : (agCoveredPts[0]?.date || null),
+      agEndDate: agCoveredPts.length ? agCoveredPts[agCoveredPts.length - 1].date : null,
+      codexStartDate: firstCxIdx >= 0 ? sorted[firstCxIdx].date : (cxCoveredPts[0]?.date || null),
+      codexEndDate: cxCoveredPts.length ? cxCoveredPts[cxCoveredPts.length - 1].date : null
+    };
+
+    const points = isAll
+      ? (firstNonMissingIdx >= 0 ? sorted.slice(firstNonMissingIdx) : [])
+      : sorted.slice(-safeDays);
+
+    // Sum raw integer tokens FIRST before any unit conversion
     const totals = points.reduce((acc, p) => {
-      acc.agTokens += p.agTokens;
-      acc.codexTokens += p.codexTokens;
-      acc.totalTokens += p.totalTokens;
+      if (p.agTokens !== null) acc.agTokens += p.agTokens;
+      if (p.codexTokens !== null) acc.codexTokens += p.codexTokens;
       acc.flowCredits += p.flowCredits;
       acc.apiCashCny = round2(acc.apiCashCny + p.apiCashCny);
       return acc;
     }, { agTokens: 0, codexTokens: 0, totalTokens: 0, flowCredits: 0, apiCashCny: 0 });
+    totals.totalTokens = totals.agTokens + totals.codexTokens;
+
+    const agMissingRanges = collectNullRanges(points, 'agTokens');
+    const codexMissingRanges = collectNullRanges(points, 'codexTokens');
+    const bothMissingRanges = collectNullRanges(points, 'totalTokens');
+
     return {
       days: safeDays,
       points,
       totals,
-      dataStartDate: firstActive?.date || sorted[0]?.date || null,
+      missing: {
+        agMissingDays: points.filter(p => p.agTokens === null).length,
+        codexMissingDays: points.filter(p => p.codexTokens === null).length,
+        bothMissingDays: points.filter(p => p.totalTokens === null).length,
+        agMissingRanges,
+        codexMissingRanges,
+        bothMissingRanges
+      },
+      providerRanges,
+      dataStartDate: firstAnyActiveIdx >= 0 ? sorted[firstAnyActiveIdx].date : (sorted[0]?.date || null),
       endDate: points[points.length - 1]?.date || null
     };
   }
@@ -362,25 +472,29 @@
   }
 
   function resolveWindowMetrics(ag, cx, flowLedger, dailySeries, rangeDays) {
-    const safeDays = [3, 7, 90].includes(Number(rangeDays)) ? Number(rangeDays) : 3;
+    const safeRange = normalizeRangeKey(rangeDays);
     const hasDaily = Array.isArray(dailySeries) && dailySeries.length > 0;
-    const sliced = sliceDailySeries(dailySeries, safeDays);
+    const sliced = sliceDailySeries(dailySeries, safeRange);
 
-    const agFallback = safeDays === 3
-      ? (Number(ag?.last3dTokens) || 0)
-      : safeDays === 7
-        ? (Number(ag?.last7dTokens) || 0)
-        : (Number(ag?.last90dTokens) || Number(ag?.last30dTokens) || 0);
-    const cxFallback = safeDays === 3
-      ? (Number(cx?.last3dTokens) || 0)
-      : safeDays === 7
-        ? (Number(cx?.last7dTokens) || 0)
-        : (Number(cx?.last90dTokens) || Number(cx?.last30dTokens) || 0);
+    const agFallback = safeRange === 'all'
+      ? (Number(ag?.allTimeTokens) || Number(ag?.last90dTokens) || Number(ag?.last30dTokens) || 0)
+      : safeRange === 3
+        ? (Number(ag?.last3dTokens) || 0)
+        : safeRange === 7
+          ? (Number(ag?.last7dTokens) || 0)
+          : (Number(ag?.last90dTokens) || Number(ag?.last30dTokens) || 0);
+    const cxFallback = safeRange === 'all'
+      ? (Number(cx?.allTimeTokens) || Number(cx?.last90dTokens) || Number(cx?.last30dTokens) || 0)
+      : safeRange === 3
+        ? (Number(cx?.last3dTokens) || 0)
+        : safeRange === 7
+          ? (Number(cx?.last7dTokens) || 0)
+          : (Number(cx?.last90dTokens) || Number(cx?.last30dTokens) || 0);
     const flowLedgerSpent = Number(flowLedger?.creditsSpent ?? flowLedger?.totalCreditsSpent) || 0;
 
     return {
-      rangeDays: safeDays,
-      rangeTag: `近${safeDays}天`,
+      rangeDays: safeRange,
+      rangeTag: formatRangeLabel(safeRange, true),
       agTokens: hasDaily ? sliced.totals.agTokens : agFallback,
       codexTokens: hasDaily ? sliced.totals.codexTokens : cxFallback,
       flowWindowCredits: hasDaily ? sliced.totals.flowCredits : flowLedgerSpent,
@@ -453,7 +567,8 @@
         status: 'ready',
         statusLabel: '正常',
         consumedLabel: rangeTag,
-        consumedText: formatTokensCn(win.agTokens) + ' Tok',
+        consumedText: formatTokensYi(win.agTokens) + ' Tok',
+        rawTokens: win.agTokens,
         remainingText: `$${ANTIGRAVITY_MONTHLY_USD.toFixed(2)}/月 · Ultra 20x`,
         usedPct: agUsedPct,
         remainingPct: agRemPct,
@@ -462,7 +577,7 @@
         remBarLabel: `可用余量 ${agRemPct}%`,
         consumptionScore: (win.agTokens / 1e6) + 0.02,
         balanceText: `$${ANTIGRAVITY_MONTHLY_USD.toFixed(2)}/月`,
-        detail: `${rangeTag} ${formatTokensCn(win.agTokens)} Tok`
+        detail: `${rangeTag} ${formatTokensYi(win.agTokens)} Tok`
       },
       {
         id: 'res-chatgpt-codex',
@@ -474,7 +589,8 @@
         status: 'ready',
         statusLabel: '正常',
         consumedLabel: rangeTag,
-        consumedText: formatTokensCn(win.codexTokens) + ' Tok',
+        consumedText: formatTokensYi(win.codexTokens) + ' Tok',
+        rawTokens: win.codexTokens,
         remainingText: `$${CODEX_MONTHLY_USD}/月 · 滚动周限额`,
         usedPct: cxUsedPct,
         remainingPct: cxRemPct,
@@ -483,7 +599,7 @@
         remBarLabel: `可用余量 ${cxRemPct}%`,
         consumptionScore: (win.codexTokens / 1e6) + 0.01,
         balanceText: `$${CODEX_MONTHLY_USD}/月`,
-        detail: `${rangeTag} ${formatTokensCn(win.codexTokens)} Tok`
+        detail: `${rangeTag} ${formatTokensYi(win.codexTokens)} Tok`
       },
       {
         id: 'res-deepseek',
@@ -617,15 +733,15 @@
   }
 
   function buildCategoryGroups(cards, { rangeDays = 3, sliced = null, wallets = {}, flow = {} } = {}) {
-    const safeDays = [3, 7, 90].includes(Number(rangeDays)) ? Number(rangeDays) : 3;
-    const tag = `近${safeDays}天`;
-    const totals = sliced?.totals || { totalTokens: 0, flowCredits: 0, apiCashCny: 0 };
+    const safeRange = normalizeRangeKey(rangeDays);
+    const tag = formatRangeLabel(safeRange, true);
+    const totals = sliced?.totals || { agTokens: 0, codexTokens: 0, totalTokens: 0, flowCredits: 0, apiCashCny: 0 };
 
     return RESOURCE_CATEGORIES.map(cat => {
       const items = sortResourcesByConsumption((Array.isArray(cards) ? cards : []).filter(c => c.categoryGroup === cat.id));
       let summaryText = '';
       if (cat.id === 'thinking') {
-        summaryText = `${tag} ${formatTokensCn(totals.totalTokens)} Tok · 余额 ¥${Number(wallets.deepseekCny || 0).toFixed(2)} · 订阅 $${SUBSCRIPTION_MONTHLY_USD.toFixed(2)}/月`;
+        summaryText = `${tag} ${formatTokensYi(totals.totalTokens)} Tok · 余额 ¥${Number(wallets.deepseekCny || 0).toFixed(2)} · 订阅 $${SUBSCRIPTION_MONTHLY_USD.toFixed(2)}/月`;
       } else if (cat.id === 'video') {
         summaryText = `${tag} ${Math.round(Number(totals.flowCredits) || 0).toLocaleString('zh-CN')} 积分 · 剩 ${Number(flow.remaining || 0).toLocaleString('zh-CN')} 积分 · 余额 ¥${Number(wallets.aipiCny || 0).toFixed(2)}`;
       } else if (cat.id === 'audio') {
@@ -636,26 +752,28 @@
       return {
         ...cat,
         summaryText,
+        rawTotalTokens: cat.id === 'thinking' ? totals.totalTokens : undefined,
         items
       };
     });
   }
 
   function buildOverviewGroups(cards, { rangeDays = 3, sliced = null, wallets = {}, flow = {} } = {}) {
-    const safeDays = [3, 7, 90].includes(Number(rangeDays)) ? Number(rangeDays) : 3;
-    const tag = `近${safeDays}天`;
-    const totals = sliced?.totals || { totalTokens: 0, flowCredits: 0, apiCashCny: 0 };
+    const safeRange = normalizeRangeKey(rangeDays);
+    const tag = formatRangeLabel(safeRange, true);
+    const totals = sliced?.totals || { agTokens: 0, codexTokens: 0, totalTokens: 0, flowCredits: 0, apiCashCny: 0 };
 
     return OVERVIEW_GROUPS.map(grp => {
       const items = sortResourcesByConsumption(
         (Array.isArray(cards) ? cards : []).filter(c => grp.matchCategories.includes(c.categoryGroup))
       );
       const summaryText = grp.id === 'thinking'
-        ? `${tag} ${formatTokensCn(totals.totalTokens)} Tok · 余额 ¥${Number(wallets.deepseekCny || 0).toFixed(2)} · 订阅 $${SUBSCRIPTION_MONTHLY_USD.toFixed(2)}/月`
+        ? `${tag} ${formatTokensYi(totals.totalTokens)} Tok · 余额 ¥${Number(wallets.deepseekCny || 0).toFixed(2)} · 订阅 $${SUBSCRIPTION_MONTHLY_USD.toFixed(2)}/月`
         : `${tag} ${Math.round(Number(totals.flowCredits) || 0).toLocaleString('zh-CN')} 积分 · 剩 ${Number(flow.remaining || 0).toLocaleString('zh-CN')} 积分 · 余额 $${Number(wallets.everyinfraUsd || 0).toFixed(2)} + ¥${Number(wallets.aipiCny || 0).toFixed(2)}`;
       return {
         ...grp,
         summaryText,
+        rawTotalTokens: grp.id === 'thinking' ? totals.totalTokens : undefined,
         items
       };
     });
@@ -681,21 +799,25 @@
     const s7 = sliceDailySeries(dailySeries, 7);
     const s30 = sliceDailySeries(dailySeries, 30);
     const s90 = sliceDailySeries(dailySeries, 90);
+    const sAll = sliceDailySeries(dailySeries, 'all');
 
     const ag3d = hasDaily ? s3.totals.agTokens : (Number(ag.last3dTokens) || 0);
     const ag7d = hasDaily ? s7.totals.agTokens : (Number(ag.last7dTokens) || 0);
     const ag30d = hasDaily ? s30.totals.agTokens : (Number(ag.last30dTokens) || 0);
     const ag90d = hasDaily ? s90.totals.agTokens : (Number(ag.last90dTokens) || Number(ag.last30dTokens) || 0);
+    const agAll = hasDaily ? sAll.totals.agTokens : (Number(ag.allTimeTokens) || ag90d);
 
     const cx3d = hasDaily ? s3.totals.codexTokens : (Number(cx.last3dTokens) || 0);
     const cx7d = hasDaily ? s7.totals.codexTokens : (Number(cx.last7dTokens) || 0);
     const cx30d = hasDaily ? s30.totals.codexTokens : (Number(cx.last30dTokens) || 0);
     const cx90d = hasDaily ? s90.totals.codexTokens : (Number(cx.last90dTokens) || Number(cx.last30dTokens) || 0);
+    const cxAll = hasDaily ? sAll.totals.codexTokens : (Number(cx.allTimeTokens) || cx90d);
 
     const total3dTokens = ag3d + cx3d;
     const total7dTokens = ag7d + cx7d;
     const total30dTokens = ag30d + cx30d;
     const total90dTokens = ag90d + cx90d;
+    const totalAllTokens = agAll + cxAll;
     const totalSessions = (Number(ag.sessions) || 0) + (Number(cx.sessions) || 0);
 
     const animeUnit = calculateVideoCost({
@@ -743,8 +865,8 @@
     };
 
     const deepseekConfigured = snapshot?.localAssets?.deepseekConfigured !== false;
-    const safeDays = [3, 7, 90].includes(Number(rangeDays)) ? Number(rangeDays) : 3;
-    const activeSlice = sliceDailySeries(dailySeries, safeDays);
+    const safeRange = normalizeRangeKey(rangeDays);
+    const activeSlice = sliceDailySeries(dailySeries, safeRange);
 
     const rankedResources = buildRankedResourceCards({
       ag,
@@ -754,18 +876,18 @@
       wallets,
       deepseekConfigured,
       dailySeries,
-      rangeDays: safeDays
+      rangeDays: safeRange
     });
 
     const categoryGroups = buildCategoryGroups(rankedResources, {
-      rangeDays: safeDays,
+      rangeDays: safeRange,
       sliced: activeSlice,
       wallets,
       flow
     });
 
     const overviewGroups = buildOverviewGroups(rankedResources, {
-      rangeDays: safeDays,
+      rangeDays: safeRange,
       sliced: activeSlice,
       wallets,
       flow
@@ -776,8 +898,8 @@
     return {
       generatedAt,
       generatedAtBeijing: formatBeijingTime(generatedAt),
-      rangeDays: safeDays,
-      source: snapshot?.source || 'local ~/.opentoken/cache + Flow credits_ledger.json',
+      rangeDays: safeRange,
+      source: snapshot?.source || 'local ~/.codex/sessions + ~/.opentoken/cache/antigravity.json + Flow credits_ledger.json',
       subscriptionsMonthlyUsd: SUBSCRIPTION_MONTHLY_USD,
       subscriptionsMonthlyCny: round2(SUBSCRIPTION_MONTHLY_USD * exchangeRate),
       wallets,
@@ -787,20 +909,24 @@
         antigravity7d: ag7d,
         antigravity30d: ag30d,
         antigravity90d: ag90d,
+        antigravityAll: agAll,
         antigravitySessions: Number(ag.sessions) || 0,
         codex3d: cx3d,
         codex7d: cx7d,
         codex30d: cx30d,
         codex90d: cx90d,
+        codexAll: cxAll,
         codexSessions: Number(cx.sessions) || 0,
         total3dTokens,
         total7dTokens,
         total30dTokens,
         total90dTokens,
+        totalAllTokens,
         totalSessions,
         modelBreakdown: snapshot?.modelBreakdown || null,
         orcaReadings: snapshot?.orcaReadings || null
       },
+      coverage: snapshot?.coverage || null,
       dailyRange: snapshot?.dailyRange || null,
       dailySeries,
       unitCosts: {
@@ -821,6 +947,7 @@
   globalThis.ConsumptionLedger = {
     DEFAULT_EXCHANGE_RATE_USD_CNY,
     ANTIGRAVITY_MONTHLY_USD,
+    CODEX_MONTHLY_USD,
     SUBSCRIPTION_MONTHLY_USD,
     RESOURCE_CATEGORIES,
     OVERVIEW_GROUPS,
@@ -831,12 +958,15 @@
     formatResetNoteCn,
     getVideoCostProfile,
     calculateVideoCost,
+    normalizeRangeKey,
+    formatRangeLabel,
     sliceDailySeries,
     sortResourcesByConsumption,
     buildRankedResourceCards,
     buildCategoryGroups,
     buildOverviewGroups,
     summarizeConsumption,
+    formatTokensYi,
     formatTokensCn
   };
 })();
