@@ -839,6 +839,7 @@ export async function runStudioV2IngestOne(opts, { fetchImpl = fetch, existingMa
 
   let resolvedPreviewPath = opts.previewVideoPath || '';
   let resolvedPreviewDriveId = String(opts.previewDriveId || '').trim();
+  let generatedPreviewTempPath = '';
   if (!resolvedPreviewDriveId && !resolvedPreviewPath && uploadVideoPath && !opts.videoDriveId && !opts.skipPreview && !opts.dryRun) {
     try {
       const prevRes = await generatePreviewStreamMp4(uploadVideoPath, {
@@ -849,7 +850,8 @@ export async function runStudioV2IngestOne(opts, { fetchImpl = fetch, existingMa
       });
       if (prevRes.generated && prevRes.previewPath) {
         resolvedPreviewPath = prevRes.previewPath;
-        process.stderr.write(`  [preview-stream] 原片 ${prevRes.bitrateMbps} Mbps -> 轻量化审片流 ${prevRes.previewBitrateMbps} Mbps (${(prevRes.previewSizeBytes / 1048576).toFixed(1)} MB)\n`);
+        generatedPreviewTempPath = prevRes.previewPath;
+        process.stderr.write(`  [preview-stream] 原片 ${prevRes.bitrateMbps} Mbps -> 720p 流畅审片流 ${prevRes.previewBitrateMbps} Mbps (${(prevRes.previewSizeBytes / 1048576).toFixed(1)} MB)\n`);
       }
     } catch (err) {
       process.stderr.write(`  [preview-stream warn] 轻量化审片流生成跳过: ${err?.message || err}\n`);
@@ -870,19 +872,26 @@ export async function runStudioV2IngestOne(opts, { fetchImpl = fetch, existingMa
   });
 
   if (!resolvedPreviewDriveId && resolvedPreviewPath) {
-    const prevUp = await uploadMediaPairToDrive({
-      videoPath: resolvedPreviewPath,
-      coverPath: '',
-      videoDriveId: '',
-      coverDriveId: '',
-      folderId,
-      folderName,
-      forceCli: Boolean(opts.forceCli),
-      skipList: Boolean(opts.skipList),
-      proxyBaseOverride: opts.proxyBase || '',
-      existingMapRef
-    });
-    if (prevUp?.vid?.id) resolvedPreviewDriveId = prevUp.vid.id;
+    try {
+      const prevUp = await uploadMediaPairToDrive({
+        videoPath: resolvedPreviewPath,
+        coverPath: '',
+        videoDriveId: '',
+        coverDriveId: '',
+        folderId,
+        folderName,
+        forceCli: Boolean(opts.forceCli),
+        skipList: Boolean(opts.skipList),
+        proxyBaseOverride: opts.proxyBase || '',
+        existingMapRef
+      });
+      if (prevUp?.vid?.id) resolvedPreviewDriveId = prevUp.vid.id;
+    } finally {
+      if (generatedPreviewTempPath) {
+        const { unlink } = await import('node:fs/promises');
+        await unlink(generatedPreviewTempPath).catch(() => {});
+      }
+    }
   }
 
   if (!vid?.id) {

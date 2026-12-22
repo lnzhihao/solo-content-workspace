@@ -42,7 +42,7 @@
       ['updates', '系统日志'],
       ['profile', '我的画像']
     ])}
-    </div><div class="pa-nav-footer" style="display:grid;gap:4px;"><a class="pa-nav-console-link" href="https://app.suishouji.wang/" style="display:block;margin:8px 10px 4px;padding:8px 10px;border-radius:10px;background:#111111;color:#ffffff;font-size:12.5px;font-weight:600;text-decoration:none;text-align:center;white-space:nowrap;">视频生成引擎 · 控制台 ↗</a><a class="pa-nav-admin-link" href="https://admin.suishouji.wang/" style="display:block;margin:0 10px 4px;padding:6px 10px;border-radius:10px;border:1px solid #d4e3d8;background:#ffffff;color:#193226;font-size:12px;font-weight:600;text-decoration:none;text-align:center;white-space:nowrap;">运营后台 ↗</a><small class="pa-nav-group" style="display:block;padding:4px 12px 2px;">v2026.12.11.01</small></div>`;
+    </div><div class="pa-nav-footer" style="display:grid;gap:4px;"><a class="pa-nav-console-link" href="https://app.suishouji.wang/" style="display:block;margin:8px 10px 4px;padding:8px 10px;border-radius:10px;background:#176334;color:#ffffff;font-size:12.5px;font-weight:600;text-decoration:none;text-align:center;white-space:nowrap;">视频生成引擎 · 控制台 ↗</a><a class="pa-nav-admin-link" href="https://admin.suishouji.wang/" style="display:block;margin:0 10px 4px;padding:6px 10px;border-radius:10px;border:1px solid #d4e3d8;background:#ffffff;color:#193226;font-size:12px;font-weight:600;text-decoration:none;text-align:center;white-space:nowrap;">运营后台 ↗</a><small class="pa-nav-group" style="display:block;padding:4px 12px 2px;">v2026.12.11.01</small></div>`;
 
   const entry = document.createElement('div');
   entry.id = 'personal-assistant-entry';

@@ -155,7 +155,7 @@
             ${list.map(v => {
               const thumb = resolveThumbUrl(v);
               const platformVal = v.publishPlatform || '抖音';
-              const accountVal = v.publishAccount || '视频分身 1 号 · home-publish';
+              const accountVal = v.publishAccount || '';
               const schedVal = formatDatetimeInput(v.publishScheduleAt);
               const approvedLabel = v.approvedAt ? String(v.approvedAt).slice(0, 16).replace('T', ' ') : '已确认';
               return `

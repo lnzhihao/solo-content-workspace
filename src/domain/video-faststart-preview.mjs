@@ -13,9 +13,9 @@ import { basename, extname, join } from 'node:path';
 
 const execFileAsync = promisify(execFile);
 
-export const DEFAULT_PREVIEW_BITRATE_THRESHOLD_MBPS = 4.0;
-export const DEFAULT_PREVIEW_MAXRATE_KBPS = 2400;
-export const DEFAULT_PREVIEW_BUFSIZE_KBPS = 4800;
+export const DEFAULT_PREVIEW_BITRATE_THRESHOLD_MBPS = 2.0;
+export const DEFAULT_PREVIEW_MAXRATE_KBPS = 1450;
+export const DEFAULT_PREVIEW_BUFSIZE_KBPS = 2900;
 
 /**
  * Inspect top-level MP4 boxes from a Buffer to determine whether `moov` precedes `mdat`.
@@ -124,12 +124,12 @@ export function shouldGeneratePreviewStream({
 }
 
 /**
- * Build ffmpeg arguments for a lightweight 720p/1080p ~1.8-2.4 Mbps H.264 +faststart preview MP4.
+ * Build ffmpeg arguments for a lightweight 720p ~1.3-1.5 Mbps H.264 +faststart preview MP4.
  */
 export function buildPreviewTranscodeArgs(inputPath, outputPath, {
   width = 0,
   height = 0,
-  crf = 24,
+  crf = 25,
   maxRateKbps = DEFAULT_PREVIEW_MAXRATE_KBPS,
   bufSizeKbps = DEFAULT_PREVIEW_BUFSIZE_KBPS,
   fps = 30

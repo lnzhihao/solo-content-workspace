@@ -540,7 +540,7 @@
         <form id="vp-upload-form" class="vp-upload-form">
           <label>Google Drive 视频链接或文件 ID（推荐 · 零占 Cloudflare 存储）<input type="text" id="vp-in-gdrive-url" placeholder="例如：https://drive.google.com/file/d/FILE_ID/view 或 FILE_ID"></label>
           <label>Google Drive 封面链接或文件 ID（可选）<input type="text" id="vp-in-gdrive-cover" placeholder="填了 Drive 视频链接时可直接填封面文件 ID"></label>
-          <label>或直接选择本地成片 MP4（D1 分片，上限 100 MB）<input type="file" id="vp-file-video" accept="video/mp4,video/webm,video/quicktime"></label>
+          <label>上传本地视频（MP4，最大 100MB）<input type="file" id="vp-file-video" accept="video/mp4,video/webm,video/quicktime"></label>
           <label>选择封面图 PNG/WebP/JPG（可选）<input type="file" id="vp-file-cover" accept="image/png,image/jpeg,image/webp"></label>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;">
             <label>视频标题<input type="text" id="vp-in-title" required maxlength="160" placeholder="例如：X热议出海变现-暗黑金阶梯画中画复刻"></label>
@@ -992,7 +992,7 @@
       playNativeStream(
         localStream,
         localThumb || cloudThumb,
-        '⚡ 本机 NVMe 秒开直连 (<20ms)',
+        '⚡ 本地高清秒开',
         () => {
           if (cloudStream) {
             playNativeStream(cloudStream, cloudThumb || localThumb, '☁️ 云端边缘缓存直连（跨设备可看）', () => {
@@ -1760,12 +1760,6 @@
     };
     galleryPane.querySelectorAll('[data-vp-open]').forEach(btn => {
       btn.onclick = () => {
-        const video = videos.find(v => v.id === btn.dataset.vpOpen);
-        const driveId = extractDriveId(video?.videoUrl) || extractDriveId(video?.downloadUrl);
-        if (driveId) {
-          window.open(`https://drive.google.com/file/d/${driveId}/view`, '_blank', 'noopener,noreferrer');
-          return;
-        }
         openPlayer(btn.dataset.vpOpen);
       };
       btn.addEventListener('pointerenter', () => {

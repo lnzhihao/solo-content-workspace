@@ -555,7 +555,7 @@
           </div>
         </label>
         <div class="pc-bh-row">
-          <button type="button" class="pc-btn" id="pc-bh-copy-inst">📋 复制交接指令（含 SKILL 与最新 Epoch）</button>
+          <button type="button" class="pc-btn" id="pc-bh-copy-inst">📋 复制交接指令（含 SKILL）</button>
         </div>
       </div>
       <div class="pc-bh-panel" data-bh-panel="handback" ${activeTab === 'handback' ? '' : 'hidden'}>
@@ -2422,12 +2422,13 @@
   function syncConvProgressMount() {
     const header = document.querySelector('main > header');
     if (!header) return;
-    let rightBox = header.querySelector('.pc-header-right');
+    let rightBox = document.querySelector('aside .aside-bottom') || header.querySelector('.pc-header-right');
     if (!rightBox) {
       rightBox = document.createElement('div');
       rightBox.className = 'pc-header-right';
       header.append(rightBox);
     }
+    header.querySelector('.pc-header-right .pc-runners-widget')?.remove();
     rightBox.querySelector('.pc-conv-widget')?.remove();
     rightBox.querySelector('.pc-cost-widget')?.remove();
     rightBox.querySelector('.pc-credits-widget')?.remove();
@@ -6348,7 +6349,7 @@
                   const isClaimedOnly = p.runnerState === 'claimed' || /已接单并落盘任务单|仅落盘/.test(String(p.lastLog || ''));
                   const paidBlocked = step === 'image' || step === 'video';
                   const statusTitle = isClaimedOnly
-                    ? (leaseExpired ? (paidBlocked ? '已到付费节点 · 租约已过受防重跑保护' : '已认领落盘（租约已过 · 等待接管）') : `${getRunnerDisplayName(p.claimedBy)} · 已认领落盘`)
+                    ? (leaseExpired ? (paidBlocked ? '待确认付费生成（点击确认后开始出图/视频）' : '已认领待推进 · 等待接管') : `${getRunnerDisplayName(p.claimedBy)} · 已认领待推进`)
                     : `${p.claimedBy ? `${getRunnerDisplayName(p.claimedBy)} · ` : ''}执行动态`;
                   const hintText = isClaimedOnly
                     ? '本机执行器仅认领落盘任务单，不会自动调付费生图/视频；请交由对话分身接管或转交另一台电脑。'

@@ -113,8 +113,8 @@
         detail: '30 分钟巡检 · 定版后入表'
       },
       {
-        name: '运行运行时',
-        channel: `${location.hostname || 'work.suishouji.wang'} · STATE_KV`,
+        name: '线上服务',
+        channel: `${location.hostname || 'work.suishouji.wang'} · 云端存储`,
         status: catalogData ? '运行中' : '探测中',
         detail: `${catalogData?.storageBackend || 'STATE_KV'} · Range 206`
       }

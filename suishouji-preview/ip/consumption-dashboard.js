@@ -237,7 +237,7 @@
 
     const rawW = Math.floor(slotEl.clientWidth || root.clientWidth - 36 || 760);
     const W = Math.max(220, rawW - 18);
-    const H = W < 420 ? 190 : 220;
+    const H = W < 420 ? 190 : Math.max(220, Math.min(280, Math.round(W * 0.28)));
     const padL = W < 420 ? 54 : 68;
     const padR = 16;
     const padT = 18;
