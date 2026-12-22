@@ -59,7 +59,42 @@ assert.equal(comments.status, 200);
 assert.equal((await comments.json()).project.reviewNote, '[00:06] 测试时间码');
 assert.equal((await invoke('state?lite=1')).status, 200);
 assert.equal((await invoke('project/' + projectId)).status, 200);
+const v1 = detail.project.finalVideoUrl;
+const v2 = '/api/media/gdrive-stream/workflow_test_recut_v2';
+const v2Preview = '/api/media/gdrive-stream/workflow_test_recut_v2_preview';
+const readAt = '2026-12-22T12:16:20.036Z';
+const recut = {
+  projectId, tableId:'tblVdabKdArweOpW', readAt, version:'v2',
+  shotRows:['visual','audioRhythm','socialHook'].map((dimension, i) => ({
+    projectId, version:'v2', recordId:'test_record_' + i, shotNo:'S0' + (i + 1), dimension,
+    difference:'隔离测试差异', rewrite:'隔离测试改写',
+  })),
+  comparison:{v1,v2,v2Preview,timecode:'00:06.0',verifiedAt:readAt},
+};
+entries.set('studio_v2_workflow_verified_v1', { [projectId]:{ projectId, recut } });
+const findSelected = () => entries.get('studio_v2_state_v1').projects.find(project => project.id === projectId);
+const gateDetails = async () => (await (await invoke('workflow-summary?projectId=' + projectId)).json()).detail.gate;
+const preUploadGate = await gateDetails();
+assert.equal(preUploadGate.passed, false);
+assert.equal(preUploadGate.comparison.v2, v2);
+assert.equal((await invoke(`projects/${projectId}/review`, { rating:5 })).status, 409);
+const current = findSelected();
+const replacement = { ...current, finalDriveId:'workflow_test_recut_v2', finalVideoUrl:v2,
+  mergedClips:[{ driveId:'workflow_test_recut_v2', streamUrl:v2 }],
+  revisionVersion:'v2', cloudSync:{ ...current.cloudSync, finalDriveId:'workflow_test_recut_v2', finalStreamUrl:v2 } };
+const stalePreview = await invoke('sync', { project:replacement });
+assert.equal(stalePreview.status, 409);
+assert.equal((await stalePreview.json()).error, 'WORKFLOW_RECUT_MEDIA_MISMATCH');
+replacement.previewDriveId = 'workflow_test_recut_v2_preview';
+replacement.previewVideoUrl = v2Preview;
+replacement.previewStreamUrl = v2Preview;
+replacement.cloudSync.previewDriveId = replacement.previewDriveId;
+replacement.cloudSync.previewStreamUrl = v2Preview;
+assert.equal((await invoke('sync', { project:replacement })).status, 200);
+assert.equal((await gateDetails()).passed, true);
+assert.equal((await invoke(`projects/${projectId}/review`, { rating:5 })).status, 200);
 console.log(JSON.stringify({
   projects: lite.projects.length, summaryBytes: Buffer.byteLength(buf), details: true, blockedPaths: matrix.length,
   stateLite: 200, oldDetail: 200, historicalTimecodeFeedback: 200,
+  attestedV1StillLocked:true, attestedV2WithOldPreviewBlocked:true, attestedV2NowOpen:true,
 }));

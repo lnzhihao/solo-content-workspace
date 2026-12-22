@@ -91,7 +91,7 @@ export function projectWorkflowSummary(project, state, sample) {
   const case25 = sample?.projectId === projectId;
   const steps = Array.from({ length: 9 }, (_, i) => stepFor(project, i + 1, evidence, case25 ? sample : null));
   const route = evidence?.route;
-  const gate = evaluateRecutGate(projectId, evidence?.recut);
+  const gate = evaluateStoredRecutGate(project, evidence?.recut);
   return {
     projectId, title: short(project.title, 140), updatedAt: short(project.updatedAt ?? project.createdAt, 35),
     issueRef: case25 ? sample.issueRef : projectId === 'proj_mxyh1b9h_htdq' ? '#45' : null,
@@ -125,6 +125,27 @@ export function workflowMediaSnapshot(project) {
   };
 }
 
+export function evaluateStoredRecutGate(project, recut, revisionVersion = recut?.version) {
+  const media = workflowMediaSnapshot(project);
+  const gate = evaluateRecutGate(project.id, recut, { version: revisionVersion, url: media.final });
+  if (gate.passed && !workflowTracksMatch(media, recut.comparison)) {
+    return { ...gate, passed: false, reasons: ['当前预览或合并片段与已回读修正版本不一致'] };
+  }
+  return gate;
+}
+
+function workflowTracksMatch(media, comparison) {
+  const driveUrl = id => id ? '/api/media/gdrive-stream/' + encodeURIComponent(id) : '';
+  const same = (a, b) => workflowMediaUrl(a) && workflowMediaUrl(b) && mediaIdentity(a) === mediaIdentity(b);
+  const preview = media.preview || driveUrl(media.previewId);
+  const expectedClips = comparison.v2Clips;
+  const clipsMatch = Array.isArray(expectedClips)
+    ? expectedClips.length === media.clips.length && media.clips.every(([id, url], i) => same(url || driveUrl(id), expectedClips[i]))
+    : media.clips.every(([id, url]) => same(url || driveUrl(id), comparison.v2));
+  return (!preview || same(preview, comparison.v2Preview ?? comparison.v2)) &&
+    clipsMatch;
+}
+
 export function workflowCandidate(project, raw, existing) {
   const media = workflowMediaSnapshot(project);
   const before = workflowMediaSnapshot(existing);
@@ -136,12 +157,8 @@ export function workflowCandidate(project, raw, existing) {
     existing?.status === project.status && existing?.currentStep === project.currentStep &&
     JSON.stringify(existing?.bossReview ?? null) === JSON.stringify(project.bossReview ?? null) &&
     raw?.submitFinalReview !== true && raw?.reviewIntent !== 'final';
-  const newClips = media.clips.filter(([id, url]) => !before.clips.some(([oldId, oldUrl]) => id === oldId && url === oldUrl));
   return {
     projectId: project.id, version: raw?.revisionVersion, url: main, preservesExistingMedia,
-    previewChanged: media.preview !== before.preview || media.previewId !== before.previewId,
-    previewUrl: media.preview || (media.previewId ? '/api/media/gdrive-stream/' + encodeURIComponent(media.previewId) : ''),
-    newClips: newClips.map(([id, url]) => url || (id ? '/api/media/gdrive-stream/' + encodeURIComponent(id) : '')),
     finalRequested: hasMedia || deliveryStatus || finalReview,
   };
 }
@@ -151,10 +168,7 @@ export function checkWorkflowWrite(operation, project, raw, existing, attestatio
   if (!candidate.finalRequested || (existing && candidate.preservesExistingMedia)) return null;
   const veto = workflowReleaseBlock(operation, existing, attestation, candidate);
   if (veto) return veto;
-  const compare = attestation.recut.comparison;
-  const same = (a, b) => workflowMediaUrl(a) && workflowMediaUrl(b) && mediaIdentity(a) === mediaIdentity(b);
-  if ((candidate.previewChanged && candidate.previewUrl && !same(candidate.previewUrl, compare.v2Preview ?? compare.v2)) ||
-      candidate.newClips.some(url => !same(url, compare.v2))) {
+  if (!workflowTracksMatch(workflowMediaSnapshot(project), attestation.recut.comparison)) {
     return { code: 'WORKFLOW_RECUT_MEDIA_MISMATCH', message: '预览或合并片段与已核验修正版本不一致' };
   }
   return null;

@@ -61,7 +61,7 @@ const studioWorkflow = (() => {
   ${script(await read('workflow-state.mjs'))}
   ${await read('worker-routes.mjs')}
   return { serveWorkflow, readWorkflowEvidence, findWorkflowEvidence, workflowError, checkWorkflowWrite,
-    workflowMediaSnapshot, evaluateRecutGate, loadWorkflowApproval, evaluateShootGate };
+    evaluateStoredRecutGate };
 })();`;
 
 function once(value, anchor, replace) {
@@ -180,9 +180,7 @@ ${anchor}`);
     if (rating >= 4 || body?.submitFinalReview === true || body?.reviewIntent === 'final') {
       const index = await studioWorkflow.readWorkflowEvidence(env);
       const proof = studioWorkflow.findWorkflowEvidence(index, target.id);
-      const media = studioWorkflow.workflowMediaSnapshot(target);
-      const gate = studioWorkflow.evaluateRecutGate(target.id, proof?.recut,
-        { version: body?.revisionVersion ?? proof?.recut?.version, url: media.final });
+      const gate = studioWorkflow.evaluateStoredRecutGate(target, proof?.recut, body?.revisionVersion);
       if (!gate.passed) return studioWorkflow.workflowError({
         code: 'WORKFLOW_RECUT_REQUIRED', message: '未完成 v1→v2 找不同定向修正，禁止直呈老板', reasons: gate.reasons,
       });

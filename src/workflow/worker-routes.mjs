@@ -89,7 +89,8 @@ async function serveWorkflow(request, env, url, route) {
   };
   if (selected) {
     const proof = findWorkflowEvidence(evidence, projectId);
-    const gate = evaluateRecutGate(projectId, proof?.recut);
+    const gate = evaluateStoredRecutGate(selected, proof?.recut);
+    const hasVerifiedComparison = evaluateRecutGate(projectId, proof?.recut).passed;
     data.detail = {
       whitebox: proof?.whitebox ?? null,
       shootLock: { ...evaluateShootGate(projectId, await loadWorkflowApproval(env, proof)),
@@ -100,7 +101,7 @@ async function serveWorkflow(request, env, url, route) {
           shotNo: row.shotNo.slice(0, 30), dimension: row.dimension, difference: row.difference.slice(0, 200),
           rewrite: row.rewrite.slice(0, 200), version: row.version,
         })),
-        comparison: gate.passed ? gate.comparison : null,
+        comparison: hasVerifiedComparison ? gate.comparison : null,
       },
       case25: projectId === sampleId ? { ...workflowCase25, recutOnline } : null,
     };

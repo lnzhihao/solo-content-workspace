@@ -72,6 +72,9 @@ test('上传、新建、全量同步、更新媒体与终审冒用皆检查服�
   const saved = { id, finalVideoUrl: v1, finalDriveId: 'v1', status: 'completed' };
   const changed = { ...saved, finalVideoUrl: v2, finalDriveId: 'v2' };
   const raw = { revisionVersion: 'v2', recut: baseProof };
+  assert.equal(projectWorkflowSummary(saved, { projectId:id, recut:baseProof }).finalReview.passed, false);
+  assert.equal(projectWorkflowSummary(changed, { projectId:id, recut:baseProof }).finalReview.passed, true);
+  assert.equal(projectWorkflowSummary({ ...changed, previewStreamUrl:v1 }, { projectId:id, recut:baseProof }).finalReview.passed, false);
   assert.equal(checkWorkflowWrite('sync', { ...saved, title: '元数据变更' }, {}, saved, null), null);
   assert.equal(checkWorkflowWrite('sync', saved, { submitFinalReview: true }, saved, null).code, 'WORKFLOW_RECUT_REQUIRED');
   for (const method of ['sync', 'upload-merge']) {
@@ -79,6 +82,8 @@ test('上传、新建、全量同步、更新媒体与终审冒用皆检查服�
     assert.equal(checkWorkflowWrite(method, changed, raw, null, null).code, 'WORKFLOW_RECUT_REQUIRED');
     assert.equal(checkWorkflowWrite(method, changed, raw, saved, { recut: baseProof }), null);
     assert.equal(checkWorkflowWrite(method, { ...changed, previewStreamUrl:v1 }, raw, saved, { recut: baseProof }).code,
+      'WORKFLOW_RECUT_MEDIA_MISMATCH');
+    assert.equal(checkWorkflowWrite(method, { ...changed, previewStreamUrl:v1 }, raw, { ...saved, previewStreamUrl:v1 }, { recut: baseProof }).code,
       'WORKFLOW_RECUT_MEDIA_MISMATCH');
     assert.equal(checkWorkflowWrite(method, { ...changed, mergedClips:[{ driveId:'v1' }] }, raw, saved, { recut: baseProof }).code,
       'WORKFLOW_RECUT_MEDIA_MISMATCH');
