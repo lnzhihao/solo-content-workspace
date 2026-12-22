@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { basename } from 'node:path';
 import { loadDriveProxyConfig, uploadFileViaProxy, finalizeDriveUpload, DEFAULT_RUNNER_UA } from './upload-drive.mjs';
 import { mirrorToSecondaryTargets } from './dual-sync-targets.mjs';
+import { ensureFaststartMp4 } from '../src/domain/video-faststart-preview.mjs';
 
 const execFileAsync = promisify(execFile);
 const DEFAULT_BASE = process.env.SOLO_PREVIEW_BASE || 'https://solo-content-workspace.duibiao-ads.workers.dev';
@@ -238,11 +239,23 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         console.log(`Processing ${item.id || item.title}...`);
         const resolvedCoverPath = item.coverPath || await resolveSiblingCover(item.videoPath);
         await validatePreviewCover(resolvedCoverPath, { allowNoCover, allowLandscapeCover });
+        let uploadItemVideoPath = item.videoPath;
+        if (uploadItemVideoPath && args['skip-faststart'] !== 'true') {
+          try {
+            const fsRes = await ensureFaststartMp4(uploadItemVideoPath);
+            if (fsRes.remuxed && fsRes.videoPath) {
+              uploadItemVideoPath = fsRes.videoPath;
+              console.log(`  [faststart] 自动补齐 +faststart: ${basename(uploadItemVideoPath)}`);
+            }
+          } catch (fsErr) {
+            console.warn(`  [faststart warn] ${fsErr?.message || fsErr}`);
+          }
+        }
         let vid = null;
         let cov = null;
         if (useProxy) {
           try {
-            vid = await uploadFileViaProxy(proxyCfg, item.videoPath, { folderId: targetFolderId, finalize: false });
+            vid = await uploadFileViaProxy(proxyCfg, uploadItemVideoPath, { folderId: targetFolderId, finalize: false });
             cov = resolvedCoverPath ? await uploadFileViaProxy(proxyCfg, resolvedCoverPath, { folderId: targetFolderId, finalize: false }) : null;
             await finalizeDriveUpload(proxyCfg, {
               videoFileId: vid.id,
@@ -334,6 +347,18 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     }
     const resolvedCover = args.cover || await resolveSiblingCover(args.video);
     await validatePreviewCover(resolvedCover, { allowNoCover, allowLandscapeCover });
+    let singleUploadVideoPath = args.video;
+    if (singleUploadVideoPath && !args['video-drive-id'] && args['skip-faststart'] !== 'true') {
+      try {
+        const fsRes = await ensureFaststartMp4(singleUploadVideoPath);
+        if (fsRes.remuxed && fsRes.videoPath) {
+          singleUploadVideoPath = fsRes.videoPath;
+          console.log(`  [faststart] 自动补齐 +faststart: ${basename(singleUploadVideoPath)}`);
+        }
+      } catch (fsErr) {
+        console.warn(`  [faststart warn] ${fsErr?.message || fsErr}`);
+      }
+    }
     const proxyCfg = loadDriveProxyConfig();
     const forceCli = process.env.SOLO_GDRIVE_FORCE_CLI === '1' || args['use-cli'] === 'true';
     const videoDriveIdArg = args['video-drive-id'] || '';
@@ -378,7 +403,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         if (args.base) proxyCfg.apiBase = args.base.replace(/\/+$/, '');
         const folderId = args['folder-id'] || DEFAULT_FOLDER_ID;
         console.log(`  [drive-proxy] 使用受鉴权 Resumable 直传至目录 ${folderId}...`);
-        vid = await uploadFileViaProxy(proxyCfg, args.video, { folderId, finalize: false });
+        vid = await uploadFileViaProxy(proxyCfg, singleUploadVideoPath, { folderId, finalize: false });
         cov = resolvedCover ? await uploadFileViaProxy(proxyCfg, resolvedCover, { folderId, finalize: false }) : null;
         const fin = await finalizeDriveUpload(proxyCfg, {
           videoFileId: vid.id,
@@ -419,7 +444,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     } else if (!proxyHandled) {
       const folderId = await resolveFolderId(args['folder-id'] || DEFAULT_FOLDER_ID, args.folder || DEFAULT_FOLDER_NAME);
       const existingMap = skipList ? new Map() : await listFolderMap(folderId);
-      vid = await uploadToDrive(args.video, folderId, existingMap);
+      vid = await uploadToDrive(singleUploadVideoPath, folderId, existingMap);
       cov = resolvedCover ? await uploadToDrive(resolvedCover, folderId, existingMap) : null;
     }
     const saved = await registerVideo(base, {

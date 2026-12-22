@@ -22,6 +22,10 @@ import {
   finalizeDriveUpload,
   DEFAULT_RUNNER_UA
 } from './upload-drive.mjs';
+import {
+  ensureFaststartMp4,
+  generatePreviewStreamMp4
+} from '../src/domain/video-faststart-preview.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -290,6 +294,8 @@ export function buildStudioV2Payload({
   projectId = '',
   title,
   videoDriveId,
+  previewDriveId = '',
+  previewVideoUrl = '',
   coverDriveId = '',
   coverMeta = null,
   clipTitle = '',
@@ -382,6 +388,13 @@ export function buildStudioV2Payload({
     title: cleanTitle,
     commerceHook: hook,
     aspectRatio: resolvedAspect,
+    ...(previewDriveId ? { previewDriveId: String(previewDriveId).trim() } : {}),
+    ...(previewVideoUrl || previewDriveId
+      ? {
+          previewVideoUrl: String(previewVideoUrl || `/api/media/gdrive-stream/${encodeURIComponent(String(previewDriveId).trim())}`),
+          previewStreamUrl: String(previewVideoUrl || `/api/media/gdrive-stream/${encodeURIComponent(String(previewDriveId).trim())}`)
+        }
+      : {}),
     coverDriveId: String(coverDriveId || '').trim(),
     ...(coverMeta && coverMeta.width && coverMeta.height
       ? {
@@ -810,9 +823,41 @@ export async function runStudioV2IngestOne(opts, { fetchImpl = fetch, existingMa
   const width = probed.width || specDims.width || (opts.aspectRatio === '16:9' ? 1920 : 1080);
   const height = probed.height || specDims.height || (opts.aspectRatio === '16:9' ? 1080 : 1920);
 
-  // 上传或复用 Google Drive ID
+  // 上传或复用 Google Drive ID（默认自动校验并补齐 -movflags +faststart，高码率原片自动生成轻量化流畅审片流）
+  let uploadVideoPath = opts.videoPath || '';
+  if (uploadVideoPath && !opts.videoDriveId && !opts.skipFaststart) {
+    try {
+      const fsRes = await ensureFaststartMp4(uploadVideoPath);
+      if (fsRes.remuxed && fsRes.videoPath) {
+        uploadVideoPath = fsRes.videoPath;
+        process.stderr.write(`  [faststart] 已自动无损重封装 -movflags +faststart: ${basename(uploadVideoPath)}\n`);
+      }
+    } catch (err) {
+      process.stderr.write(`  [faststart warn] 自动 remux 跳过: ${err?.message || err}\n`);
+    }
+  }
+
+  let resolvedPreviewPath = opts.previewVideoPath || '';
+  let resolvedPreviewDriveId = String(opts.previewDriveId || '').trim();
+  if (!resolvedPreviewDriveId && !resolvedPreviewPath && uploadVideoPath && !opts.videoDriveId && !opts.skipPreview && !opts.dryRun) {
+    try {
+      const prevRes = await generatePreviewStreamMp4(uploadVideoPath, {
+        width,
+        height,
+        durationSec,
+        force: Boolean(opts.generatePreview)
+      });
+      if (prevRes.generated && prevRes.previewPath) {
+        resolvedPreviewPath = prevRes.previewPath;
+        process.stderr.write(`  [preview-stream] 原片 ${prevRes.bitrateMbps} Mbps -> 轻量化审片流 ${prevRes.previewBitrateMbps} Mbps (${(prevRes.previewSizeBytes / 1048576).toFixed(1)} MB)\n`);
+      }
+    } catch (err) {
+      process.stderr.write(`  [preview-stream warn] 轻量化审片流生成跳过: ${err?.message || err}\n`);
+    }
+  }
+
   const { vid, cov, method } = await uploadMediaPairToDrive({
-    videoPath: opts.videoPath,
+    videoPath: uploadVideoPath,
     coverPath: resolvedCoverPath,
     videoDriveId: opts.videoDriveId,
     coverDriveId: opts.coverDriveId,
@@ -823,6 +868,22 @@ export async function runStudioV2IngestOne(opts, { fetchImpl = fetch, existingMa
     proxyBaseOverride: opts.proxyBase || '',
     existingMapRef
   });
+
+  if (!resolvedPreviewDriveId && resolvedPreviewPath) {
+    const prevUp = await uploadMediaPairToDrive({
+      videoPath: resolvedPreviewPath,
+      coverPath: '',
+      videoDriveId: '',
+      coverDriveId: '',
+      folderId,
+      folderName,
+      forceCli: Boolean(opts.forceCli),
+      skipList: Boolean(opts.skipList),
+      proxyBaseOverride: opts.proxyBase || '',
+      existingMapRef
+    });
+    if (prevUp?.vid?.id) resolvedPreviewDriveId = prevUp.vid.id;
+  }
 
   if (!vid?.id) {
     throw new Error('MISSING_VIDEO_DRIVE_ID: 未能获取视频 Google Drive ID');
@@ -855,6 +916,8 @@ export async function runStudioV2IngestOne(opts, { fetchImpl = fetch, existingMa
     projectId: opts.projectId || '',
     title: opts.title,
     videoDriveId: vid.id,
+    previewDriveId: resolvedPreviewDriveId,
+    previewVideoUrl: opts.previewVideoUrl || (resolvedPreviewDriveId ? `/api/media/gdrive-stream/${encodeURIComponent(resolvedPreviewDriveId)}` : ''),
     coverDriveId: finalCoverDriveId,
     coverMeta: coverValidation.dims || null,
     clipTitle: opts.clipTitle || opts.title,
@@ -1060,6 +1123,12 @@ async function main() {
     videoPath: args.video || '',
     coverPath: args.cover || '',
     videoDriveId: args['video-drive-id'] || '',
+    previewDriveId: args['preview-drive-id'] || '',
+    previewVideoPath: args['preview-video'] || '',
+    previewVideoUrl: args['preview-video-url'] || '',
+    skipFaststart: args['skip-faststart'] === 'true',
+    skipPreview: args['skip-preview'] === 'true',
+    generatePreview: args['generate-preview'] === 'true',
     coverDriveId: args['cover-drive-id'] || '',
     projectId: args['project-id'] || '',
     mode: args.mode || '',

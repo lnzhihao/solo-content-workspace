@@ -226,7 +226,7 @@ export default {async fetch(request,env,ctx){
     return serveAsset(request, null);
   }
   if(url.pathname.startsWith('/api/v2/'))return response({error:'IDENTITY_NOT_CONFIGURED',message:'可信登录与实体存储尚未配置'},503);
-  if(url.pathname.startsWith('/api/media/gdrive-stream/')) return handleGdriveStream(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-stream/'.length)), env);
+  if(url.pathname.startsWith('/api/media/gdrive-stream/')) return handleGdriveStream(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-stream/'.length)), env, ctx);
   if(url.pathname.startsWith('/api/media/gdrive-thumb/')) return handleGdriveThumb(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-thumb/'.length)));
   if(url.pathname === '/api/media/cover-proxy') return handleCoverProxy(request, url);
   if(url.pathname==='/api/studio/status'&&request.method==='GET')return response({everyinfra:Boolean(env.EVERYINFRA_API_KEY&&String(env.EVERYINFRA_API_KEY).trim()),bailian:Boolean((env.DASHSCOPE_API_KEY&&String(env.DASHSCOPE_API_KEY).trim())||(env.GEMINI_API_KEY&&String(env.GEMINI_API_KEY).trim())),storage:Boolean(env.DB||useGdriveStore(env))});
@@ -993,80 +993,375 @@ async function mediaCleanupFileIfUnused(db, fileId) {
 
 const GDRIVE_ID_RE = /^[A-Za-z0-9_-]{15,80}$/;
 
-async function handleGdriveStream(request, driveId, env = null) {
+async function handleGdriveStream(request, driveId, env = null, ctx = null) {
+  /* === VIDEO_PLAYBACK_ACCEL_V209 === */
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
   }
   if (!GDRIVE_ID_RE.test(driveId)) {
     return new Response('Invalid Drive ID', { status: 400 });
   }
-  const target = `https://drive.usercontent.google.com/download?id=${encodeURIComponent(driveId)}&export=download&confirm=t`;
-  const reqHeaders = new Headers({ 'user-agent': 'Mozilla/5.0' });
-  const rawRange = request.headers.get('range');
-  const MAX_CHUNK = 2 * 1024 * 1024; // 2MB fast-start streaming chunk
-  if (rawRange) {
-    const openMatch = /^bytes=(\d+)-$/i.exec(rawRange.trim());
-    if (openMatch) {
-      const start = Number(openMatch[1]);
-      reqHeaders.set('range', `bytes=${start}-${start + MAX_CHUNK - 1}`);
-    } else {
-      reqHeaders.set('range', rawRange);
+  const BLOCK_SIZE = 4 * 1024 * 1024;
+  const SMALL_PROBE_BYTES = 256 * 1024;
+  const url = new URL(request.url);
+  const isDownload = url.searchParams.get('download') === '1' || url.searchParams.get('dl') === '1';
+  const downloadFilename = url.searchParams.get('filename') || '';
+  const edgeCache = env?.EDGE_CACHE || (typeof caches !== 'undefined' && caches?.default ? caches.default : null);
+
+  const normalizeMime = (rawCt) => {
+    const c = String(rawCt || '').toLowerCase().split(';')[0].trim();
+    return (!c || c === 'application/binary' || c === 'application/octet-stream') ? 'video/mp4' : c;
+  };
+  const makeEtag = (tot, upEtag) => (upEtag && String(upEtag).trim()) ? String(upEtag).trim() : `W/"gdrive-${driveId}-${tot || 0}"`;
+  const parseCR = (raw) => {
+    const m = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(String(raw || '').trim());
+    return m ? { start: Number(m[1]), end: Number(m[2]), total: m[3] === '*' ? 0 : Number(m[3]) } : null;
+  };
+  const parseRng = (raw) => {
+    if (!raw || typeof raw !== 'string') return null;
+    const t = raw.trim();
+    if (!/^bytes=/i.test(t)) return null;
+    const sp = t.slice(6).trim();
+    if (!sp || sp.includes(',')) return { multi: true };
+    const om = /^(\d+)-$/.exec(sp);
+    if (om) return { start: Number(om[1]), end: null, open: true };
+    const cm = /^(\d+)-(\d+)$/.exec(sp);
+    if (cm) {
+      const s = Number(cm[1]), e = Number(cm[2]);
+      return e < s ? { invalid: true } : { start: s, end: e, open: false };
     }
+    const sm = /^-(\d+)$/.exec(sp);
+    if (sm) return { suffix: true };
+    return { invalid: true };
+  };
+  const buildDisp = (rawName) => {
+    const clean = String(rawName || '').replace(/[\r\n"\\]/g, '').replace(/[\/:*?<>|]+/g, '_').trim() || `${driveId}.mp4`;
+    const fname = /\.[a-z0-9]{2,5}$/i.test(clean) ? clean : `${clean}.mp4`;
+    const ascii = fname.replace(/[^\x20-\x7e]/g, '_').replace(/_{2,}/g, '_') || `${driveId}.mp4`;
+    return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fname)}`;
+  };
+  const scheduleBg = (p) => {
+    const safe = Promise.resolve(p).catch(() => {});
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(safe);
+  };
+  const blockKey = (bIdx) => new Request(`https://suishouji.wang/__ssj_gdrive_block/v2/${encodeURIComponent(driveId)}/b${bIdx}?bs=${BLOCK_SIZE}`, { method: 'GET' });
+  const metaKey = () => new Request(`https://suishouji.wang/__ssj_gdrive_meta/v2/${encodeURIComponent(driveId)}`, { method: 'GET' });
+
+  const fetchDrive = async (method, rangeVal) => {
+    const target = `https://drive.usercontent.google.com/download?id=${encodeURIComponent(driveId)}&export=download&confirm=t`;
+    const reqHeaders = new Headers({ 'user-agent': 'Mozilla/5.0' });
+    if (rangeVal) reqHeaders.set('range', rangeVal);
+    let upstream = null;
+    try {
+      upstream = await fetch(target, { method, headers: reqHeaders, redirect: 'follow' });
+    } catch {
+      upstream = null;
+    }
+    let ct = (upstream?.headers?.get('content-type') || '').toLowerCase();
+    if (!upstream || (upstream.status !== 200 && upstream.status !== 206 && upstream.status !== 416) || ct.startsWith('text/html')) {
+      const credCfg = env ? resolveDriveCredentialConfig(env) : null;
+      if (credCfg?.configured) {
+        try {
+          const fetcher = typeof env?.DRIVE_FETCH === 'function' ? env.DRIVE_FETCH : fetch;
+          const accessToken = await getRunnerDriveAccessToken(env, credCfg, fetcher);
+          const oauthHeaders = new Headers({ Authorization: `Bearer ${accessToken}` });
+          if (rangeVal) oauthHeaders.set('range', rangeVal);
+          const oauthRes = await fetcher(
+            `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveId)}?alt=media&supportsAllDrives=true`,
+            { method, headers: oauthHeaders, redirect: 'follow' }
+          );
+          const oauthCt = (oauthRes?.headers?.get('content-type') || '').toLowerCase();
+          if (oauthRes && (oauthRes.status === 200 || oauthRes.status === 206 || oauthRes.status === 416) && !oauthCt.startsWith('text/html')) {
+            upstream = oauthRes;
+          }
+        } catch { /* fall through */ }
+      }
+    }
+    return upstream;
+  };
+
+  const readMeta = async () => {
+    if (!edgeCache) return null;
+    try {
+      const hit = await edgeCache.match(metaKey());
+      return hit ? await hit.json() : null;
+    } catch { return null; }
+  };
+  const writeMeta = async (meta) => {
+    if (!edgeCache || !meta?.totalBytes) return;
+    try {
+      await edgeCache.put(metaKey(), new Response(JSON.stringify(meta), {
+        status: 200,
+        headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=86400' }
+      }));
+    } catch {}
+  };
+  const warmBlock = async (bIdx, knownTotal) => {
+    if (!edgeCache || bIdx < 0) return;
+    const bStart = bIdx * BLOCK_SIZE;
+    if (knownTotal > 0 && bStart >= knownTotal) return;
+    const k = blockKey(bIdx);
+    try { if (await edgeCache.match(k)) return; } catch {}
+    const bEnd = knownTotal > 0 ? Math.min(knownTotal - 1, bStart + BLOCK_SIZE - 1) : (bStart + BLOCK_SIZE - 1);
+    const up = await fetchDrive('GET', `bytes=${bStart}-${bEnd}`);
+    const uct = (up?.headers?.get('content-type') || '').toLowerCase();
+    if (!up || (up.status !== 200 && up.status !== 206) || uct.startsWith('text/html')) return;
+    const cr = parseCR(up.headers.get('content-range'));
+    const totalBytes = cr?.total || knownTotal || Number(up.headers.get('content-length') || 0) || 0;
+    const aStart = cr ? cr.start : bStart;
+    const aEnd = cr ? cr.end : Math.min(bEnd, totalBytes > 0 ? totalBytes - 1 : bEnd);
+    const aLen = aEnd - aStart + 1;
+    if (aStart !== bStart || aLen <= 0 || aLen > BLOCK_SIZE) {
+      try { await up.body?.cancel?.(); } catch {}
+      return;
+    }
+    const ct = normalizeMime(uct);
+    const etag = makeEtag(totalBytes, up.headers.get('etag'));
+    try {
+      await edgeCache.put(k, new Response(up.body, {
+        status: 200,
+        headers: {
+          'content-type': ct,
+          'content-length': String(aLen),
+          'cache-control': 'public, max-age=604800, immutable',
+          'etag': etag,
+          'x-ssj-total-bytes': String(totalBytes),
+          'x-ssj-block-start': String(aStart),
+          'x-ssj-block-end': String(aEnd)
+        }
+      }));
+    } catch {}
+    if (totalBytes > 0) await writeMeta({ totalBytes, contentType: ct, etag });
+  };
+
+  const mkHeaders = ({ ct, length, start, end, totalBytes, etag, cacheState, lastModified = '' }) => {
+    const h = new Headers({
+      'content-type': ct || 'video/mp4',
+      'accept-ranges': 'bytes',
+      'cache-control': 'public, max-age=86400, stale-while-revalidate=604800',
+      'etag': etag || makeEtag(totalBytes, ''),
+      'x-ssj-edge-cache': cacheState || 'MISS',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+      'access-control-allow-origin': '*',
+      'access-control-expose-headers': 'Content-Range, Content-Length, Accept-Ranges, ETag, X-SSJ-Edge-Cache'
+    });
+    if (Number.isFinite(length) && length >= 0) h.set('content-length', String(length));
+    if (Number.isFinite(start) && Number.isFinite(end) && totalBytes > 0) {
+      h.set('content-range', `bytes ${start}-${end}/${totalBytes}`);
+    }
+    if (lastModified) h.set('last-modified', lastModified);
+    if (isDownload) h.set('content-disposition', buildDisp(downloadFilename));
+    return h;
+  };
+
+  if (isDownload) {
+    const rawRange = request.headers.get('range') || '';
+    const up = await fetchDrive(request.method, rawRange);
+    const uct = (up?.headers?.get('content-type') || '').toLowerCase();
+    if (!up) return response({ error: 'UPSTREAM_FETCH_FAILED', message: '云端视频流连接失败' }, 502);
+    if ((up.status !== 200 && up.status !== 206) || uct.startsWith('text/html')) {
+      return response({ error: 'UPSTREAM_UNAVAILABLE', message: '云端视频未开放只读权限或暂不可直连' }, 502);
+    }
+    const cr = parseCR(up.headers.get('content-range'));
+    const cl = Number(up.headers.get('content-length') || 0);
+    const totalBytes = cr?.total || cl || 0;
+    const h = mkHeaders({
+      ct: normalizeMime(uct),
+      length: cl || (cr ? (cr.end - cr.start + 1) : undefined),
+      start: cr ? cr.start : undefined,
+      end: cr ? cr.end : undefined,
+      totalBytes,
+      etag: makeEtag(totalBytes, up.headers.get('etag')),
+      cacheState: 'BYPASS-DOWNLOAD',
+      lastModified: up.headers.get('last-modified') || ''
+    });
+    return new Response(request.method === 'HEAD' ? null : up.body, { status: up.status, headers: h });
   }
 
-  let upstream = null;
-  try {
-    upstream = await fetch(target, {
-      method: request.method,
-      headers: reqHeaders,
-      redirect: 'follow'
-    });
-  } catch {
-    upstream = null;
-  }
-  let ct = (upstream?.headers?.get('content-type') || '').toLowerCase();
-  if (!upstream || (upstream.status !== 200 && upstream.status !== 206) || ct.startsWith('text/html')) {
-    const credCfg = env ? resolveDriveCredentialConfig(env) : null;
-    if (credCfg?.configured) {
-      try {
-        const fetcher = typeof env?.DRIVE_FETCH === 'function' ? env.DRIVE_FETCH : fetch;
-        const accessToken = await getRunnerDriveAccessToken(env, credCfg, fetcher);
-        const oauthHeaders = new Headers({ Authorization: `Bearer ${accessToken}` });
-        if (reqHeaders.has('range')) oauthHeaders.set('range', reqHeaders.get('range'));
-        const oauthRes = await fetcher(
-          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveId)}?alt=media&supportsAllDrives=true`,
-          { method: request.method, headers: oauthHeaders, redirect: 'follow' }
-        );
-        const oauthCt = (oauthRes?.headers?.get('content-type') || '').toLowerCase();
-        if (oauthRes && (oauthRes.status === 200 || oauthRes.status === 206) && !oauthCt.startsWith('text/html')) {
-          upstream = oauthRes;
-          ct = oauthCt;
-        }
-      } catch { /* fall through to 502 */ }
+  if (request.method === 'HEAD') {
+    const cachedMeta = await readMeta();
+    if (cachedMeta?.totalBytes) {
+      return new Response(null, {
+        status: 200,
+        headers: mkHeaders({
+          ct: cachedMeta.contentType || 'video/mp4',
+          length: cachedMeta.totalBytes,
+          totalBytes: cachedMeta.totalBytes,
+          etag: cachedMeta.etag,
+          cacheState: 'HIT-META'
+        })
+      });
     }
+    const probe = await fetchDrive('GET', 'bytes=0-0');
+    const pct = (probe?.headers?.get('content-type') || '').toLowerCase();
+    if (!probe) return response({ error: 'UPSTREAM_FETCH_FAILED', message: '云端视频流连接失败' }, 502);
+    if ((probe.status !== 200 && probe.status !== 206) || pct.startsWith('text/html')) {
+      return response({ error: 'UPSTREAM_UNAVAILABLE', message: '云端视频未开放只读权限或暂不可直连' }, 502);
+    }
+    try { await probe.body?.cancel?.(); } catch {}
+    const cr = parseCR(probe.headers.get('content-range'));
+    const totalBytes = cr?.total || Number(probe.headers.get('content-length') || 0) || 0;
+    const ct = normalizeMime(pct);
+    const etag = makeEtag(totalBytes, probe.headers.get('etag'));
+    if (totalBytes > 0) scheduleBg(writeMeta({ totalBytes, contentType: ct, etag }));
+    return new Response(null, {
+      status: 200,
+      headers: mkHeaders({ ct, length: totalBytes || undefined, totalBytes, etag, cacheState: 'MISS-META' })
+    });
   }
-  if (!upstream) {
-    return response({ error: 'UPSTREAM_FETCH_FAILED', message: '云端视频流连接失败' }, 502);
+
+  const rawRange = request.headers.get('range');
+  const rng = parseRng(rawRange);
+  if (!rng || rng.multi || rng.suffix || rng.invalid) {
+    if (rng?.invalid) return new Response('Invalid Range', { status: 416 });
+    const up = await fetchDrive('GET', rawRange || '');
+    const uct = (up?.headers?.get('content-type') || '').toLowerCase();
+    if (!up) return response({ error: 'UPSTREAM_FETCH_FAILED', message: '云端视频流连接失败' }, 502);
+    if ((up.status !== 200 && up.status !== 206) || uct.startsWith('text/html')) {
+      return response({ error: 'UPSTREAM_UNAVAILABLE', message: '云端视频未开放只读权限或暂不可直连' }, 502);
+    }
+    const cr = parseCR(up.headers.get('content-range'));
+    const cl = Number(up.headers.get('content-length') || 0);
+    const totalBytes = cr?.total || cl || 0;
+    return new Response(up.body, {
+      status: up.status,
+      headers: mkHeaders({
+        ct: normalizeMime(uct),
+        length: cl || undefined,
+        start: cr ? cr.start : undefined,
+        end: cr ? cr.end : undefined,
+        totalBytes,
+        etag: makeEtag(totalBytes, up.headers.get('etag')),
+        cacheState: 'BYPASS',
+        lastModified: up.headers.get('last-modified') || ''
+      })
+    });
   }
-  if ((upstream.status !== 200 && upstream.status !== 206) || ct.startsWith('text/html')) {
+
+  const cachedMeta = await readMeta();
+  const knownTotal = Number(cachedMeta?.totalBytes || 0);
+  if (knownTotal > 0 && rng.start >= knownTotal) {
+    return new Response(null, { status: 416, headers: { 'content-range': `bytes */${knownTotal}`, 'accept-ranges': 'bytes' } });
+  }
+  const blockIdx = Math.floor(rng.start / BLOCK_SIZE);
+  const blockStart = blockIdx * BLOCK_SIZE;
+  const blockEnd = knownTotal > 0 ? Math.min(knownTotal - 1, blockStart + BLOCK_SIZE - 1) : (blockStart + BLOCK_SIZE - 1);
+  let reqEnd = rng.open ? blockEnd : (knownTotal > 0 ? Math.min(rng.end, knownTotal - 1) : rng.end);
+  if (reqEnd > blockEnd) reqEnd = blockEnd;
+  const isSmallHeadProbe = !rng.open && rng.start === 0 && (reqEnd - rng.start + 1) <= SMALL_PROBE_BYTES;
+
+  const bKey = blockKey(blockIdx);
+  const cachedBlock = edgeCache ? await edgeCache.match(bKey).catch(() => null) : null;
+  if (cachedBlock && cachedBlock.status === 200) {
+    const totalBytes = Number(cachedBlock.headers.get('x-ssj-total-bytes') || knownTotal || 0);
+    const bStart = Number(cachedBlock.headers.get('x-ssj-block-start') || blockStart);
+    const bEnd = Number(cachedBlock.headers.get('x-ssj-block-end') || blockEnd);
+    if (totalBytes > 0 && rng.start >= totalBytes) {
+      return new Response(null, { status: 416, headers: { 'content-range': `bytes */${totalBytes}`, 'accept-ranges': 'bytes' } });
+    }
+    const effEnd = Math.min(reqEnd, bEnd);
+    const localStart = Math.max(0, rng.start - bStart);
+    const localEnd = Math.max(localStart, effEnd - bStart);
+    const blockLen = bEnd - bStart + 1;
+    const outLen = localEnd - localStart + 1;
+    const ct = normalizeMime(cachedBlock.headers.get('content-type'));
+    const etag = cachedBlock.headers.get('etag') || makeEtag(totalBytes, '');
+    if (edgeCache) {
+      scheduleBg(warmBlock(blockIdx + 1, totalBytes));
+      if (blockIdx === 0) scheduleBg(warmBlock(2, totalBytes));
+    }
+    const h = mkHeaders({ ct, length: outLen, start: rng.start, end: effEnd, totalBytes, etag, cacheState: 'HIT' });
+    if (localStart === 0 && outLen === blockLen) {
+      return new Response(cachedBlock.body, { status: 206, headers: h });
+    }
+    const buf = await cachedBlock.arrayBuffer();
+    return new Response(buf.slice(localStart, localEnd + 1), { status: 206, headers: h });
+  }
+
+  if (isSmallHeadProbe) {
+    const up = await fetchDrive('GET', `bytes=${rng.start}-${reqEnd}`);
+    const uct = (up?.headers?.get('content-type') || '').toLowerCase();
+    if (!up) return response({ error: 'UPSTREAM_FETCH_FAILED', message: '云端视频流连接失败' }, 502);
+    if ((up.status !== 200 && up.status !== 206) || uct.startsWith('text/html')) {
+      return response({ error: 'UPSTREAM_UNAVAILABLE', message: '云端视频未开放只读权限或暂不可直连' }, 502);
+    }
+    const cr = parseCR(up.headers.get('content-range'));
+    const totalBytes = cr?.total || knownTotal || Number(up.headers.get('content-length') || 0) || 0;
+    const ct = normalizeMime(uct);
+    const etag = makeEtag(totalBytes, up.headers.get('etag'));
+    if (edgeCache) {
+      scheduleBg(warmBlock(0, totalBytes));
+      scheduleBg(warmBlock(1, totalBytes));
+    }
+    const oStart = cr ? cr.start : rng.start;
+    const oEnd = cr ? cr.end : reqEnd;
+    return new Response(up.body, {
+      status: up.status,
+      headers: mkHeaders({ ct, length: oEnd - oStart + 1, start: oStart, end: oEnd, totalBytes, etag, cacheState: 'MISS-PROBE' })
+    });
+  }
+
+  const up = await fetchDrive('GET', `bytes=${rng.start}-${reqEnd}`);
+  const uct = (up?.headers?.get('content-type') || '').toLowerCase();
+  if (!up) return response({ error: 'UPSTREAM_FETCH_FAILED', message: '云端视频流连接失败' }, 502);
+  if (up.status === 416) {
+    return new Response(null, { status: 416, headers: { 'content-range': up.headers.get('content-range') || `bytes */${knownTotal || '*'}`, 'accept-ranges': 'bytes' } });
+  }
+  if ((up.status !== 200 && up.status !== 206) || uct.startsWith('text/html')) {
     return response({ error: 'UPSTREAM_UNAVAILABLE', message: '云端视频未开放只读权限或暂不可直连' }, 502);
   }
+  const cr = parseCR(up.headers.get('content-range'));
+  const totalBytes = cr?.total || knownTotal || Number(up.headers.get('content-length') || 0) || 0;
+  const aStart = cr ? cr.start : rng.start;
+  const aEnd = cr ? cr.end : (totalBytes > 0 ? Math.min(reqEnd, totalBytes - 1) : reqEnd);
+  const aLen = Math.max(0, aEnd - aStart + 1);
+  const ct = normalizeMime(uct);
+  const etag = makeEtag(totalBytes, up.headers.get('etag'));
 
-  const outHeaders = new Headers({
-    'content-type': (!ct || ct === 'application/binary' || ct === 'application/octet-stream') ? 'video/mp4' : ct,
-    'accept-ranges': upstream.headers.get('accept-ranges') || 'bytes',
-    'cache-control': 'public, max-age=86400',
-    'x-content-type-options': 'nosniff',
-    'referrer-policy': 'no-referrer',
-    'access-control-allow-origin': '*'
-  });
-  for (const h of ['content-length', 'content-range', 'etag', 'last-modified']) {
-    const val = upstream.headers.get(h);
-    if (val) outHeaders.set(h, val);
+  let clientBody = up.body;
+  const canCacheFull = Boolean(
+    edgeCache &&
+    up.body &&
+    typeof up.body.tee === 'function' &&
+    aStart === blockStart &&
+    aLen > 0 &&
+    aLen <= BLOCK_SIZE &&
+    (aEnd === blockStart + BLOCK_SIZE - 1 || (totalBytes > 0 && aEnd === totalBytes - 1))
+  );
+  if (canCacheFull) {
+    const [brClient, brCache] = up.body.tee();
+    clientBody = brClient;
+    scheduleBg(edgeCache.put(bKey, new Response(brCache, {
+      status: 200,
+      headers: {
+        'content-type': ct,
+        'content-length': String(aLen),
+        'cache-control': 'public, max-age=604800, immutable',
+        'etag': etag,
+        'x-ssj-total-bytes': String(totalBytes),
+        'x-ssj-block-start': String(aStart),
+        'x-ssj-block-end': String(aEnd)
+      }
+    })));
   }
-  return new Response(request.method === 'HEAD' ? null : upstream.body, {
-    status: upstream.status,
-    headers: outHeaders
+  if (edgeCache && totalBytes > 0) {
+    scheduleBg(writeMeta({ totalBytes, contentType: ct, etag }));
+    scheduleBg(warmBlock(blockIdx + 1, totalBytes));
+    if (blockIdx === 0 || aStart > blockStart) scheduleBg(warmBlock(blockIdx + 2, totalBytes));
+  }
+  return new Response(clientBody, {
+    status: 206,
+    headers: mkHeaders({
+      ct,
+      length: aLen,
+      start: aStart,
+      end: aEnd,
+      totalBytes,
+      etag,
+      cacheState: canCacheFull ? 'MISS-CACHED' : 'MISS',
+      lastModified: up.headers.get('last-modified') || ''
+    })
   });
 }
 
