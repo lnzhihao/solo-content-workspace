@@ -1,4 +1,10 @@
 /* 接口消耗看板（均衡 4+4 零留白 · 灰已用/绿剩余双色柱体 · 等比防拉伸 SVG + 全零一行收折） */
+#consumption {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
+  box-sizing: border-box;
+}
 #consumption .cs-wrap {
   display: grid;
   gap: 12px;
@@ -57,15 +63,19 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
 }
 #consumption .cs-bar-legend {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   font-size: 12px;
   font-weight: 600;
   color: #4c6456;
+  min-width: 0;
 }
 #consumption .cs-bar-legend > span {
   display: inline-flex;
@@ -114,11 +124,16 @@
   flex-wrap: wrap;
   gap: 10px;
   margin-bottom: 10px;
+  min-width: 0;
+}
+#consumption .cs-head.is-compact {
+  margin-bottom: 8px;
 }
 #consumption .cs-meta-inline {
   font-size: 12px;
   color: #5b7164;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 #consumption .cs-groups {
   display: grid;
@@ -157,6 +172,9 @@
   font-weight: 700;
   color: #144d2a;
   font-variant-numeric: tabular-nums;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 /* 均衡紧凑自适应网格：宽屏 4 列满行(0留白) / 常规屏 2x2(0孤儿卡) / 手机 1 列(0溢出) */
 #consumption .cs-res-grid {
@@ -183,6 +201,10 @@
   #consumption .cs-topbar {
     padding: 12px 13px;
     border-radius: 14px;
+  }
+  #consumption .cs-seg button {
+    padding: 5px 8px;
+    font-size: 11.5px;
   }
   #consumption .cs-res-grid.is-quad,
   #consumption .cs-res-grid.is-pair,
@@ -330,6 +352,7 @@
   gap: 8px;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+  min-width: 0;
 }
 #consumption .cs-bar-foot .is-used-txt {
   color: #64748b;
@@ -337,6 +360,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
 }
 #consumption .cs-bar-foot .is-rem-txt {
   color: #15803d;
@@ -344,6 +368,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
 }
 
 /* Section 2: Trend Chart (等比 SVG 零变形 + 全零一行摘要) */
@@ -409,6 +434,8 @@
 #consumption .cs-chart-box {
   position: relative;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   background: #fbfdfb;
   border: 1px solid #e7f0ea;
   border-radius: 12px;
@@ -417,28 +444,31 @@
 }
 #consumption .cs-chart-svg {
   display: block;
-  width: 100%;
-  height: 210px;
+  max-width: 100%;
 }
 #consumption .cs-zero-strip {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px;
-  padding: 11px 14px;
+  gap: 8px 12px;
+  padding: 10px 13px;
   background: #f6faf7;
   border: 1px solid #dcebe1;
   border-radius: 11px;
   font-size: 12.5px;
   color: #2c4737;
   font-variant-numeric: tabular-nums;
+  min-width: 0;
+  max-width: 100%;
 }
 #consumption .cs-zero-strip-left {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 #consumption .cs-zero-badge {
   display: inline-flex;
@@ -458,6 +488,9 @@
 #consumption .cs-zero-strip-right {
   font-weight: 700;
   color: #144d2a;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 #consumption .cs-tooltip {
   position: absolute;
@@ -481,6 +514,9 @@
   border: 1px solid #e3ece6;
   border-radius: 16px;
   padding: 12px 18px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 #consumption details.cs-more > summary {
   cursor: pointer;
@@ -491,6 +527,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
 }
 #consumption details.cs-more > summary::-webkit-details-marker { display: none; }
 #consumption .cs-more-body {

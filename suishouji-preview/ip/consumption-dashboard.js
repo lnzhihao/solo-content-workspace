@@ -113,18 +113,18 @@
     `;
   }
 
-  function renderIsotropicChart(slotEl, sliced, data) {
-    if (!slotEl) return;
-    const pts = sliced.points;
-    const seriesDefs = metricTab === 'tokens'
+  function getSeriesDefs(tab) {
+    return tab === 'tokens'
       ? [
           { key: 'agTokens', label: 'Antigravity', color: '#1B6F3D', fill: 'rgba(27,111,61,0.12)' },
           { key: 'codexTokens', label: 'Codex', color: '#64748B', fill: 'rgba(100,116,139,0.10)' }
         ]
-      : metricTab === 'flow'
+      : tab === 'flow'
         ? [{ key: 'flowCredits', label: 'Flow 积分', color: '#1F9A45', fill: 'rgba(31,154,69,0.13)' }]
         : [{ key: 'apiCashCny', label: 'API 现金', color: '#0F766E', fill: 'rgba(15,118,110,0.13)' }];
+  }
 
+  function calcSeriesMax(pts, seriesDefs) {
     let maxVal = 0;
     for (const p of pts) {
       for (const s of seriesDefs) {
@@ -132,16 +132,24 @@
         if (v > maxVal) maxVal = v;
       }
     }
+    return maxVal;
+  }
+
+  function renderIsotropicChart(slotEl, sliced, data) {
+    if (!slotEl) return;
+    const pts = sliced.points;
+    const seriesDefs = getSeriesDefs(metricTab);
+    const maxVal = calcSeriesMax(pts, seriesDefs);
 
     if (!pts.length || maxVal <= 0) {
       slotEl.innerHTML = renderZeroSummaryStrip(sliced, data);
       return;
     }
 
-    const rawW = Math.floor(slotEl.clientWidth || root.clientWidth - 40 || 760);
-    const W = Math.max(280, rawW - 18);
-    const H = W < 420 ? 185 : 210;
-    const padL = W < 420 ? 50 : 62;
+    const rawW = Math.floor(slotEl.clientWidth || root.clientWidth - 36 || 760);
+    const W = Math.max(220, rawW - 18);
+    const H = W < 420 ? 180 : 210;
+    const padL = W < 420 ? 48 : 62;
     const padR = 16;
     const padT = 16;
     const padB = 26;
@@ -268,6 +276,8 @@
       : (Array.isArray(data.categoryGroups) ? data.categoryGroups.filter(g => g.id === categoryFilter) : []);
     const bjtTime = data.generatedAtBeijing || L.formatBeijingTime(data.generatedAt);
 
+    const trendHasData = sliced.points.length > 0 && calcSeriesMax(sliced.points, getSeriesDefs(metricTab)) > 0;
+
     const kpiBarHtml = metricTab === 'tokens'
       ? `
         <div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#1B6F3D"></i>Antigravity</span><strong>${esc(L.formatTokensCn(sliced.totals.agTokens))}</strong></div>
@@ -326,7 +336,7 @@
         </div>
 
         <section class="cs-panel" id="cs-sec-trend">
-          <div class="cs-head">
+          <div class="cs-head${trendHasData ? '' : ' is-compact'}">
             <h2>用量曲线 <span class="cs-meta-inline">近 ${rangeDays} 天</span></h2>
             <div class="cs-controls">
               <div class="cs-seg" role="tablist" aria-label="曲线指标">
@@ -336,10 +346,10 @@
               </div>
             </div>
           </div>
-          <div class="cs-chart-kpis">
+          ${trendHasData ? `<div class="cs-chart-kpis">
             ${kpiBarHtml}
             ${sliced.dataStartDate ? `<span class="cs-meta-inline" style="margin-left:auto;">起算 ${esc(sliced.dataStartDate)}</span>` : ''}
-          </div>
+          </div>` : ''}
           <div id="cs-chart-slot"></div>
         </section>
 
