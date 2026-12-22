@@ -668,8 +668,26 @@ export async function verifyStudioV2Ingest({
   if (videoDriveId && String(project.finalDriveId || project.cloudSync?.finalDriveId || '') !== String(videoDriveId)) {
     throw new Error(`STUDIO_V2_VERIFY_VIDEO_MISMATCH: 云端 finalDriveId=${project.finalDriveId} 与预期 ${videoDriveId} 不一致`);
   }
+  if (videoDriveId) {
+    const expectedVideoUrl = `/api/media/gdrive-stream/${encodeURIComponent(String(videoDriveId))}`;
+    if (project.finalVideoUrl && String(project.finalVideoUrl).startsWith('/api/media/gdrive-stream/') && project.finalVideoUrl !== expectedVideoUrl) {
+      throw new Error(`STUDIO_V2_VERIFY_VIDEO_URL_MISMATCH: 云端 finalVideoUrl=${project.finalVideoUrl} 与预期 ${expectedVideoUrl} 不一致`);
+    }
+    if (project.cloudSync?.finalStreamUrl && String(project.cloudSync.finalStreamUrl).startsWith('/api/media/gdrive-stream/') && project.cloudSync.finalStreamUrl !== expectedVideoUrl) {
+      throw new Error(`STUDIO_V2_VERIFY_VIDEO_STREAM_MISMATCH: 云端 cloudSync.finalStreamUrl=${project.cloudSync.finalStreamUrl} 与预期 ${expectedVideoUrl} 不一致`);
+    }
+  }
   if (coverDriveId && String(project.coverDriveId || project.cloudSync?.coverDriveId || '') !== String(coverDriveId)) {
     throw new Error(`STUDIO_V2_VERIFY_COVER_MISMATCH: 云端 coverDriveId=${project.coverDriveId} 与预期 ${coverDriveId} 不一致`);
+  }
+  if (coverDriveId) {
+    const expectedCoverUrl = `/api/media/gdrive-thumb/${encodeURIComponent(String(coverDriveId))}`;
+    if (project.coverUrl && String(project.coverUrl).startsWith('/api/media/gdrive-thumb/') && project.coverUrl !== expectedCoverUrl) {
+      throw new Error(`STUDIO_V2_VERIFY_COVER_URL_MISMATCH: 云端 coverUrl=${project.coverUrl} 与预期 ${expectedCoverUrl} 不一致`);
+    }
+    if (project.cloudSync?.coverStreamUrl && String(project.cloudSync.coverStreamUrl).startsWith('/api/media/gdrive-thumb/') && project.cloudSync.coverStreamUrl !== expectedCoverUrl) {
+      throw new Error(`STUDIO_V2_VERIFY_COVER_STREAM_MISMATCH: 云端 cloudSync.coverStreamUrl=${project.cloudSync.coverStreamUrl} 与预期 ${expectedCoverUrl} 不一致`);
+    }
   }
 
   let coverCheck = null;
