@@ -3088,6 +3088,8 @@ async function handleConsumptionSummary(request, env, url) {
   const monthlyVideos = Number.isFinite(monthlyRaw) && monthlyRaw > 0 ? Math.min(500, Math.round(monthlyRaw)) : 60;
   const rateRaw = Number(url?.searchParams?.get('usdToCny') || 7.3);
   const exchangeRate = Number.isFinite(rateRaw) && rateRaw > 0 ? rateRaw : 7.3;
+  const rangeRaw = Number(url?.searchParams?.get('rangeDays') || 3);
+  const rangeDays = [3, 7, 90].includes(rangeRaw) ? rangeRaw : 3;
   let videosCount = 0;
   let videosBytes = 0;
   if (useGdriveStore(env)) {
@@ -3108,7 +3110,7 @@ async function handleConsumptionSummary(request, env, url) {
   const snapshot = globalThis.ConsumptionSnapshot || null;
   const ledger = globalThis.ConsumptionLedger;
   const summary = ledger && typeof ledger.summarizeConsumption === 'function'
-    ? ledger.summarizeConsumption({ snapshot, monthlyVideos, exchangeRate, videosCount })
+    ? ledger.summarizeConsumption({ snapshot, monthlyVideos, exchangeRate, videosCount, rangeDays })
     : { generatedAt: new Date().toISOString(), videosHosted: videosCount, unitCosts: {}, resources: [] };
   return response({
     ok: true,

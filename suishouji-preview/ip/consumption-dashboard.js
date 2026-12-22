@@ -1,4 +1,4 @@
-/* 接口消耗看板：老板自用极简纯数字三段式（1.资源消耗降序卡片 → 2.近3天/7天/90天用量曲线 → 3.底部低频工具） */
+/* 接口消耗看板：顶部全局近3天/7天/90天时间排序 + 灰已用/绿剩余双色柱体 + 思维/多模态分类 */
 (() => {
   const root = document.getElementById('consumption');
   if (!root) return;
@@ -9,7 +9,8 @@
   let snapshot = globalThis.ConsumptionSnapshot || null;
   let serverSummary = null;
   let loading = false;
-  let rangeDays = 7; // 3 | 7 | 90
+  let rangeDays = 3; // 默认近 3 天：3 | 7 | 90
+  let categoryFilter = 'all'; // 'all' | 'thinking' | 'video' | 'audio' | 'image_agg'
   let metricTab = 'tokens'; // 'tokens' | 'flow' | 'cash'
   let moreOpen = false;
   let calcState = {
@@ -53,7 +54,8 @@
       everyinfraBalanceUsd: serverSummary?.wallets?.everyinfraUsd ?? 85.386375,
       aipiBalanceCny: serverSummary?.wallets?.aipiCny ?? 16.53,
       deepseekBalanceCny: serverSummary?.wallets?.deepseekCny ?? 362.67,
-      videosCount: serverSummary?.videosHosted ?? serverSummary?.counts?.videos ?? 0
+      videosCount: serverSummary?.videosHosted ?? serverSummary?.counts?.videos ?? 0,
+      rangeDays
     });
   }
 
@@ -68,18 +70,18 @@
     if (!pts.length) {
       return '<div class="cs-chart-box" style="padding:28px;text-align:center;color:#647b6d;font-size:12.5px;">暂无日粒度数据</div>';
     }
-    const W = 760, H = 200, padL = 52, padR = 14, padT = 16, padB = 26;
+    const W = 760, H = 200, padL = 56, padR = 14, padT = 16, padB = 26;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
 
     const seriesDefs = metricTab === 'tokens'
       ? [
           { key: 'agTokens', label: 'Antigravity', color: '#1B6F3D', fill: 'rgba(27,111,61,0.12)' },
-          { key: 'codexTokens', label: 'Codex', color: '#2563EB', fill: 'rgba(37,99,235,0.10)' }
+          { key: 'codexTokens', label: 'Codex', color: '#64748B', fill: 'rgba(100,116,139,0.10)' }
         ]
       : metricTab === 'flow'
-        ? [{ key: 'flowCredits', label: 'Flow 积分', color: '#D97706', fill: 'rgba(217,119,6,0.14)' }]
-        : [{ key: 'apiCashCny', label: 'API 现金', color: '#0F766E', fill: 'rgba(15,118,110,0.14)' }];
+        ? [{ key: 'flowCredits', label: 'Flow 积分', color: '#1F9A45', fill: 'rgba(31,154,69,0.13)' }]
+        : [{ key: 'apiCashCny', label: 'API 现金', color: '#0F766E', fill: 'rgba(15,118,110,0.13)' }];
 
     let maxVal = 0;
     for (const p of pts) {
@@ -131,66 +133,115 @@
     `;
   }
 
+  function renderCard(r, idx) {
+    const usedPct = Math.max(0, Math.min(100, Number(r.usedPct) || 0));
+    const remPct = Math.max(0, Math.min(100, Number(r.remainingPct ?? (100 - usedPct))));
+    const hasSplit = usedPct > 0 && remPct > 0;
+    return `
+      <article class="cs-res-card${idx === 0 ? ' is-top' : ''}" data-resource-id="${esc(r.id)}" data-category="${esc(r.categoryGroup || '')}">
+        <div class="cs-res-top">
+          <span class="cs-res-name-wrap">
+            <span class="cs-res-name">${esc(r.name)}</span>
+            <span class="cs-subtag">${esc(r.subTag || r.category || '')}</span>
+          </span>
+          <span class="cs-dot-wrap"><i class="cs-dot is-${esc(r.status || 'ready')}"></i>${esc(r.statusLabel || '正常')}</span>
+        </div>
+        ${r.modelSpec ? `<div class="cs-res-spec">${esc(r.modelSpec)}</div>` : ''}
+        <div class="cs-res-val">
+          <strong>${esc(r.consumedText || r.balanceText)}</strong>
+          <span class="cs-range-badge">${esc(r.consumedLabel || `近${rangeDays}天`)}</span>
+        </div>
+        <div class="cs-res-rem">${esc(r.remainingText || r.balanceText)}</div>
+        <div class="cs-dual-bar" role="img" aria-label="已使用 ${usedPct}%，剩余 ${remPct}%">
+          <span class="cs-dual-used${hasSplit ? ' has-split' : ''}" style="width:${usedPct}%"></span>
+          <span class="cs-dual-rem" style="width:${remPct}%"></span>
+        </div>
+        <div class="cs-bar-foot">
+          <span class="is-used-txt">${esc(r.usedBarLabel || `已用 ${usedPct}%`)}</span>
+          <span class="is-rem-txt">${esc(r.remBarLabel || `剩余 ${remPct}%`)}</span>
+        </div>
+      </article>
+    `;
+  }
+
   function render() {
     const data = buildViewData();
-    const resources = Array.isArray(data.resources) ? data.resources : [];
     const sliced = L.sliceDailySeries(data.dailySeries, rangeDays);
     const calc = L.calculateVideoCost(calcState);
     const agModels = data.tokens.modelBreakdown?.antigravity?.models || [];
     const cxModels = data.tokens.modelBreakdown?.chatgpt?.models || [];
+    const groups = Array.isArray(data.categoryGroups) ? data.categoryGroups : [];
+    const visibleGroups = categoryFilter === 'all' ? groups : groups.filter(g => g.id === categoryFilter);
+    const bjtTime = data.generatedAtBeijing || L.formatBeijingTime(data.generatedAt);
 
     const kpiBarHtml = metricTab === 'tokens'
       ? `
         <div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#1B6F3D"></i>Antigravity</span><strong>${esc(L.formatTokensCn(sliced.totals.agTokens))}</strong></div>
-        <div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#2563EB"></i>Codex</span><strong>${esc(L.formatTokensCn(sliced.totals.codexTokens))}</strong></div>
-        <div class="cs-chart-kpi"><span>合计</span><strong>${esc(L.formatTokensCn(sliced.totals.totalTokens))}</strong></div>
+        <div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#64748B"></i>Codex</span><strong>${esc(L.formatTokensCn(sliced.totals.codexTokens))}</strong></div>
+        <div class="cs-chart-kpi"><span>近 ${rangeDays} 天合计</span><strong>${esc(L.formatTokensCn(sliced.totals.totalTokens))}</strong></div>
       `
       : metricTab === 'flow'
-        ? `<div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#D97706"></i>近 ${rangeDays} 天 Flow 实耗</span><strong>${sliced.totals.flowCredits.toLocaleString('zh-CN')} 积分</strong></div>
+        ? `<div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#1F9A45"></i>近 ${rangeDays} 天 Flow 实耗</span><strong>${sliced.totals.flowCredits.toLocaleString('zh-CN')} 积分</strong></div>
            <div class="cs-chart-kpi"><span>当前剩余</span><strong>${(data.flow?.remaining ?? 0).toLocaleString('zh-CN')} / ${(data.flow?.initialBalance ?? 23714).toLocaleString('zh-CN')}</strong></div>`
         : `<div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#0F766E"></i>近 ${rangeDays} 天 API 现金</span><strong>¥${sliced.totals.apiCashCny.toFixed(2)}</strong></div>
            <div class="cs-chart-kpi"><span>钱包总余额</span><strong>¥${data.wallets.totalLiquidCny.toFixed(2)}</strong></div>`;
 
     root.innerHTML = `
       <div class="cs-wrap">
-        <!-- 第一部分：资源卡片（按近期消耗严格降序） -->
-        <section class="cs-panel" id="cs-sec-resources">
-          <div class="cs-head">
-            <h2>资源消耗排行</h2>
-            <span class="cs-meta-inline">按消耗降序 · 更新 ${esc(String(data.generatedAt || '').slice(0, 16).replace('T', ' '))}</span>
+        <!-- 顶部全局控制栏：北京时间 + 灰/绿图例 + 近3天/7天/90天全局排序 + 能力分类胶囊 -->
+        <section class="cs-topbar" id="cs-sec-topbar">
+          <div class="cs-topbar-row">
+            <div class="cs-title-wrap">
+              <h2>接口消耗看板</h2>
+              <span class="cs-meta-inline">按近 ${rangeDays} 天消耗降序 · 更新 ${esc(bjtTime)}</span>
+            </div>
+            <div class="cs-topbar-right">
+              <span class="cs-bar-legend" aria-label="双色柱体图例">
+                <span><i class="cs-swatch is-used"></i>已使用（灰）</span>
+                <span><i class="cs-swatch is-rem"></i>剩余（绿）</span>
+              </span>
+              <div class="cs-seg" role="tablist" aria-label="全局时间范围">
+                <button type="button" data-range="3" class="${rangeDays === 3 ? 'is-active' : ''}">近 3 天</button>
+                <button type="button" data-range="7" class="${rangeDays === 7 ? 'is-active' : ''}">近 7 天</button>
+                <button type="button" data-range="90" class="${rangeDays === 90 ? 'is-active' : ''}">近 90 天</button>
+              </div>
+            </div>
           </div>
-          <div class="cs-res-grid">
-            ${resources.map((r, idx) => `
-              <article class="cs-res-card${idx < 2 ? ' is-top' : ''}" data-resource-id="${esc(r.id)}">
-                <div class="cs-res-top">
-                  <span class="cs-res-name">${esc(r.name)}</span>
-                  <span class="cs-dot-wrap"><i class="cs-dot is-${esc(r.status)}"></i>${esc(r.statusLabel)}</span>
-                </div>
-                <div class="cs-res-val">
-                  <strong>${esc(r.consumedText || r.balanceText)}</strong>
-                  <span>${esc(r.consumedLabel || '')}</span>
-                </div>
-                <div class="cs-res-rem">${esc(r.remainingText || r.balanceText)}</div>
-                <div class="cs-bar"><i class="is-${esc(r.progressTone || 'green')}" style="width:${Math.max(0, Math.min(100, Number(r.progressPct) || 0))}%"></i></div>
-              </article>
+          <div class="cs-cat-pills" role="tablist" aria-label="模型能力分类">
+            <button type="button" class="cs-cat-pill${categoryFilter === 'all' ? ' is-active' : ''}" data-cat="all">全部</button>
+            ${L.RESOURCE_CATEGORIES.map(cat => `
+              <button type="button" class="cs-cat-pill${categoryFilter === cat.id ? ' is-active' : ''}" data-cat="${esc(cat.id)}">${esc(cat.label)}</button>
             `).join('')}
           </div>
         </section>
 
-        <!-- 第二部分：资源使用曲线看板（近 3 天 / 近 7 天 / 近 90 天） -->
+        <!-- 第一部分：按模型能力清晰分组的资源卡片（组内按当前时间窗口严格降序） -->
+        <div class="cs-groups" id="cs-sec-resources">
+          ${visibleGroups.map(g => `
+            <section class="cs-panel" data-group-id="${esc(g.id)}">
+              <div class="cs-group-head">
+                <div class="cs-group-title">
+                  <h3>${esc(g.fullTitle)}</h3>
+                  <span class="cs-group-sub">${esc(g.subtitle)}</span>
+                </div>
+                <span class="cs-group-summary">${esc(g.summaryText)}</span>
+              </div>
+              <div class="cs-res-grid">
+                ${g.items.map((r, idx) => renderCard(r, idx)).join('')}
+              </div>
+            </section>
+          `).join('')}
+        </div>
+
+        <!-- 第二部分：用量曲线（同步跟随顶部时间窗口，仅保留指标维度切换） -->
         <section class="cs-panel" id="cs-sec-trend">
           <div class="cs-head">
-            <h2>用量曲线</h2>
+            <h2>用量曲线 <span class="cs-meta-inline">近 ${rangeDays} 天</span></h2>
             <div class="cs-controls">
               <div class="cs-seg" role="tablist" aria-label="曲线指标">
                 <button type="button" data-metric="tokens" class="${metricTab === 'tokens' ? 'is-active' : ''}">Token</button>
                 <button type="button" data-metric="flow" class="${metricTab === 'flow' ? 'is-active' : ''}">Flow 积分</button>
                 <button type="button" data-metric="cash" class="${metricTab === 'cash' ? 'is-active' : ''}">API 现金</button>
-              </div>
-              <div class="cs-seg" role="tablist" aria-label="时间范围">
-                <button type="button" data-range="3" class="${rangeDays === 3 ? 'is-active' : ''}">近 3 天</button>
-                <button type="button" data-range="7" class="${rangeDays === 7 ? 'is-active' : ''}">近 7 天</button>
-                <button type="button" data-range="90" class="${rangeDays === 90 ? 'is-active' : ''}">近 90 天</button>
               </div>
             </div>
           </div>
@@ -264,7 +315,11 @@
     `;
 
     root.querySelectorAll('[data-range]').forEach(btn => btn.addEventListener('click', () => {
-      rangeDays = Number(btn.dataset.range) || 7;
+      rangeDays = Number(btn.dataset.range) || 3;
+      render();
+    }));
+    root.querySelectorAll('[data-cat]').forEach(btn => btn.addEventListener('click', () => {
+      categoryFilter = btn.dataset.cat || 'all';
       render();
     }));
     root.querySelectorAll('[data-metric]').forEach(btn => btn.addEventListener('click', () => {
@@ -275,7 +330,7 @@
     const tip = root.querySelector('#cs-chart-tip');
     const hLine = root.querySelector('#cs-hover-line');
     const pts = sliced.points;
-    const W = 760, padL = 52, padR = 14, plotW = W - padL - padR;
+    const W = 760, padL = 56, padR = 14, plotW = W - padL - padR;
     root.querySelectorAll('[data-hover-idx]').forEach(rect => {
       rect.addEventListener('mouseenter', () => {
         const idx = Number(rect.dataset.hoverIdx);
@@ -309,8 +364,9 @@
     root.querySelector('#cs-refresh-btn')?.addEventListener('click', () => void refreshFromServer());
     root.querySelector('#cs-export-btn')?.addEventListener('click', () => {
       const payload = {
-        format: 'suishouji-consumption-ledger-v2',
+        format: 'suishouji-consumption-ledger-v3',
         exportedAt: new Date().toISOString(),
+        rangeDays,
         summary: buildViewData(),
         calculator: L.calculateVideoCost(calcState)
       };

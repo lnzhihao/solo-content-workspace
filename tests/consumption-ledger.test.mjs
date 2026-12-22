@@ -7,11 +7,18 @@ import {
   sliceDailySeries,
   sortResourcesByConsumption,
   formatTokensCn,
+  formatBeijingTime,
+  ANTIGRAVITY_MONTHLY_USD,
+  SUBSCRIPTION_MONTHLY_USD,
+  RESOURCE_CATEGORIES,
   VIDEO_COST_PROFILES
 } from '../src/domain/consumption-ledger.mjs';
 import { createApiHandler } from '../src/api.mjs';
 
 test('calculateVideoCost computes anime-1to1-factory Lite credits, marginal cash, and amortized all-in cost', () => {
+  assert.equal(ANTIGRAVITY_MONTHLY_USD, 199.99);
+  assert.equal(SUBSCRIPTION_MONTHLY_USD, 249.99);
+
   const noTts = calculateVideoCost({
     profileId: 'anime_1to1_lite',
     shots: 9,
@@ -44,53 +51,106 @@ test('calculateVideoCost computes anime-1to1-factory Lite credits, marginal cash
   assert.ok(VIDEO_COST_PROFILES.length >= 4);
 });
 
-test('summarizeConsumption ranks resources strictly descending by recent consumption and drops stale Flow copy', () => {
-  const summary = summarizeConsumption({
-    snapshot: {
-      format: 'ai-usage-snapshot-v1',
-      generatedAt: '2026-12-22T06:30:00.000Z',
-      source: 'local ~/.opentoken/cache + Flow credits_ledger.json',
-      providers: [
-        { match: 'antigravity', last3dTokens: 1301101688, last7dTokens: 2533239185, last30dTokens: 5490871379, sessions: 1237, models: ['gemini-4-neon'] },
-        { match: 'chatgpt', last3dTokens: 1216992, last7dTokens: 9679494, last30dTokens: 13425401057, sessions: 199, models: ['gpt-6.2-sol'] }
-      ],
-      localAssets: {
-        localVideoCount: 29,
-        localVideoBytes: 515281029,
-        deepseekConfigured: false,
-        flowBatchLedger: {
-          batchId: '20261222-suishouji-10-hicreator',
-          status: 'running',
-          initialBalance: 23714,
-          creditsSpent: 5280,
-          flowCreditsBalanceAfter: 18434
-        }
+test('summarizeConsumption defaults to 3d, unifies card & curve totals, uses Beijing time, dual bars, and 4 categories', () => {
+  assert.equal(formatBeijingTime('2026-12-22T06:35:00.000Z'), '2026-12-22 14:35 +08:00');
+  assert.deepEqual(RESOURCE_CATEGORIES.map(c => c.id), ['thinking', 'video', 'audio', 'image_agg']);
+
+  const dailySeries = [
+    { date: '2026-11-27', agTokens: 0, codexTokens: 14000000000, flowCredits: 0, apiCashCny: 0 },
+    { date: '2026-12-16', agTokens: 50560183, codexTokens: 0, flowCredits: 0, apiCashCny: 0 },
+    { date: '2026-12-17', agTokens: 160156840, codexTokens: 0, flowCredits: 0, apiCashCny: 0 },
+    { date: '2026-12-18', agTokens: 585423357, codexTokens: 352262, flowCredits: 0, apiCashCny: 0 },
+    { date: '2026-12-19', agTokens: 71172037, codexTokens: 0, flowCredits: 0, apiCashCny: 0 },
+    { date: '2026-12-20', agTokens: 193077093, codexTokens: 0, flowCredits: 0, apiCashCny: 0 },
+    { date: '2026-12-21', agTokens: 799494855, codexTokens: 1216992, flowCredits: 35, apiCashCny: 0 },
+    { date: '2026-12-22', agTokens: 281094836, codexTokens: 0, flowCredits: 5280, apiCashCny: 0 }
+  ];
+
+  const snapshot = {
+    format: 'ai-usage-snapshot-v1',
+    generatedAt: '2026-12-22T06:35:00.000Z',
+    source: 'local ~/.opentoken/cache + Flow credits_ledger.json',
+    providers: [
+      { match: 'antigravity', last3dTokens: 1301101688, last7dTokens: 2474925667, last30dTokens: 5499113234, sessions: 1245, models: ['gemini-4-neon'] },
+      { match: 'chatgpt', last3dTokens: 1216992, last7dTokens: 9679494, last30dTokens: 13425401057, sessions: 199, models: ['gpt-6.2-sol'] }
+    ],
+    dailySeries,
+    orcaReadings: [
+      { key: 'local|antigravity|default|gemini-weekly', latestValue: 24 },
+      { key: 'local|antigravity|default|gemini-5h', latestValue: 4 },
+      { key: 'local|codex|default|weekly', latestValue: 2 }
+    ],
+    localAssets: {
+      localVideoCount: 260,
+      deepseekConfigured: false,
+      flowBatchLedger: {
+        batchId: '20261222-suishouji-10-hicreator',
+        status: 'running',
+        initialBalance: 23714,
+        creditsSpent: 5280,
+        flowCreditsBalanceAfter: 18434,
+        creditsResetNote: 'Resets Jan 8 at 8:25 PM'
       }
-    },
-    everyinfraBalanceUsd: 85.386375,
-    aipiBalanceCny: 16.53,
-    videosCount: 131
-  });
-  assert.equal(summary.tokens.antigravity30d, 5490871379);
-  assert.equal(summary.tokens.codex30d, 13425401057);
-  assert.equal(summary.flow.spent, 5280);
-  assert.equal(summary.flow.remaining, 18434);
-  assert.equal(summary.wallets.everyinfraUsd, 85.39);
-  assert.equal(summary.wallets.aipiCny, 16.53);
-  assert.equal(summary.wallets.deepseekCny, 362.67);
-  assert.match(formatTokensCn(18541276140), /185\.41 亿/);
+    }
+  };
 
-  // Strictly descending consumptionScore
-  for (let i = 1; i < summary.resources.length; i++) {
-    assert.ok(summary.resources[i - 1].consumptionScore >= summary.resources[i].consumptionScore);
+  // Default 3d
+  const s3 = summarizeConsumption({ snapshot, everyinfraBalanceUsd: 85.386375, aipiBalanceCny: 16.53, videosCount: 131 });
+  assert.equal(s3.rangeDays, 3);
+  assert.equal(s3.generatedAtBeijing, '2026-12-22 14:35 +08:00');
+  assert.equal(s3.subscriptionsMonthlyUsd, 249.99);
+  // Top & curve unified: 7d AG must be 2,140,979,201 (21.41 亿), NOT stale 24.75 亿
+  assert.equal(s3.tokens.antigravity7d, 2140979201);
+  assert.equal(formatTokensCn(s3.tokens.antigravity7d), '21.41 亿');
+  assert.equal(s3.tokens.antigravity3d, 1273666784);
+  assert.equal(formatTokensCn(s3.tokens.antigravity3d), '12.74 亿');
+
+  // Verify Antigravity $199.99/月 & dual bar percentages
+  const ag3 = s3.resources.find(r => r.id === 'res-antigravity');
+  assert.equal(ag3.consumedText, '12.74 亿 Tok');
+  assert.equal(ag3.consumedLabel, '近3天');
+  assert.ok(ag3.remainingText.includes('$199.99/月'));
+  assert.equal(ag3.usedPct, 24);
+  assert.equal(ag3.remainingPct, 76);
+
+  // Verify Google Flow dual bar (5,280 grey / 18,434 green / 23,714 total)
+  const flowCard = s3.resources.find(r => r.id === 'res-google-flow');
+  assert.equal(flowCard.categoryGroup, 'video');
+  assert.equal(flowCard.usedPct, 22.3);
+  assert.equal(flowCard.remainingPct, 77.7);
+  assert.ok(flowCard.remainingText.includes('18,434'));
+  assert.ok(flowCard.remainingText.includes('1月8日 20:25'));
+
+  // Verify every card's dual bar sums to 100% and zero stale "$99.99" or "待核 Flow"
+  for (const r of s3.resources) {
+    assert.equal(Math.round((r.usedPct + r.remainingPct) * 10) / 10, 100);
   }
-  // Top 2 must be Antigravity and Google Flow (highest recent burn)
-  assert.deepEqual(summary.resources.slice(0, 2).map(r => r.id).sort(), ['res-antigravity', 'res-google-flow']);
-  // No stale "待核 Flow" copy
-  assert.equal(JSON.stringify(summary.resources).includes('待核 Flow'), false);
+  assert.equal(JSON.stringify(s3.resources).includes('$99.99'), false);
+  assert.equal(JSON.stringify(s3.resources).includes('待核 Flow'), false);
 
-  const deepseekRes = summary.resources.find(r => r.id === 'res-deepseek');
+  // Verify 4 category groups & exact membership
+  const groupMap = Object.fromEntries(s3.categoryGroups.map(g => [g.id, g]));
+  assert.deepEqual(groupMap.thinking.items.map(r => r.id), ['res-antigravity', 'res-chatgpt-codex', 'res-deepseek', 'res-supergrok']);
+  assert.deepEqual(groupMap.video.items.map(r => r.id), ['res-google-flow', 'res-aipi']);
+  assert.deepEqual(groupMap.audio.items.map(r => r.id), ['res-minimax']);
+  assert.deepEqual(groupMap.image_agg.items.map(r => r.id), ['res-everyinfra']);
+
+  // Verify 7d switches card numbers to 21.41 亿
+  const s7 = summarizeConsumption({ snapshot, rangeDays: 7 });
+  const ag7 = s7.resources.find(r => r.id === 'res-antigravity');
+  assert.equal(ag7.consumedText, '21.41 亿 Tok');
+  assert.equal(ag7.consumedLabel, '近7天');
+
+  // Verify 90d re-orders ChatGPT/Codex above Antigravity inside thinking group
+  const s90 = summarizeConsumption({ snapshot, rangeDays: 90 });
+  const thinking90 = s90.categoryGroups.find(g => g.id === 'thinking');
+  assert.equal(thinking90.items[0].id, 'res-chatgpt-codex');
+  assert.equal(thinking90.items[1].id, 'res-antigravity');
+
+  const deepseekRes = s3.resources.find(r => r.id === 'res-deepseek');
   assert.equal(deepseekRes.status, 'action_needed');
+  assert.equal(deepseekRes.usedPct, 0);
+  assert.equal(deepseekRes.remainingPct, 100);
 });
 
 test('sliceDailySeries slices real 3d / 7d / 90d ranges without fabricating history', () => {
@@ -146,7 +206,7 @@ test('createApiHandler serves GET /api/consumption/summary only when authenticat
   assert.equal(data.unitCosts.animeSilentOrEn.monthlyVideos, 30);
 });
 
-test('built online worker bundles minimalist 接口消耗看板, /api/consumption/summary, and real dailySeries', async () => {
+test('built online worker bundles upgraded 接口消耗看板, /api/consumption/summary, and unified dailySeries', async () => {
   const workerSource = await readFile(new URL('../build/online-worker.mjs', import.meta.url), 'utf8');
   const mod = await import(`data:text/javascript;base64,${Buffer.from(workerSource).toString('base64')}`);
   const worker = mod.default;
@@ -155,9 +215,14 @@ test('built online worker bundles minimalist 接口消耗看板, /api/consumptio
   assert.equal(res.status, 200);
   const payload = await res.json();
   assert.equal(payload.ok, true);
+  assert.equal(payload.rangeDays, 3);
+  assert.equal(payload.subscriptionsMonthlyUsd, 249.99);
+  assert.equal(payload.tokens.antigravity7d, 2140979201);
+  assert.equal(payload.tokens.antigravity3d, 1273666784);
   assert.equal(payload.unitCosts.animeSilentOrEn.flowCredits, 45);
   assert.equal(payload.unitCosts.animeSilentOrEn.monthlyVideos, 45);
-  assert.ok(Array.isArray(payload.resources) && payload.resources.length >= 6);
+  assert.ok(Array.isArray(payload.resources) && payload.resources.length === 8);
+  assert.ok(Array.isArray(payload.categoryGroups) && payload.categoryGroups.length === 4);
   assert.ok(Array.isArray(payload.dailySeries) && payload.dailySeries.length === 90);
   assert.equal(payload.flow.spent, 5280);
   assert.equal(payload.flow.remaining, 18434);
@@ -167,6 +232,9 @@ test('built online worker bundles minimalist 接口消耗看板, /api/consumptio
   const jsText = await jsRes.text();
   assert.ok(jsText.includes('ConsumptionDashboard'));
   assert.ok(jsText.includes('接口消耗看板'));
-  assert.ok(jsText.includes('近 90 天'));
+  assert.ok(jsText.includes('已使用（灰）'));
+  assert.ok(jsText.includes('剩余（绿）'));
+  assert.ok(jsText.includes('音频 / 声音'));
+  assert.ok(jsText.includes('$199.99/月'));
   assert.equal(jsText.includes('待核 Flow'), false);
 });

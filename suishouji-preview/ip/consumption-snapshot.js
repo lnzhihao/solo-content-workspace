@@ -6,8 +6,8 @@ globalThis.ConsumptionSnapshot = {
   "providers": [
     {
       "match": "antigravity",
-      "last3dTokens": 1301101688,
-      "last7dTokens": 2474925667,
+      "last3dTokens": 1273666784,
+      "last7dTokens": 2140979201,
       "last30dTokens": 5499113234,
       "last90dTokens": 5499113234,
       "sessions": 1245,
@@ -25,7 +25,7 @@ globalThis.ConsumptionSnapshot = {
     {
       "match": "chatgpt",
       "last3dTokens": 1216992,
-      "last7dTokens": 9679494,
+      "last7dTokens": 1569254,
       "last30dTokens": 13425401057,
       "last90dTokens": 14300093425,
       "sessions": 199,

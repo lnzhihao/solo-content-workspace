@@ -29,8 +29,19 @@ async function readJsonSafe(file) {
   }
 }
 
+function sumLastDays(byDay, days) {
+  const todayStr = toShanghaiDateKey(nowMs);
+  const todayUtcMs = Date.parse(todayStr + 'T00:00:00Z');
+  let total = 0;
+  for (let i = 0; i < days; i++) {
+    const dk = new Date(todayUtcMs - i * 86400000).toISOString().slice(0, 10);
+    total += Number(byDay?.[dk]) || 0;
+  }
+  return total;
+}
+
 function summarizeAntigravity(doc) {
-  let last3d = 0, last7d = 0, last30d = 0, last90d = 0, sessions = 0;
+  let sessions = 0;
   let totalInput = 0, totalOutput = 0, totalCacheRead = 0;
   const models = new Set();
   const byModel = {};
@@ -63,22 +74,16 @@ function summarizeAntigravity(doc) {
       const dk = toShanghaiDateKey(mtimeSec * 1000);
       if (dk) byDay[dk] = (byDay[dk] || 0) + sum;
     }
-    if (mtimeSec >= ninetyDaysAgo) last90d += sum;
-    if (mtimeSec >= thirtyDaysAgo) {
-      last30d += sum;
-      sessions++;
-    }
-    if (mtimeSec >= sevenDaysAgo) last7d += sum;
-    if (mtimeSec >= threeDaysAgo) last3d += sum;
+    if (mtimeSec >= thirtyDaysAgo) sessions++;
   }
   const modelList = Object.values(byModel).sort((a, b) => b.total - a.total);
   return {
     provider: {
       match: 'antigravity',
-      last3dTokens: last3d,
-      last7dTokens: last7d,
-      last30dTokens: last30d,
-      last90dTokens: last90d,
+      last3dTokens: sumLastDays(byDay, 3),
+      last7dTokens: sumLastDays(byDay, 7),
+      last30dTokens: sumLastDays(byDay, 30),
+      last90dTokens: sumLastDays(byDay, 90),
       sessions,
       models: [...models].slice(0, 8)
     },
@@ -88,7 +93,7 @@ function summarizeAntigravity(doc) {
 }
 
 function summarizeCodex(doc) {
-  let last3d = 0, last7d = 0, last30d = 0, last90d = 0, sessions = 0, allTimeTokens = 0, allTimeSessions = 0;
+  let sessions = 0, allTimeTokens = 0, allTimeSessions = 0;
   const models = new Set();
   const byModel = {};
   const byDay = {};
@@ -114,10 +119,7 @@ function summarizeCodex(doc) {
           const dk = toShanghaiDateKey(ts * 1000);
           if (dk) byDay[dk] = (byDay[dk] || 0) + tok;
         }
-        if (ts >= ninetyDaysAgo) last90d += tok;
-        if (ts >= thirtyDaysAgo) { last30d += tok; hasRecent = true; }
-        if (ts >= sevenDaysAgo) last7d += tok;
-        if (ts >= threeDaysAgo) last3d += tok;
+        if (ts >= thirtyDaysAgo) hasRecent = true;
       }
     }
     if (hasRecent) sessions++;
@@ -126,10 +128,10 @@ function summarizeCodex(doc) {
   return {
     provider: {
       match: 'chatgpt',
-      last3dTokens: last3d,
-      last7dTokens: last7d,
-      last30dTokens: last30d,
-      last90dTokens: last90d,
+      last3dTokens: sumLastDays(byDay, 3),
+      last7dTokens: sumLastDays(byDay, 7),
+      last30dTokens: sumLastDays(byDay, 30),
+      last90dTokens: sumLastDays(byDay, 90),
       sessions,
       models: [...models].slice(0, 8)
     },
