@@ -1,0 +1,99 @@
+import { WARM_MINIMAL_CONSUMPTION_SCRIPT } from './warm-minimal-shell-patch.mjs';
+
+export const STUDIO_USAGE_ASSETS = ['/index.html', '/studio-unified.html', '/console.html', '/admin.html'];
+export const USAGE_DASHBOARD_MARKER = '/* === STUDIO_USAGE_FOUR_GROUPS === */';
+
+const dashboardCss = String.raw`
+    ${USAGE_DASHBOARD_MARKER}
+    #view-consumption .cs-wrap, #view-consumption .cs-groups { gap: 16px; }
+    #view-consumption .cs-res-grid.is-triple { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    #view-consumption .cs-res-grid.is-single { grid-template-columns: minmax(0, 1fr); }
+    #view-consumption .cs-res-card { align-content: start; padding: 12px 14px; gap: 6px; }
+    #view-consumption .cs-res-name-wrap { flex-wrap: wrap; min-width: 0; }
+    #view-consumption .cs-res-spec, #view-consumption .cs-res-rem,
+    #view-consumption .cs-bar-foot .is-used-txt, #view-consumption .cs-bar-foot .is-rem-txt {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    #view-consumption .cs-bar-foot { flex-wrap: wrap; gap: 2px 8px; }
+    #view-consumption .cs-card-note { color: #6e6e68; font-size: 11px; font-variant-numeric: tabular-nums; }
+    #view-consumption .cs-cat-pill:focus-visible { outline: 2px solid #1b6f3d; outline-offset: 2px; }
+    @media (min-width: 640px) and (max-width: 1100px) {
+      #view-consumption .cs-res-grid.is-triple { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      #view-consumption .cs-res-grid.is-triple > :last-child { grid-column: 1 / -1; }
+    }
+    @media (max-width: 639px) {
+      #view-consumption .cs-res-grid.is-triple { grid-template-columns: minmax(0, 1fr); }
+    }
+`;
+
+function replaceUnique(source, anchor, replacement, label) {
+  const matches = typeof anchor === 'string'
+    ? source.split(anchor).length - 1
+    : [...source.matchAll(new RegExp(anchor.source, anchor.flags + 'g'))].length;
+  if (matches !== 1) throw new Error(`看板补丁锚点异常（${label}）：找到 ${matches} 处`);
+  return source.replace(anchor, replacement);
+}
+
+export function patchStudioUsageHtml(source) {
+  if (!source.includes('FEAT77_UI_PERF_UI_V212') || !source.includes('/api/studio-v2/state?lite=1')) {
+    throw new Error('工作台缺少 v213 界面或轻量状态基线');
+  }
+  if (source.includes(USAGE_DASHBOARD_MARKER)) return source;
+
+  let html = replaceUnique(source, /FEAT77_UI_PERF_UI_V212[\s\S]*?<\/style>/,
+    section => section.replace('</style>', () => dashboardCss + '  </style>'), '工作台样式');
+  html = replaceUnique(html,
+    /(<button[^>]+data-tab="review"[^>]*>[\s\S]*?<\/button>)(\s+)(<button[^>]+data-tab="consumption"[^>]*>[\s\S]*?<\/button>)/,
+    (_, review, spacing, usage) => usage.replace('nav-pill-consumption"', 'nav-pill-consumption active"').replace('aria-selected="false"', 'aria-selected="true"')
+      + spacing + review.replace('nav-pill active"', 'nav-pill"').replace('aria-selected="true"', 'aria-selected="false"'),
+    '核心工坊导航');
+  for (const id of ['studio-module-title-text', 'mobile-module-title']) {
+    html = replaceUnique(html, `id="${id}">制片与验收</span>`, () => `id="${id}">接口消耗看板</span>`, id);
+  }
+  html = replaceUnique(html, 'id="view-review" data-view="review">', 'id="view-review" data-view="review" hidden>', '制片与验收');
+  html = replaceUnique(html, 'id="view-consumption" data-view="consumption" hidden>', 'id="view-consumption" data-view="consumption">', '接口消耗看板');
+  html = replaceUnique(html, "tab: 'review',", "tab: 'consumption',", '状态初始页');
+  html = replaceUnique(html,
+    /const rawTab = readParam\('tab'\)\.toLowerCase\(\);\s*const tab = \['review', 'benchmarks', 'evolution', 'phone', 'consumption'\]\.includes\(rawTab\) \? rawTab : '';/,
+    () => `const bareTab = ['review', 'workflow', 'usage'].find(key => sp.has(key) || hp.has(key));
+          const rawTab = readParam('tab').toLowerCase() || bareTab;
+          const route = rawTab === 'usage' ? 'consumption' : rawTab === 'workflow' ? 'evolution' : rawTab;
+          const tab = ['review', 'benchmarks', 'evolution', 'phone', 'consumption'].includes(route) ? route : '';`,
+    '深链参数');
+  html = replaceUnique(html,
+    /if \(initialDeepLink\.tab && !initialDeepLink\.project\) \{\s*switchTab\(initialDeepLink\.tab\);\s*\}/,
+    () => `const entryTab = initialDeepLink.project ? 'review' : (initialDeepLink.tab || (initialDeepLink.series ? 'review' : 'consumption'));
+      switchTab(entryTab);`,
+    '打开默认页或深链');
+  return replaceUnique(html,
+    /<script>\s*\(\(\) => \{\s*const esc = s => String\(s \?\? ''\)[\s\S]*?window\.__renderConsumptionDashboard[\s\S]*?<\/script>/,
+    () => WARM_MINIMAL_CONSUMPTION_SCRIPT, '用量看板脚本');
+}
+
+function readAssetRange(moduleCode, path) {
+  const prefix = JSON.stringify(path) + ':{"body":';
+  const start = moduleCode.indexOf(prefix);
+  if (start === -1 || moduleCode.indexOf(prefix, start + prefix.length) !== -1) {
+    throw new Error(`生产模块必须有一份 ${path} 资产`);
+  }
+  const bodyStart = start + prefix.length;
+  if (moduleCode[bodyStart] !== '"') throw new Error(`无效的资产内容 ${path}`);
+  let pos = bodyStart + 1;
+  while (pos < moduleCode.length && moduleCode[pos] !== '"') {
+    pos += moduleCode[pos] === '\\' ? 2 : 1;
+  }
+  const bodyEnd = pos + 1;
+  if (!moduleCode.startsWith(',"type":"text/html', bodyEnd)) throw new Error(`无效的资产类型 ${path}`);
+  return { bodyStart, bodyEnd, html: JSON.parse(moduleCode.slice(bodyStart, bodyEnd)) };
+}
+
+export function patchStudioUsageWorker(moduleCode) {
+  const assets = STUDIO_USAGE_ASSETS.map(path => readAssetRange(moduleCode, path));
+  const modified = assets.map(asset => ({ ...asset, body: JSON.stringify(patchStudioUsageHtml(asset.html)) }));
+  let output = moduleCode;
+  for (const { bodyStart, bodyEnd, body } of modified.sort((a, b) => b.bodyStart - a.bodyStart)) {
+    output = output.slice(0, bodyStart) + body + output.slice(bodyEnd);
+  }
+  return output;
+}

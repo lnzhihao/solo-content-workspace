@@ -1467,13 +1467,9 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
   };
   const CATEGORIES = [
     { id: 'thinking', label: '思维模型', fullTitle: '思维模型', subtitle: '推理 / 文本 / 代码' },
-    { id: 'video', label: '视频', fullTitle: '多模态 · 视频', subtitle: '视频生成 / 积分池' },
-    { id: 'audio', label: '音频 / 声音', fullTitle: '多模态 · 音频 / 声音', subtitle: '配音 / 音效 / 声音合成' },
-    { id: 'image_agg', label: '图像 / 聚合', fullTitle: '多模态 · 图像 / 数据聚合', subtitle: '图像接口 / 媒体与社媒聚合' }
-  ];
-  const OVERVIEW_GROUPS = [
-    { id: 'thinking', fullTitle: '思维模型', subtitle: '推理 / 文本 / 代码', matchCategories: ['thinking'] },
-    { id: 'multimodal', fullTitle: '多模态模型', subtitle: '视频 · 音频/声音 · 图像/聚合', matchCategories: ['video', 'audio', 'image_agg'] }
+    { id: 'video', label: '视频模型', fullTitle: '视频模型', subtitle: '视频生成 / 积分' },
+    { id: 'audio', label: '音频', fullTitle: '音频', subtitle: '配音 / 音效 / 背景音乐' },
+    { id: 'data', label: '数据源', fullTitle: '数据源', subtitle: '素材 / 媒体与社媒数据' }
   ];
   const PROFILES = [
     { id: 'anime_1to1_lite', name: 'anime-1to1-factory（Veo Lite · 5分/镜）', defaultShots: 9, minShots: 6, maxShots: 12, creditsPerShot: 5, deepseekCny: 0.06, ttsCny: 0.3, defaultTts: false },
@@ -1528,6 +1524,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
   let data = null;
   let customSnap = null;
   let loading = false;
+  let loadFailed = false;
   let rangeDays = 3; // 3 | 7 | 90 | 'all'
   let categoryFilter = 'all';
   let metricTab = 'tokens';
@@ -1551,7 +1548,8 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
 
   function fmtResetCn(note) {
     const s = String(note || '').trim();
-    if (!s || /Jan\s*8\s*at\s*8:25\s*PM/i.test(s)) return '1月8日 20:25 北京时间重置';
+    if (!s) return '重置时间待核';
+    if (/Jan\s*8\s*at\s*8:25\s*PM/i.test(s)) return '1月8日 20:25 北京时间重置';
     return s;
   }
 
@@ -1596,8 +1594,8 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
         agTokens,
         codexTokens,
         totalTokens,
-        flowCredits: Number(p.flowCredits) || 0,
-        apiCashCny: round2(p.apiCashCny || 0)
+        flowCredits: toNullableNum(p.flowCredits),
+        apiCashCny: toNullableNum(p.apiCashCny)
       };
     }) : [];
     const firstActive = arr.find(p => (p.agTokens !== null && p.agTokens > 0) || (p.codexTokens !== null && p.codexTokens > 0) || p.flowCredits > 0 || p.apiCashCny > 0);
@@ -1661,6 +1659,14 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
     return tokens.every(t => hay.includes(t));
   }
 
+  function windowTotal(sliced, key, fallback = null) {
+    if (!sliced.pts.length) return fallback;
+    return sliced.pts.some(point => point[key] !== null) ? sliced.totals[key] : null;
+  }
+
+  const formatWallet = (value, currency, missing = '余额待核') => value === null ? missing : currency + value.toFixed(2);
+  const formatCredits = value => value === null ? '待核' : Math.round(value).toLocaleString('zh-CN');
+
   function buildCardsAndGroups(d, snap, sliced) {
     const tag = rangeCompactLabel(rangeDays);
     const orca = Array.isArray(snap.orcaReadings) ? snap.orcaReadings : [];
@@ -1668,52 +1674,65 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
     const ag5h = orca.find(r => r.key === 'local|antigravity|default|gemini-5h');
     const cxWk = orca.find(r => r.key === 'local|codex|default|weekly');
 
-    const wallets = d.wallets || { deepseekCny: 362.67, everyinfraUsd: 85.39, aipiCny: 16.53, totalLiquidCny: 1002.55 };
-    const flowLedger = snap.localAssets?.flowBatchLedger || d.flow || { initialBalance: 23714, creditsSpent: 5280, flowCreditsBalanceAfter: 18434, creditsResetNote: 'Resets Jan 8 at 8:25 PM' };
-    const flowInitial = Number(flowLedger.initialBalance || flowLedger.flowCreditsBalanceBefore || d.flow?.initialBalance) || 23714;
-    const flowSpent = Number(flowLedger.creditsSpent ?? flowLedger.spent ?? d.flow?.spent) || 5280;
-    const flowRem = Number.isFinite(Number(flowLedger.flowCreditsBalanceAfter)) ? Number(flowLedger.flowCreditsBalanceAfter) : (Number.isFinite(Number(d.flow?.remaining)) ? Number(d.flow.remaining) : Math.max(0, flowInitial - flowSpent));
-    const flowUsedPct = flowInitial > 0 ? clampPct((flowSpent / flowInitial) * 100) : 0;
-    const flowRemPct = round1(100 - flowUsedPct);
+    const wallets = d.wallets || {};
+    const flowLedger = snap.localAssets?.flowBatchLedger || {};
+    const flowInitial = toNullableNum(flowLedger.initialBalance ?? flowLedger.flowCreditsBalanceBefore ?? d.flow?.initialBalance);
+    const flowSpent = toNullableNum(flowLedger.creditsSpent ?? d.flow?.spent);
+    const flowRem = toNullableNum(flowLedger.flowCreditsBalanceAfter ?? d.flow?.remaining);
+    const flowUsedPct = flowInitial > 0 && flowSpent !== null ? clampPct((flowSpent / flowInitial) * 100) : null;
+    const flowRemPct = flowInitial > 0 && flowRem !== null ? clampPct((flowRem / flowInitial) * 100) : null;
 
-    const agUsedPct = agWk ? clampPct(agWk.latestValue) : 24;
-    const agRemPct = round1(100 - agUsedPct);
-    const ag5hVal = ag5h ? clampPct(ag5h.latestValue) : 4;
-    const cxUsedPct = cxWk ? clampPct(cxWk.latestValue) : 2;
-    const cxRemPct = round1(100 - cxUsedPct);
+    const agUsedPct = toNullableNum(agWk?.latestValue);
+    const agRemPct = agUsedPct === null ? null : round1(100 - agUsedPct);
+    const ag5hVal = toNullableNum(ag5h?.latestValue);
+    const cxUsedPct = toNullableNum(cxWk?.latestValue);
+    const cxRemPct = cxUsedPct === null ? null : round1(100 - cxUsedPct);
 
-    const agFallback = rangeDays === 'all' ? (Number(d.tokens?.antigravityAll) || Number(d.tokens?.antigravity90d) || 0) : (Number(d.tokens?.['antigravity' + rangeDays + 'd']) || 0);
-    const cxFallback = rangeDays === 'all' ? (Number(d.tokens?.codexAll) || Number(d.tokens?.codex90d) || 0) : (Number(d.tokens?.['codex' + rangeDays + 'd']) || 0);
-    const agTok = sliced.pts.length ? sliced.totals.agTokens : agFallback;
-    const cxTok = sliced.pts.length ? sliced.totals.codexTokens : cxFallback;
-    const flowWin = sliced.pts.length ? sliced.totals.flowCredits : flowSpent;
-    const dsSpent = round2(sliced.totals.apiCashCny || 0);
-    const dsBal = round2(wallets.deepseekCny || 362.67);
-    const dsUsedPct = (dsBal + dsSpent) > 0 ? clampPct((dsSpent / (dsBal + dsSpent)) * 100) : 0;
-    const dsRemPct = dsBal > 0 ? round1(100 - dsUsedPct) : 0;
-    const evBal = round2(wallets.everyinfraUsd || 85.39);
-    const aipiBal = round2(wallets.aipiCny || 16.53);
-    const resetCn = fmtResetCn(flowLedger.creditsResetNote || d.flow?.resetNote);
+    const tokenSuffix = rangeDays === 'all' ? 'All' : rangeDays + 'd';
+    const agTok = windowTotal(sliced, 'agTokens', toNullableNum(d.tokens?.['antigravity' + tokenSuffix]));
+    const cxTok = windowTotal(sliced, 'codexTokens', toNullableNum(d.tokens?.['codex' + tokenSuffix]));
+    const flowWin = windowTotal(sliced, 'flowCredits');
+    const dsSpent = windowTotal(sliced, 'apiCashCny');
+    const dsBal = toNullableNum(wallets.deepseekCny);
+    const dsUsedPct = dsBal !== null && dsSpent !== null && dsBal + dsSpent > 0 ? clampPct((dsSpent / (dsBal + dsSpent)) * 100) : null;
+    const dsRemPct = dsUsedPct === null ? null : round1(100 - dsUsedPct);
+    const evBal = toNullableNum(wallets.everyinfraUsd);
+    const aipiBal = toNullableNum(wallets.aipiCny);
+    const resetCn = d.flow?.resetNoteCn || fmtResetCn(flowLedger.creditsResetNote || d.flow?.resetNote);
+    const walletUsage = (id, balance, currency) => {
+      const resource = Number(d.rangeDays) === rangeDays && Array.isArray(d.resources)
+        ? d.resources.find(row => row.id === id)
+        : null;
+      if (!resource || balance === null || !Number.isFinite(resource.usedPct) || !Number.isFinite(resource.remainingPct)) return {};
+      return {
+        usedPct: resource.usedPct,
+        remainingPct: balance > 0 ? resource.remainingPct : 0,
+        usedBarLabel: resource.usedBarLabel,
+        remBarLabel: '剩余 ' + formatWallet(balance, currency)
+      };
+    };
 
     const cards = sortCards([
       {
         id: 'res-antigravity', name: 'Antigravity', categoryGroup: 'thinking', subTag: '推理 / 代码',
         modelSpec: 'Gemini 4 Neon / Hydrogen / Carbon', status: 'ready', statusLabel: '正常',
-        consumedLabel: tag, consumedText: fmtYi(agTok) + ' Tok', rawTokens: agTok,
+        consumedLabel: tag, consumedText: agTok === null ? '数据缺失' : fmtYi(agTok) + ' Tok', rawTokens: agTok,
         remainingText: '$' + AG_MONTHLY_USD.toFixed(2) + '/月 · Ultra 20x',
         usedPct: agUsedPct, remainingPct: agRemPct,
-        usedBarLabel: '周滚动已用 ' + agUsedPct + '% (5h ' + ag5hVal + '%)',
+        usedBarLabel: '周滚动已用 ' + agUsedPct + '%' + (ag5hVal === null ? '' : ' · 5 小时 ' + ag5hVal + '%'),
         remBarLabel: '可用余量 ' + agRemPct + '%',
+        barNote: '周限额待核',
         consumptionScore: (agTok / 1e6) + 0.02
       },
       {
         id: 'res-chatgpt-codex', name: 'ChatGPT / Codex', categoryGroup: 'thinking', subTag: '代码 / 推理',
         modelSpec: 'GPT-6.2 / 6.3-Astra', status: 'ready', statusLabel: '正常',
-        consumedLabel: tag, consumedText: fmtYi(cxTok) + ' Tok', rawTokens: cxTok,
+        consumedLabel: tag, consumedText: cxTok === null ? '数据缺失' : fmtYi(cxTok) + ' Tok', rawTokens: cxTok,
         remainingText: '$' + CX_MONTHLY_USD + '/月 · 滚动周限额',
         usedPct: cxUsedPct, remainingPct: cxRemPct,
         usedBarLabel: '周滚动已用 ' + cxUsedPct + '%',
         remBarLabel: '可用余量 ' + cxRemPct + '%',
+        barNote: '周限额待核',
         consumptionScore: (cxTok / 1e6) + 0.01
       },
       {
@@ -1721,21 +1740,18 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
         modelSpec: '约 ¥0.06/集 · 按量计费',
         status: d.deepseekConfigured === false ? 'action_needed' : 'ready',
         statusLabel: d.deepseekConfigured === false ? '待配' : '正常',
-        consumedLabel: tag, consumedText: '¥' + dsSpent.toFixed(2),
-        remainingText: '余 ¥' + dsBal.toFixed(2),
+        consumedLabel: tag, consumedText: formatWallet(dsSpent, '¥', '数据缺失'),
+        remainingText: dsBal === null ? '余额待核' : '余 ' + formatWallet(dsBal, '¥'),
         usedPct: dsUsedPct, remainingPct: dsRemPct,
-        usedBarLabel: '已用 ¥' + dsSpent.toFixed(2),
-        remBarLabel: '剩余 ¥' + dsBal.toFixed(2),
+        usedBarLabel: '已用 ' + formatWallet(dsSpent, '¥'),
+        remBarLabel: '剩余 ' + formatWallet(dsBal, '¥'),
         consumptionScore: dsSpent * 100 + 0.005
       },
       {
         id: 'res-supergrok', name: 'SuperGrok', categoryGroup: 'thinking', subTag: '搜索 / 推理',
         modelSpec: 'DeepSearch · 不限量订阅', status: 'ready', statusLabel: '正常',
-        consumedLabel: tag, consumedText: '$' + GROK_MONTHLY_USD + '/月',
-        remainingText: '不限量订阅 · 满额可用',
-        usedPct: 0, remainingPct: 100,
-        usedBarLabel: '不限量包月',
-        remBarLabel: '剩余可用 100%',
+        consumedLabel: '订阅', consumedText: '$' + GROK_MONTHLY_USD + '/月',
+        remainingText: '不限量包月',
         consumptionScore: 0.001
       },
       {
@@ -1743,65 +1759,78 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
         modelSpec: 'Veo 3.1 / Omni 1.2 Flash · 与 Whisk 共享 25,000 池',
         status: flowLedger.status === 'paused_auth_401' ? 'action_needed' : 'ready',
         statusLabel: flowLedger.status === 'paused_auth_401' ? '需重登' : '正常',
-        consumedLabel: tag, consumedText: Math.round(flowWin).toLocaleString('zh-CN') + ' 积分',
-        remainingText: '剩 ' + flowRem.toLocaleString('zh-CN') + ' 积分 · ' + resetCn,
+        consumedLabel: tag, consumedText: flowWin === null ? '数据缺失' : formatCredits(flowWin) + ' 积分',
+        remainingText: (flowRem === null ? '余额待核' : '剩 ' + formatCredits(flowRem) + ' 积分') + ' · ' + resetCn,
         usedPct: flowUsedPct, remainingPct: flowRemPct,
-        usedBarLabel: '已耗 ' + flowSpent.toLocaleString('zh-CN') + ' (' + flowUsedPct + '%)',
-        remBarLabel: '剩余 ' + flowRem.toLocaleString('zh-CN') + ' / ' + flowInitial.toLocaleString('zh-CN'),
+        usedBarLabel: '已耗 ' + formatCredits(flowSpent) + ' (' + flowUsedPct + '%)',
+        remBarLabel: '剩余 ' + formatCredits(flowRem) + ' / ' + formatCredits(flowInitial),
         consumptionScore: (flowWin || flowSpent) * 0.45 + 1
       },
       {
-        id: 'res-everyinfra', name: '万有引擎 EveryInfra', categoryGroup: 'image_agg', subTag: '图像·聚合',
-        modelSpec: '180 RPM · 媒体与社媒接口聚合', status: 'ready', statusLabel: '正常',
-        consumedLabel: tag, consumedText: '$0.00',
-        remainingText: '余 $' + evBal.toFixed(2),
-        usedPct: 0, remainingPct: evBal > 0 ? 100 : 0,
-        usedBarLabel: '已用 $0.00',
-        remBarLabel: '剩余 $' + evBal.toFixed(2),
+        id: 'res-libtv', name: 'LibTV', categoryGroup: 'video', subTag: '视频生成',
+        modelSpec: 'xisha2026 · Seedance 2.5', status: 'ready', statusLabel: 'VIP',
+        consumedText: '豪华版 VIP', consumedLabel: '连续包月',
+        remainingText: 'VIP 生效中 · 余额待核',
         consumptionScore: 0.2
       },
       {
-        id: 'res-aipi', name: 'AIPI / AI 派', categoryGroup: 'video', subTag: '视频 · 按次',
-        modelSpec: '多模态视频按次计费钱包', status: 'ready', statusLabel: '正常',
-        consumedLabel: tag, consumedText: '¥0.00',
-        remainingText: '余 ¥' + aipiBal.toFixed(2),
-        usedPct: 0, remainingPct: aipiBal > 0 ? 100 : 0,
-        usedBarLabel: '已用 ¥0.00',
-        remBarLabel: '剩余 ¥' + aipiBal.toFixed(2),
+        id: 'res-chanjing', name: '蝉镜', categoryGroup: 'video', subTag: '数字人',
+        modelSpec: '基础版至 2027-01-08', status: 'ready', statusLabel: '已核对',
+        consumedText: '剩 68 蝉豆', consumedLabel: '实测',
+        remainingText: '近 30 天耗 1,952 蝉豆',
+        barNote: '2026-12-22 20:10（北京时间）',
         consumptionScore: 0.1
+      },
+      {
+        id: 'res-everyinfra', name: '万有引擎 EveryInfra', categoryGroup: 'data', subTag: '媒体与社媒',
+        modelSpec: '180 RPM · 媒体与社媒接口聚合', status: 'ready', statusLabel: '正常',
+        consumedLabel: '钱包余额', consumedText: formatWallet(evBal, '$'),
+        remainingText: '美元钱包 · 按量计费',
+        ...walletUsage('res-everyinfra', evBal, '$'),
+        consumptionScore: 0.1
+      },
+      {
+        id: 'res-aipi', name: 'AIPI / AI 派', categoryGroup: 'data', subTag: '素材接口',
+        modelSpec: '多模态视频按次计费钱包', status: 'ready', statusLabel: '正常',
+        consumedLabel: '钱包余额', consumedText: formatWallet(aipiBal, '¥'),
+        remainingText: '人民币钱包 · 按次计费',
+        ...walletUsage('res-aipi', aipiBal, '¥'),
+        consumptionScore: 0.2
+      },
+      {
+        id: 'res-tikhub', name: 'TikHub', categoryGroup: 'data', subTag: '社媒数据',
+        modelSpec: '备用采集通道', status: 'action_needed', statusLabel: '待接入',
+        consumedText: '数据源待接入',
+        remainingText: '余额待核'
       },
       {
         id: 'res-minimax', name: 'MiniMax TTS', categoryGroup: 'audio', subTag: '音频·声音',
         modelSpec: 'speech-2.8-turbo · 代理就绪', status: 'ready', statusLabel: '就绪',
-        consumedLabel: tag, consumedText: '¥0.00',
-        remainingText: '¥0.30/条 · 代理就绪',
-        usedPct: 0, remainingPct: 100,
-        usedBarLabel: '已用 ¥0.00',
-        remBarLabel: '代理就绪 · 按量可用',
+        consumedLabel: '按量', consumedText: '代理就绪',
+        remainingText: '¥0.30/条',
         consumptionScore: 0.05
+      },
+      {
+        id: 'res-aigei', name: '爱给开放平台', categoryGroup: 'audio', subTag: '音效 / BGM',
+        modelSpec: '音效与背景音乐 API', status: 'ready', statusLabel: '就绪',
+        consumedText: '检索余 186 分', consumedLabel: '已核对',
+        remainingText: 'API 已就绪 · 铜币余额待核',
+        barNote: '2026-12-22 快照'
       }
     ]);
 
-    const rawTotalTok = sliced.totals.totalTokens;
-    const overviewGroups = OVERVIEW_GROUPS.map(g => {
-      const items = sortCards(cards.filter(c => g.matchCategories.includes(c.categoryGroup)));
-      const summaryText = g.id === 'thinking'
-        ? tag + ' ' + fmtYi(rawTotalTok) + ' Tok · 余额 ¥' + dsBal.toFixed(2) + ' · 订阅 $' + SUB_MONTHLY_USD.toFixed(2) + '/月'
-        : tag + ' ' + Math.round(flowWin).toLocaleString('zh-CN') + ' 积分 · 剩 ' + flowRem.toLocaleString('zh-CN') + ' 积分 · 余额 $' + evBal.toFixed(2) + ' + ¥' + aipiBal.toFixed(2);
-      return { ...g, summaryText, rawTotalTokens: g.id === 'thinking' ? rawTotalTok : undefined, items };
-    });
+    const rawTotalTok = agTok === null && cxTok === null ? null : (agTok || 0) + (cxTok || 0);
+    const summaries = {
+      thinking: tag + ' ' + (rawTotalTok === null ? '用量待同步' : fmtYi(rawTotalTok) + ' Tok') + ' · 订阅 $' + SUB_MONTHLY_USD.toFixed(2) + '/月',
+      video: flowWin === null ? '' : 'Flow ' + tag + ' ' + formatCredits(flowWin) + ' 积分'
+    };
 
     const categoryGroups = CATEGORIES.map(cat => {
-      const items = sortCards(cards.filter(c => c.categoryGroup === cat.id));
-      let summaryText = '';
-      if (cat.id === 'thinking') summaryText = tag + ' ' + fmtYi(rawTotalTok) + ' Tok · 余额 ¥' + dsBal.toFixed(2) + ' · 订阅 $' + SUB_MONTHLY_USD.toFixed(2) + '/月';
-      else if (cat.id === 'video') summaryText = tag + ' ' + Math.round(flowWin).toLocaleString('zh-CN') + ' 积分 · 剩 ' + flowRem.toLocaleString('zh-CN') + ' 积分 · 余额 ¥' + aipiBal.toFixed(2);
-      else if (cat.id === 'audio') summaryText = tag + ' ¥0.00 · ¥0.30/条 · 代理就绪';
-      else summaryText = tag + ' $0.00 · 余额 $' + evBal.toFixed(2);
-      return { ...cat, summaryText, rawTotalTokens: cat.id === 'thinking' ? rawTotalTok : undefined, items };
+      const items = cards.filter(card => card.categoryGroup === cat.id);
+      return { ...cat, summaryText: summaries[cat.id] || '', rawTotalTokens: cat.id === 'thinking' ? rawTotalTok : undefined, items };
     });
 
-    return { cards, overviewGroups, categoryGroups, flow: { initialBalance: flowInitial, spent: flowSpent, remaining: flowRem }, wallets: { deepseekCny: dsBal, everyinfraUsd: evBal, aipiCny: aipiBal, totalLiquidCny: Number(wallets.totalLiquidCny || 1002.55) } };
+    return { cards, categoryGroups, flow: { initialBalance: flowInitial, spent: flowSpent, remaining: flowRem }, wallets: { deepseekCny: dsBal, everyinfraUsd: evBal, aipiCny: aipiBal, totalLiquidCny: toNullableNum(wallets.totalLiquidCny) } };
   }
 
   function fmtVal(v, tab) {
@@ -1863,16 +1892,21 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
 
   function renderZeroStrip(sliced, viewMeta) {
     const lbl = rangeFullLabel(rangeDays);
-    if (!sliced.pts.length) {
+    const defs = getSeriesDefs(metricTab);
+    const hasObservedValue = sliced.pts.some(point => defs.some(series => point[series.key] !== null));
+    if (!hasObservedValue) {
       return '<div class="cs-zero-strip" data-zero-state="no-data"><div class="cs-zero-strip-left"><span class="cs-zero-badge is-missing">暂无采集数据</span><span>尚未同步' + esc(lbl) + '日粒度快照，请点击底部「刷新」或导入快照。</span></div></div>';
+    }
+    if (sliced.pts.some(point => defs.some(series => point[series.key] === null))) {
+      return '<div class="cs-zero-strip" data-zero-state="partial"><div class="cs-zero-strip-left"><span class="cs-zero-badge is-missing">部分数据缺失</span><span>' + esc(lbl) + '已采集数据合计为 0</span></div></div>';
     }
     if (metricTab === 'cash') {
       const w = viewMeta.wallets;
-      return '<div class="cs-zero-strip" data-zero-state="verified-zero"><div class="cs-zero-strip-left"><span class="cs-zero-badge">已核实真实 ¥0.00</span><span>' + esc(lbl) + '按量 API 现金实耗 ¥0.00（已核对钱包与批次账本，无新增现金扣费）</span></div><span class="cs-zero-strip-right">当前钱包总余额 ¥' + Number(w.totalLiquidCny || 0).toFixed(2) + '（DeepSeek ¥' + w.deepseekCny.toFixed(2) + ' · EveryInfra $' + w.everyinfraUsd.toFixed(2) + ' · AIPI ¥' + w.aipiCny.toFixed(2) + '）</span></div>';
+      return '<div class="cs-zero-strip" data-zero-state="verified-zero"><div class="cs-zero-strip-left"><span class="cs-zero-badge">已核实真实 ¥0.00</span><span>' + esc(lbl) + '按量 API 现金实耗 ¥0.00</span></div><span class="cs-zero-strip-right">钱包总余额 ' + formatWallet(w.totalLiquidCny, '¥') + '</span></div>';
     }
     if (metricTab === 'flow') {
       const f = viewMeta.flow;
-      return '<div class="cs-zero-strip" data-zero-state="verified-zero"><div class="cs-zero-strip-left"><span class="cs-zero-badge">已核实真实 0 积分</span><span>' + esc(lbl) + ' Google Flow 实耗 0 积分</span></div><span class="cs-zero-strip-right">当前剩余 ' + f.remaining.toLocaleString('zh-CN') + ' / ' + f.initialBalance.toLocaleString('zh-CN') + ' 积分</span></div>';
+      return '<div class="cs-zero-strip" data-zero-state="verified-zero"><div class="cs-zero-strip-left"><span class="cs-zero-badge">已核实真实 0 积分</span><span>' + esc(lbl) + ' Google Flow 实耗 0 积分</span></div><span class="cs-zero-strip-right">当前剩余 ' + formatCredits(f.remaining) + ' / ' + formatCredits(f.initialBalance) + ' 积分</span></div>';
     }
     return '<div class="cs-zero-strip" data-zero-state="verified-zero"><div class="cs-zero-strip-left"><span class="cs-zero-badge">已核实真实 0 亿 Tok</span><span>' + esc(lbl) + ' Antigravity / Codex 消耗均为 0</span></div></div>';
   }
@@ -1888,7 +1922,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
     }
     const rawW = Math.floor(slotEl.clientWidth || slotEl.parentElement?.clientWidth - 36 || 760);
     const W = Math.max(220, rawW - 18);
-    const H = W < 420 ? 190 : 220;
+    const H = W < 420 ? 190 : Math.max(220, Math.min(280, Math.round(W * 0.28)));
     const padL = W < 420 ? 54 : 68;
     const padR = 16;
     const padT = 18;
@@ -1984,9 +2018,9 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
           : '当日合计：<strong>' + esc(fmtYi(daySum)) + '</strong> <span class="is-raw-num">(' + esc(fmtRawTok(daySum)) + ')</span>' + ((p.agTokens === null || p.codexTokens === null) ? ' <span class="is-raw-num">仅已采集端</span>' : '');
         tip.innerHTML = '<strong>' + esc(p.date) + '</strong><br>' + agLine + '<br>' + cxLine + '<br>' + totLine;
       } else if (metricTab === 'flow') {
-        tip.innerHTML = '<strong>' + esc(p.date) + '</strong><br>Flow：' + p.flowCredits.toLocaleString('zh-CN') + ' 积分';
+        tip.innerHTML = '<strong>' + esc(p.date) + '</strong><br>Flow：' + (p.flowCredits === null ? '数据缺失' : formatCredits(p.flowCredits) + ' 积分');
       } else {
-        tip.innerHTML = '<strong>' + esc(p.date) + '</strong><br>现金：¥' + p.apiCashCny.toFixed(2);
+        tip.innerHTML = '<strong>' + esc(p.date) + '</strong><br>现金：' + formatWallet(p.apiCashCny, '¥', '数据缺失');
       }
       tip.hidden = false;
     };
@@ -1999,22 +2033,24 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
 
   function gridClass(n) {
     if (n >= 4) return 'is-quad';
-    if (n >= 2) return 'is-pair';
+    if (n === 3) return 'is-triple';
+    if (n === 2) return 'is-pair';
     return 'is-single';
   }
 
   function renderCard(r, idx) {
     const usedPct = clampPct(r.usedPct);
-    const remPct = clampPct(r.remainingPct ?? (100 - usedPct));
+    const remPct = clampPct(r.remainingPct);
+    const hasBar = Number.isFinite(r.usedPct) && Number.isFinite(r.remainingPct);
     const split = usedPct > 0 && remPct > 0;
     const rawAttr = r.rawTokens !== undefined && r.rawTokens !== null ? (' title="精确原数：' + esc(fmtRawTok(r.rawTokens)) + '" data-raw-tokens="' + esc(r.rawTokens) + '"') : '';
     return '<article class="cs-res-card' + (idx === 0 ? ' is-top' : '') + '" data-resource-id="' + esc(r.id) + '" data-category="' + esc(r.categoryGroup) + '">' +
       '<div class="cs-res-top"><span class="cs-res-name-wrap"><span class="cs-res-name">' + esc(r.name) + '</span><span class="cs-subtag is-' + esc(r.categoryGroup) + '">' + esc(r.subTag) + '</span></span><span class="cs-dot-wrap"><i class="cs-dot is-' + esc(r.status || 'ready') + '"></i>' + esc(r.statusLabel || '正常') + '</span></div>' +
       (r.modelSpec ? '<div class="cs-res-spec">' + esc(r.modelSpec) + '</div>' : '') +
-      '<div class="cs-res-val"><strong' + rawAttr + '>' + esc(r.consumedText) + '</strong><span class="cs-range-badge">' + esc(r.consumedLabel) + '</span></div>' +
+      '<div class="cs-res-val"><strong' + rawAttr + '>' + esc(r.consumedText) + '</strong>' + (r.consumedLabel ? '<span class="cs-range-badge">' + esc(r.consumedLabel) + '</span>' : '') + '</div>' +
       '<div class="cs-res-rem">' + esc(r.remainingText) + '</div>' +
-      '<div class="cs-dual-bar" role="img" aria-label="已使用 ' + usedPct + '%，剩余 ' + remPct + '%"><span class="cs-dual-used' + (split ? ' has-split' : '') + '" style="width:' + usedPct + '%"></span><span class="cs-dual-rem" style="width:' + remPct + '%"></span></div>' +
-      '<div class="cs-bar-foot"><span class="is-used-txt">' + esc(r.usedBarLabel) + '</span><span class="is-rem-txt">' + esc(r.remBarLabel) + '</span></div>' +
+      (hasBar ? '<div class="cs-dual-bar" role="img" aria-label="已使用 ' + usedPct + '%，剩余 ' + remPct + '%"><span class="cs-dual-used' + (split ? ' has-split' : '') + '" style="width:' + usedPct + '%"></span><span class="cs-dual-rem" style="width:' + remPct + '%"></span></div>' +
+      '<div class="cs-bar-foot"><span class="is-used-txt">' + esc(r.usedBarLabel) + '</span><span class="is-rem-txt">' + esc(r.remBarLabel) + '</span></div>' : (r.barNote ? '<div class="cs-card-note">' + esc(r.barNote) + '</div>' : '')) +
     '</article>';
   }
 
@@ -2039,7 +2075,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
       html: filteredGroups.map(g => {
         const sumTitle = g.rawTotalTokens !== undefined ? (' title="精确原数合计：' + esc(fmtRawTok(g.rawTotalTokens)) + '"') : '';
         return '<section class="cs-group-section" data-group-id="' + esc(g.id) + '">' +
-          '<div class="cs-group-head"><div class="cs-group-title"><h3>' + esc(g.fullTitle) + '</h3><span class="cs-group-sub">' + esc(g.subtitle) + '</span></div><span class="cs-group-summary"' + sumTitle + '>' + esc(g.summaryText) + '</span></div>' +
+          '<div class="cs-group-head"><div class="cs-group-title"><h3>' + esc(g.fullTitle) + '</h3><span class="cs-group-sub">' + esc(g.subtitle) + '</span></div>' + (g.summaryText ? '<span class="cs-group-summary"' + sumTitle + '>' + esc(g.summaryText) + '</span>' : '') + '</div>' +
           '<div class="cs-res-grid ' + gridClass(g.items.length) + '">' + g.items.map((r, idx) => renderCard(r, idx)).join('') + '</div>' +
         '</section>';
       }).join('')
@@ -2065,11 +2101,17 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
   async function load(force) {
     if (loading || (data && !force)) return;
     loading = true;
+    loadFailed = false;
     render();
     try {
       const r = await fetch('/api/consumption/summary', { cache: 'no-store' });
-      if (r.ok) data = await r.json();
-    } catch {}
+      if (!r.ok) throw new Error('消耗同步失败');
+      const next = await r.json();
+      if (!next?.ok) throw new Error('消耗数据不可用');
+      data = next;
+    } catch {
+      loadFailed = true;
+    }
     loading = false;
     render();
   }
@@ -2082,9 +2124,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
     const dailySeries = Array.isArray(snap.dailySeries) ? snap.dailySeries : (Array.isArray(d.dailySeries) ? d.dailySeries : []);
     const sliced = sliceSeries(dailySeries, rangeDays);
     const viewMeta = buildCardsAndGroups(d, snap, sliced);
-    const visibleGroups = categoryFilter === 'all'
-      ? viewMeta.overviewGroups
-      : viewMeta.categoryGroups.filter(g => g.id === categoryFilter);
+    const visibleGroups = viewMeta.categoryGroups.filter(g => categoryFilter === 'all' || g.id === categoryFilter);
     const agModels = snap.modelBreakdown?.antigravity?.models || d.tokens?.modelBreakdown?.antigravity?.models || [];
     const cxModels = snap.modelBreakdown?.chatgpt?.models || d.tokens?.modelBreakdown?.chatgpt?.models || [];
 
@@ -2123,13 +2163,12 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
     const dailySeries = Array.isArray(snap.dailySeries) ? snap.dailySeries : (Array.isArray(d.dailySeries) ? d.dailySeries : []);
     const sliced = sliceSeries(dailySeries, rangeDays);
     const viewMeta = buildCardsAndGroups(d, snap, sliced);
-    const visibleGroups = categoryFilter === 'all'
-      ? viewMeta.overviewGroups
-      : viewMeta.categoryGroups.filter(g => g.id === categoryFilter);
+    const visibleGroups = viewMeta.categoryGroups.filter(g => categoryFilter === 'all' || g.id === categoryFilter);
     const c = computeCost();
     const agModels = snap.modelBreakdown?.antigravity?.models || d.tokens?.modelBreakdown?.antigravity?.models || [];
     const cxModels = snap.modelBreakdown?.chatgpt?.models || d.tokens?.modelBreakdown?.chatgpt?.models || [];
     const bjtTime = d.generatedAtBeijing || fmtBeijing(d.generatedAt);
+    const syncInfo = loadFailed ? (data ? '刷新失败 · 上次更新 ' + bjtTime : '同步失败 · 可在底部重试') : (data ? '更新 ' + bjtTime : '同步中');
     const trendHasData = sliced.pts.length > 0 && calcSeriesMax(sliced.pts, getSeriesDefs(metricTab)) > 0;
     const resOut = buildResourcesHtml(visibleGroups);
     const modOut = buildModelTablesHtml(agModels, cxModels);
@@ -2142,15 +2181,15 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
         '<div class="cs-chart-kpi" title="精确原数合计：' + esc(fmtRawTok(sliced.totals.totalTokens)) + '"><span>' + esc(fullLbl) + '合计</span><strong data-raw-tokens="' + esc(sliced.totals.totalTokens) + '">' + esc(fmtYi(sliced.totals.totalTokens)) + '</strong></div>'
       : metricTab === 'flow'
         ? '<div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#16A34A"></i>' + esc(fullLbl) + ' Flow 实耗</span><strong>' + sliced.totals.flowCredits.toLocaleString('zh-CN') + ' 积分</strong></div>' +
-          '<div class="cs-chart-kpi"><span>当前剩余</span><strong>' + viewMeta.flow.remaining.toLocaleString('zh-CN') + ' / ' + viewMeta.flow.initialBalance.toLocaleString('zh-CN') + '</strong></div>'
+          '<div class="cs-chart-kpi"><span>当前剩余</span><strong>' + formatCredits(viewMeta.flow.remaining) + ' / ' + formatCredits(viewMeta.flow.initialBalance) + '</strong></div>'
         : '<div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#0F766E"></i>' + esc(fullLbl) + ' API 现金</span><strong>¥' + sliced.totals.apiCashCny.toFixed(2) + '</strong></div>' +
-          '<div class="cs-chart-kpi"><span>钱包总余额</span><strong>¥' + viewMeta.wallets.totalLiquidCny.toFixed(2) + '</strong></div>';
+          '<div class="cs-chart-kpi"><span>钱包总余额</span><strong>' + formatWallet(viewMeta.wallets.totalLiquidCny, '¥') + '</strong></div>';
 
     root.innerHTML =
       '<div class="cs-wrap">' +
         '<section class="cs-topbar" id="cs-sec-topbar" aria-label="接口消耗看板控制栏">' +
           '<div class="cs-topbar-row">' +
-            '<div class="cs-title-wrap"><span class="cs-meta-inline">按' + esc(fullLbl) + '消耗降序 · 更新 ' + esc(bjtTime) + '</span></div>' +
+            '<div class="cs-title-wrap"><span class="cs-meta-inline">' + esc(fullLbl) + ' · ' + esc(syncInfo) + '</span></div>' +
             '<div class="cs-topbar-right">' +
               '<span class="cs-bar-legend" aria-label="双色柱体图例"><span><i class="cs-swatch is-used"></i>已使用（灰）</span><span><i class="cs-swatch is-rem"></i>剩余（绿）</span></span>' +
               '<div class="cs-seg" role="tablist" aria-label="全局时间范围">' +
@@ -2161,9 +2200,9 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
               '</div>' +
             '</div>' +
           '</div>' +
-          '<div class="cs-cat-pills" role="tablist" aria-label="模型能力分类">' +
-            '<button type="button" class="cs-cat-pill' + (categoryFilter === 'all' ? ' is-active' : '') + '" data-cat="all">全部</button>' +
-            CATEGORIES.map(cat => '<button type="button" class="cs-cat-pill' + (categoryFilter === cat.id ? ' is-active' : '') + '" data-cat="' + esc(cat.id) + '">' + esc(cat.label) + '</button>').join('') +
+          '<div class="cs-cat-pills" role="group" aria-label="服务分类">' +
+            '<button type="button" class="cs-cat-pill' + (categoryFilter === 'all' ? ' is-active' : '') + '" aria-pressed="' + (categoryFilter === 'all') + '" data-cat="all">全部</button>' +
+            CATEGORIES.map(cat => '<button type="button" class="cs-cat-pill' + (categoryFilter === cat.id ? ' is-active' : '') + '" aria-pressed="' + (categoryFilter === cat.id) + '" data-cat="' + esc(cat.id) + '">' + esc(cat.label) + '</button>').join('') +
           '</div>' +
         '</section>' +
         '<div class="cs-groups" id="cs-sec-resources">' + resOut.html + '</div>' +
@@ -2171,7 +2210,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
           '<div class="cs-head' + (trendHasData ? '' : ' is-compact') + '"><h2>用量曲线 <span class="cs-meta-inline">' + esc(fullLbl) + '</span></h2><div class="cs-controls">' +
             '<div class="cs-seg" role="tablist" aria-label="曲线指标"><button type="button" data-metric="tokens" class="' + (metricTab === 'tokens' ? 'is-active' : '') + '">Token</button><button type="button" data-metric="flow" class="' + (metricTab === 'flow' ? 'is-active' : '') + '">Flow 积分</button><button type="button" data-metric="cash" class="' + (metricTab === 'cash' ? 'is-active' : '') + '">API 现金</button></div>' +
           '</div></div>' +
-          (trendHasData ? ('<div class="cs-chart-kpis">' + kpiHtml + (sliced.dataStartDate ? '<span class="cs-meta-inline" style="margin-left:auto;">全量起算 ' + esc(sliced.dataStartDate) + ' · 单位：亿 Token</span>' : '') + '</div>') : '') +
+          (trendHasData ? ('<div class="cs-chart-kpis">' + kpiHtml + (metricTab === 'tokens' && sliced.dataStartDate ? '<span class="cs-meta-inline" style="margin-left:auto;">全量起算 ' + esc(sliced.dataStartDate) + ' · 单位：亿 Token</span>' : '') + '</div>') : '') +
           renderCoverageBar(sliced, d, snap) +
           '<div id="cs-chart-slot"></div>' +
         '</section>' +
@@ -2230,7 +2269,11 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
     }
 
     root.querySelectorAll('[data-range]').forEach(b => b.addEventListener('click', () => { rangeDays = b.dataset.range === 'all' ? 'all' : (Number(b.dataset.range) || 3); render(); }));
-    root.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => { categoryFilter = b.dataset.cat || 'all'; render(); }));
+    root.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => {
+      categoryFilter = b.dataset.cat || 'all';
+      render();
+      root.querySelector('[data-cat="' + categoryFilter + '"]')?.focus({ preventScroll: true });
+    }));
     root.querySelectorAll('[data-metric]').forEach(b => b.addEventListener('click', () => { metricTab = b.dataset.metric || 'tokens'; render(); }));
     root.querySelector('#cs-sec-other')?.addEventListener('toggle', e => { moreOpen = Boolean(e.currentTarget.open); });
     root.querySelector('#cs-refresh-btn')?.addEventListener('click', () => load(true));
@@ -2280,14 +2323,9 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
       if (nav) nav.click();
     }
   });
-  const initSp = new URLSearchParams(location.search || '');
-  const initHash = String(location.hash || '').replace(/^#+\??/, '');
-  const initHp = initHash && initHash.includes('=') ? new URLSearchParams(initHash) : new URLSearchParams('');
-  const initTab = (initSp.get('tab') || initHp.get('tab') || '').toLowerCase();
-  if (MODULE_TITLES[initTab]) syncModuleHeader(initTab);
-  if (initTab === 'consumption') {
-    setTimeout(() => { document.querySelector('.nav-pill[data-tab="consumption"]')?.click(); }, 50);
-  }
+  const activeTab = document.querySelector('.nav-pill.active')?.dataset.tab;
+  if (MODULE_TITLES[activeTab]) syncModuleHeader(activeTab);
+  if (activeTab === 'consumption') window.__renderConsumptionDashboard();
 })();
 </script>`;
 
