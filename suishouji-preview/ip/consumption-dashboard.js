@@ -1,4 +1,4 @@
-/* 接口消耗看板：均衡 4+4 零留白 · 灰已用/绿剩余双色柱体 · 等比防拉伸 SVG + 全零一行收折 */
+/* 接口消耗看板：极简浅暖白风格 · 均衡 4+4 零留白 · 灰已用/绿剩余双色柱体 · 等比防拉伸 SVG · 全零一行收折 · 底部实效快捷筛选栏 */
 (() => {
   const root = document.getElementById('consumption');
   if (!root) return;
@@ -12,6 +12,7 @@
   let rangeDays = 3; // 默认近 3 天：3 | 7 | 90
   let categoryFilter = 'all'; // 'all' | 'thinking' | 'video' | 'audio' | 'image_agg'
   let metricTab = 'tokens'; // 'tokens' | 'flow' | 'cash'
+  let searchQuery = '';
   let moreOpen = false;
   let chartRO = null;
   let lastChartWidth = 0;
@@ -67,6 +68,26 @@
     return `¥${(Number(v) || 0).toFixed(2)}`;
   }
 
+  function matchCardQuery(card, rawQuery) {
+    const q = String(rawQuery || '').trim().toLowerCase();
+    if (!q) return true;
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const hay = [
+      card.id, card.name, card.subTag, card.category, card.categoryGroup,
+      card.modelSpec, card.statusLabel, card.consumedText, card.remainingText,
+      card.usedBarLabel, card.remBarLabel
+    ].filter(Boolean).join(' ').toLowerCase();
+    return tokens.every(t => hay.includes(t));
+  }
+
+  function matchModelQuery(row, rawQuery) {
+    const q = String(rawQuery || '').trim().toLowerCase();
+    if (!q) return true;
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const hay = String(row?.model || '').toLowerCase();
+    return tokens.every(t => hay.includes(t));
+  }
+
   function renderZeroSummaryStrip(sliced, data) {
     const hasData = sliced.points.length > 0;
     if (!hasData) {
@@ -74,7 +95,7 @@
         <div class="cs-zero-strip" data-zero-state="no-data">
           <div class="cs-zero-strip-left">
             <span class="cs-zero-badge is-missing">暂无采集数据</span>
-            <span>尚未同步近 ${rangeDays} 天日粒度快照，请点击下方「刷新数据」或导入快照。</span>
+            <span>尚未同步近 ${rangeDays} 天日粒度快照，请点击底部「刷新」或导入快照。</span>
           </div>
         </div>
       `;
@@ -116,12 +137,12 @@
   function getSeriesDefs(tab) {
     return tab === 'tokens'
       ? [
-          { key: 'agTokens', label: 'Antigravity', color: '#1B6F3D', fill: 'rgba(27,111,61,0.12)' },
-          { key: 'codexTokens', label: 'Codex', color: '#64748B', fill: 'rgba(100,116,139,0.10)' }
+          { key: 'agTokens', label: 'Antigravity', color: '#181816', fill: 'rgba(24,24,22,0.08)' },
+          { key: 'codexTokens', label: 'Codex', color: '#94A3B8', fill: 'rgba(148,163,184,0.10)' }
         ]
       : tab === 'flow'
-        ? [{ key: 'flowCredits', label: 'Flow 积分', color: '#1F9A45', fill: 'rgba(31,154,69,0.13)' }]
-        : [{ key: 'apiCashCny', label: 'API 现金', color: '#0F766E', fill: 'rgba(15,118,110,0.13)' }];
+        ? [{ key: 'flowCredits', label: 'Flow 积分', color: '#16A34A', fill: 'rgba(34,197,94,0.12)' }]
+        : [{ key: 'apiCashCny', label: 'API 现金', color: '#0F766E', fill: 'rgba(15,118,110,0.12)' }];
   }
 
   function calcSeriesMax(pts, seriesDefs) {
@@ -186,14 +207,14 @@
         <div class="cs-tooltip" id="cs-chart-tip" hidden></div>
         <svg class="cs-chart-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="width:${W}px;height:${H}px;max-width:100%;" role="img" aria-label="资源消耗趋势曲线">
           ${yTicks.map(t => `
-            <line x1="${padL}" y1="${t.y.toFixed(1)}" x2="${W - padR}" y2="${t.y.toFixed(1)}" stroke="#e6efe9" stroke-width="1"/>
-            <text x="${padL - 8}" y="${(t.y + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="#6b8173">${esc(fmtVal(t.val, metricTab))}</text>
+            <line x1="${padL}" y1="${t.y.toFixed(1)}" x2="${W - padR}" y2="${t.y.toFixed(1)}" stroke="#efefea" stroke-width="1"/>
+            <text x="${padL - 8}" y="${(t.y + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="#8e8e86">${esc(fmtVal(t.val, metricTab))}</text>
           `).join('')}
           ${paths}
           ${xLabels.map(l => `
-            <text x="${xOf(l.i).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="#6b8173">${esc(l.date)}</text>
+            <text x="${xOf(l.i).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="#8e8e86">${esc(l.date)}</text>
           `).join('')}
-          <line id="cs-hover-line" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="#9ec8ae" stroke-dasharray="3 3" stroke-width="1" hidden/>
+          <line id="cs-hover-line" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="#c8c8c0" stroke-dasharray="3 3" stroke-width="1" hidden/>
           ${hitRects}
         </svg>
       </div>
@@ -265,6 +286,106 @@
     return 'is-single';
   }
 
+  function exportJsonNow() {
+    const payload = {
+      format: 'suishouji-consumption-ledger-v3',
+      exportedAt: new Date().toISOString(),
+      rangeDays,
+      searchQuery,
+      summary: buildViewData(),
+      calculator: L.calculateVideoCost(calcState)
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `consumption-ledger-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (typeof toast === 'function') toast('已导出 JSON');
+  }
+
+  function buildResourcesHtml(visibleGroups) {
+    const q = String(searchQuery || '').trim();
+    const filteredGroups = visibleGroups.map(g => ({ ...g, items: g.items.filter(c => matchCardQuery(c, q)) })).filter(g => g.items.length > 0);
+    const matchedCardsCount = filteredGroups.reduce((s, g) => s + g.items.length, 0);
+    if (!filteredGroups.length) {
+      return {
+        matchedCardsCount: 0,
+        html: `<div class="cs-empty-filter"><span>未找到匹配「<strong>${esc(q)}</strong>」的资源卡（模型明细已同步筛选）。</span><button type="button" class="secondary" id="cs-clear-empty-search">清空筛选</button></div>`
+      };
+    }
+    return {
+      matchedCardsCount,
+      html: filteredGroups.map(g => `
+        <section class="cs-group-section" data-group-id="${esc(g.id)}">
+          <div class="cs-group-head">
+            <div class="cs-group-title">
+              <h3>${esc(g.fullTitle)}</h3>
+              <span class="cs-group-sub">${esc(g.subtitle)}</span>
+            </div>
+            <span class="cs-group-summary">${esc(g.summaryText)}</span>
+          </div>
+          <div class="cs-res-grid ${gridClassForCount(g.items.length)}">
+            ${g.items.map((r, idx) => renderCard(r, idx)).join('')}
+          </div>
+        </section>
+      `).join('')
+    };
+  }
+
+  function buildModelTablesHtml(agModels, cxModels) {
+    const q = String(searchQuery || '').trim();
+    const agFiltered = agModels.filter(m => matchModelQuery(m, q));
+    const cxFiltered = cxModels.filter(m => matchModelQuery(m, q));
+    return {
+      matchedModelsCount: agFiltered.length + cxFiltered.length,
+      html: `
+        <div class="cs-table-wrap">
+          <table class="cs-table">
+            <thead><tr><th>Antigravity 模型</th><th class="num">调用</th><th class="num">总 Token</th></tr></thead>
+            <tbody>
+              ${agFiltered.slice(0, 8).map(m => `<tr><td><code>${esc(m.model)}</code></td><td class="num">${(m.calls || 0).toLocaleString('zh-CN')}</td><td class="num"><strong>${esc(L.formatTokensCn(m.total))}</strong></td></tr>`).join('') || '<tr><td colspan="3">无匹配模型</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+        <div class="cs-table-wrap">
+          <table class="cs-table">
+            <thead><tr><th>Codex 模型</th><th class="num">轮次</th><th class="num">总 Token</th></tr></thead>
+            <tbody>
+              ${cxFiltered.slice(0, 8).map(m => `<tr><td><code>${esc(m.model)}</code></td><td class="num">${(m.turns || 0).toLocaleString('zh-CN')}</td><td class="num"><strong>${esc(L.formatTokensCn(m.total))}</strong></td></tr>`).join('') || '<tr><td colspan="3">无匹配模型</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      `
+    };
+  }
+
+  function updateSearchInPlace() {
+    const data = buildViewData();
+    const agModels = data.tokens.modelBreakdown?.antigravity?.models || [];
+    const cxModels = data.tokens.modelBreakdown?.chatgpt?.models || [];
+    const visibleGroups = categoryFilter === 'all'
+      ? (Array.isArray(data.overviewGroups) ? data.overviewGroups : [])
+      : (Array.isArray(data.categoryGroups) ? data.categoryGroups.filter(g => g.id === categoryFilter) : []);
+    const resOut = buildResourcesHtml(visibleGroups);
+    const modOut = buildModelTablesHtml(agModels, cxModels);
+    const resEl = root.querySelector('#cs-sec-resources');
+    const modEl = root.querySelector('#cs-model-tables');
+    if (resEl) resEl.innerHTML = resOut.html;
+    if (modEl) modEl.innerHTML = modOut.html;
+    const q = String(searchQuery || '').trim();
+    const badge = root.querySelector('#cs-search-badge');
+    const clearBtn = root.querySelector('#cs-search-clear');
+    if (badge) { badge.hidden = !q; badge.textContent = `${resOut.matchedCardsCount} 卡 · ${modOut.matchedModelsCount} 模型`; }
+    if (clearBtn) clearBtn.hidden = !q;
+    root.querySelector('#cs-clear-empty-search')?.addEventListener('click', () => {
+      searchQuery = '';
+      const inp = root.querySelector('#cs-quick-search');
+      if (inp) { inp.value = ''; inp.focus(); }
+      updateSearchInPlace();
+    });
+  }
+
   function render() {
     const data = buildViewData();
     const sliced = L.sliceDailySeries(data.dailySeries, rangeDays);
@@ -275,24 +396,26 @@
       ? (Array.isArray(data.overviewGroups) ? data.overviewGroups : [])
       : (Array.isArray(data.categoryGroups) ? data.categoryGroups.filter(g => g.id === categoryFilter) : []);
     const bjtTime = data.generatedAtBeijing || L.formatBeijingTime(data.generatedAt);
-
     const trendHasData = sliced.points.length > 0 && calcSeriesMax(sliced.points, getSeriesDefs(metricTab)) > 0;
+    const resOut = buildResourcesHtml(visibleGroups);
+    const modOut = buildModelTablesHtml(agModels, cxModels);
+    const trimmedQ = String(searchQuery || '').trim();
 
     const kpiBarHtml = metricTab === 'tokens'
       ? `
-        <div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#1B6F3D"></i>Antigravity</span><strong>${esc(L.formatTokensCn(sliced.totals.agTokens))}</strong></div>
-        <div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#64748B"></i>Codex</span><strong>${esc(L.formatTokensCn(sliced.totals.codexTokens))}</strong></div>
+        <div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#181816"></i>Antigravity</span><strong>${esc(L.formatTokensCn(sliced.totals.agTokens))}</strong></div>
+        <div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#94A3B8"></i>Codex</span><strong>${esc(L.formatTokensCn(sliced.totals.codexTokens))}</strong></div>
         <div class="cs-chart-kpi"><span>近 ${rangeDays} 天合计</span><strong>${esc(L.formatTokensCn(sliced.totals.totalTokens))}</strong></div>
       `
       : metricTab === 'flow'
-        ? `<div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#1F9A45"></i>近 ${rangeDays} 天 Flow 实耗</span><strong>${sliced.totals.flowCredits.toLocaleString('zh-CN')} 积分</strong></div>
+        ? `<div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#16A34A"></i>近 ${rangeDays} 天 Flow 实耗</span><strong>${sliced.totals.flowCredits.toLocaleString('zh-CN')} 积分</strong></div>
            <div class="cs-chart-kpi"><span>当前剩余</span><strong>${(data.flow?.remaining ?? 0).toLocaleString('zh-CN')} / ${(data.flow?.initialBalance ?? 23714).toLocaleString('zh-CN')}</strong></div>`
         : `<div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#0F766E"></i>近 ${rangeDays} 天 API 现金</span><strong>¥${sliced.totals.apiCashCny.toFixed(2)}</strong></div>
            <div class="cs-chart-kpi"><span>钱包总余额</span><strong>¥${data.wallets.totalLiquidCny.toFixed(2)}</strong></div>`;
 
     root.innerHTML = `
       <div class="cs-wrap">
-        <section class="cs-topbar" id="cs-sec-topbar">
+        <section class="cs-topbar" id="cs-sec-topbar" aria-label="接口消耗看板">
           <div class="cs-topbar-row">
             <div class="cs-title-wrap">
               <h2>接口消耗看板</h2>
@@ -318,22 +441,7 @@
           </div>
         </section>
 
-        <div class="cs-groups" id="cs-sec-resources">
-          ${visibleGroups.map(g => `
-            <section class="cs-panel" data-group-id="${esc(g.id)}">
-              <div class="cs-group-head">
-                <div class="cs-group-title">
-                  <h3>${esc(g.fullTitle)}</h3>
-                  <span class="cs-group-sub">${esc(g.subtitle)}</span>
-                </div>
-                <span class="cs-group-summary">${esc(g.summaryText)}</span>
-              </div>
-              <div class="cs-res-grid ${gridClassForCount(g.items.length)}">
-                ${g.items.map((r, idx) => renderCard(r, idx)).join('')}
-              </div>
-            </section>
-          `).join('')}
-        </div>
+        <div class="cs-groups" id="cs-sec-resources">${resOut.html}</div>
 
         <section class="cs-panel" id="cs-sec-trend">
           <div class="cs-head${trendHasData ? '' : ' is-compact'}">
@@ -359,30 +467,13 @@
             <div class="cs-tools-bar">
               <button type="button" class="secondary" id="cs-refresh-btn">${loading ? '同步中…' : '刷新数据'}</button>
               <button type="button" class="primary" id="cs-export-btn">导出 JSON</button>
-              <label class="secondary" style="cursor:pointer;padding:6px 12px;border:1px solid #d4e3d8;border-radius:8px;font-size:12px;">
+              <label class="secondary" style="cursor:pointer;padding:6px 12px;border:1px solid #e3e3dd;border-radius:8px;font-size:12px;">
                 导入快照
                 <input type="file" id="cs-import-snapshot" accept="application/json,.json" hidden>
               </label>
             </div>
 
-            <div class="cs-split-2">
-              <div class="cs-table-wrap">
-                <table class="cs-table">
-                  <thead><tr><th>Antigravity 模型</th><th class="num">调用</th><th class="num">总 Token</th></tr></thead>
-                  <tbody>
-                    ${agModels.slice(0, 8).map(m => `<tr><td><code>${esc(m.model)}</code></td><td class="num">${(m.calls || 0).toLocaleString('zh-CN')}</td><td class="num"><strong>${esc(L.formatTokensCn(m.total))}</strong></td></tr>`).join('') || '<tr><td colspan="3">0</td></tr>'}
-                  </tbody>
-                </table>
-              </div>
-              <div class="cs-table-wrap">
-                <table class="cs-table">
-                  <thead><tr><th>Codex 模型</th><th class="num">轮次</th><th class="num">总 Token</th></tr></thead>
-                  <tbody>
-                    ${cxModels.slice(0, 8).map(m => `<tr><td><code>${esc(m.model)}</code></td><td class="num">${(m.turns || 0).toLocaleString('zh-CN')}</td><td class="num"><strong>${esc(L.formatTokensCn(m.total))}</strong></td></tr>`).join('') || '<tr><td colspan="3">0</td></tr>'}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <div class="cs-split-2" id="cs-model-tables">${modOut.html}</div>
 
             <div class="cs-calc-grid">
               <label>模式
@@ -411,6 +502,16 @@
             </div>
           </div>
         </details>
+
+        <div class="cs-bottom-dock-wrap" aria-label="快捷筛选与操作栏">
+          <div class="cs-bottom-dock" id="cs-bottom-dock">
+            <input type="search" class="cs-dock-input" id="cs-quick-search" value="${esc(searchQuery)}" placeholder="快速筛选资源卡或模型明细（如 Flow、Gemini、Codex、DeepSeek）..." aria-label="快速筛选资源卡或模型明细">
+            <span class="cs-dock-match-pill" id="cs-search-badge" ${trimmedQ ? '' : 'hidden'}>${resOut.matchedCardsCount} 卡 · ${modOut.matchedModelsCount} 模型</span>
+            <button type="button" class="cs-dock-clear-btn" id="cs-search-clear" title="清空筛选" aria-label="清空筛选" ${trimmedQ ? '' : 'hidden'}>×</button>
+            <button type="button" class="cs-dock-btn" id="cs-dock-refresh" title="刷新消耗数据">${loading ? '同步中' : '刷新'}</button>
+            <button type="button" class="cs-dock-btn is-primary" id="cs-dock-export" title="导出消耗账本 JSON">导出 JSON</button>
+          </div>
+        </div>
       </div>
     `;
 
@@ -447,21 +548,24 @@
     });
 
     root.querySelector('#cs-refresh-btn')?.addEventListener('click', () => void refreshFromServer());
-    root.querySelector('#cs-export-btn')?.addEventListener('click', () => {
-      const payload = {
-        format: 'suishouji-consumption-ledger-v3',
-        exportedAt: new Date().toISOString(),
-        rangeDays,
-        summary: buildViewData(),
-        calculator: L.calculateVideoCost(calcState)
-      };
-      const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `consumption-ledger-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      if (typeof toast === 'function') toast('已导出 JSON');
+    root.querySelector('#cs-dock-refresh')?.addEventListener('click', () => void refreshFromServer());
+    root.querySelector('#cs-export-btn')?.addEventListener('click', exportJsonNow);
+    root.querySelector('#cs-dock-export')?.addEventListener('click', exportJsonNow);
+
+    const searchInp = root.querySelector('#cs-quick-search');
+    searchInp?.addEventListener('input', e => {
+      searchQuery = e.target.value;
+      updateSearchInPlace();
+    });
+    root.querySelector('#cs-search-clear')?.addEventListener('click', () => {
+      searchQuery = '';
+      if (searchInp) { searchInp.value = ''; searchInp.focus(); }
+      updateSearchInPlace();
+    });
+    root.querySelector('#cs-clear-empty-search')?.addEventListener('click', () => {
+      searchQuery = '';
+      if (searchInp) { searchInp.value = ''; searchInp.focus(); }
+      updateSearchInPlace();
     });
 
     root.querySelector('#cs-profile-select')?.addEventListener('change', e => {

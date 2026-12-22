@@ -15,7 +15,7 @@
 }
 .pa-nav-section + .pa-nav-section {
   padding-top: 8px;
-  border-top: 1px solid #eef3ef;
+  border-top: 1px solid #ecece8;
 }
 .pa-nav-section > .pa-nav-title {
   display: flex;
@@ -23,9 +23,9 @@
   gap: 6px;
   margin: 0;
   padding: 4px 10px;
-  color: #8a9990;
-  font: 600 11px/1.4 system-ui, sans-serif;
-  letter-spacing: 0.04em;
+  color: #8e8e86;
+  font: 550 11px/1.4 system-ui, sans-serif;
+  letter-spacing: 0.03em;
 }
 .pa-nav-title::before {
   display: none;
@@ -45,10 +45,10 @@
   min-height: 34px;
   padding: 7px 10px;
   border: 0;
-  border-radius: 12px;
-  color: #425449;
+  border-radius: 10px;
+  color: #464641;
   background: transparent;
-  font: 500 13.5px/1.4 system-ui, sans-serif;
+  font: 520 13.2px/1.4 system-ui, sans-serif;
   text-align: left;
   cursor: pointer;
   transition: background .16s ease, color .16s ease;
@@ -68,12 +68,12 @@
   text-align: left;
   cursor: pointer;
 }
-:is(#content-workspace-navigation, nav) .pa-nav-items > button:hover { background: #f2f7f4; }
+:is(#content-workspace-navigation, nav) .pa-nav-items > button:hover { background: #f0f0ec; color: #181816; }
 :is(#content-workspace-navigation, nav) .pa-nav-items > button:is([aria-current="page"],.active) {
-  color: #155c30;
-  background: #e8f5ec;
+  color: #181816;
+  background: #ecece9;
   box-shadow: none;
-  font-weight: 700;
+  font-weight: 620;
 }
 .pa-nav-items > button:is([aria-current="page"],.active)::before { display: none; content: none; }
 :is(#content-workspace-navigation, nav) .pa-nav-title > button:is(:hover,[aria-current="page"],.active) {
@@ -96,7 +96,7 @@ aside:has(> nav .pa-nav-section) { overflow-y: auto; }
 #shell > main { max-width:none; min-width:0; }
 @media(min-width:901px) {
   #shell { --sidew:clamp(192px,15vw,226px); }
-  #shell > aside { width:var(--sidew); background:#ffffff; border-right:1px solid #e6eee9; }
+  #shell > aside { width:var(--sidew); background:#f7f7f5; border-right:1px solid #ecece8; }
   #shell.pa-home > main { padding-inline:clamp(20px,2.5vw,52px); }
   #shell #content-workspace-navigation { scrollbar-width:thin; }
 }
