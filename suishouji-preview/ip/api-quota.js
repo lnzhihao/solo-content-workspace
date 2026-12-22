@@ -130,7 +130,7 @@
         <header class="quota-head">
           <h2>API 接口与算力状态</h2>
           <div class="quota-actions">
-            <button type="button" class="secondary" id="api-open-consumption-btn">📊 消费看板</button>
+            <button type="button" class="secondary" id="api-open-consumption-btn">📊 接口消耗看板</button>
             <button type="button" class="secondary" id="api-refresh-btn">${loading ? '同步中…' : '刷新'}</button>
             <button type="button" class="primary" id="api-probe-btn">${probing ? '实测中…' : '实测接口'}</button>
           </div>

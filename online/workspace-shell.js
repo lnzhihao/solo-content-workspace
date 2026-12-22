@@ -24,6 +24,7 @@
   navigation.innerHTML = `<div class="pa-nav-links">
     ${group('dashboard', '数据看板', [
       ['data', '爆款素材榜'],
+      ['consumption', '接口消耗看板'],
       ['processing-backlog', '待加工库'],
       ['script-factory', '剧本加工厂'],
       ['processing-center', '视频加工厂'],
@@ -35,8 +36,7 @@
     ${group('skills', '技能中心', [
       ['skills', 'Skill 仓库'],
       ['projects', '代码仓库'],
-      ['apis', 'API 接口'],
-      ['consumption', '消费看板']
+      ['apis', 'API 接口']
     ])}
     ${group('system', '系统记录', [
       ['updates', '系统日志'],

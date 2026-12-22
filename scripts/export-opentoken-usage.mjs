@@ -8,9 +8,18 @@ const cacheDir = path.join(homeDir, '.opentoken', 'cache');
 const orcaReadingsPath = path.join(homeDir, 'Library', 'Application Support', 'Orca', 'orca-usage-readings.json');
 const deepseekConfigPath = path.join(homeDir, '.config', 'video-factory', 'deepseek.json');
 const desktopVideoDir = path.join(homeDir, 'Desktop', '视频生成');
-const nowSec = Math.floor(Date.now() / 1000);
+const SHANGHAI_OFFSET_MS = 8 * 3600 * 1000;
+const nowMs = Date.now();
+const nowSec = Math.floor(nowMs / 1000);
+const threeDaysAgo = nowSec - 3 * 86400;
 const sevenDaysAgo = nowSec - 7 * 86400;
 const thirtyDaysAgo = nowSec - 30 * 86400;
+const ninetyDaysAgo = nowSec - 90 * 86400;
+
+function toShanghaiDateKey(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return '';
+  return new Date(ms + SHANGHAI_OFFSET_MS).toISOString().slice(0, 10);
+}
 
 async function readJsonSafe(file) {
   try {
@@ -21,10 +30,11 @@ async function readJsonSafe(file) {
 }
 
 function summarizeAntigravity(doc) {
-  let last7d = 0, last30d = 0, sessions = 0;
+  let last3d = 0, last7d = 0, last30d = 0, last90d = 0, sessions = 0;
   let totalInput = 0, totalOutput = 0, totalCacheRead = 0;
   const models = new Set();
   const byModel = {};
+  const byDay = {};
   for (const entry of Object.values(doc?.entries || {})) {
     const mtimeSec = Math.floor((entry.mtime_ns || 0) / 1e9);
     const rows = Array.isArray(entry.data) ? entry.data : [];
@@ -49,23 +59,39 @@ function summarizeAntigravity(doc) {
         rec.calls += 1;
       }
     }
+    if (mtimeSec > 0 && sum > 0) {
+      const dk = toShanghaiDateKey(mtimeSec * 1000);
+      if (dk) byDay[dk] = (byDay[dk] || 0) + sum;
+    }
+    if (mtimeSec >= ninetyDaysAgo) last90d += sum;
     if (mtimeSec >= thirtyDaysAgo) {
       last30d += sum;
       sessions++;
     }
     if (mtimeSec >= sevenDaysAgo) last7d += sum;
+    if (mtimeSec >= threeDaysAgo) last3d += sum;
   }
   const modelList = Object.values(byModel).sort((a, b) => b.total - a.total);
   return {
-    provider: { match: 'antigravity', last7dTokens: last7d, last30dTokens: last30d, sessions, models: [...models].slice(0, 8) },
-    breakdown: { totalInput, totalOutput, totalCacheRead, totalAllTime: totalInput + totalOutput + totalCacheRead, models: modelList }
+    provider: {
+      match: 'antigravity',
+      last3dTokens: last3d,
+      last7dTokens: last7d,
+      last30dTokens: last30d,
+      last90dTokens: last90d,
+      sessions,
+      models: [...models].slice(0, 8)
+    },
+    breakdown: { totalInput, totalOutput, totalCacheRead, totalAllTime: totalInput + totalOutput + totalCacheRead, models: modelList },
+    byDay
   };
 }
 
 function summarizeCodex(doc) {
-  let last7d = 0, last30d = 0, sessions = 0, allTimeTokens = 0, allTimeSessions = 0;
+  let last3d = 0, last7d = 0, last30d = 0, last90d = 0, sessions = 0, allTimeTokens = 0, allTimeSessions = 0;
   const models = new Set();
   const byModel = {};
+  const byDay = {};
   for (const entry of Object.values(doc?.entries || {})) {
     const data = entry.data || {};
     if (data.m) models.add(data.m);
@@ -84,16 +110,31 @@ function summarizeCodex(doc) {
           rec.total += tok;
           rec.turns += 1;
         }
+        if (ts > 0 && tok > 0) {
+          const dk = toShanghaiDateKey(ts * 1000);
+          if (dk) byDay[dk] = (byDay[dk] || 0) + tok;
+        }
+        if (ts >= ninetyDaysAgo) last90d += tok;
         if (ts >= thirtyDaysAgo) { last30d += tok; hasRecent = true; }
         if (ts >= sevenDaysAgo) last7d += tok;
+        if (ts >= threeDaysAgo) last3d += tok;
       }
     }
     if (hasRecent) sessions++;
   }
   const modelList = Object.values(byModel).sort((a, b) => b.total - a.total);
   return {
-    provider: { match: 'chatgpt', last7dTokens: last7d, last30dTokens: last30d, sessions, models: [...models].slice(0, 8) },
-    breakdown: { allTimeTokens, allTimeSessions, models: modelList }
+    provider: {
+      match: 'chatgpt',
+      last3dTokens: last3d,
+      last7dTokens: last7d,
+      last30dTokens: last30d,
+      last90dTokens: last90d,
+      sessions,
+      models: [...models].slice(0, 8)
+    },
+    breakdown: { allTimeTokens, allTimeSessions, models: modelList },
+    byDay
   };
 }
 
@@ -139,32 +180,98 @@ async function scanLocalAssets() {
     const ds = await readJsonSafe(deepseekConfigPath);
     deepseekConfigured = Boolean(ds && typeof ds.apiKey === 'string' && ds.apiKey.trim() && !ds.apiKey.includes('填入'));
   }
-  const batchLedgerPath = path.join(desktopVideoDir, 'anime-1to1-ruby-batch-01', 'batch_ledger.json');
+
+  // Prefer active Flow credits_ledger.json (20261222-suishouji-10连复刻-hiCreator) and also aggregate historical batch_ledger.json into daily Flow series.
+  const flowByDay = {};
+  const primaryFlowPath = path.join(desktopVideoDir, '20261222-suishouji-10连复刻-hiCreator', 'credits_ledger.json');
+  const prevBatchPath = path.join(desktopVideoDir, 'anime-1to1-ruby-batch-01', 'batch_ledger.json');
   let flowBatchLedger = null;
-  if (existsSync(batchLedgerPath)) {
-    const bl = await readJsonSafe(batchLedgerPath);
-    if (bl && typeof bl === 'object') {
-      const items = Object.values(bl.items || {});
+
+  if (existsSync(prevBatchPath)) {
+    const prev = await readJsonSafe(prevBatchPath);
+    if (prev && typeof prev === 'object') {
+      const spent = Number(prev.creditsSpent) || 0;
+      const ms = Date.parse(prev.updatedAt || '');
+      const dk = toShanghaiDateKey(ms);
+      if (dk && spent > 0) flowByDay[dk] = (flowByDay[dk] || 0) + spent;
+      const items = Object.values(prev.items || {});
       flowBatchLedger = {
-        batchId: bl.batchId || 'anime-1to1-ruby-batch-01',
-        status: bl.status || 'unknown',
-        creditsSpent: Number(bl.creditsSpent) || 0,
-        flowCreditsBalanceBefore: Number(bl.flowCreditsBalanceBefore) || null,
-        flowCreditsBalanceAfter: Number(bl.flowCreditsBalanceAfter) || null,
-        marginalCashSpentCny: Number(bl.marginalCashSpentCny) || 0,
+        batchId: prev.batchId || 'anime-1to1-ruby-batch-01',
+        status: prev.status || 'unknown',
+        creditsSpent: spent,
+        flowCreditsBalanceBefore: Number(prev.flowCreditsBalanceBefore) || null,
+        flowCreditsBalanceAfter: Number(prev.flowCreditsBalanceAfter) || null,
+        marginalCashSpentCny: Number(prev.marginalCashSpentCny) || 0,
         keyframesDone: items.filter(x => x.type === 'keyframe' && x.status === 'done').length,
         videosDone: items.filter(x => x.type === 'video' && x.status === 'done').length,
-        updatedAt: bl.updatedAt || null,
-        blockerSummary: bl.blocker?.message || null
+        updatedAt: prev.updatedAt || null
       };
     }
   }
+
+  if (existsSync(primaryFlowPath)) {
+    const fl = await readJsonSafe(primaryFlowPath);
+    if (fl && typeof fl === 'object') {
+      const entries = Array.isArray(fl.entries) ? fl.entries : [];
+      for (const e of entries) {
+        const spent = Number(e.creditsSpent) || 0;
+        const ms = Date.parse(e.completedAt || fl.updatedAt || '');
+        const dk = toShanghaiDateKey(ms);
+        if (dk && spent > 0) flowByDay[dk] = (flowByDay[dk] || 0) + spent;
+      }
+      flowBatchLedger = {
+        batchId: fl.batchId || '20261222-suishouji-10-hicreator',
+        status: fl.status || 'running',
+        initialBalance: Number(fl.initialBalance) || 23714,
+        creditsSpent: Number(fl.totalCreditsSpent) || 0,
+        flowCreditsBalanceBefore: Number(fl.initialBalance) || 23714,
+        flowCreditsBalanceAfter: Number(fl.currentBalance) ?? null,
+        creditsResetNote: fl.creditsResetNote || '',
+        verifiedModel: fl.verifiedModelDisplayName || 'Omni 1.2 Flash',
+        videosDone: entries.length,
+        keyframesDone: 0,
+        marginalCashSpentCny: 0,
+        updatedAt: fl.updatedAt || null
+      };
+    }
+  }
+
   return {
     localVideoCount: videoCount,
     localVideoBytes: totalBytes,
     deepseekConfigured,
-    flowBatchLedger
+    flowBatchLedger,
+    flowByDay
   };
+}
+
+function buildDailySeries(agByDay, cxByDay, flowByDay, days = 90) {
+  const todayStr = toShanghaiDateKey(nowMs);
+  const allActiveDates = [...new Set([
+    ...Object.keys(agByDay || {}),
+    ...Object.keys(cxByDay || {}),
+    ...Object.keys(flowByDay || {})
+  ])].filter(Boolean).sort();
+  const dataStartDate = allActiveDates[0] || todayStr;
+
+  // Generate exact calendar dates for the last `days` days ending today (Asia/Shanghai), zero-filled with real data only.
+  const todayUtcMs = Date.parse(todayStr + 'T00:00:00Z');
+  const series = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const dStr = new Date(todayUtcMs - i * 86400000).toISOString().slice(0, 10);
+    const agTokens = Number(agByDay?.[dStr]) || 0;
+    const codexTokens = Number(cxByDay?.[dStr]) || 0;
+    const flowCredits = Number(flowByDay?.[dStr]) || 0;
+    series.push({
+      date: dStr,
+      agTokens,
+      codexTokens,
+      totalTokens: agTokens + codexTokens,
+      flowCredits,
+      apiCashCny: 0
+    });
+  }
+  return { dataStartDate, endDate: todayStr, series };
 }
 
 const args = process.argv.slice(2);
@@ -185,18 +292,26 @@ const [ag, cx, orcaDoc, localAssets] = await Promise.all([
 
 const agRes = summarizeAntigravity(ag);
 const cxRes = summarizeCodex(cx);
+const daily = buildDailySeries(agRes.byDay, cxRes.byDay, localAssets.flowByDay, 90);
+const { flowByDay: _omitFlowByDay, ...cleanLocalAssets } = localAssets;
 
 const out = {
   format: 'ai-usage-snapshot-v1',
   generatedAt: new Date().toISOString(),
-  source: 'local ~/.opentoken/cache',
-  providers: [agRes.provider, cxRes.provider].filter(p => p.last30dTokens > 0 || p.sessions > 0),
+  source: 'local ~/.opentoken/cache + Flow credits_ledger.json',
+  providers: [agRes.provider, cxRes.provider].filter(p => p.last90dTokens > 0 || p.last30dTokens > 0 || p.sessions > 0),
   modelBreakdown: {
     antigravity: agRes.breakdown,
     chatgpt: cxRes.breakdown
   },
+  dailyRange: {
+    dataStartDate: daily.dataStartDate,
+    endDate: daily.endDate,
+    days: daily.series.length
+  },
+  dailySeries: daily.series,
   orcaReadings: summarizeOrcaReadings(orcaDoc),
-  localAssets
+  localAssets: cleanLocalAssets
 };
 
 await fs.writeFile(outPath, JSON.stringify(out, null, 2));
@@ -204,4 +319,10 @@ if (workspaceJsPath) {
   const jsBody = `/* Auto-generated by scripts/export-opentoken-usage.mjs — safe usage metrics only, no credentials. */\nglobalThis.ConsumptionSnapshot = ${JSON.stringify(out, null, 2)};\n`;
   await fs.writeFile(workspaceJsPath, jsBody, 'utf8');
 }
-console.log(JSON.stringify({ outPath, workspaceJsPath: workspaceJsPath || null, providers: out.providers, localAssets }, null, 2));
+console.log(JSON.stringify({
+  outPath,
+  workspaceJsPath: workspaceJsPath || null,
+  providers: out.providers,
+  dailyRange: out.dailyRange,
+  flowBatchLedger: cleanLocalAssets.flowBatchLedger
+}, null, 2));

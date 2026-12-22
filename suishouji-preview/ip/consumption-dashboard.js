@@ -1,4 +1,4 @@
-/* 消费看板：手头资源盘点、Token/积分消耗汇总与单集视频成本核算 */
+/* 接口消耗看板：老板自用极简纯数字三段式（1.资源消耗降序卡片 → 2.近3天/7天/90天用量曲线 → 3.底部低频工具） */
 (() => {
   const root = document.getElementById('consumption');
   if (!root) return;
@@ -9,6 +9,9 @@
   let snapshot = globalThis.ConsumptionSnapshot || null;
   let serverSummary = null;
   let loading = false;
+  let rangeDays = 7; // 3 | 7 | 90
+  let metricTab = 'tokens'; // 'tokens' | 'flow' | 'cash'
+  let moreOpen = false;
   let calcState = {
     profileId: 'anime_1to1_lite',
     shots: 9,
@@ -35,7 +38,7 @@
         }
       }
     } catch {
-      /* Fallback to bundled ConsumptionSnapshot. */
+      /* fallback to bundled ConsumptionSnapshot */
     } finally {
       loading = false;
       render();
@@ -43,307 +46,270 @@
   }
 
   function buildViewData() {
-    const base = L.summarizeConsumption({
+    return L.summarizeConsumption({
       snapshot,
       exchangeRate: calcState.usdToCny,
       monthlyVideos: calcState.monthlyVideos,
       everyinfraBalanceUsd: serverSummary?.wallets?.everyinfraUsd ?? 85.386375,
       aipiBalanceCny: serverSummary?.wallets?.aipiCny ?? 16.53,
       deepseekBalanceCny: serverSummary?.wallets?.deepseekCny ?? 362.67,
-      videosCount: serverSummary?.videosHosted ?? serverSummary?.counts?.videos ?? 127
+      videosCount: serverSummary?.videosHosted ?? serverSummary?.counts?.videos ?? 0
     });
-
-    const resources = base.resources.map(r => {
-      if (r.id === 'res-deepseek' && serverSummary?.deepseekConfigured) {
-        return { ...r, status: 'ready', statusLabel: '已配置 · 余额充足', balanceText: `¥${Number(base.wallets.deepseekCny || 362.67).toFixed(2)} CNY（实充）` };
-      }
-      if (r.id === 'res-google-ultra') {
-        const videosTotal = serverSummary?.counts?.videos ?? base.videosHosted;
-        const sizeMb = serverSummary?.counts?.videosBytes ? (serverSummary.counts.videosBytes / 1048576).toFixed(0) : '2579';
-        const fl = base.flowBatchLedger;
-        const batchTxt = fl
-          ? ` 实测批次 ${fl.batchId}：首帧 ${fl.keyframesDone || 0} 张 + 视频镜 ${fl.videosDone || 0} 条（实耗 ${fl.creditsSpent || 0} 积分，余 ${fl.flowCreditsBalanceAfter ?? '未知'} 积分）。`
-          : ' Chrome 需登录公司独立 Ultra 账号核对 Flow 剩余积分。';
-        return {
-          ...r,
-          detail: `包含 Antigravity + Gemini / Nano Banana Pro（0 分生图）+ Google Flow（Veo 3.1 Lite 5 分/镜）+ 20 TB 云盘（已托管 ${videosTotal} 条成片 / ${sizeMb} MB）；${batchTxt}`
-        };
-      }
-      return r;
-    });
-
-    return { ...base, resources };
   }
 
-  function formatTime(iso) {
-    if (!iso) return '本地快照';
-    try {
-      return new Date(iso).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
-    } catch {
-      return String(iso);
+  function fmtVal(v, tab) {
+    if (tab === 'tokens') return L.formatTokensCn(v);
+    if (tab === 'flow') return `${Math.round(Number(v) || 0).toLocaleString('zh-CN')} 积分`;
+    return `¥${(Number(v) || 0).toFixed(2)}`;
+  }
+
+  function renderSvgChart(sliced) {
+    const pts = sliced.points;
+    if (!pts.length) {
+      return '<div class="cs-chart-box" style="padding:28px;text-align:center;color:#647b6d;font-size:12.5px;">暂无日粒度数据</div>';
     }
-  }
+    const W = 760, H = 200, padL = 52, padR = 14, padT = 16, padB = 26;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
 
-  function renderCalculatorCard(data) {
-    const profile = L.getVideoCostProfile(calcState.profileId);
-    const calc = L.calculateVideoCost(calcState);
-    const shotsDisabled = profile.maxShots === 0;
-    return `
-      <section class="cs-panel">
-        <div class="cs-head">
-          <div>
-            <h2>每个视频多少钱（单集成本核算器）</h2>
-            <p class="cs-sub">按「边际现金成本」与「含月订阅摊销全成本」双口径透明核算，避免低估订阅固定成本</p>
-          </div>
-          <span class="cs-pill is-ready">${esc(profile.badge)}</span>
-        </div>
-        <div class="cs-calc-layout">
-          <div class="cs-form-box">
-            <label>生产模式 / Skill 路线
-              <select id="cs-profile-select">
-                ${L.VIDEO_COST_PROFILES.map(p => `<option value="${esc(p.id)}" ${p.id === calcState.profileId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
-              </select>
-            </label>
-            <div class="cs-form-row">
-              <label>Flow 动态镜头数（${profile.minShots}–${profile.maxShots} 镜）
-                <input type="number" id="cs-shots-input" min="${profile.minShots}" max="${profile.maxShots}" value="${calc.shots}" ${shotsDisabled ? 'disabled' : ''}>
-              </label>
-              <label>月均出片量（摊销 $${L.SUBSCRIPTION_MONTHLY_USD}/月）
-                <input type="number" id="cs-monthly-input" min="1" max="500" value="${calc.monthlyVideos}">
-              </label>
-            </div>
-            <div class="cs-form-row">
-              <label>美元汇率（USD → CNY）
-                <input type="number" id="cs-rate-input" min="1" max="20" step="0.1" value="${calc.usdToCny}">
-              </label>
-              <label class="cs-check">
-                <input type="checkbox" id="cs-tts-check" ${calc.includeTts ? 'checked' : ''}>
-                <span>叠加 MiniMax 中文配音（+¥0.30/集）</span>
-              </label>
-            </div>
-            <div class="cs-calc-note">
-              <strong>交付规格：</strong>${esc(profile.outputSpec)}<br>
-              <strong>口径说明：</strong>${esc(profile.note)}
-            </div>
-          </div>
+    const seriesDefs = metricTab === 'tokens'
+      ? [
+          { key: 'agTokens', label: 'Antigravity', color: '#1B6F3D', fill: 'rgba(27,111,61,0.12)' },
+          { key: 'codexTokens', label: 'Codex', color: '#2563EB', fill: 'rgba(37,99,235,0.10)' }
+        ]
+      : metricTab === 'flow'
+        ? [{ key: 'flowCredits', label: 'Flow 积分', color: '#D97706', fill: 'rgba(217,119,6,0.14)' }]
+        : [{ key: 'apiCashCny', label: 'API 现金', color: '#0F766E', fill: 'rgba(15,118,110,0.14)' }];
 
-          <div class="cs-result-grid">
-            <article class="cs-res-card is-highlight">
-              <span>单集边际现金成本</span>
-              <strong>¥${calc.marginalCny.toFixed(2)} / 集</strong>
-              <small>DeepSeek ¥${calc.deepseekCny.toFixed(2)} + 配音 ¥${calc.ttsCny.toFixed(2)}（≈ $${calc.marginalUsd.toFixed(3)}）</small>
-            </article>
-            <article class="cs-res-card is-highlight">
-              <span>单集 Flow 积分消耗</span>
-              <strong>${calc.flowCredits} 积分 / 集</strong>
-              <small>${calc.shots} 镜 × ${profile.creditsPerShot} 分/镜 + 首帧 0 分</small>
-            </article>
-            <article class="cs-res-card">
-              <span>单集含月租摊销全成本</span>
-              <strong>¥${calc.allInCny.toFixed(2)} / 集</strong>
-              <small>含订阅摊销 ¥${calc.subAmortizedCny.toFixed(2)}（按月产 ${calc.monthlyVideos} 集折算，≈ $${calc.allInUsd.toFixed(2)}）</small>
-            </article>
-            <article class="cs-res-card">
-              <span>3 条 Ruby 试产预算</span>
-              <strong>${calc.batch3.flowCredits} 积分 + ¥${calc.batch3.marginalCny.toFixed(2)}</strong>
-              <small>含订阅摊销折合 ¥${calc.batch3.allInCny.toFixed(2)}（3 条）</small>
-            </article>
-            <article class="cs-res-card">
-              <span>30 条月批产预算</span>
-              <strong>${calc.batch30.flowCredits} 积分 + ¥${calc.batch30.marginalCny.toFixed(2)}</strong>
-              <small>含订阅摊销折合 ¥${calc.batch30.allInCny.toFixed(2)}（30 条）</small>
-            </article>
-          </div>
-        </div>
-      </section>
-    `;
-  }
+    let maxVal = 0;
+    for (const p of pts) {
+      for (const s of seriesDefs) {
+        const v = Number(p[s.key]) || 0;
+        if (v > maxVal) maxVal = v;
+      }
+    }
+    const safeMax = maxVal > 0 ? maxVal * 1.12 : 1;
+    const xOf = idx => pts.length <= 1 ? padL + plotW / 2 : padL + (idx / (pts.length - 1)) * plotW;
+    const yOf = val => padT + plotH - ((Number(val) || 0) / safeMax) * plotH;
 
-  function renderTokenPanel(data) {
-    const t = data.tokens;
-    const agModels = t.modelBreakdown?.antigravity?.models || [];
-    const cxModels = t.modelBreakdown?.chatgpt?.models || [];
-    const orcaReadings = Array.isArray(t.orcaReadings) ? t.orcaReadings : [];
+    const yTicks = [0, 0.5, 1].map(f => ({ y: padT + plotH * (1 - f), val: safeMax * f }));
+    const step = Math.max(1, Math.ceil(pts.length / 7));
+    const xLabels = pts.map((p, i) => ({ i, date: p.date.slice(5) }))
+      .filter((x, idx, arr) => idx === 0 || idx === arr.length - 1 || idx % step === 0);
+
+    const paths = seriesDefs.map(s => {
+      const coords = pts.map((p, i) => [xOf(i), yOf(p[s.key])]);
+      const lineD = coords.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+      const areaD = `${lineD} L${coords[coords.length - 1][0].toFixed(1)},${(padT + plotH).toFixed(1)} L${coords[0][0].toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
+      const showDots = pts.length <= 14;
+      const dots = showDots ? coords.map(([x, y], i) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3" fill="#fff" stroke="${s.color}" stroke-width="2" data-pt-idx="${i}"/>`).join('') : '';
+      return `<path d="${areaD}" fill="${s.fill}"/><path d="${lineD}" fill="none" stroke="${s.color}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>${dots}`;
+    }).join('');
+
+    const hitRects = pts.map((p, i) => {
+      const cx = xOf(i);
+      const bw = pts.length <= 1 ? plotW : plotW / (pts.length - 1);
+      return `<rect x="${(cx - bw / 2).toFixed(1)}" y="${padT}" width="${bw.toFixed(1)}" height="${plotH}" fill="transparent" data-hover-idx="${i}"/>`;
+    }).join('');
 
     return `
-      <section class="cs-panel">
-        <div class="cs-head">
-          <div>
-            <h2>整体 Token 与本机算力消耗（~/.opentoken/cache）</h2>
-            <p class="cs-sub">统计来源：${esc(data.source)} · 更新时间：${esc(formatTime(data.generatedAt))}</p>
-          </div>
-          <div class="cs-actions">
-            <label class="secondary" style="display:inline-flex;align-items:center;padding:7px 14px;cursor:pointer;margin:0;border:1px solid #dbe6df;">
-              导入用量快照 JSON
-              <input type="file" id="cs-import-snapshot" accept="application/json,.json" hidden>
-            </label>
-          </div>
-        </div>
-
-        <div class="cs-kpi-grid" style="margin-bottom:14px;">
-          <article class="cs-kpi">
-            <span>Antigravity 近 7 天 / 30 天</span>
-            <strong>${esc(L.formatTokensCn(t.antigravity7d))} / ${esc(L.formatTokensCn(t.antigravity30d))}</strong>
-            <small>${t.antigravitySessions} 个会话 · Input ${esc(L.formatTokensCn(t.modelBreakdown?.antigravity?.totalInput || 0))} / Out ${esc(L.formatTokensCn(t.modelBreakdown?.antigravity?.totalOutput || 0))} / Cache ${esc(L.formatTokensCn(t.modelBreakdown?.antigravity?.totalCacheRead || 0))}</small>
-          </article>
-          <article class="cs-kpi">
-            <span>Codex 近 7 天 / 30 天</span>
-            <strong>${esc(L.formatTokensCn(t.codex7d))} / ${esc(L.formatTokensCn(t.codex30d))}</strong>
-            <small>近 30 天 ${t.codexSessions} 个会话 · 全库累计 ${esc(L.formatTokensCn(t.modelBreakdown?.chatgpt?.allTimeTokens || t.codex30d))}</small>
-          </article>
-          <article class="cs-kpi">
-            <span>Orca 实时窗口读数</span>
-            <strong>${orcaReadings.length ? orcaReadings.map(r => `${r.key.split('|').slice(1).join('·')}: ${r.latestValue}`).slice(0, 2).join(' | ') : '等待读取'}</strong>
-            <small>${orcaReadings.length ? orcaReadings.map(r => `${r.key.split('|').slice(1).join('·')}=${r.latestValue}`).join(' · ') : 'orca-usage-readings.json'}</small>
-          </article>
-        </div>
-
-        <div class="cs-split-2">
-          <div class="cs-table-wrap">
-            <table class="cs-table">
-              <thead><tr><th>Antigravity 模型</th><th class="num">调用数</th><th class="num">Input+Out</th><th class="num">Cache Read</th><th class="num">总 Tokens</th></tr></thead>
-              <tbody>
-                ${agModels.length ? agModels.map(m => `
-                  <tr>
-                    <td><code>${esc(m.model)}</code></td>
-                    <td class="num">${Number(m.calls || 0).toLocaleString('zh-CN')}</td>
-                    <td class="num">${esc(L.formatTokensCn((m.input || 0) + (m.output || 0)))}</td>
-                    <td class="num">${esc(L.formatTokensCn(m.cacheRead || 0))}</td>
-                    <td class="num"><strong>${esc(L.formatTokensCn(m.total || 0))}</strong></td>
-                  </tr>
-                `).join('') : '<tr><td colspan="5">暂无分模型缓存明细，可运行下方导出脚本刷新。</td></tr>'}
-              </tbody>
-            </table>
-          </div>
-          <div class="cs-table-wrap">
-            <table class="cs-table">
-              <thead><tr><th>Codex 模型</th><th class="num">轮次</th><th class="num">累计 Tokens</th></tr></thead>
-              <tbody>
-                ${cxModels.length ? cxModels.map(m => `
-                  <tr>
-                    <td><code>${esc(m.model)}</code></td>
-                    <td class="num">${Number(m.turns || 0).toLocaleString('zh-CN')}</td>
-                    <td class="num"><strong>${esc(L.formatTokensCn(m.total || 0))}</strong></td>
-                  </tr>
-                `).join('') : '<tr><td colspan="3">暂无 Codex 模型缓存明细。</td></tr>'}
-              </tbody>
-            </table>
-          </div>
-        </div>
-        <div class="cs-cmd-hint">本机一键刷新命令：<code>node scripts/export-opentoken-usage.mjs ../ai-usage-snapshot.json --workspace-js suishouji-preview/ip/consumption-snapshot.js</code></div>
-      </section>
-    `;
-  }
-
-  function renderRubyPlanPanel(data) {
-    const rows = data.rubyTrialPlan || [];
-    const totalCredits = rows.reduce((s, r) => s + (Number(r.flowCredits) || 0), 0);
-    const totalMarginal = rows.reduce((s, r) => s + (Number(r.deepseekCny) || 0) + (Number(r.ttsCny) || 0), 0);
-    return `
-      <section class="cs-panel">
-        <div class="cs-head">
-          <div>
-            <h2>待确认试产：先给 Ruby 产出的 3 条 anime-1to1-factory 动画方案</h2>
-            <p class="cs-sub">需先完成 DeepSeek Key 配置 + Chrome Google AI Ultra 登录与扣分预算确认后方可执行实拍（当前跑批保护：paused）</p>
-          </div>
-          <span class="cs-pill is-action_needed">总预算：${totalCredits} 积分（120–150 分）+ 边际 ¥${totalMarginal.toFixed(2)}</span>
-        </div>
-        <div class="cs-table-wrap">
-          <table class="cs-table">
-            <thead><tr><th>编号</th><th>高变现赛道</th><th>画风与画幅</th><th>选题构思（1 场景 4 机位）</th><th class="num">镜头 / 积分</th><th>合规与变现要点</th></tr></thead>
-            <tbody>
-              ${rows.map(r => `
-                <tr>
-                  <td><strong>${esc(r.ep)}</strong></td>
-                  <td>${esc(r.pillarLabel)}</td>
-                  <td>${esc(r.style)}</td>
-                  <td>${esc(r.topic)}</td>
-                  <td class="num">${r.shots} 镜 / <strong>${r.flowCredits} 分</strong></td>
-                  <td>${esc(r.compliance)}</td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <div class="cs-chart-box" id="cs-chart-box">
+        <div class="cs-tooltip" id="cs-chart-tip" hidden></div>
+        <svg class="cs-chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="资源消耗趋势曲线">
+          ${yTicks.map(t => `
+            <line x1="${padL}" y1="${t.y.toFixed(1)}" x2="${W - padR}" y2="${t.y.toFixed(1)}" stroke="#e6efe9" stroke-width="1"/>
+            <text x="${padL - 6}" y="${(t.y + 4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="#6b8173">${esc(fmtVal(t.val, metricTab))}</text>
+          `).join('')}
+          ${paths}
+          ${xLabels.map(l => `
+            <text x="${xOf(l.i).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10.5" fill="#6b8173">${esc(l.date)}</text>
+          `).join('')}
+          <line id="cs-hover-line" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="#9ec8ae" stroke-dasharray="3 3" stroke-width="1" hidden/>
+          ${hitRects}
+        </svg>
+      </div>
     `;
   }
 
   function render() {
     const data = buildViewData();
-    const u = data.unitCosts.animeSilentOrEn;
-    const uTts = data.unitCosts.animeCnVoice;
-    const readyCount = data.resources.filter(r => r.status === 'ready').length;
-    const actionCount = data.resources.filter(r => r.status === 'action_needed').length;
+    const resources = Array.isArray(data.resources) ? data.resources : [];
+    const sliced = L.sliceDailySeries(data.dailySeries, rangeDays);
+    const calc = L.calculateVideoCost(calcState);
+    const agModels = data.tokens.modelBreakdown?.antigravity?.models || [];
+    const cxModels = data.tokens.modelBreakdown?.chatgpt?.models || [];
+
+    const kpiBarHtml = metricTab === 'tokens'
+      ? `
+        <div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#1B6F3D"></i>Antigravity</span><strong>${esc(L.formatTokensCn(sliced.totals.agTokens))}</strong></div>
+        <div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#2563EB"></i>Codex</span><strong>${esc(L.formatTokensCn(sliced.totals.codexTokens))}</strong></div>
+        <div class="cs-chart-kpi"><span>合计</span><strong>${esc(L.formatTokensCn(sliced.totals.totalTokens))}</strong></div>
+      `
+      : metricTab === 'flow'
+        ? `<div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#D97706"></i>近 ${rangeDays} 天 Flow 实耗</span><strong>${sliced.totals.flowCredits.toLocaleString('zh-CN')} 积分</strong></div>
+           <div class="cs-chart-kpi"><span>当前剩余</span><strong>${(data.flow?.remaining ?? 0).toLocaleString('zh-CN')} / ${(data.flow?.initialBalance ?? 23714).toLocaleString('zh-CN')}</strong></div>`
+        : `<div class="cs-chart-kpi"><span><i class="cs-legend-dot" style="background:#0F766E"></i>近 ${rangeDays} 天 API 现金</span><strong>¥${sliced.totals.apiCashCny.toFixed(2)}</strong></div>
+           <div class="cs-chart-kpi"><span>钱包总余额</span><strong>¥${data.wallets.totalLiquidCny.toFixed(2)}</strong></div>`;
 
     root.innerHTML = `
-      <section class="cs-panel">
-        <div class="cs-head">
-          <div>
-            <h2>消费看板 · 资源总览与成本中心</h2>
-            <p class="cs-sub">核清手头全部订阅、API 钱包、本机 Token 消耗与每集动画成本 · 仅展示安全汇总指标，绝不存写密钥</p>
+      <div class="cs-wrap">
+        <!-- 第一部分：资源卡片（按近期消耗严格降序） -->
+        <section class="cs-panel" id="cs-sec-resources">
+          <div class="cs-head">
+            <h2>资源消耗排行</h2>
+            <span class="cs-meta-inline">按消耗降序 · 更新 ${esc(String(data.generatedAt || '').slice(0, 16).replace('T', ' '))}</span>
           </div>
-          <div class="cs-actions">
-            <button type="button" class="secondary" id="cs-refresh-btn">${loading ? '同步中…' : '刷新数据'}</button>
-            <button type="button" class="primary" id="cs-export-btn">导出消费账本 JSON</button>
+          <div class="cs-res-grid">
+            ${resources.map((r, idx) => `
+              <article class="cs-res-card${idx < 2 ? ' is-top' : ''}" data-resource-id="${esc(r.id)}">
+                <div class="cs-res-top">
+                  <span class="cs-res-name">${esc(r.name)}</span>
+                  <span class="cs-dot-wrap"><i class="cs-dot is-${esc(r.status)}"></i>${esc(r.statusLabel)}</span>
+                </div>
+                <div class="cs-res-val">
+                  <strong>${esc(r.consumedText || r.balanceText)}</strong>
+                  <span>${esc(r.consumedLabel || '')}</span>
+                </div>
+                <div class="cs-res-rem">${esc(r.remainingText || r.balanceText)}</div>
+                <div class="cs-bar"><i class="is-${esc(r.progressTone || 'green')}" style="width:${Math.max(0, Math.min(100, Number(r.progressPct) || 0))}%"></i></div>
+              </article>
+            `).join('')}
           </div>
-        </div>
+        </section>
 
-        <div class="cs-kpi-grid">
-          <article class="cs-kpi is-accent">
-            <span>手头现金钱包 + 月度订阅池</span>
-            <strong>$${data.wallets.everyinfraUsd.toFixed(2)} + ¥${(data.wallets.aipiCny + data.wallets.deepseekCny).toFixed(2)}</strong>
-            <small>万有引擎 + AIPI + DeepSeek 约 ¥${data.wallets.totalLiquidCny.toFixed(2)} · 订阅 $${data.subscriptionsMonthlyUsd}/月（≈ ¥${data.subscriptionsMonthlyCny.toFixed(0)}）</small>
-          </article>
-          <article class="cs-kpi">
-            <span>近 30 天本机 Token 总消耗</span>
-            <strong>${esc(L.formatTokensCn(data.tokens.total30dTokens))}</strong>
-            <small>近 7 天 ${esc(L.formatTokensCn(data.tokens.total7dTokens))} · 共 ${data.tokens.totalSessions} 个近期会话</small>
-          </article>
-          <article class="cs-kpi is-accent">
-            <span>单集成本（anime-1to1-factory）</span>
-            <strong>40–50 积分 + ¥${u.marginalCny.toFixed(2)}~¥${uTts.marginalCny.toFixed(2)}</strong>
-            <small>Veo 3.1 Lite 5 分/镜；含订阅摊销 ¥${u.allInCny.toFixed(2)}/集（按月产 ${calcState.monthlyVideos} 集）</small>
-          </article>
-          <article class="cs-kpi">
-            <span>产线与资源健康度</span>
-            <strong>${readyCount} 就绪 / ${actionCount} 待配置</strong>
-            <small>${data.videosHosted ? `线上 ${data.videosHosted} 条成片 · ` : ''}本机 ${data.localAssets?.localVideoCount ?? 0} 条 MP4 · 待配 DeepSeek Key &amp; 核 Ultra 登录态</small>
-          </article>
-        </div>
-      </section>
-
-      ${renderCalculatorCard(data)}
-
-      <section class="cs-panel">
-        <div class="cs-head">
-          <div>
-            <h2>手头现有资源盘点（${data.resources.length} 项）</h2>
-            <p class="cs-sub">覆盖包月订阅、按量 API 钱包、云盘存储与单机环境准备状态</p>
-          </div>
-        </div>
-        <div class="cs-resource-grid">
-          ${data.resources.map(r => `
-            <article class="cs-res-item">
-              <div class="cs-res-top">
-                <strong>${esc(r.name)}</strong>
-                <span class="cs-pill is-${esc(r.status)}">${esc(r.statusLabel)}</span>
+        <!-- 第二部分：资源使用曲线看板（近 3 天 / 近 7 天 / 近 90 天） -->
+        <section class="cs-panel" id="cs-sec-trend">
+          <div class="cs-head">
+            <h2>用量曲线</h2>
+            <div class="cs-controls">
+              <div class="cs-seg" role="tablist" aria-label="曲线指标">
+                <button type="button" data-metric="tokens" class="${metricTab === 'tokens' ? 'is-active' : ''}">Token</button>
+                <button type="button" data-metric="flow" class="${metricTab === 'flow' ? 'is-active' : ''}">Flow 积分</button>
+                <button type="button" data-metric="cash" class="${metricTab === 'cash' ? 'is-active' : ''}">API 现金</button>
               </div>
-              <div class="cs-res-bal">${esc(r.balanceText)}</div>
-              <div class="cs-res-meta">${esc(r.category)} · ${esc(r.detail)}</div>
-            </article>
-          `).join('')}
-        </div>
-      </section>
+              <div class="cs-seg" role="tablist" aria-label="时间范围">
+                <button type="button" data-range="3" class="${rangeDays === 3 ? 'is-active' : ''}">近 3 天</button>
+                <button type="button" data-range="7" class="${rangeDays === 7 ? 'is-active' : ''}">近 7 天</button>
+                <button type="button" data-range="90" class="${rangeDays === 90 ? 'is-active' : ''}">近 90 天</button>
+              </div>
+            </div>
+          </div>
+          <div class="cs-chart-kpis">
+            ${kpiBarHtml}
+            ${sliced.dataStartDate ? `<span class="cs-meta-inline" style="margin-left:auto;">起算 ${esc(sliced.dataStartDate)}</span>` : ''}
+          </div>
+          ${renderSvgChart(sliced)}
+        </section>
 
-      ${renderTokenPanel(data)}
-      ${renderRubyPlanPanel(data)}
+        <!-- 第三部分：其他低频工具（默认折叠下沉） -->
+        <details class="cs-more" id="cs-sec-other" ${moreOpen ? 'open' : ''}>
+          <summary><span>其他工具（模型明细 · 单集核算 · 导出/刷新）</span><span class="cs-meta-inline">${moreOpen ? '收起 ▲' : '展开 ▼'}</span></summary>
+          <div class="cs-more-body">
+            <div class="cs-tools-bar">
+              <button type="button" class="secondary" id="cs-refresh-btn">${loading ? '同步中…' : '刷新数据'}</button>
+              <button type="button" class="primary" id="cs-export-btn">导出 JSON</button>
+              <label class="secondary" style="cursor:pointer;padding:6px 12px;border:1px solid #d4e3d8;border-radius:8px;font-size:12px;">
+                导入快照
+                <input type="file" id="cs-import-snapshot" accept="application/json,.json" hidden>
+              </label>
+            </div>
+
+            <div class="cs-split-2">
+              <div class="cs-table-wrap">
+                <table class="cs-table">
+                  <thead><tr><th>Antigravity 模型</th><th class="num">调用</th><th class="num">总 Token</th></tr></thead>
+                  <tbody>
+                    ${agModels.slice(0, 8).map(m => `<tr><td><code>${esc(m.model)}</code></td><td class="num">${(m.calls || 0).toLocaleString('zh-CN')}</td><td class="num"><strong>${esc(L.formatTokensCn(m.total))}</strong></td></tr>`).join('') || '<tr><td colspan="3">0</td></tr>'}
+                  </tbody>
+                </table>
+              </div>
+              <div class="cs-table-wrap">
+                <table class="cs-table">
+                  <thead><tr><th>Codex 模型</th><th class="num">轮次</th><th class="num">总 Token</th></tr></thead>
+                  <tbody>
+                    ${cxModels.slice(0, 8).map(m => `<tr><td><code>${esc(m.model)}</code></td><td class="num">${(m.turns || 0).toLocaleString('zh-CN')}</td><td class="num"><strong>${esc(L.formatTokensCn(m.total))}</strong></td></tr>`).join('') || '<tr><td colspan="3">0</td></tr>'}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="cs-calc-grid">
+              <label>模式
+                <select id="cs-profile-select">
+                  ${L.VIDEO_COST_PROFILES.map(p => `<option value="${esc(p.id)}" ${p.id === calcState.profileId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+                </select>
+              </label>
+              <label>镜头数
+                <input type="number" id="cs-shots-input" min="0" max="30" value="${calc.shots}">
+              </label>
+              <label>月产量
+                <input type="number" id="cs-monthly-input" min="1" max="500" value="${calc.monthlyVideos}">
+              </label>
+              <label>汇率
+                <input type="number" id="cs-rate-input" min="1" max="20" step="0.1" value="${calc.usdToCny}">
+              </label>
+              <label style="display:flex;align-items:center;gap:6px;padding-bottom:6px;">
+                <input type="checkbox" id="cs-tts-check" style="width:auto;" ${calc.includeTts ? 'checked' : ''}> 中文配音 (+¥0.30)
+              </label>
+            </div>
+            <div class="cs-calc-out">
+              <span>单集 Flow：<strong>${calc.flowCredits} 积分</strong></span>
+              <span>边际现金：<strong>¥${calc.marginalCny.toFixed(2)}</strong></span>
+              <span>含订阅摊销：<strong>¥${calc.allInCny.toFixed(2)}</strong></span>
+              <span>30 集：<strong>${calc.batch30.flowCredits} 积分 + ¥${calc.batch30.marginalCny.toFixed(2)}</strong></span>
+            </div>
+          </div>
+        </details>
+      </div>
     `;
+
+    root.querySelectorAll('[data-range]').forEach(btn => btn.addEventListener('click', () => {
+      rangeDays = Number(btn.dataset.range) || 7;
+      render();
+    }));
+    root.querySelectorAll('[data-metric]').forEach(btn => btn.addEventListener('click', () => {
+      metricTab = btn.dataset.metric || 'tokens';
+      render();
+    }));
+
+    const tip = root.querySelector('#cs-chart-tip');
+    const hLine = root.querySelector('#cs-hover-line');
+    const pts = sliced.points;
+    const W = 760, padL = 52, padR = 14, plotW = W - padL - padR;
+    root.querySelectorAll('[data-hover-idx]').forEach(rect => {
+      rect.addEventListener('mouseenter', () => {
+        const idx = Number(rect.dataset.hoverIdx);
+        const p = pts[idx];
+        if (!p || !tip) return;
+        const cx = pts.length <= 1 ? padL + plotW / 2 : padL + (idx / (pts.length - 1)) * plotW;
+        if (hLine) {
+          hLine.setAttribute('x1', cx.toFixed(1));
+          hLine.setAttribute('x2', cx.toFixed(1));
+          hLine.hidden = false;
+        }
+        if (metricTab === 'tokens') {
+          tip.innerHTML = `<strong>${esc(p.date)}</strong><br>AG：${esc(L.formatTokensCn(p.agTokens))}<br>Codex：${esc(L.formatTokensCn(p.codexTokens))}`;
+        } else if (metricTab === 'flow') {
+          tip.innerHTML = `<strong>${esc(p.date)}</strong><br>Flow：${p.flowCredits.toLocaleString('zh-CN')} 积分`;
+        } else {
+          tip.innerHTML = `<strong>${esc(p.date)}</strong><br>现金：¥${p.apiCashCny.toFixed(2)}`;
+        }
+        tip.hidden = false;
+      });
+    });
+    root.querySelector('#cs-chart-box')?.addEventListener('mouseleave', () => {
+      if (tip) tip.hidden = true;
+      if (hLine) hLine.hidden = true;
+    });
+
+    root.querySelector('#cs-sec-other')?.addEventListener('toggle', e => {
+      moreOpen = Boolean(e.currentTarget.open);
+    });
 
     root.querySelector('#cs-refresh-btn')?.addEventListener('click', () => void refreshFromServer());
     root.querySelector('#cs-export-btn')?.addEventListener('click', () => {
       const payload = {
-        format: 'suishouji-consumption-ledger-v1',
+        format: 'suishouji-consumption-ledger-v2',
         exportedAt: new Date().toISOString(),
         summary: buildViewData(),
         calculator: L.calculateVideoCost(calcState)
@@ -354,55 +320,32 @@
       a.download = `consumption-ledger-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast('已导出消费账本 JSON');
+      if (typeof toast === 'function') toast('已导出 JSON');
     });
 
-    const profileSel = root.querySelector('#cs-profile-select');
-    const shotsIn = root.querySelector('#cs-shots-input');
-    const monthlyIn = root.querySelector('#cs-monthly-input');
-    const rateIn = root.querySelector('#cs-rate-input');
-    const ttsChk = root.querySelector('#cs-tts-check');
-
-    profileSel?.addEventListener('change', () => {
-      const nextProf = L.getVideoCostProfile(profileSel.value);
+    root.querySelector('#cs-profile-select')?.addEventListener('change', e => {
+      const nextProf = L.getVideoCostProfile(e.target.value);
       calcState.profileId = nextProf.id;
       calcState.shots = nextProf.defaultShots;
       calcState.includeTts = nextProf.defaultIncludeTts;
       render();
     });
-    shotsIn?.addEventListener('change', () => {
-      calcState.shots = Number(shotsIn.value) || 0;
-      render();
-    });
-    monthlyIn?.addEventListener('change', () => {
-      calcState.monthlyVideos = Math.max(1, Number(monthlyIn.value) || 60);
-      render();
-    });
-    rateIn?.addEventListener('change', () => {
-      const v = Number(rateIn.value);
-      if (Number.isFinite(v) && v > 0) calcState.usdToCny = v;
-      render();
-    });
-    ttsChk?.addEventListener('change', () => {
-      calcState.includeTts = Boolean(ttsChk.checked);
-      render();
-    });
-
-    const snapInput = root.querySelector('#cs-import-snapshot');
-    snapInput?.addEventListener('change', async e => {
+    root.querySelector('#cs-shots-input')?.addEventListener('change', e => { calcState.shots = Number(e.target.value) || 0; render(); });
+    root.querySelector('#cs-monthly-input')?.addEventListener('change', e => { calcState.monthlyVideos = Math.max(1, Number(e.target.value) || 60); render(); });
+    root.querySelector('#cs-rate-input')?.addEventListener('change', e => { const v = Number(e.target.value); if (v > 0) calcState.usdToCny = v; render(); });
+    root.querySelector('#cs-tts-check')?.addEventListener('change', e => { calcState.includeTts = Boolean(e.target.checked); render(); });
+    root.querySelector('#cs-import-snapshot')?.addEventListener('change', async e => {
       const file = e.target.files?.[0];
-      snapInput.value = '';
+      e.target.value = '';
       if (!file) return;
       try {
         const parsed = JSON.parse(await file.text());
-        if (parsed?.format !== 'ai-usage-snapshot-v1' || !Array.isArray(parsed.providers)) {
-          throw new Error('请上传有效的 ai-usage-snapshot-v1 JSON');
-        }
+        if (parsed?.format !== 'ai-usage-snapshot-v1' || !Array.isArray(parsed.providers)) throw new Error('格式无效');
         snapshot = parsed;
         render();
-        toast('已导入本机 Token 用量快照');
+        if (typeof toast === 'function') toast('已导入快照');
       } catch (err) {
-        toast('导入失败：' + (err?.message || '格式无效'));
+        if (typeof toast === 'function') toast('导入失败：' + (err?.message || '格式无效'));
       }
     });
   }

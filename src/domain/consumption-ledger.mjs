@@ -10,6 +10,8 @@ export const {
   RUBY_TRIAL_PLAN,
   getVideoCostProfile,
   calculateVideoCost,
+  sliceDailySeries,
+  sortResourcesByConsumption,
   summarizeConsumption,
   formatTokensCn
 } = L;
