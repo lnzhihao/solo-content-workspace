@@ -1,0 +1,12 @@
+{
+  "hasVoiceover": false,
+  "voiceType": "none",
+  "avgShotDurationSec": 4.00625,
+  "bgmGenre": "chinese_rural_comedy_folk",
+  "bgmBpm": null,
+  "keyActionFoleyAnchors": [],
+  "bgmVoiceoverDuckingDb": null,
+  "audioStreamCount": 0,
+  "manualAudioEvidence": "老板 19:35 实审确认无旁白。音轨缺失，BPM 与精确 Foley 锚点待补采。",
+  "evidenceRef": "molds/case25_source_audio_profile.json#sourceVideoEmpiricalAudit"
+}

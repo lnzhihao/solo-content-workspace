@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-07/schema",
+  "$id": "https://suishouji.wang/schemas/workflow-flowchart-blueprint.v1.json",
+  "title": "SuishoujiWorkflowBlueprint",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "updatedAt",
+    "totalSteps",
+    "phases",
+    "steps"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "totalSteps": {
+      "type": "integer",
+      "const": 9
+    },
+    "phases": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "required": [
+          "phaseId",
+          "label",
+          "stepRange"
+        ],
+        "properties": {
+          "phaseId": {
+            "type": "string",
+            "enum": [
+              "plan_and_route",
+              "multi_track_produce",
+              "qa_publish_feedback"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "stepRange": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        }
+      }
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 9,
+      "maxItems": 9,
+      "items": {
+        "$ref": "#/$defs/WorkflowStepNode"
+      }
+    }
+  },
+  "$defs": {
+    "WorkflowStepNode": {
+      "type": "object",
+      "required": [
+        "stepNo",
+        "stepKey",
+        "phaseId",
+        "title",
+        "inputs",
+        "outputs",
+        "hardGates",
+        "ownerRole",
+        "automationState",
+        "healthLight",
+        "gapNote",
+        "fixEta",
+        "docOrScriptRefs"
+      ],
+      "properties": {
+        "stepNo": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9
+        },
+        "stepKey": {
+          "type": "string",
+          "pattern": "^step[1-9]_[a-z0-9_]+$"
+        },
+        "phaseId": {
+          "type": "string",
+          "enum": [
+            "plan_and_route",
+            "multi_track_produce",
+            "qa_publish_feedback"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "isCoreNewNode": {
+          "type": "boolean",
+          "default": false
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "hardGates": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "ownerRole": {
+          "type": "string"
+        },
+        "automationState": {
+          "type": "string",
+          "enum": [
+            "自动",
+            "半自动",
+            "人工断点"
+          ]
+        },
+        "healthLight": {
+          "type": "string",
+          "enum": [
+            "红",
+            "黄",
+            "绿"
+          ]
+        },
+        "gapNote": {
+          "type": "string"
+        },
+        "fixEta": {
+          "type": "string"
+        },
+        "docOrScriptRefs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "label",
+              "type",
+              "refPath",
+              "exists"
+            ],
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "skill",
+                  "script",
+                  "doc",
+                  "api",
+                  "schema"
+                ]
+              },
+              "refPath": {
+                "type": "string"
+              },
+              "exists": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

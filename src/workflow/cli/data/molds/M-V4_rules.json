@@ -1,0 +1,537 @@
+{
+  "schemaVersion": "1.0.0",
+  "moldCode": "M-V4",
+  "skillId": "video-mold-cat-cooking",
+  "version": "v1.1",
+  "previousVersion": "v1.0",
+  "displayName": "M-V4 猫咪美食与农家烹饪 ASMR（独立专属模具）",
+  "trackName": "猫咪美食与农家烹饪 ASMR",
+  "universe": "U1",
+  "status": "纠偏待实测",
+  "hitRate": "0/0 待实测",
+  "realHitRate": {
+    "passedCount": 0,
+    "totalEvaluatedCount": 0,
+    "displayLabel": "0/0 待实测"
+  },
+  "verifiedSampleCount": 7,
+  "updatedAt": "2026-12-22T20:00:00+08:00",
+  "ownerRole": "bot:增长",
+  "executedByModel": "Gemini Neon (XHigh)",
+  "triggerFeedbackRef": "#25｜story_mxyibe7k_j20g｜2026-12-22 19:35 老板实审 4 大硬伤（乱加配音/音效没匹配/BGM没匹配/节奏很慢）",
+  "docPath": "/Users/mac/Documents/Antigravity/Codex 工作区/飞书看板工作区/20261222-视频工作流流程图与Skill路由/molds/M-V4_CAT_COOKING_MOLD_AND_SKILL.md",
+  "evolutionLedgerRef": "skill_evolution_ledger.json#M-V4",
+  "strictSeparationNotice": "M-V4（猫咪美食/农家烹饪 ASMR）为独立专属模具，绝不混同 M-V3（萌宠动漫/日常反差）。首条铁律：原片无配音（hasVoiceover=false）硬拦截禁加任何旁白配音。",
+  "routingSignals": {
+    "primaryGenres": [
+      "猫咪美食",
+      "萌宠下厨",
+      "农家土灶烹饪短剧",
+      "宠物美食ASMR"
+    ],
+    "universes": [
+      "U1"
+    ],
+    "targetPlatforms": [
+      "douyin",
+      "channels",
+      "xhs",
+      "youtube_shorts",
+      "instagram_reels"
+    ],
+    "positiveKeywords": [
+      "猫咪做饭",
+      "猫咪做菜",
+      "辣子鸡",
+      "铁锅炖大鹅",
+      "糖醋排骨",
+      "烤鸭",
+      "农家大厨",
+      "土灶",
+      "大铁锅",
+      "常威与来福",
+      "猫子柒",
+      "切菜",
+      "爆炒",
+      "颠勺",
+      "美食ASMR"
+    ],
+    "negativeKeywords": [
+      "德牧碰瓷",
+      "猫狗日常干仗",
+      "比熊宫斗",
+      "萌宠职场打工",
+      "数字人口播",
+      "软件录屏",
+      "AI工具测评"
+    ],
+    "recommendedDurationSecRange": [
+      25,
+      64
+    ],
+    "supportedDurationSecRange": [
+      20,
+      90
+    ],
+    "aspectRatio": "9:16",
+    "excludeConditions": [
+      "无烹饪/备菜/出锅美食流程的纯猫狗日常反差片（强制转 M-V3）",
+      "原片无旁白却强行挂载 TTS 解说或满屏旁白字幕",
+      "直接 1.0x 慢播 8s 原始 AI 生成视频素材",
+      "黑底暗黑极客模板（违反 P0-9）或低频沉闷通用底噪"
+    ]
+  },
+  "linkedExistingSkills": [
+    "video-beat-and-multitrack-craft",
+    "video-1to1-iteration-engine",
+    "anime-1to1-factory",
+    "gemini-omni-flash-api",
+    "xhs-viral-cover-lab",
+    "guizang-social-card",
+    "xhs-comment-conversion",
+    "herness"
+  ],
+  "linkedSkillBindings": [
+    {
+      "skillId": "video-beat-and-multitrack-craft",
+      "role": "Step 1-2 原片双阈值切点实测、audio_profile.json 音轨体检、1fps 接触表与三音轨精剪",
+      "stepNos": [
+        1,
+        2,
+        6
+      ],
+      "absPath": "/Users/mac/.codex/skills/video-beat-and-multitrack-craft/SKILL.md"
+    },
+    {
+      "skillId": "video-1to1-iteration-engine",
+      "role": "9 维分镜、qa_video_audit.py 硬检与 5 问无上下文盲审（>=88分，四项一票否决前置）",
+      "stepNos": [
+        3,
+        6,
+        7
+      ],
+      "absPath": "/Users/mac/.codex/skills/video-1to1-iteration-engine/SKILL.md"
+    },
+    {
+      "skillId": "anime-1to1-factory",
+      "role": "series_master 链式锁图与单线程防风控幂等账本规范",
+      "stepNos": [
+        4,
+        5
+      ],
+      "absPath": "/Users/mac/.codex/skills/anime-1to1-factory/SKILL.md"
+    },
+    {
+      "skillId": "gemini-omni-flash-api",
+      "role": "写实毛发、明火锅气与原生 48kHz 厨房 Foley 的 4K 实拍生成",
+      "stepNos": [
+        5
+      ],
+      "absPath": "/Users/mac/.gemini/config/plugins/gemini-api/skills/gemini-omni-flash-api/SKILL.md"
+    },
+    {
+      "skillId": "xhs-viral-cover-lab",
+      "role": "9:16 内嵌 3:4 双安全区食欲封面验收",
+      "stepNos": [
+        7
+      ],
+      "absPath": "/Users/mac/.codex/skills/xhs-viral-cover-lab/SKILL.md"
+    },
+    {
+      "skillId": "guizang-social-card",
+      "role": "封面文字块 <=2、无胶囊无遮脸排版约束",
+      "stepNos": [
+        7
+      ],
+      "absPath": "/Users/mac/.codex/skills/guizang-social-card/SKILL.md"
+    },
+    {
+      "skillId": "xhs-comment-conversion",
+      "role": "小红书正文零品牌与评论区合规转化话术",
+      "stepNos": [
+        8
+      ],
+      "absPath": "/Users/mac/.gemini/config/skills/xhs-comment-conversion/SKILL.md"
+    }
+  ],
+  "excludedToolsAndRoutes": [
+    "M-V3 萌宠动漫通用模具（永久独立拆分，禁混用）",
+    "TTS 旁白生成管道（当 source hasVoiceover == false 时硬阻断调用）",
+    "bgm_bencky1.wav、代码合成电子音、bgm_0774_funny_friends.mp3（20-150Hz=60.8%低频浑浊）、未限幅 bgm_0773（TP=+2.82 dBTP）",
+    "盲猜 trim_overrides.json 未看 1fps 帧与未听音轨直接合片",
+    "黑底暗黑极客模板（P0-9）与未报价三方付费扣费"
+  ],
+  "structureBeats": [
+    {
+      "beatId": "B1_INGREDIENTS_GAG_HOOK",
+      "order": 1,
+      "name": "原料亮相 / 搞笑开场",
+      "timeRangeSec": [
+        0,
+        3.5
+      ],
+      "shotLengthSecRange": [
+        1.2,
+        1.5
+      ],
+      "minCutCount": 2,
+      "goal": "首帧鲜亮食材或翻车特写强抓眼球，3 秒内 2–3 镜快切引爆第一个动作奇观",
+      "audioRule": "0 旁白！咀嚼咔嚓/火焰轰燃 Foley 先入，轻快 BGM 强拍起势",
+      "validationTag": "待市场验证 · 勿升格为强制规则"
+    },
+    {
+      "beatId": "B2_PREP_FAST_CUT",
+      "order": 2,
+      "name": "洗切腌配快切（双角分工反差）",
+      "timeRangeSec": [
+        3.5,
+        42.0
+      ],
+      "corePrepShotLengthSecRange": [
+        1.2,
+        2.2
+      ],
+      "maxComedyActionShotSec": 5.0,
+      "goal": "刷锅/洗菜/剁椒/切肉高频节奏推进，穿插捣蛋猫摔倒、摸鱼翻椅、刀工逆袭反差笑点",
+      "audioRule": "菜刀哒哒哒按 0.3–0.45s 律动踩拍；摔倒/翻椅/死亡凝视前 BGM 瞬停 0.15–0.30s",
+      "validationTag": "待市场验证 · 勿升格为强制规则"
+    },
+    {
+      "beatId": "B3_WOK_HEI_CLIMAX",
+      "order": 3,
+      "name": "热油爆香 / 大火翻炒高潮",
+      "timeRangeSec": [
+        42.0,
+        54.5
+      ],
+      "shotLengthSecRange": [
+        2.2,
+        4.2
+      ],
+      "minCutCount": 2,
+      "goal": "强视觉锅气火焰（4K 裁切锅口凌空颠勺特写）+ 强听觉滋啦油爆与铁铲铿锵食欲爆发",
+      "audioRule": "高频 4–12kHz 油爆滋啦声为主角，下锅前 0.20s BGM 瞬停突出滋啦首冲击",
+      "validationTag": "待市场验证 · 勿升格为强制规则"
+    },
+    {
+      "beatId": "B4_PLATING_TASTE_TWIST",
+      "order": 4,
+      "name": "盛盘试吃反转彩蛋",
+      "timeRangeSec": [
+        54.5,
+        62.5
+      ],
+      "shotLengthSecRange": [
+        3.0,
+        7.5
+      ],
+      "goal": "油亮热菜前景居中，触发大白鹅抢食辣冒火或双猫满足试吃反转彩蛋，追逐干脆收尾",
+      "audioRule": "嚼脆/辣冒火滋啦/鹅嘎嘎警报声误差 <=0.10s，尾声 0.25–0.40s 平滑淡出",
+      "validationTag": "待市场验证 · 勿升格为强制规则"
+    }
+  ],
+  "editingSpeedAndCropRules": {
+    "banUnedited8sRawSlowPlay": true,
+    "require1fpsVisualInspectionBeforeTrim": true,
+    "recommendedSpeedMultiplierRange": [
+      1.05,
+      1.35
+    ],
+    "lossless4kPunchInEnabled": true,
+    "source4kResolution": "2160x3840",
+    "deliveryResolution": "1080x1920",
+    "deliveryFps": 60,
+    "avgShotLengthRatioRange": [
+      0.85,
+      1.15
+    ],
+    "avgShotLengthDeviationPctMax": 15
+  },
+  "foleyAsmrSpec": {
+    "maxSyncDeltaSec": 0.1,
+    "maxSyncDeltaFramesAt60fps": 6,
+    "highFreqSizzleMinEnergyPctOver3400Hz": 5.0,
+    "banGenericMuddyNoiseBed": true,
+    "mandatoryBleedCleanupRule": "inspect raw Flow audio for stray human speech/whisper bleed (e.g., #25 S04 1.8-4.5s) and mute/replace with clean animal/kitchen Foley",
+    "actionSoundMap": [
+      {
+        "action": "刀切砧板（切椒/姜蒜/剁鸡）",
+        "keyBandHz": [
+          1500,
+          5000
+        ],
+        "anchor": "刀刃触及木墩最低点帧",
+        "maxDeltaSec": 0.05,
+        "targetLufsRange": [
+          -14,
+          -11
+        ]
+      },
+      {
+        "action": "下锅热油爆香（滋啦）",
+        "keyBandHz": [
+          4000,
+          12000
+        ],
+        "anchor": "食材首次接触热油冒白烟首帧",
+        "maxDeltaSec": 0.05,
+        "targetLufsRange": [
+          -13,
+          -10
+        ]
+      },
+      {
+        "action": "锅铲碰撞铁锅（翻炒/颠勺）",
+        "keyBandHz": [
+          2000,
+          6000
+        ],
+        "anchor": "铁铲碰锅壁或食材落回锅底帧",
+        "maxDeltaSec": 0.06,
+        "targetLufsRange": [
+          -15,
+          -12
+        ]
+      },
+      {
+        "action": "倒料/淋酱油/撒葱花/刷锅洗菜",
+        "keyBandHz": [
+          800,
+          6000
+        ],
+        "anchor": "液柱接触锅面或撒落首帧",
+        "maxDeltaSec": 0.08,
+        "targetLufsRange": [
+          -18,
+          -15
+        ]
+      },
+      {
+        "action": "啃咬嚼脆 / 动物反应 / 喜剧翻车",
+        "keyBandHz": [
+          500,
+          8000
+        ],
+        "anchor": "咬合、着地或张嘴发声首帧",
+        "maxDeltaSec": 0.05,
+        "targetLufsRange": [
+          -14,
+          -11
+        ]
+      }
+    ]
+  },
+  "audioAndBgmRules": {
+    "firstPriorityHardRule": "if source audio_profile.hasVoiceover == false, VO duration MUST be 0.0s and narration subtitles MUST be 0",
+    "step1SourceAudioStreamMin": 1,
+    "bgmBpmRange": [
+      110,
+      130
+    ],
+    "bgmHighPassHz": 120,
+    "bgmNormalLufsRange": [
+      -21.5,
+      -19.5
+    ],
+    "bgmBeatStopDropDb": -45,
+    "bgmBeatStopDurationSecRange": [
+      0.15,
+      0.35
+    ],
+    "minBeatStopCountPer60s": 4,
+    "banVocalSidechainDuckingWhenNoVo": true,
+    "masterTargetLufsRange": [
+      -14.8,
+      -14.5
+    ],
+    "masterTruePeakMaxDbtp": -1.2,
+    "masterTargetLraMinLu": 5.5,
+    "curatedBgmCandidatesFrom2000Lib": [
+      {
+        "rank": 1,
+        "id": "bgm-0782",
+        "title": "Asian Folk Dance",
+        "artist": "DDmyzik",
+        "style": "抖音爆款节奏",
+        "bpm": 114,
+        "durationText": "02:02",
+        "fitReason": "东方民俗轻快打击与拨弦，114 BPM 完美贴合中式农家柴火灶爆炒喜剧节奏"
+      },
+      {
+        "rank": 2,
+        "id": "bgm-0785",
+        "title": "Born to be Happy",
+        "artist": "DDmyzik",
+        "style": "抖音爆款节奏",
+        "bpm": 114,
+        "durationText": "02:09",
+        "fitReason": "欢脱明快纯器乐，适合轻喜剧翻车备菜与双猫互动"
+      },
+      {
+        "rank": 3,
+        "id": "bgm-0749",
+        "title": "China Town",
+        "artist": "DDmyzik",
+        "style": "治愈轻音乐钢琴",
+        "bpm": 80,
+        "durationText": "01:47",
+        "fitReason": "中式氛围备选（上线前须实听确认节奏不拖沓）"
+      }
+    ],
+    "bannedBgmTracks": [
+      "bgm_bencky1.wav",
+      "bgm_0774_funny_friends.mp3",
+      "bgm_0773_orchestral_comedy.mp3 (unclipped peak +2.82 dBTP)",
+      "code_synthesized_bgm"
+    ]
+  },
+  "vetoGates": [
+    {
+      "gateId": "M-V4-VG01",
+      "priority": "P0_FIRST_GATE",
+      "name": "原片无配音硬拦截门禁（音轨形态一致）",
+      "summary": "分镜前必须生成 audio_profile.json；原片无配音（hasVoiceover=false）时绝对禁止生成或混入任何旁白配音与旁白字幕",
+      "thresholds": {
+        "requireAudioProfileJson": true,
+        "requireSourceAudioStreamOrManualVerify": true,
+        "voDurationWhenSourceNoVoSec": 0.0,
+        "narrationSubtitlesWhenSourceNoVoCount": 0
+      },
+      "vetoAction": "hard_block_immediate_reject_no_score_offset"
+    },
+    {
+      "gateId": "M-V4-VG02",
+      "priority": "P0",
+      "name": "剪辑节奏与平均镜长 ±15% 对齐门禁",
+      "summary": "成片/原片平均镜长比必须落在 [0.85, 1.15]；开场 0–4s 保持快切；严禁慢播 8s 原素材或裁丢核心笑点帧",
+      "thresholds": {
+        "avgShotLengthRatioMin": 0.85,
+        "avgShotLengthRatioMax": 1.15,
+        "opening3to4sMinCuts": 2,
+        "banUnedited8sRawClip": true,
+        "require1fpsFrameAuditBeforeRender": true
+      },
+      "vetoAction": "hard_block_return_to_step6_edl"
+    },
+    {
+      "gateId": "M-V4-VG03",
+      "priority": "P0",
+      "name": "逐动作 0.1s 厨房 Foley / ASMR 帧对齐门禁",
+      "summary": "切菜、油爆、颠勺、倒料、啃咬与翻车音效起点与触发帧绝对误差 <= 0.10s；高频食欲段充沛且零外语串声",
+      "thresholds": {
+        "foleySyncMaxDeltaSec": 0.1,
+        "highFreqOver3400HzMinPct": 5.0,
+        "straySpeechBleedCountMax": 0
+      },
+      "vetoAction": "hard_block_return_to_step6_foley"
+    },
+    {
+      "gateId": "M-V4-VG04",
+      "priority": "P0",
+      "name": "BGM 风格/BPM/刹停匹配与终混合规门禁",
+      "summary": "BGM 匹配 110–130 BPM 轻快/民俗喜剧曲风并含 >=4 处笑点前 0.15–0.35s 刹停留白；无旁白时禁误触人声闪避；响度 -14.5~-14.8 LUFS、LRA >= 5.5 LU；封面合规",
+      "thresholds": {
+        "bgmBpmRange": [
+          110,
+          130
+        ],
+        "minBeatStopCount": 4,
+        "banVocalDuckingWhenNoVo": true,
+        "loudnessLufsRange": [
+          -14.8,
+          -14.5
+        ],
+        "truePeakMaxDbtp": -1.0,
+        "minLraLu": 5.5,
+        "coverMaxTextBlocks": 2,
+        "banDarkGeekTemplateP09": true
+      },
+      "vetoAction": "hard_block_release_until_all_four_reverified"
+    }
+  ],
+  "verifiedSamples": [
+    {
+      "sampleId": "C01",
+      "sourceCategory": "local_douyin_source_measured",
+      "creator": "@常威与来福",
+      "title": "今天猫咪给大家做辣子鸡",
+      "videoId": "dy-7718343666057694498",
+      "ref": "/Users/mac/Desktop/视频生成/20261222-猫狗短剧1比1复刻专项/00-dy-7718343666057694498-猫咪做辣子鸡/source.mp4",
+      "durationSec": 64.1,
+      "resolution": "1920x1080",
+      "fps": 30,
+      "localSourceAudioStreams": 0,
+      "confirmedOriginalHasVoiceover": false,
+      "measuredShotCountAtThresh025": 16,
+      "measuredAvgShotSecAtThresh025": 4.01,
+      "measuredShotCountAtThresh030": 15,
+      "measuredAvgShotSecAtThresh030": 4.27,
+      "opening3ShotsAvgSec": 1.31,
+      "likes": 165000,
+      "shares": 211000,
+      "collects": 13000,
+      "comments": 2384
+    },
+    {
+      "sampleId": "C02",
+      "sourceCategory": "local_video_measured",
+      "title": "猫咪铁锅炖大鹅（原比例逐帧重建）",
+      "ref": "/Users/mac/Desktop/视频生成/猫咪铁锅炖大鹅-原比例逐帧重建.mp4",
+      "durationSec": 35.039,
+      "resolution": "2564x1440",
+      "fps": 30,
+      "measuredShotCountAtThresh030": 10,
+      "measuredEffectiveShots": 9,
+      "measuredAvgShotSec": 3.5,
+      "opening3ShotsAvgSec": 1.36,
+      "measuredLufs": -19.32,
+      "publicEngagement": "[待实核]"
+    },
+    {
+      "sampleId": "C03",
+      "sourceCategory": "local_series_script",
+      "title": "今天猫咪给大家做糖醋排骨（EP02）",
+      "ref": "/Users/mac/Desktop/视频生成/20261222-猫狗短剧1比1复刻专项/EP02-常威与来福-农家大厨续集-纯文本分镜包/EP02_SCRIPT_AND_12SHOTS_9D_PROMPTS.md",
+      "durationSec": 62.6,
+      "publicEngagement": "[待实核]（待实拍）"
+    },
+    {
+      "sampleId": "C04",
+      "sourceCategory": "local_series_script",
+      "title": "土灶脆皮烤鸭（EP09）",
+      "ref": "/Users/mac/Desktop/视频生成/20261222-猫狗短剧1比1复刻专项/EP09-EP12-常威与来福-收官4集剧集包/EP09_SCRIPT_AND_12SHOTS_9D_PROMPTS.md",
+      "durationSec": 62.8,
+      "publicEngagement": "[待实核]（待实拍）"
+    },
+    {
+      "sampleId": "C05",
+      "sourceCategory": "public_media_verified",
+      "creator": "@猫子柒",
+      "title": "白子柒与橘子柒田园柴火灶做饭系列",
+      "followers": 2000000,
+      "totalViews": 500000000,
+      "confirmedHasVoiceover": false,
+      "publicEngagement": "全网粉 >200万、总播放 >5亿、单条赞数十万；精准单镜秒数与 LUFS [待实核]"
+    },
+    {
+      "sampleId": "C06",
+      "sourceCategory": "public_topic_cluster_verified",
+      "creator": "@萌宝胖橘 / @咪的妙脆角 等（#会做饭的猫 集群）",
+      "title": "抖音 AI 猫咪做饭短平快美食流",
+      "topicViews": 30000000000,
+      "publicEngagement": "#会做饭的猫 累计播放 >300亿、#猫咪做饭 >5亿；单条细项 [待实核]"
+    },
+    {
+      "sampleId": "C07",
+      "sourceCategory": "negative_postmortem_measured",
+      "title": "#25 v1 失败对照样本（story_mxyibe7k_j20g）",
+      "ref": "/Users/mac/Desktop/视频生成/20261222-猫狗短剧1比1复刻专项/00-dy-7718343666057694498-猫咪做辣子鸡/今天猫咪给大家做辣子鸡.mp4",
+      "durationSec": 64.6,
+      "measuredShotCount": 13,
+      "measuredAvgShotSec": 4.97,
+      "measuredVoActivePct": 63.4,
+      "measuredHighFreqOver6kPct": 0.3,
+      "reviewResult": "老板 2026-12-22 19:35 实审打回（4大硬伤），原盲审 94/100 失真失效"
+    }
+  ]
+}

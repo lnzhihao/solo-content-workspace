@@ -1,0 +1,1726 @@
+[
+  {
+    "skillId": "anime-1to1-factory",
+    "category": "主制作",
+    "absPath": "/Users/mac/.codex/skills/anime-1to1-factory/SKILL.md",
+    "applicableFormats": [
+      "动画短剧"
+    ],
+    "universes": [
+      "U1"
+    ],
+    "triggers": [
+      "已定角色与逐镜脚本"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验。批量暂停，禁止触发",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/anime-1to1-factory/SKILL.md": "43170415ab14ea5b761f6843546b7e9e99a162c5050fc098e3f027c8624a3429",
+      "/Users/mac/.gemini/config/skills/anime-1to1-factory/SKILL.md": "43170415ab14ea5b761f6843546b7e9e99a162c5050fc098e3f027c8624a3429"
+    }
+  },
+  {
+    "skillId": "video-1to1-iteration-engine",
+    "category": "主制作",
+    "absPath": "/Users/mac/.codex/skills/video-1to1-iteration-engine/SKILL.md",
+    "applicableFormats": [
+      "对标二创"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "有授权原片并需逐镜迭代"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/video-1to1-iteration-engine/SKILL.md": "8d8214f001b4f5acf31711c1b17bf40f8873b0f8ea2b42dd8d5b86a40bf145ca",
+      "/Users/mac/.gemini/config/skills/video-1to1-iteration-engine/SKILL.md": "8d8214f001b4f5acf31711c1b17bf40f8873b0f8ea2b42dd8d5b86a40bf145ca"
+    }
+  },
+  {
+    "skillId": "reverse-any-video",
+    "category": "主制作",
+    "absPath": "/Users/mac/.codex/skills/reverse-any-video/SKILL.md",
+    "applicableFormats": [
+      "可编辑视频"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "需从原片重建HyperFrames工程"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/reverse-any-video/SKILL.md": "9038cadd1a7b4090f990588498106ca9eb3ca9424df93eb3f9e414d2dae5c0d7",
+      "/Users/mac/.gemini/config/skills/reverse-any-video/SKILL.md": "9038cadd1a7b4090f990588498106ca9eb3ca9424df93eb3f9e414d2dae5c0d7"
+    }
+  },
+  {
+    "skillId": "openmotion",
+    "category": "主制作",
+    "absPath": "/Users/mac/.codex/skills/openmotion/SKILL.md",
+    "applicableFormats": [
+      "视频编辑"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "需使用OpenMotion创建工程"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/openmotion/SKILL.md": "bda51f6bbe82aa1c3827326077293cd7d57005a1c27e0646ba3aeca81e46363c",
+      "/Users/mac/.gemini/config/skills/openmotion/SKILL.md": "bda51f6bbe82aa1c3827326077293cd7d57005a1c27e0646ba3aeca81e46363c"
+    }
+  },
+  {
+    "skillId": "openmotion-recreate",
+    "category": "主制作",
+    "absPath": "/Users/mac/.codex/skills/openmotion-recreate/SKILL.md",
+    "applicableFormats": [
+      "对标重建"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "有参考片且需可编辑工程"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/openmotion-recreate/SKILL.md": "7b63deb4550c04fba85b594309dffc14eb3455896fd8294de023967a70c66a8e",
+      "/Users/mac/.gemini/config/skills/openmotion-recreate/SKILL.md": "7b63deb4550c04fba85b594309dffc14eb3455896fd8294de023967a70c66a8e"
+    }
+  },
+  {
+    "skillId": "openmotion-production",
+    "category": "主制作",
+    "absPath": "/Users/mac/.codex/skills/openmotion-production/SKILL.md",
+    "applicableFormats": [
+      "局部改片"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "已有工程需换素材或导出"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/openmotion-production/SKILL.md": "9f2e7afc3e4bb5481d627689fd5c1a30f36b802b791e4ee521028d95e119b9d3",
+      "/Users/mac/.gemini/config/skills/openmotion-production/SKILL.md": "9f2e7afc3e4bb5481d627689fd5c1a30f36b802b791e4ee521028d95e119b9d3"
+    }
+  },
+  {
+    "skillId": "dashi-animationstyle",
+    "category": "主制作",
+    "absPath": "/Users/mac/.codex/skills/dashi-animationstyle/SKILL.md",
+    "applicableFormats": [
+      "横屏动画"
+    ],
+    "universes": [
+      "U1",
+      "U2"
+    ],
+    "triggers": [
+      "15至60秒中文口播转动画"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/dashi-animationstyle/SKILL.md": "1659d6734a53dd2589819166fa49fc59dd02c146fb277853215c6d1655e4f200",
+      "/Users/mac/.gemini/config/skills/dashi-animationstyle/SKILL.md": "1659d6734a53dd2589819166fa49fc59dd02c146fb277853215c6d1655e4f200"
+    }
+  },
+  {
+    "skillId": "style-sampling",
+    "category": "主制作",
+    "absPath": "/Users/mac/.codex/skills/style-sampling/SKILL.md",
+    "applicableFormats": [
+      "系列解说"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "有成熟风格需续集"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/style-sampling/SKILL.md": "e53526e3561c6ca0e1cd6e2c6b912585b40be4858a58c2025b1f27f734a178b1",
+      "/Users/mac/.gemini/config/skills/style-sampling/SKILL.md": "e53526e3561c6ca0e1cd6e2c6b912585b40be4858a58c2025b1f27f734a178b1"
+    }
+  },
+  {
+    "skillId": "video-shotcraft",
+    "category": "主制作",
+    "absPath": "/Users/mac/.codex/skills/video-shotcraft/SKILL.md",
+    "applicableFormats": [
+      "产品演示"
+    ],
+    "universes": [
+      "U2",
+      "U3",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "有网页或前端工程需实录运镜"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/video-shotcraft/SKILL.md": "9e6b2d68f50cae3d5405178d35d2bd305ee2045691fa726b63bae3ab8bb62e6b",
+      "/Users/mac/.gemini/config/skills/video-shotcraft/SKILL.md": "9e6b2d68f50cae3d5405178d35d2bd305ee2045691fa726b63bae3ab8bb62e6b"
+    }
+  },
+  {
+    "skillId": "hyperframes",
+    "category": "主制作",
+    "absPath": "/Users/mac/.codex/skills/hyperframes/SKILL.md",
+    "applicableFormats": [
+      "网页动效"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "需按时间轴编排画面"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/hyperframes/SKILL.md": "bb68ab14f214cf53a3c863863b7aca90d662417094a1180a33b6976cdf3c4506",
+      "/Users/mac/.gemini/config/skills/hyperframes/SKILL.md": "bb68ab14f214cf53a3c863863b7aca90d662417094a1180a33b6976cdf3c4506"
+    }
+  },
+  {
+    "skillId": "chatcut-app-promo-guide",
+    "category": "主制作",
+    "absPath": "/Users/mac/.gemini/config/skills/chatcut-app-promo-guide/SKILL.md",
+    "applicableFormats": [
+      "应用宣传"
+    ],
+    "universes": [
+      "U2",
+      "U3",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "有产品演示需求"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/chatcut-app-promo-guide/SKILL.md": "def1a91423916a1f3979993512abd5678fe2012187782d421b3987ff1ccd813b"
+    }
+  },
+  {
+    "skillId": "chatcut-talking-head-guide",
+    "category": "主制作",
+    "absPath": "/Users/mac/.gemini/config/skills/chatcut-talking-head-guide/SKILL.md",
+    "applicableFormats": [
+      "真人口播"
+    ],
+    "universes": [
+      "U2",
+      "U4"
+    ],
+    "triggers": [
+      "有口播素材需精剪"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/chatcut-talking-head-guide/SKILL.md": "a42123ee4b6c4cd79511f6c4bc587348dc87a0a794febdf1e9b0f9e6d5ea33f3"
+    }
+  },
+  {
+    "skillId": "chatcut-short-film-guide",
+    "category": "主制作",
+    "absPath": "/Users/mac/.gemini/config/skills/chatcut-short-film-guide/SKILL.md",
+    "applicableFormats": [
+      "短片"
+    ],
+    "universes": [
+      "U1",
+      "U4",
+      "U5"
+    ],
+    "triggers": [
+      "需按故事组织镜头"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/chatcut-short-film-guide/SKILL.md": "a1c75a86ce7471f85284666c61c20411033c37de33bf47caf031824864eb4fde"
+    }
+  },
+  {
+    "skillId": "chatcut-ugc-ad-guide",
+    "category": "主制作",
+    "absPath": "/Users/mac/.gemini/config/skills/chatcut-ugc-ad-guide/SKILL.md",
+    "applicableFormats": [
+      "用户体验广告"
+    ],
+    "universes": [
+      "U4",
+      "U5"
+    ],
+    "triggers": [
+      "有产品卖点与体验脚本"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/chatcut-ugc-ad-guide/SKILL.md": "674a18d3bd7642d13e647c5aa62296b85f8cd216ad5a2b67c74884dc075ea758"
+    }
+  },
+  {
+    "skillId": "chatcut-viral-video-cloner",
+    "category": "主制作",
+    "absPath": "/Users/mac/.gemini/config/skills/chatcut-viral-video-cloner/SKILL.md",
+    "applicableFormats": [
+      "对标短片"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "有授权样片需分析重构"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/chatcut-viral-video-cloner/SKILL.md": "6d82823b08e16d53ab9e2d8c275197a0216bb053a343613c9c9836355ad0bb4b"
+    }
+  },
+  {
+    "skillId": "chatcut-digital-human",
+    "category": "主制作",
+    "absPath": "/Users/mac/.gemini/config/skills/chatcut-digital-human/SKILL.md",
+    "applicableFormats": [
+      "数字人口播"
+    ],
+    "universes": [
+      "U2",
+      "U4"
+    ],
+    "triggers": [
+      "有授权形象与台词"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/chatcut-digital-human/SKILL.md": "676edd2fb3e98dbb50dbd79faaef80c6d6435b1aaa616c15ed77e0bdc0cf89a6"
+    }
+  },
+  {
+    "skillId": "chatcut-video-gen",
+    "category": "主制作",
+    "absPath": "/Users/mac/.gemini/config/skills/chatcut-video-gen/SKILL.md",
+    "applicableFormats": [
+      "视频生成"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "已定提示词和参考条件"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/chatcut-video-gen/SKILL.md": "5219d491b6f964bf47212f303d22d1f4a8e229b9b5a104351db1189fc103e6b1"
+    }
+  },
+  {
+    "skillId": "market-video-to-avatar",
+    "category": "主制作",
+    "absPath": "/Users/mac/.codex/skills/market-video-to-avatar/SKILL.md",
+    "applicableFormats": [
+      "营销口播"
+    ],
+    "universes": [
+      "U4",
+      "U5"
+    ],
+    "triggers": [
+      "需从营销片转数字人"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/market-video-to-avatar/SKILL.md": "96a4d309fd2264429e3c7997af150ed1b6fed92ecc6111c1a69f1a6301b5123d",
+      "/Users/mac/.gemini/config/skills/market-video-to-avatar/SKILL.md": "96a4d309fd2264429e3c7997af150ed1b6fed92ecc6111c1a69f1a6301b5123d"
+    }
+  },
+  {
+    "skillId": "libtv-blender-live-action",
+    "category": "主制作",
+    "absPath": "/Users/mac/.gemini/config/plugins/libtv/skills/libtv-blender-live-action/SKILL.md",
+    "applicableFormats": [
+      "实拍预演"
+    ],
+    "universes": [
+      "U4",
+      "U5"
+    ],
+    "triggers": [
+      "有剧本和场景参照需三维预演"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实。付费前须报价获批",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/plugins/libtv/skills/libtv-blender-live-action/SKILL.md": "73b38e606be3cef6636f993135b89b34f713f2666f37ffb5c392f932ce790285"
+    }
+  },
+  {
+    "skillId": "libtv-use",
+    "category": "主制作",
+    "absPath": "/Users/mac/.gemini/config/plugins/libtv/skills/libtv-use/SKILL.md",
+    "applicableFormats": [
+      "多媒体制作"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "指定平台且已核准费用"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实。付费前须报价获批",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/plugins/libtv/skills/libtv-use/SKILL.md": "2530869b443e31dfd3f6b1a0150852c8338deacd24249a275a982b74d650a6b1"
+    }
+  },
+  {
+    "skillId": "music-driven-product-ad",
+    "category": "主制作",
+    "absPath": "/Users/mac/.gemini/config/plugins/libtv/skills/music-driven-product-ad/SKILL.md",
+    "applicableFormats": [
+      "音乐广告"
+    ],
+    "universes": [
+      "U5"
+    ],
+    "triggers": [
+      "需20秒节拍驱动产品片"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实。付费前须报价获批",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/plugins/libtv/skills/music-driven-product-ad/SKILL.md": "8d1cc59d1cdeeb7946ac8738f575b2b7e9194caff7e125bd83e99eb80036d3b0"
+    }
+  },
+  {
+    "skillId": "video-herness",
+    "category": "主制作",
+    "absPath": "/Users/mac/.gemini/config/plugins/libtv/skills/video-herness/SKILL.md",
+    "applicableFormats": [
+      "对标原创"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "有对标且指定LibTV"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实。付费前须报价获批",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/plugins/libtv/skills/video-herness/SKILL.md": "adc4e956d033521b4d8b3b358265a6817ada6e658fa7f4000e3bddc7efda1b50"
+    }
+  },
+  {
+    "skillId": "kling-ai-generate-video",
+    "category": "主制作",
+    "absPath": "/Users/mac/.gemini/config/plugins/kling-ai/skills/kling-ai-generate-video/SKILL.md",
+    "applicableFormats": [
+      "生成片"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "已指定可灵视频任务"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/plugins/kling-ai/skills/kling-ai-generate-video/SKILL.md": "eebdd99f911ddb561d29a21890b84bdf0f53edebe12f3b29073e450b8f0a1286"
+    }
+  },
+  {
+    "skillId": "gemini-omni-flash-api",
+    "category": "主制作",
+    "absPath": "/Users/mac/.gemini/config/plugins/gemini-api/skills/gemini-omni-flash-api/SKILL.md",
+    "applicableFormats": [
+      "视频生成或编辑"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "需参考图或视频驱动接口"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/plugins/gemini-api/skills/gemini-omni-flash-api/SKILL.md": "f9012d9dbc2851be53c9f53343751f15f2e4433f4a2da2fd1d0b7254d271500d"
+    }
+  },
+  {
+    "skillId": "video-beat-and-multitrack-craft",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.codex/skills/video-beat-and-multitrack-craft/SKILL.md",
+    "applicableFormats": [
+      "多轨剪辑"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "需逐秒拆镜与节拍对齐"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/video-beat-and-multitrack-craft/SKILL.md": "3d06037ac1399fa056e79e2db3d7b85c89e64b2c63140969b41aa793200649e7",
+      "/Users/mac/.gemini/config/skills/video-beat-and-multitrack-craft/SKILL.md": "3d06037ac1399fa056e79e2db3d7b85c89e64b2c63140969b41aa793200649e7"
+    }
+  },
+  {
+    "skillId": "chatcut-visual-analysis",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.gemini/config/skills/chatcut-visual-analysis/SKILL.md",
+    "applicableFormats": [
+      "视觉分析"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "有原片需辨识画面"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/chatcut-visual-analysis/SKILL.md": "2c926df2c2a3ebbb1f940a95876d40ee472ed02b267ad27f502833843fc2bf1b"
+    }
+  },
+  {
+    "skillId": "chatcut-image-gen",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.gemini/config/skills/chatcut-image-gen/SKILL.md",
+    "applicableFormats": [
+      "关键帧"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "有角色场景说明需生成图像"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/chatcut-image-gen/SKILL.md": "fd6c7935252e7337b7853cbb79bb05d7cbdc332cecead33be7acd00272d957dc"
+    }
+  },
+  {
+    "skillId": "chatcut-lipsync",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.gemini/config/skills/chatcut-lipsync/SKILL.md",
+    "applicableFormats": [
+      "对白"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U4"
+    ],
+    "triggers": [
+      "需对齐口型与语音"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/chatcut-lipsync/SKILL.md": "a0938747de4556c23bd00007ca813b12dc1ba7470f8d131127559d2c0a2d9cc4"
+    }
+  },
+  {
+    "skillId": "chatcut-multicam-sync",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.gemini/config/skills/chatcut-multicam-sync/SKILL.md",
+    "applicableFormats": [
+      "多机位"
+    ],
+    "universes": [
+      "U4",
+      "U5"
+    ],
+    "triggers": [
+      "有多路同场素材需同步"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/chatcut-multicam-sync/SKILL.md": "b3e415891d71100d9c31ff2be586bd59739fcd2eb93986f2a823a3363d37c7ca"
+    }
+  },
+  {
+    "skillId": "chatcut-replace-background",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.gemini/config/skills/chatcut-replace-background/SKILL.md",
+    "applicableFormats": [
+      "人像视频"
+    ],
+    "universes": [
+      "U4",
+      "U5"
+    ],
+    "triggers": [
+      "需替换背景"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/chatcut-replace-background/SKILL.md": "680a5988c008f49e5a0474622a98c7d007887a01ced19a351db90f6ad048cd24"
+    }
+  },
+  {
+    "skillId": "chatcut-auto-screen-recorder",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.gemini/config/skills/chatcut-auto-screen-recorder/SKILL.md",
+    "applicableFormats": [
+      "产品录屏"
+    ],
+    "universes": [
+      "U2",
+      "U3",
+      "U6"
+    ],
+    "triggers": [
+      "需自动录制操作"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/chatcut-auto-screen-recorder/SKILL.md": "88146f6955fcfb18789f3e1132fe7c4e750d157e88845243554a52ce19ecf7fb"
+    }
+  },
+  {
+    "skillId": "chatcut-create-motion-graphics",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.gemini/config/skills/chatcut-create-motion-graphics/SKILL.md",
+    "applicableFormats": [
+      "图形动画"
+    ],
+    "universes": [
+      "U2",
+      "U3",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "需自定义动态图层"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/chatcut-create-motion-graphics/SKILL.md": "8b4d66dd4e6f61b4e4af59aebc3c0c7f70bb28c6975b2a6406d4c4db5901c9d2"
+    }
+  },
+  {
+    "skillId": "chatcut-create-pixel-processor",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.gemini/config/skills/chatcut-create-pixel-processor/SKILL.md",
+    "applicableFormats": [
+      "像素特效"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "需逐像素处理"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/chatcut-create-pixel-processor/SKILL.md": "3d6ff544e93c3d374923b3a6aff1586bd0fd36c64b61f8859341edde9bb24235"
+    }
+  },
+  {
+    "skillId": "chatcut-caption-template-impl",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.gemini/config/skills/chatcut-caption-template-impl/SKILL.md",
+    "applicableFormats": [
+      "字幕"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "需实现字幕模板"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/chatcut-caption-template-impl/SKILL.md": "ddab7d2e74751b1bc5b34ce476a6fe8a69f3a857e4464676b9ddec6343c3a420"
+    }
+  },
+  {
+    "skillId": "hyperframes-cli",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.codex/skills/hyperframes-cli/SKILL.md",
+    "applicableFormats": [
+      "动效工程"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "需命令行预览或渲染"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/hyperframes-cli/SKILL.md": "a1c6605f1eac6e0145082024543ea232de29ef3de9c6219d678236412dffdef7",
+      "/Users/mac/.gemini/config/skills/hyperframes-cli/SKILL.md": "a1c6605f1eac6e0145082024543ea232de29ef3de9c6219d678236412dffdef7"
+    }
+  },
+  {
+    "skillId": "hyperframes-registry",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.codex/skills/hyperframes-registry/SKILL.md",
+    "applicableFormats": [
+      "动效组件"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "需查找复用组件"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/hyperframes-registry/SKILL.md": "dc17b1d44ad2cf992e5ab7e3edb83ce0d7ad847ebc660ec513b0c40e660abf09",
+      "/Users/mac/.gemini/config/skills/hyperframes-registry/SKILL.md": "dc17b1d44ad2cf992e5ab7e3edb83ce0d7ad847ebc660ec513b0c40e660abf09"
+    }
+  },
+  {
+    "skillId": "media-use",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.codex/skills/media-use/SKILL.md",
+    "applicableFormats": [
+      "媒体素材"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "HyperFrames项目需配套素材"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/media-use/SKILL.md": "1098684b3de92af4ffa42e60ade26f60f135f7fd0fd0741203a3bc8613dff9ce",
+      "/Users/mac/.gemini/config/skills/media-use/SKILL.md": "1098684b3de92af4ffa42e60ade26f60f135f7fd0fd0741203a3bc8613dff9ce"
+    }
+  },
+  {
+    "skillId": "remotion-best-practices",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.codex/skills/remotion-best-practices/SKILL.md",
+    "applicableFormats": [
+      "程序视频"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "需设计Remotion合成"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/remotion-best-practices/SKILL.md": "e5ca100fe59e22be63a8504c6dbf7952d5cce8fba4c6fa3eb3e105b3f31c6765",
+      "/Users/mac/.gemini/config/skills/remotion-best-practices/SKILL.md": "e5ca100fe59e22be63a8504c6dbf7952d5cce8fba4c6fa3eb3e105b3f31c6765"
+    }
+  },
+  {
+    "skillId": "remotion-captions",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.codex/skills/remotion-captions/SKILL.md",
+    "applicableFormats": [
+      "字幕"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "需按时间戳排字幕"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/remotion-captions/SKILL.md": "04b16789eeb6e74418af19b2381ee5aa76f115a914a5f38458c211e4b089b245",
+      "/Users/mac/.gemini/config/skills/remotion-captions/SKILL.md": "04b16789eeb6e74418af19b2381ee5aa76f115a914a5f38458c211e4b089b245"
+    }
+  },
+  {
+    "skillId": "remotion-render",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.codex/skills/remotion-render/SKILL.md",
+    "applicableFormats": [
+      "视频导出"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "已有Remotion合成需渲染"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/remotion-render/SKILL.md": "22ebba4643e55a3b7712304ba8588e21dbd659c674a2c0af29f122d80b3fd7ef",
+      "/Users/mac/.gemini/config/skills/remotion-render/SKILL.md": "22ebba4643e55a3b7712304ba8588e21dbd659c674a2c0af29f122d80b3fd7ef"
+    }
+  },
+  {
+    "skillId": "remotion-markup",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.codex/skills/remotion-markup/SKILL.md",
+    "applicableFormats": [
+      "动画排版"
+    ],
+    "universes": [
+      "U2",
+      "U3",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "需标记式描述画面"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/remotion-markup/SKILL.md": "3e492254e6114d954faf14d65e08e86088f7bf29952241fbfff84543e32ae67d",
+      "/Users/mac/.gemini/config/skills/remotion-markup/SKILL.md": "3e492254e6114d954faf14d65e08e86088f7bf29952241fbfff84543e32ae67d"
+    }
+  },
+  {
+    "skillId": "remotion-to-hyperframes",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.codex/skills/remotion-to-hyperframes/SKILL.md",
+    "applicableFormats": [
+      "工程迁移"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "已有Remotion需转HyperFrames"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/remotion-to-hyperframes/SKILL.md": "f023772845aefbf83ba688082fca5eb41531ee3e363f97ba873d7570a7bc34cd",
+      "/Users/mac/.gemini/config/skills/remotion-to-hyperframes/SKILL.md": "f023772845aefbf83ba688082fca5eb41531ee3e363f97ba873d7570a7bc34cd"
+    }
+  },
+  {
+    "skillId": "animate",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.codex/skills/animate/SKILL.md",
+    "applicableFormats": [
+      "界面动效"
+    ],
+    "universes": [
+      "U2",
+      "U3",
+      "U6"
+    ],
+    "triggers": [
+      "需定义控件动画"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/animate/SKILL.md": "4ce49ea635ec175b45552bae070ea07b2d6aa5367047994250c1c095b71c8585",
+      "/Users/mac/.gemini/config/skills/animate/SKILL.md": "4ce49ea635ec175b45552bae070ea07b2d6aa5367047994250c1c095b71c8585"
+    }
+  },
+  {
+    "skillId": "choreograph",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.codex/skills/choreograph/SKILL.md",
+    "applicableFormats": [
+      "界面编排"
+    ],
+    "universes": [
+      "U2",
+      "U3",
+      "U6"
+    ],
+    "triggers": [
+      "需安排多元素进出顺序"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/choreograph/SKILL.md": "0a6802bb2fd5a3993842d48332b8ab56ae5bab369ffa8700f85f6fcff56b8478",
+      "/Users/mac/.gemini/config/skills/choreograph/SKILL.md": "0a6802bb2fd5a3993842d48332b8ab56ae5bab369ffa8700f85f6fcff56b8478"
+    }
+  },
+  {
+    "skillId": "animation-performance",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.codex/skills/animation-performance/SKILL.md",
+    "applicableFormats": [
+      "动效优化"
+    ],
+    "universes": [
+      "U2",
+      "U3",
+      "U6"
+    ],
+    "triggers": [
+      "预览出现卡顿"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/animation-performance/SKILL.md": "6481e7a611b54c0d1d229ac3ac516c05648e63aa79de88c0a1bdc5ae2666ab80",
+      "/Users/mac/.gemini/config/skills/animation-performance/SKILL.md": "6481e7a611b54c0d1d229ac3ac516c05648e63aa79de88c0a1bdc5ae2666ab80"
+    }
+  },
+  {
+    "skillId": "review-animations",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.codex/skills/review-animations/SKILL.md",
+    "applicableFormats": [
+      "动效审查"
+    ],
+    "universes": [
+      "U2",
+      "U3",
+      "U6"
+    ],
+    "triggers": [
+      "需检查交互动效"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/review-animations/SKILL.md": "9ceb5072ce5d5e51b07efa60817c66d06fc6492b7900b44dff5ff0f8f7bcf188",
+      "/Users/mac/.gemini/config/skills/review-animations/SKILL.md": "9ceb5072ce5d5e51b07efa60817c66d06fc6492b7900b44dff5ff0f8f7bcf188"
+    }
+  },
+  {
+    "skillId": "video-interaction-mapper",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.gemini/config/plugins/figma/workflow-skills/video-interaction-mapper/SKILL.md",
+    "applicableFormats": [
+      "录屏拆解"
+    ],
+    "universes": [
+      "U2",
+      "U3",
+      "U6"
+    ],
+    "triggers": [
+      "需映射交互状态到Figma"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/plugins/figma/workflow-skills/video-interaction-mapper/SKILL.md": "aa32df853ec3c7a33f170dc6261bb207d3f07c58b40b855d72d2f6caf1eae0ab"
+    }
+  },
+  {
+    "skillId": "figma-use-motion",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.gemini/config/plugins/figma/skills/figma-use-motion/SKILL.md",
+    "applicableFormats": [
+      "交互动效"
+    ],
+    "universes": [
+      "U2",
+      "U3",
+      "U6"
+    ],
+    "triggers": [
+      "需在Figma处理动态设计"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/plugins/figma/skills/figma-use-motion/SKILL.md": "68569b820c55898b45bf8fa18822a4137cbd7c5d24d6d4991b0bd381f095f5ea",
+      "/Users/mac/.gemini/config/plugins/figma/skills-figquery/figma-use-motion/SKILL.md": "68569b820c55898b45bf8fa18822a4137cbd7c5d24d6d4991b0bd381f095f5ea"
+    }
+  },
+  {
+    "skillId": "figma-implement-motion",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.gemini/config/plugins/figma/skills/figma-implement-motion/SKILL.md",
+    "applicableFormats": [
+      "动效实现"
+    ],
+    "universes": [
+      "U2",
+      "U3",
+      "U6"
+    ],
+    "triggers": [
+      "已有Figma动效设计需实现"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/plugins/figma/skills/figma-implement-motion/SKILL.md": "20277d77cfd84e2a3f9b89a2e0e59fd50a6e5696e150d51138c1b909c4e5b1b0",
+      "/Users/mac/.gemini/config/plugins/figma/skills-figquery/figma-implement-motion/SKILL.md": "20277d77cfd84e2a3f9b89a2e0e59fd50a6e5696e150d51138c1b909c4e5b1b0"
+    }
+  },
+  {
+    "skillId": "kling-ai-generate-image",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.gemini/config/plugins/kling-ai/skills/kling-ai-generate-image/SKILL.md",
+    "applicableFormats": [
+      "锁图"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "指定可灵生成参考图"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/plugins/kling-ai/skills/kling-ai-generate-image/SKILL.md": "866ad1cf38d9071a6929a7f05eb935e6dcd8f5f0848953194edc1dd7b442123b"
+    }
+  },
+  {
+    "skillId": "libtv-to-treatment",
+    "category": "必配工艺",
+    "absPath": "/Users/mac/.gemini/config/plugins/libtv/skills/libtv-to-treatment/SKILL.md",
+    "applicableFormats": [
+      "导演提案"
+    ],
+    "universes": [
+      "U1",
+      "U4",
+      "U5"
+    ],
+    "triggers": [
+      "已有画布资产需整理提案"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实。付费前须报价获批",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/plugins/libtv/skills/libtv-to-treatment/SKILL.md": "cc0bf9afad1ac572fcdc46ad8a8afd359f601047d8d2867d6b80db0e606a02e7"
+    }
+  },
+  {
+    "skillId": "chatcut-audio",
+    "category": "音频",
+    "absPath": "/Users/mac/.gemini/config/skills/chatcut-audio/SKILL.md",
+    "applicableFormats": [
+      "配音分轨"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "需分离声音或修复对白"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/chatcut-audio/SKILL.md": "b3b05411ff0e44cb2640343079f0924d16aa8c9c744a6618268fac6d5b979471"
+    }
+  },
+  {
+    "skillId": "chatcut-audio-processing-gen",
+    "category": "音频",
+    "absPath": "/Users/mac/.gemini/config/skills/chatcut-audio-processing-gen/SKILL.md",
+    "applicableFormats": [
+      "音频处理"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "需均衡混响或交叉淡化"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/chatcut-audio-processing-gen/SKILL.md": "ed8629faa3038c6c43bf2aacb7562712ff4be0e4360ddca67286e496a4087b20"
+    }
+  },
+  {
+    "skillId": "chatcut-transcription",
+    "category": "音频",
+    "absPath": "/Users/mac/.gemini/config/skills/chatcut-transcription/SKILL.md",
+    "applicableFormats": [
+      "语音转写"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "需带时间戳文本"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/chatcut-transcription/SKILL.md": "ab76b19cc2a5a911578890f0cd3eabef464323f0ff605b8f848f656e175fc246"
+    }
+  },
+  {
+    "skillId": "chatcut-video-translation",
+    "category": "音频",
+    "absPath": "/Users/mac/.gemini/config/skills/chatcut-video-translation/SKILL.md",
+    "applicableFormats": [
+      "视频译配"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "有跨语言配音需求"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/chatcut-video-translation/SKILL.md": "d6164da80d751b0afa990d6c5604233117a22ea3f6100f0c10eb7144d804caaa"
+    }
+  },
+  {
+    "skillId": "guizang-social-card",
+    "category": "封面",
+    "absPath": "/Users/mac/.codex/skills/guizang-social-card/SKILL.md",
+    "applicableFormats": [
+      "竖版封面"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6",
+      "U7"
+    ],
+    "triggers": [
+      "已有主体与标题需极简排版"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/guizang-social-card/SKILL.md": "cb23d959fb7fd4ab44db9ea6da5e2696e21271db92e91b7fc8e63fc7ebc0b4f5",
+      "/Users/mac/.gemini/config/skills/guizang-social-card/SKILL.md": "cb23d959fb7fd4ab44db9ea6da5e2696e21271db92e91b7fc8e63fc7ebc0b4f5"
+    }
+  },
+  {
+    "skillId": "xhs-viral-cover-lab",
+    "category": "封面",
+    "absPath": "/Users/mac/.codex/skills/xhs-viral-cover-lab/SKILL.md",
+    "applicableFormats": [
+      "小红书封面"
+    ],
+    "universes": [
+      "U7"
+    ],
+    "triggers": [
+      "需首图对照测试"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/xhs-viral-cover-lab/SKILL.md": "93781565d440f492424eddbc723bb208a900d4f17488d162537e07a4bc88f592",
+      "/Users/mac/.gemini/config/skills/xhs-viral-cover-lab/SKILL.md": "93781565d440f492424eddbc723bb208a900d4f17488d162537e07a4bc88f592"
+    }
+  },
+  {
+    "skillId": "hicreator-first-touch-attribution",
+    "category": "转化",
+    "absPath": "/Users/mac/.codex/skills/hicreator-first-touch-attribution/SKILL.md",
+    "applicableFormats": [
+      "首触归因"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6",
+      "U7"
+    ],
+    "triggers": [
+      "有可追溯转化记录"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/hicreator-first-touch-attribution/SKILL.md": "f3b91a361c8975f7fb7048f021dba882531b2318048f17f3af153f18e9751d73",
+      "/Users/mac/.gemini/config/skills/hicreator-first-touch-attribution/SKILL.md": "f3b91a361c8975f7fb7048f021dba882531b2318048f17f3af153f18e9751d73"
+    }
+  },
+  {
+    "skillId": "xhs-comment-conversion",
+    "category": "转化",
+    "absPath": "/Users/mac/.gemini/config/skills/xhs-comment-conversion/SKILL.md",
+    "applicableFormats": [
+      "评论转化"
+    ],
+    "universes": [
+      "U7"
+    ],
+    "triggers": [
+      "需要评论区承接"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/xhs-comment-conversion/SKILL.md": "ec02040d6d9b81af8c89134a0845e567ec99cd31cac02153c8d359c4bfecb7f0"
+    }
+  },
+  {
+    "skillId": "bigao-ai-account",
+    "category": "转化",
+    "absPath": "/Users/mac/.codex/skills/bigao-ai-account/SKILL.md",
+    "applicableFormats": [
+      "工具实测"
+    ],
+    "universes": [
+      "U2",
+      "U3",
+      "U6"
+    ],
+    "triggers": [
+      "需比高风格口播选题"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/bigao-ai-account/SKILL.md": "4fd7e033887de863df635ca22b46332decb352d09d28a90c8a1ff9bcfda5d363",
+      "/Users/mac/.gemini/config/skills/bigao-ai-account/SKILL.md": "4fd7e033887de863df635ca22b46332decb352d09d28a90c8a1ff9bcfda5d363"
+    }
+  },
+  {
+    "skillId": "douyin-operations",
+    "category": "转化",
+    "absPath": "/Users/mac/.codex/skills/douyin-operations/SKILL.md",
+    "applicableFormats": [
+      "选题复盘"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "需搜索竞品作品与评论"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/douyin-operations/SKILL.md": "a159c2d7dcf0dd81e9a0b0cc8aac5b2e8037cc951757a45d810e11a29370ebb2",
+      "/Users/mac/.gemini/config/skills/douyin-operations/SKILL.md": "a159c2d7dcf0dd81e9a0b0cc8aac5b2e8037cc951757a45d810e11a29370ebb2"
+    }
+  },
+  {
+    "skillId": "herness",
+    "category": "基线",
+    "absPath": "/Users/mac/.codex/skills/herness/SKILL.md",
+    "applicableFormats": [
+      "全流程"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6",
+      "U7"
+    ],
+    "triggers": [
+      "需核对跨端制作规则"
+    ],
+    "knownGapsOrDrift": "入口同文，依赖未验",
+    "dualRuntimeAvailable": true,
+    "dualRuntimeNote": "两端入口可读。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.codex/skills/herness/SKILL.md": "642fdd972406a53bc80b68a171364e52deff3342e23d03bc766ace8f3d69220d",
+      "/Users/mac/.gemini/config/skills/herness/SKILL.md": "642fdd972406a53bc80b68a171364e52deff3342e23d03bc766ace8f3d69220d"
+    }
+  },
+  {
+    "skillId": "douyin-open-cli",
+    "category": "基线",
+    "absPath": "/Users/mac/.gemini/config/skills/douyin-open-cli/SKILL.md",
+    "applicableFormats": [
+      "素材核验"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "需授权查询抖音作品"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/douyin-open-cli/SKILL.md": "dcc97d3935d754a21f7cbfe835109c37f15fbad89365a804de976f15523a7060"
+    }
+  },
+  {
+    "skillId": "gdrive",
+    "category": "基线",
+    "absPath": "/Users/mac/.gemini/config/plugins/gdrive/skills/gdrive/SKILL.md",
+    "applicableFormats": [
+      "归档"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6",
+      "U7"
+    ],
+    "triggers": [
+      "已授权且需管理云盘文件"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实。样片记录本机未登录",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/plugins/gdrive/skills/gdrive/SKILL.md": "cbc2d7b23c0c717eb1d157f8a6da1ad3e3faac45dd7da1c8afdf97823829ba34"
+    }
+  },
+  {
+    "skillId": "kling-ai",
+    "category": "基线",
+    "absPath": "/Users/mac/.gemini/config/plugins/kling-ai/skills/kling-ai/SKILL.md",
+    "applicableFormats": [
+      "平台选择"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "明确指定可灵能力"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/plugins/kling-ai/skills/kling-ai/SKILL.md": "687de15ab4b529c3743e03f5330249857e4c0d7d287a55b858ac7118511a8c0f"
+    }
+  },
+  {
+    "skillId": "gemini-api-cli",
+    "category": "基线",
+    "absPath": "/Users/mac/.gemini/config/plugins/gemini-api/skills/gemini-api-cli/SKILL.md",
+    "applicableFormats": [
+      "多媒体接口"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "需命令行处理媒体"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/plugins/gemini-api/skills/gemini-api-cli/SKILL.md": "1dc96395f199ad47cb9222d2e99ff2f763edccfccbc5d5cd375aaa06a48eda8d"
+    }
+  },
+  {
+    "skillId": "gemini-api-dev",
+    "category": "基线",
+    "absPath": "/Users/mac/.gemini/config/plugins/gemini-api/skills/gemini-api-dev/SKILL.md",
+    "applicableFormats": [
+      "多模态分析"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "需接入多模态理解"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/plugins/gemini-api/skills/gemini-api-dev/SKILL.md": "8220f0252a71afcc91ce7590e52976865ec99de1fb7171e9bc3aecc7e8311837"
+    }
+  },
+  {
+    "skillId": "gemini-live-api-dev",
+    "category": "基线",
+    "absPath": "/Users/mac/.gemini/config/plugins/gemini-api/skills/gemini-live-api-dev/SKILL.md",
+    "applicableFormats": [
+      "实时语音"
+    ],
+    "universes": [
+      "U2",
+      "U4"
+    ],
+    "triggers": [
+      "需双向音视频流"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/plugins/gemini-api/skills/gemini-live-api-dev/SKILL.md": "07da4fdeb6a2891346221244eca466a6f4238721088ee4a54be3a48c28fa3f19"
+    }
+  },
+  {
+    "skillId": "chatcut-doctor",
+    "category": "基线",
+    "absPath": "/Users/mac/.gemini/config/skills/chatcut-doctor/SKILL.md",
+    "applicableFormats": [
+      "环境诊断"
+    ],
+    "universes": [
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+      "U5",
+      "U6"
+    ],
+    "triggers": [
+      "ChatCut连接或工具异常"
+    ],
+    "knownGapsOrDrift": "跨端版本未证实",
+    "dualRuntimeAvailable": false,
+    "dualRuntimeNote": "限定目录仅见一个平台，未检查其他加载路径。未做运行测试",
+    "verifiedExists": true,
+    "sha256ByPath": {
+      "/Users/mac/.gemini/config/skills/chatcut-doctor/SKILL.md": "5e5560da6d6a5a74bc00784c5d27c9dd5af567e008d0777b782dd1e022e24608"
+    }
+  }
+]

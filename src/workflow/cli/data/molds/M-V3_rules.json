@@ -1,0 +1,546 @@
+{
+  "schemaVersion": "1.0.0",
+  "moldCode": "M-V3",
+  "skillId": "video-mold-pet-anime",
+  "version": "v1.0",
+  "displayName": "M-V3 萌宠动漫与拟人日常反差（独立专属模具）",
+  "trackName": "萌宠动漫与拟人日常反差",
+  "universe": "U1",
+  "status": "初始待实测",
+  "hitRate": "0/0 待实测",
+  "realHitRate": {
+    "passedCount": 0,
+    "totalEvaluatedCount": 0,
+    "displayLabel": "0/0 待实测"
+  },
+  "verifiedSampleCount": 8,
+  "updatedAt": "2026-12-22T20:00:00+08:00",
+  "ownerRole": "bot:增长",
+  "executedByModel": "Gemini Neon (XHigh)",
+  "docPath": "/Users/mac/Documents/Antigravity/Codex 工作区/飞书看板工作区/20261222-视频工作流流程图与Skill路由/molds/M-V3_PET_ANIME_MOLD_AND_SKILL.md",
+  "evolutionLedgerRef": "skill_evolution_ledger.json#M-V3",
+  "strictSeparationNotice": "M-V3（萌宠动漫/拟人日常反差）与 M-V4（猫咪美食/烹饪 ASMR）永久独立拆分，凡涉及做饭/切菜/炒菜/灶台/美食试吃的选题强制路由至 M-V4，严禁混用。",
+  "routingSignals": {
+    "primaryGenres": [
+      "萌宠动漫",
+      "萌宠拟人短剧",
+      "猫狗日常反差",
+      "黏土毛毡萌宠动画",
+      "绘本治愈萌宠"
+    ],
+    "universes": [
+      "U1"
+    ],
+    "targetPlatforms": [
+      "douyin",
+      "channels",
+      "xhs",
+      "youtube_shorts",
+      "instagram_reels"
+    ],
+    "positiveKeywords": [
+      "萌宠动漫",
+      "猫狗大战",
+      "德牧",
+      "橘猫日常",
+      "碰瓷",
+      "拟人宠物",
+      "比熊短剧",
+      "黏土动画",
+      "毛毡绘本",
+      "宠物打工",
+      "猫狗干仗",
+      "治愈小猫"
+    ],
+    "negativeKeywords": [
+      "猫咪做饭",
+      "辣子鸡",
+      "铁锅炖",
+      "农家大厨",
+      "土灶爆炒",
+      "切菜ASMR",
+      "猫咪下厨",
+      "数字人口播",
+      "AI工具教程",
+      "软件录屏"
+    ],
+    "recommendedDurationSecRange": [
+      15,
+      50
+    ],
+    "supportedDurationSecRange": [
+      9,
+      65
+    ],
+    "aspectRatio": "9:16",
+    "dualAspectSupported": true,
+    "excludeConditions": [
+      "涉及下厨/切菜/炒菜/炖煮/试吃等美食烹饪剧情（强制转 M-V4）",
+      "强行套用 #06080F 黑底暗黑极客模板（违反 P0-9）",
+      "原片无旁白却强加整条播音腔 AI 旁白",
+      "无 series_master 角色母图裸抽导致跨镜换脸"
+    ]
+  },
+  "linkedExistingSkills": [
+    "anime-1to1-factory",
+    "video-1to1-iteration-engine",
+    "video-beat-and-multitrack-craft",
+    "gemini-omni-flash-api",
+    "xhs-viral-cover-lab",
+    "guizang-social-card",
+    "xhs-comment-conversion",
+    "herness"
+  ],
+  "linkedSkillBindings": [
+    {
+      "skillId": "video-beat-and-multitrack-craft",
+      "role": "1fps 接触表拉片、场景硬切点实测、audio_profile.json 体检与 9 轨拆解",
+      "stepNos": [
+        1,
+        2,
+        6
+      ],
+      "absPath": "/Users/mac/.codex/skills/video-beat-and-multitrack-craft/SKILL.md"
+    },
+    {
+      "skillId": "anime-1to1-factory",
+      "role": "黏土/绘本/喜剧萌宠单机 20 镜快剪、0 积分链式首帧、双画幅一鱼两吃与幂等账本",
+      "stepNos": [
+        3,
+        4,
+        5,
+        6
+      ],
+      "absPath": "/Users/mac/.codex/skills/anime-1to1-factory/SKILL.md"
+    },
+    {
+      "skillId": "video-1to1-iteration-engine",
+      "role": "9 维导演分镜、qa_video_audit.py 硬检与 5 问无上下文盲审（>=88分）闭环",
+      "stepNos": [
+        3,
+        6,
+        7
+      ],
+      "absPath": "/Users/mac/.codex/skills/video-1to1-iteration-engine/SKILL.md"
+    },
+    {
+      "skillId": "gemini-omni-flash-api",
+      "role": "高拟真毛发与拟人微表情 4K 首尾帧视频生成（保留原生动物 Foley）",
+      "stepNos": [
+        5
+      ],
+      "absPath": "/Users/mac/.gemini/config/plugins/gemini-api/skills/gemini-omni-flash-api/SKILL.md"
+    },
+    {
+      "skillId": "xhs-viral-cover-lab",
+      "role": "9:16 内嵌 3:4 中心安全区爆款封面制作与盲审",
+      "stepNos": [
+        7
+      ],
+      "absPath": "/Users/mac/.codex/skills/xhs-viral-cover-lab/SKILL.md"
+    },
+    {
+      "skillId": "guizang-social-card",
+      "role": "封面文字块 <=2 与极简无胶囊视觉约束",
+      "stepNos": [
+        7
+      ],
+      "absPath": "/Users/mac/.codex/skills/guizang-social-card/SKILL.md"
+    },
+    {
+      "skillId": "xhs-comment-conversion",
+      "role": "小红书正文零品牌合规核查与评论区自然互动承接",
+      "stepNos": [
+        8
+      ],
+      "absPath": "/Users/mac/.gemini/config/skills/xhs-comment-conversion/SKILL.md"
+    }
+  ],
+  "excludedToolsAndRoutes": [
+    "M-V4 猫咪美食烹饪 ASMR 模具（严格分轨，禁混用）",
+    "黑底暗黑极客模板（P0-9 禁止）",
+    "原片无旁白时调用 TTS 强加整条解说",
+    "Veo 3.1 / LivePortrait 默片贴音废片路线",
+    "bgm_bencky1.wav 与低频轰鸣浑浊配乐",
+    "未确认报价的 LibTV/蝉镜三方付费调用"
+  ],
+  "seriesMasterProtocol": {
+    "requiredDirectory": "series_master/",
+    "mandatoryFiles": [
+      "char_sheet_<ip>.jpg",
+      "scene_master_<loc>.jpg",
+      "beat_template.json",
+      "voice_foley_card.md",
+      "audio_profile.json"
+    ],
+    "consistencyConstraints": [
+      "锁定物种、毛色花纹、体型比（如德牧:橘猫 5:1）与专属配饰锚点",
+      "后镜首帧必须显式引用角色母图 + 场景母图 + 前一镜关键帧",
+      "每张首帧落地后必须肉眼抽检零换脸、零多肢体、零人类手指乱入、零 3D 塑料光泽"
+    ]
+  },
+  "subBranches": {
+    "routeA_liveActionContrast": {
+      "label": "路线 A：写实抓拍拟人反差微剧（如 P01 德牧橘猫 / P02 猫狗干仗）",
+      "durationSecRange": [
+        9,
+        30
+      ],
+      "avgShotSecAnchor": "strict_match_source_within_15pct",
+      "microExpressionHoldSec": [
+        0.3,
+        0.6
+      ],
+      "audioPreference": "sparse_live_dialogue_or_pure_foley"
+    },
+    "routeB_stylizedPetAnime": {
+      "label": "路线 B：黏土/毛毡/2D绘本拟人动漫短剧（如 P03 黏土喜剧 / P04 暖光绘本）",
+      "durationSecRange": [
+        35,
+        50
+      ],
+      "shotCountTarget": [
+        18,
+        20
+      ],
+      "avgShotSecRange": [
+        1.8,
+        2.8
+      ],
+      "audioPreference": "foley_plus_comedy_or_healing_bgm_no_long_vo"
+    }
+  },
+  "structureBeats": [
+    {
+      "beatId": "B1_CONTRAST_HOOK",
+      "order": 1,
+      "name": "体型/性格强反差钩子",
+      "routeATimeSec": [
+        0,
+        4
+      ],
+      "routeBTimeSec": [
+        0,
+        4
+      ],
+      "goal": "首帧建立强视觉反差与冲突关系，3秒内锁定情绪站队",
+      "microExpressionRule": "清晰呈现压迫感、偷瞄或渴望眼神，禁空镜慢摇",
+      "audioRule": "原生环境/爪声/轻拨弦直入，原片无旁白时严格 0 人声",
+      "validationTag": "待市场验证 · 勿升格为强制规则"
+    },
+    {
+      "beatId": "B2_MICRO_EXPRESSION_ESCALATION",
+      "order": 2,
+      "name": "互动升级与微表情心理战",
+      "routeATimeSec": [
+        4,
+        13
+      ],
+      "routeBTimeSec": [
+        4,
+        18
+      ],
+      "goal": "通过飞机耳、心虚回头、偷瞄镜头、尾巴轻甩等细节堆叠戏剧张力",
+      "microExpressionRule": "关键眼神切换保留 0.3–0.6s 呼吸留白让观众读懂情绪",
+      "audioRule": "喜剧反转前 0.15–0.40s 强制 BGM 瞬停（Beat-Stop）制造喜剧真空",
+      "validationTag": "待市场验证 · 勿升格为强制规则"
+    },
+    {
+      "beatId": "B3_REVERSAL_CLIMAX",
+      "order": 3,
+      "name": "戏剧反转 / 破防名场面",
+      "routeATimeSec": [
+        13,
+        20
+      ],
+      "routeBTimeSec": [
+        18,
+        34
+      ],
+      "goal": "完成碰瓷反杀、面粉炸脸、血脉压制或暖心治愈的高光反转",
+      "microExpressionRule": "反转动作完整连贯，禁止文字提前剧透",
+      "audioRule": "实体撞击与动物叫声误差 <= 0.10s，碰撞帧采用原帧重复防插帧重影",
+      "validationTag": "待市场验证 · 勿升格为强制规则"
+    },
+    {
+      "beatId": "B4_FREEZE_PAYOFF",
+      "order": 4,
+      "name": "双角表情定格与评论钩子",
+      "routeATimeSec": [
+        20,
+        25.5
+      ],
+      "routeBTimeSec": [
+        34,
+        47
+      ],
+      "goal": "定格在胜负/冤枉/温馨反差表情，激发评论区替角色配台词与催更",
+      "microExpressionRule": "近景特写对比双角神情，留出干净互动区",
+      "audioRule": "BGM 自然收拍，保留 0.4–0.6s 动物原声余韵平滑淡出",
+      "validationTag": "待市场验证 · 勿升格为强制规则"
+    }
+  ],
+  "audioProfileRequirements": {
+    "mandatoryBeforeStoryboard": true,
+    "outputFile": "audio_profile.json",
+    "step1SourceAudioStreamMin": 1,
+    "missingSourceAudioStreamAction": "hard_block_until_audio_recovered_or_owner_confirmed",
+    "allowedModalities": [
+      "pure_silent_foley",
+      "foley_plus_bgm_no_vo",
+      "sparse_live_dialogue",
+      "full_dialogue_anime"
+    ],
+    "noVoHardBlockRule": "when source audio_profile.hasVoiceover == false, generated VO duration must equal 0.0s",
+    "sparseDialogueMaxDeltaPct": 15,
+    "foleyMaxDeltaMs": 100,
+    "targetLoudnessLufsRange": [
+      -14.8,
+      -14.5
+    ],
+    "truePeakMaxDbtp": -1.0,
+    "bgmBeatStopSecBeforePunchline": [
+      0.15,
+      0.4
+    ],
+    "bgmDuckingUnderSparseDialogueDb": [
+      -22,
+      -18
+    ],
+    "curatedBgmCandidatesFrom2000Lib": {
+      "comedy": [
+        {
+          "id": "bgm-0785",
+          "title": "Born to be Happy",
+          "artist": "DDmyzik",
+          "bpm": 114
+        },
+        {
+          "id": "bgm-1879",
+          "title": "Crazy Eddie Gets His Wings/Sneaky Finger",
+          "artist": "Lee Rosevere",
+          "bpm": 114
+        },
+        {
+          "id": "bgm-0752",
+          "title": "Funny Game Loop",
+          "artist": "DDmyzik",
+          "bpm": 80
+        },
+        {
+          "id": "bgm-0766",
+          "title": "Children Party",
+          "artist": "DDmyzik",
+          "bpm": 80
+        }
+      ],
+      "healing": [
+        {
+          "id": "bgm-0771",
+          "title": "Positive Piano",
+          "artist": "DDmyzik",
+          "bpm": 78
+        },
+        {
+          "id": "bgm-0775",
+          "title": "Fairytale Story",
+          "artist": "DDmyzik",
+          "bpm": 80
+        },
+        {
+          "id": "bgm-0776",
+          "title": "Spring",
+          "artist": "DDmyzik",
+          "bpm": 80
+        }
+      ]
+    },
+    "bannedBgmTracks": [
+      "bgm_bencky1.wav",
+      "code_synthesized_bgm",
+      "bgm_0774_funny_friends.mp3 (20-150Hz=60.8% muddy low-end)"
+    ]
+  },
+  "visualPacingRules": {
+    "canvasResolution": "1080x1920",
+    "aspectRatio": "9:16",
+    "targetFps": 60,
+    "avgShotLengthRatioRange": [
+      0.85,
+      1.15
+    ],
+    "avgShotLengthDeviationPctMax": 15,
+    "banUnedited8sRawSlowPlay": true,
+    "coverRules": {
+      "canvas": "1080x1920",
+      "core3x4SafeBoxPx": {
+        "xMin": 56,
+        "xMax": 1024,
+        "yMin": 240,
+        "yMax": 1680
+      },
+      "maxTextBlocks": 2,
+      "banCapsulesAndYellowBoxes": true,
+      "banFaceOcclusion": true
+    }
+  },
+  "vetoGates": [
+    {
+      "gateId": "M-V3-VG01",
+      "name": "原片音轨形态一致门禁",
+      "summary": "分镜前必须生成 audio_profile.json；原片无旁白硬拦截禁止加旁白，极简画外音禁扩写为长篇念稿",
+      "thresholds": {
+        "requireAudioProfileJson": true,
+        "requireSourceAudioStreamOrConfirmed": true,
+        "voDurationWhenSourceNoVoSec": 0.0,
+        "sparseDialogueOccupancyMaxDeltaPct": 15
+      },
+      "vetoAction": "hard_block_return_to_step3_or_step6"
+    },
+    {
+      "gateId": "M-V3-VG02",
+      "name": "剪辑节奏与平均镜长 ±15% 对齐门禁",
+      "summary": "成片平均镜长与原片之比必须在 0.85–1.15 之间，严禁无剪裁慢播 8s 原素材",
+      "thresholds": {
+        "avgShotLengthRatioMin": 0.85,
+        "avgShotLengthRatioMax": 1.15,
+        "banUnedited8sRawClip": true
+      },
+      "vetoAction": "hard_block_return_to_step6_edl"
+    },
+    {
+      "gateId": "M-V3-VG03",
+      "name": "表情/互动 Foley 0.1s 对齐与 series_master 角色一致门禁",
+      "summary": "关键动作/叫声与 Foley 绝对误差 <= 0.10s，且跨镜零换脸、零毛色漂移、零场景穿帮",
+      "thresholds": {
+        "foleySyncMaxDeltaSec": 0.1,
+        "requireSeriesMasterLock": true,
+        "characterDriftCountMax": 0,
+        "animalMouthAudioMismatchCountMax": 0
+      },
+      "vetoAction": "hard_block_return_to_step4_or_step6"
+    },
+    {
+      "gateId": "M-V3-VG04",
+      "name": "BGM 风格/BPM/刹停匹配与合规封面门禁",
+      "summary": "BGM 与原片情绪/BPM 匹配并在笑点前刹停、响度 -14.5~-14.8 LUFS、禁黑底霸权、封面字块<=2、正文零硬广",
+      "thresholds": {
+        "loudnessLufsRange": [
+          -14.8,
+          -14.5
+        ],
+        "truePeakMaxDbtp": -1.0,
+        "banDuckingWhenNoVoice": true,
+        "banDarkGeekTemplateP09": true,
+        "coverMaxTextBlocks": 2,
+        "zeroInBodyHardAd": true
+      },
+      "vetoAction": "hard_block_release_until_remediated"
+    }
+  ],
+  "verifiedSamples": [
+    {
+      "sampleId": "P01",
+      "sourceCategory": "local_douyin_source_measured",
+      "title": "德牧橘猫早上干仗",
+      "videoId": "dy-7683378719399265103",
+      "ref": "/Users/mac/Desktop/视频生成/20261222-猫狗短剧1比1复刻专项/01-dy-7683378719399265103-德牧橘猫早上干仗/source.mp4",
+      "durationSec": 25.467,
+      "resolution": "1080x1920",
+      "fps": 30,
+      "measuredSceneCuts": [
+        3.7,
+        13.633,
+        19.667
+      ],
+      "measuredShotCount": 4,
+      "measuredAvgShotSec": 6.37,
+      "audioModality": "sparse_live_dialogue",
+      "measuredLufs": -10.94,
+      "measuredLraLu": 10.3,
+      "measuredActiveGtM35Pct": 32.1,
+      "publicEngagement": "[待实核]"
+    },
+    {
+      "sampleId": "P02",
+      "sourceCategory": "local_douyin_source_measured",
+      "title": "猫狗天天干仗",
+      "videoId": "dy-7574263748980194169",
+      "ref": "/Users/mac/Desktop/视频生成/20261222-猫狗短剧1比1复刻专项/02-dy-7574263748980194169-猫狗天天干仗/source.mp4",
+      "durationSec": 9.333,
+      "resolution": "1080x1920",
+      "fps": 30,
+      "measuredSceneCuts": [],
+      "measuredShotCount": 1,
+      "measuredAvgShotSec": 9.33,
+      "audioModality": "pure_silent_foley",
+      "measuredLufs": -50.94,
+      "measuredActiveGtM35Pct": 0.5,
+      "publicEngagement": "[待实核]"
+    },
+    {
+      "sampleId": "P03",
+      "sourceCategory": "local_anime_blueprint_verified",
+      "title": "橘猫主厨的偷吃防盗警报",
+      "ref": "/Users/mac/Desktop/视频生成/anime-1to1-ruby-batch-01/ep03-cat-chef-alarm/blueprint.md",
+      "durationSec": 44.0,
+      "plannedShotCount": 20,
+      "plannedAvgShotSec": 2.2,
+      "audioModality": "foley_plus_bgm_no_vo",
+      "publicEngagement": "[待实核]（内部样片未外发）"
+    },
+    {
+      "sampleId": "P04",
+      "sourceCategory": "local_anime_blueprint_verified",
+      "title": "小暖猫的睡前热牛奶",
+      "ref": "/Users/mac/Desktop/视频生成/anime-1to1-ruby-batch-01/ep01-warm-milk-kitten/blueprint.md",
+      "durationSec": 47.0,
+      "plannedShotCount": 20,
+      "plannedAvgShotSec": 2.35,
+      "audioModality": "foley_plus_bgm_no_vo",
+      "publicEngagement": "[待实核]（内部样片未外发）"
+    },
+    {
+      "sampleId": "P05",
+      "sourceCategory": "douyin_screenshot_verified",
+      "creator": "@我要兔了",
+      "title": "怂咪，只敢窝里横（笼子是小时候的）",
+      "ref": "/Users/mac/Desktop/视频生成/20261222-猫狗短剧1比1复刻专项/00-dy-7718343666057694498-猫咪做辣子鸡/qa/douyin_fetch_check.png",
+      "durationSec": 14,
+      "likes": 2949000,
+      "measuredAvgShotSec": null,
+      "publicEngagement": "实核截图点赞 294.9万，评/藏/转 [待实核]"
+    },
+    {
+      "sampleId": "P06",
+      "sourceCategory": "douyin_screenshot_verified",
+      "creator": "@佳何的喵趣",
+      "title": "东北暴躁少爷看我喵喵拳",
+      "ref": "/Users/mac/Desktop/视频生成/20261222-猫狗短剧1比1复刻专项/00-dy-7718343666057694498-猫咪做辣子鸡/qa/douyin_fetch_check.png",
+      "durationSec": 33,
+      "likes": 665000,
+      "measuredAvgShotSec": null,
+      "publicEngagement": "实核截图点赞 66.5万，评/藏/转 [待实核]"
+    },
+    {
+      "sampleId": "P07",
+      "sourceCategory": "public_media_verified",
+      "creator": "@橘猫胖墩墩 / @LT小狗日记（比熊殿下）",
+      "title": "橘猫闺蜜逛商场 / 比熊殿下她权倾天下",
+      "likes": 760000,
+      "views": 13630000,
+      "measuredAvgShotSec": null,
+      "publicEngagement": "公开报道单条播放 1363万、赞 76万、粉丝近 40万；其余细项 [待实核]"
+    },
+    {
+      "sampleId": "P08",
+      "sourceCategory": "public_overseas_verified",
+      "creator": "SuperCatPapa（神猫奶爸）",
+      "title": "AI 拟人猫爸动作短剧系列",
+      "views": 150000000,
+      "audioModality": "foley_plus_bgm_no_vo",
+      "measuredAvgShotSec": null,
+      "publicEngagement": "公开报道单条峰值播放 1.5亿–2亿、百万级订阅；精准剪辑指标 [待实核]"
+    }
+  ]
+}

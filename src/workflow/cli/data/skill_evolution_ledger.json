@@ -1,0 +1,93 @@
+[
+  {
+    "skillId": "M-V1",
+    "moldCode": "M-V1",
+    "version": "v1.0",
+    "previousVersion": null,
+    "triggerFeedbackRef": null,
+    "issueSummary": "初始锚点，技能标识待绑定",
+    "ruleDiff": "",
+    "auditBy": null,
+    "verifiedSamples": [],
+    "hitRate": "0/0 待实测",
+    "status": "初始待实测"
+  },
+  {
+    "skillId": "M-V2",
+    "moldCode": "M-V2",
+    "version": "v1.0",
+    "previousVersion": null,
+    "triggerFeedbackRef": null,
+    "issueSummary": "初始锚点，技能标识待绑定",
+    "ruleDiff": "",
+    "auditBy": null,
+    "verifiedSamples": [],
+    "hitRate": "0/0 待实测",
+    "status": "初始待实测"
+  },
+  {
+    "skillId": "M-V3",
+    "moldCode": "M-V3",
+    "version": "v1.0",
+    "previousVersion": null,
+    "triggerFeedbackRef": null,
+    "issueSummary": "初始锚点，技能标识待绑定",
+    "ruleDiff": "",
+    "auditBy": null,
+    "verifiedSamples": [],
+    "hitRate": "0/0 待实测",
+    "status": "初始待实测"
+  },
+  {
+    "skillId": "video-mold-cat-cooking",
+    "moldCode": "M-V4",
+    "version": "v1.1",
+    "previousVersion": "v1.0",
+    "triggerFeedbackRef": "#25｜2026-12-22 19:35 老板审片｜硬伤1（#88 转达）",
+    "issueSummary": "原片没有旁白，成片强加整条旁白。",
+    "ruleDiff": "分镜前生成 audio_profile.json，分别标记旁白、同期对白、环境声、拟音与配乐。原片无配音时禁止生成或混入旁白，终混后复听成片并核对分轨。缺档、判定不明或新增旁白均拦截。",
+    "auditBy": "老板（成片审阅反馈，修订待复验）",
+    "verifiedSamples": [],
+    "hitRate": "0/0 待实测",
+    "status": "纠偏待实测"
+  },
+  {
+    "skillId": "video-mold-cat-cooking",
+    "moldCode": "M-V4",
+    "version": "v1.1",
+    "previousVersion": "v1.0",
+    "triggerFeedbackRef": "#25｜2026-12-22 19:35 老板审片｜硬伤2（#88 转达）",
+    "issueSummary": "关键动作与拟音未贴合画面。",
+    "ruleDiff": "按成片时间轴逐项记录动作触发帧、音效起点和差值。每项绝对偏差须 ≤0.1 秒，并复听声源与动作是否相符。漏配、错配或任一超差均拦截。",
+    "auditBy": "老板（成片审阅反馈，修订待复验）",
+    "verifiedSamples": [],
+    "hitRate": "0/0 待实测",
+    "status": "纠偏待实测"
+  },
+  {
+    "skillId": "video-mold-cat-cooking",
+    "moldCode": "M-V4",
+    "version": "v1.1",
+    "previousVersion": "v1.0",
+    "triggerFeedbackRef": "#25｜2026-12-22 19:35 老板审片｜硬伤3（#88 转达）",
+    "issueSummary": "配乐曲风、情绪与节拍偏离原片。",
+    "ruleDiff": "分段对照原片与成片的曲风、情绪、每分钟节拍数和重拍落点。有人声时记录相邻无人声段与人声段的配乐电平差及压低比例。无人声时标为不适用并核验未误触闪避。未指定统一容差，须保留对照试听结论，缺证或不匹配即拦截。",
+    "auditBy": "老板（成片审阅反馈，修订待复验）",
+    "verifiedSamples": [],
+    "hitRate": "0/0 待实测",
+    "status": "纠偏待实测"
+  },
+  {
+    "skillId": "video-mold-cat-cooking",
+    "moldCode": "M-V4",
+    "version": "v1.1",
+    "previousVersion": "v1.0",
+    "triggerFeedbackRef": "#25｜2026-12-22 19:35 老板审片｜硬伤4（#88 转达）",
+    "issueSummary": "切点拖沓，未保留原片紧凑感。",
+    "ruleDiff": "以相同叙事区段的有效时长除以镜头数，要求成片平均镜长与原片平均镜长之比在 0.85 至 1.15 之间（偏差 ±15% 以内）。逐镜对照动作峰值与切点，严禁直接慢播 8 秒原素材。均值超限或局部拖拍均拦截。",
+    "auditBy": "老板（成片审阅反馈，修订待复验）",
+    "verifiedSamples": [],
+    "hitRate": "0/0 待实测",
+    "status": "纠偏待实测"
+  }
+]

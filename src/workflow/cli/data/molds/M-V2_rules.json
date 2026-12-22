@@ -1,0 +1,400 @@
+{
+  "moldCode": "M-V2",
+  "skillId": "video-mold-ai-avatar-ip",
+  "version": "v1.0",
+  "status": "初始待实测",
+  "displayName": "讲 AI 的数字人个人 IP",
+  "trackName": "讲 AI 的数字人个人 IP",
+  "universe": "U3",
+  "targetAudienceAndPositioning": "面向老板本人/卡通或高拟真数字人口播讲 AI 实战、工具拆解与真实工作流复盘，适配抖音、小红书、视频号及 X/YouTube/Instagram/Facebook 四端同人设分发。",
+  "linkedExistingSkills": [
+    {
+      "skillId": "market-video-to-avatar",
+      "role": "primary_production",
+      "absPath": "/Users/mac/.codex/skills/market-video-to-avatar/SKILL.md",
+      "usage": "对标逐帧拉片、语速对照（reference_pace.py）、透明图层叠加与字形/手腕碰撞核查（glyph_audit.py）"
+    },
+    {
+      "skillId": "hyperframes",
+      "role": "primary_production",
+      "absPath": "/Users/mac/.codex/skills/hyperframes/SKILL.md",
+      "usage": "0 积分渲染 1080x1920 透明信息卡、流程图、章节条、小窗走位与动态字幕合成"
+    },
+    {
+      "skillId": "chatcut-digital-human",
+      "role": "primary_production",
+      "absPath": "/Users/mac/.gemini/config/skills/chatcut-digital-human/SKILL.md",
+      "usage": "直对镜头数字人口播生成（submit_avatar_video）；提交付费前必经 estimate_generation 报价与肖像授权"
+    },
+    {
+      "skillId": "chatcut-lipsync",
+      "role": "required_craft",
+      "absPath": "/Users/mac/.gemini/config/skills/chatcut-lipsync/SKILL.md",
+      "usage": "已有底片精准对口型核验与重对口型"
+    },
+    {
+      "skillId": "chatcut-talking-head-guide",
+      "role": "supporting_production",
+      "absPath": "/Users/mac/.gemini/config/skills/chatcut-talking-head-guide/SKILL.md",
+      "usage": "口播去口癖、删冗余停顿与 B-roll 节奏压缩"
+    },
+    {
+      "skillId": "video-beat-and-multitrack-craft",
+      "role": "required_craft",
+      "absPath": "/Users/mac/.codex/skills/video-beat-and-multitrack-craft/SKILL.md",
+      "usage": "A/B/C 多轨视觉与 VO/BGM/SFX 三音轨颗粒度节拍对齐"
+    },
+    {
+      "skillId": "hyperframes-registry",
+      "role": "required_craft",
+      "absPath": "/Users/mac/.codex/skills/hyperframes-registry/SKILL.md",
+      "usage": "复用现成动态字幕、信息卡与转场组件，避免手写模板味"
+    },
+    {
+      "skillId": "chatcut-audio",
+      "role": "audio",
+      "absPath": "/Users/mac/.gemini/config/skills/chatcut-audio/SKILL.md",
+      "usage": "洁净干声处理、声纹管理与合规克隆授权门禁"
+    },
+    {
+      "skillId": "chatcut-transcription",
+      "role": "audio",
+      "absPath": "/Users/mac/.gemini/config/skills/chatcut-transcription/SKILL.md",
+      "usage": "词级时间轴转写与字幕校对"
+    },
+    {
+      "skillId": "xhs-viral-cover-lab",
+      "role": "cover",
+      "absPath": "/Users/mac/.codex/skills/xhs-viral-cover-lab/SKILL.md",
+      "usage": "9:16 内嵌 3:4 双画幅安全区封面规范与盲审"
+    },
+    {
+      "skillId": "guizang-social-card",
+      "role": "cover",
+      "absPath": "/Users/mac/.codex/skills/guizang-social-card/SKILL.md",
+      "usage": "极简信息卡片与封面文字块<=2 排版约束"
+    },
+    {
+      "skillId": "bigao-ai-account",
+      "role": "conversion_and_script",
+      "absPath": "/Users/mac/.codex/skills/bigao-ai-account/SKILL.md",
+      "usage": "AI 工具实测口播结构（输入+关键动作+输出+真实失败/人工确认点）与演示清单"
+    }
+  ],
+  "excludedToolsAndRoutes": [
+    "Google Flow 默认直出口播（M-V2 默认 0 Flow 消耗，严禁触碰 #25 单线程槽）",
+    "Veo 3.1 / LivePortrait / LatentSync 默片贴音废片路线",
+    "永久废弃尖锐克隆音色 xisha_ip_20261208",
+    "禁用曲目 bgm_bencky1.wav 及代码硬合成电子 BGM",
+    "全片强制 #06080F 黑底荧光绿模板霸权（P0-9）与纯 PPT 朗读"
+  ],
+  "routingSignals": {
+    "matchGenres": ["数字人口播", "AI工具实测", "个人IP干货拆解"],
+    "positiveKeywords": ["数字人", "个人IP", "口播", "AI工具", "实操", "分身", "工作流拆解", "卡通口播"],
+    "negativeKeywords": ["猫咪做菜", "ASMR无旁白", "纯漫剧短剧", "实物带货开箱"]
+  },
+  "avatarBranches": {
+    "routeA_cartoonNoReshoot": {
+      "label": "路线 A：卡通数字人（优先推荐 · 免重拍重录）",
+      "recommended": true,
+      "reshootRequired": false,
+      "reusableVisualSource": "/Users/mac/Downloads/001_hiCreator_9x16_猪头遮脸版.mp4 (9.37s 清晰无遮挡正面静帧)",
+      "reusableCleanVoiceSource": "/Users/mac/Documents/Antigravity/Codex 工作区/共享技能/xisha-personal-ip/xisha_voice_ref.wav (22.80s 48kHz 干声，上线前复验无齿音)",
+      "forbiddenMisuse": [
+        "严禁从含叠乐的 001_hiCreator_9x16_猪头遮脸版.mp4 抽取无伴奏干声",
+        "严禁将卡通化素材用于高拟真真人建模"
+      ],
+      "costModelWith2xReworkCny": {
+        "e2Hybrid10sHookPlus50sDemo": "2.3-5.9",
+        "chanjing60sSubscriptionFullUtil": "4.72 (月产>=8条<=10元，待批订阅)",
+        "chatcutAvatar": "待核 / MISSING"
+      }
+    },
+    "routeB_photorealistic": {
+      "label": "路线 B：高拟真真人数字人（老板明示启用时触发）",
+      "recommended": false,
+      "reshootRequired": true,
+      "requiredCaptureSpec": "原生 1080x1920 或 4K 60fps、1-2 分钟一镜到底正脸口播底片 + 竖屏半身定妆照 + 平台 <30s 实时摄像头活体授权",
+      "unusableLegacyAssets": [
+        "raw/ 下 960x540 横屏旧源（分辨率不足，禁全屏使用）",
+        "xisha_avatar_ref.png（540p 裁切放大，真实像素 <500px）",
+        "001样片.mov（含叠乐且削波 +1.1 dBFS，且身份授权待核）"
+      ],
+      "costModelWith2xReworkCny": {
+        "e1BatchPhoneHookPlusDemo": "<0.60",
+        "e2Hybrid10sHookPlus50sDemo": "2.3-5.9",
+        "full60sHighFidelity": "11.0-70.5 (超标，禁作常规批产)",
+        "chatcutAvatar": "待核 / MISSING"
+      }
+    }
+  },
+  "structureBeats": [
+    {
+      "beatId": "B1",
+      "name": "反常识 / 真实结果钩子",
+      "timeRangeSec": [0, 3],
+      "durationRatioPct": [5, 10],
+      "visualSpec": "0-1.0s 第 0 帧不透明双安全区封面微推或反例/正例对比实录；1.0-3.0s 切入卡通/数字人正面近景开口，叠加 <=2 处事实锚点卡",
+      "scriptRule": "严禁自我介绍开场与虚假战绩；采用痛点排除、反差避坑或现身实证三类真钩子之一，短句 8-14 字",
+      "sfxRule": "0.06s 轻 ping/ding + 0.95s 短 whoosh"
+    },
+    {
+      "beatId": "B2",
+      "name": "干货 3 步拆解（口播 + 真实录屏/透明动效字卡交替）",
+      "timeRangeSec": [3, 42],
+      "durationRatioPct": [65, 75],
+      "visualSpec": "数字人退至小窗（264-348px 动态走位）或全屏切真实录屏/透明信息卡/流程图；严格按 Step1 输入 -> Step2 关键动作 -> Step3 输出+1个真实人工确认点推进，每 3-5s 强制视觉刷新",
+      "scriptRule": "纯口语短句；hiCreator 读作 Hi Creator；小红书版正片零硬广词，抖音/视频号/出海四端自然嵌真实功能点",
+      "sfxRule": "切步配轻 whoosh/whip，点击与弹窗配 Tech_UI_Click/pop（对齐偏差 <=0.10s）"
+    },
+    {
+      "beatId": "B3",
+      "name": "金句收尾与评论/主页引导",
+      "timeRangeSec": [42, 55],
+      "durationRatioPct": [15, 25],
+      "visualSpec": "数字人回归中心位或清透总结卡（3 条检查表逐条弹出）+ 极简结尾引导卡（文字块 <=2）",
+      "scriptRule": "1 句克制复盘金句 + 1 个具体可回复互动问；挂载四段式归因占位键（来源平台｜内容｜产品｜线索编号）",
+      "sfxRule": "收尾轻 chime/notification，BGM 末尾 1.5s 平滑淡出"
+    }
+  ],
+  "audioProfileDefaults": {
+    "hasVoiceover": true,
+    "voiceMode": "continuous_single_pass_clean_voice",
+    "deprecatedVoiceBlacklist": ["xisha_ip_20261208"],
+    "preferredVoiceSources": [
+      "xisha_voice_ref.wav (22.80s 48kHz 干声克隆，上线前须复验无齿音)"
+    ],
+    "fallbackVoicePool": [
+      "male-qn-jingying-jingpin",
+      "Chinese (Mandarin)_Reliable_Executive",
+      "Chinese (Mandarin)_Male_Announcer"
+    ],
+    "brandPronunciationOverrides": {
+      "hiCreator": "Hi Creator"
+    },
+    "speechRateCharsPerSec": {
+      "min": 5.5,
+      "max": 6.8,
+      "benchmarkReference": "S03=6.56, S04=6.72, S06=6.03"
+    },
+    "breathCutRules": {
+      "thresholdDb": -27.5,
+      "minPauseToTrimSec": 0.18,
+      "preservedMicroBreathSec": 0.07,
+      "crossfadeMs": 12,
+      "maxUnintendedPauseSec": 0.35,
+      "frameLockedFps": 30
+    },
+    "jCutLeadSec": [0.15, 0.3],
+    "targetLoudnessLufs": {
+      "min": -14.8,
+      "max": -14.5
+    },
+    "truePeakMaxDbfs": -1.0,
+    "bgmRules": {
+      "librarySource": "local_2000_tracks_library",
+      "bannedTracks": ["bgm_bencky1.wav", "code_synthesized_bgm"],
+      "preferredMoods": ["minimal_tech_beat", "warm_lofi", "clean_podcast_underscore"],
+      "bpmRange": [88, 112],
+      "duckingUnderVoiceDb": [-24, -20]
+    },
+    "foleyMaxDeltaMs": 100
+  },
+  "visualPacingRules": {
+    "canvasResolution": "1080x1920",
+    "aspectRatio": "9:16",
+    "fps": 30,
+    "maxStaticDurationSec": 5,
+    "recommendedVisualChangeIntervalSec": [3, 5],
+    "avgShotLengthDeviationPctMax": 15,
+    "avatarScreenSharePctTarget": [15, 30],
+    "allowStandingTalkingHeadOverMaxStatic": false,
+    "visualRefreshMethods": [
+      "camera_punch_in_1.0x_to_1.08x",
+      "transparent_info_card_overlay",
+      "process_flowchart_step_highlight",
+      "zoomed_real_product_screen_recording",
+      "circular_avatar_pip_reposition"
+    ],
+    "dualAspectCoverSafeZone": {
+      "canvas": "1080x1920",
+      "core3x4SafeBoxPx": { "xMin": 56, "xMax": 1024, "yMin": 240, "yMax": 1680 },
+      "topReservedPx": [0, 240],
+      "bottomPlatformUiReservedPx": [1680, 1920],
+      "frame0OpaqueHoldSec": [0.5, 1.0],
+      "maxTextBlocks": 2
+    },
+    "subtitleRules": {
+      "safeYRangePx": [1420, 1580],
+      "maxCharsPerLine": 12,
+      "singleLineSemanticBreak": true,
+      "allowDoubleSubtitles": false,
+      "allowOrphanCharWrap": false,
+      "allowWristOrFaceOcclusion": false
+    }
+  },
+  "vetoGates": [
+    {
+      "gateId": "M-V2-VG01",
+      "name": "真口型与音色合规门禁",
+      "summary": "严禁默片贴音与废弃尖音，确保口型、品牌读音与响度达标",
+      "thresholds": {
+        "lipSyncMaxOffsetMs": 80,
+        "banSilentVideoDubbing": true,
+        "bannedVoiceIds": ["xisha_ip_20261208"],
+        "banBgmMixedVoiceCloneSource": true,
+        "loudnessLufsRange": [-14.8, -14.5],
+        "truePeakMaxDbfs": -1.0
+      },
+      "vetoAction": "block_and_return_to_step5_or_step6"
+    },
+    {
+      "gateId": "M-V2-VG02",
+      "name": "视觉防站桩与节奏密闭门禁",
+      "summary": "每 3-5s 强制视觉变化，杜绝干站念稿与冗长卡顿停顿",
+      "thresholds": {
+        "maxStaticDurationSec": 5.0,
+        "avgShotDeviationPctMax": 15,
+        "avatarScreenSharePctTarget": [15, 30],
+        "maxLongPausesOver035s": 2
+      },
+      "vetoAction": "block_and_return_to_step5_or_step6"
+    },
+    {
+      "gateId": "M-V2-VG03",
+      "name": "Foley 咬合、字幕零碰撞与封面双安全区门禁",
+      "summary": "音效 0.1s 咬合、字形零遮挡零孤字、封面双画幅安全且文字块<=2",
+      "thresholds": {
+        "foleySyncMaxDeltaMs": 100,
+        "doubleSubtitlesCount": 0,
+        "orphanCharWrapCount": 0,
+        "faceOrWristOcclusionCount": 0,
+        "coverMaxTextBlocks": 2,
+        "coverIn3x4SafeZone": true
+      },
+      "vetoAction": "block_and_rerender_layers_or_cover"
+    },
+    {
+      "gateId": "M-V2-VG04",
+      "name": "BGM 克制压低、事实防虚构与零泄漏门禁",
+      "summary": "BGM 压低 -20~-24dB 不抢人声、零假数据、零内部信息泄漏、合规 AI 声明齐全",
+      "thresholds": {
+        "bgmDuckingDbRange": [-24, -20],
+        "bgmBpmRange": [88, 112],
+        "zeroFakeMetrics": true,
+        "zeroInternalDomainOrSecretLeak": true,
+        "xhsZeroInFrameHardAd": true,
+        "platformNativeAiDisclosureChecked": true
+      },
+      "vetoAction": "hard_block_release_until_remediated_and_reverified"
+    }
+  ],
+  "complianceAndLeakChecks": {
+    "nativeAiDisclosureRequiredPlatforms": ["抖音", "微信视频号", "小红书", "YouTube", "Instagram", "Facebook", "X"],
+    "attributionFormat": "来源平台｜内容｜产品｜线索编号",
+    "zeroLeakForbiddenItems": [
+      "internal_workspace_domains",
+      "account_emails",
+      "cloud_drive_ids",
+      "api_keys_or_tokens",
+      "fabricated_play_or_roi_metrics"
+    ],
+    "batchRunnerPausedGuard": "~/.config/suishouji-runner/config.json paused=true"
+  },
+  "verifiedSamples": [
+    {
+      "sampleId": "S01",
+      "sourceCategory": "local_verified_asset",
+      "creatorOrAsset": "001_hiCreator_9x16_猪头遮脸版.mp4",
+      "ref": "/Users/mac/Downloads/001_hiCreator_9x16_猪头遮脸版.mp4",
+      "durationSec": 55.2,
+      "measuredLufs": -13.3,
+      "sceneCutsCount": 7,
+      "publicEngagement": "待实核（内部样片未外发）"
+    },
+    {
+      "sampleId": "S02",
+      "sourceCategory": "local_verified_asset",
+      "creatorOrAsset": "TP-001_final.mp4 (xisha-nana-01 HyperFrames)",
+      "ref": "/Users/mac/Documents/Antigravity/Codex 工作区/数字人成片/xisha-nana-01/output/TP-001_final.mp4",
+      "durationSec": 53.93,
+      "measuredLufs": -12.5,
+      "breathCutsTightened": 27,
+      "publicEngagement": "待实核（内部精剪母版未外发）"
+    },
+    {
+      "sampleId": "S03",
+      "sourceCategory": "douyin_downloaded_and_transcribed",
+      "creatorOrAsset": "@小胖讲AI",
+      "ref": "https://www.douyin.com/video/7581705595816791302",
+      "durationSec": 80.64,
+      "measuredAvgShotSec": 4.74,
+      "speechRateCharsPerSec": 6.56,
+      "pausesOver035s": 0,
+      "likes": 176870,
+      "collects": 211712
+    },
+    {
+      "sampleId": "S04",
+      "sourceCategory": "douyin_downloaded_and_transcribed",
+      "creatorOrAsset": "@AI小Duo说",
+      "ref": "https://www.douyin.com/video/7468253804677385531",
+      "durationSec": 46.95,
+      "measuredAvgShotSec": 6.71,
+      "speechRateCharsPerSec": 6.72,
+      "pausesOver035s": 0,
+      "likes": 34012,
+      "collects": 29382
+    },
+    {
+      "sampleId": "S05",
+      "sourceCategory": "douyin_downloaded_and_transcribed",
+      "creatorOrAsset": "@栗子聊出海",
+      "ref": "https://www.douyin.com/video/7621546381132426914",
+      "durationSec": 33.85,
+      "measuredAvgShotSec": 4.23,
+      "measuredLufs": -29.7,
+      "pausesOver035s": 10,
+      "likes": 31383,
+      "collects": 19651
+    },
+    {
+      "sampleId": "S06",
+      "sourceCategory": "douyin_downloaded_and_transcribed",
+      "creatorOrAsset": "@富索索",
+      "ref": "https://www.douyin.com/video/7413965010885479715",
+      "durationSec": 76.53,
+      "measuredAvgShotSec": 4.25,
+      "speechRateCharsPerSec": 6.03,
+      "pausesOver035s": 0,
+      "likes": 39391,
+      "collects": 34684
+    },
+    {
+      "sampleId": "S07",
+      "sourceCategory": "douyin_downloaded_and_transcribed",
+      "creatorOrAsset": "@AIGC自修室",
+      "ref": "https://www.douyin.com/video/7669086735896235274",
+      "durationSec": 251,
+      "speechRateCharsPerSec": 4.39,
+      "likes": 36618,
+      "collects": 19865
+    },
+    {
+      "sampleId": "S08",
+      "sourceCategory": "overseas_official_case",
+      "creatorOrAsset": "Reid Hoffman (REID AI) + HeyGen Official Avatar IV Guide",
+      "ref": "https://www.youtube.com/watch?v=rgD2gmwCS10",
+      "durationSec": null,
+      "publicEngagement": "待实核（官方未披露完播与转化明细）"
+    }
+  ],
+  "verifiedSampleCount": 8,
+  "hitRate": "0/0 待实测",
+  "realHitRate": {
+    "passedCount": 0,
+    "totalEvaluatedCount": 0,
+    "displayLabel": "0/0 待实测"
+  },
+  "evolutionLedgerRef": "skill_evolution_ledger.json#M-V2"
+}

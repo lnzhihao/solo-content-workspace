@@ -71,7 +71,7 @@ export function patchStudioUsageHtml(source) {
     () => WARM_MINIMAL_CONSUMPTION_SCRIPT, '用量看板脚本');
 }
 
-function readAssetRange(moduleCode, path) {
+export function readAssetRange(moduleCode, path, mime = 'text/html') {
   const prefix = JSON.stringify(path) + ':{"body":';
   const start = moduleCode.indexOf(prefix);
   if (start === -1 || moduleCode.indexOf(prefix, start + prefix.length) !== -1) {
@@ -84,7 +84,7 @@ function readAssetRange(moduleCode, path) {
     pos += moduleCode[pos] === '\\' ? 2 : 1;
   }
   const bodyEnd = pos + 1;
-  if (!moduleCode.startsWith(',"type":"text/html', bodyEnd)) throw new Error(`无效的资产类型 ${path}`);
+  if (!moduleCode.startsWith(',"type":"' + mime, bodyEnd)) throw new Error(`无效的资产类型 ${path}`);
   return { bodyStart, bodyEnd, html: JSON.parse(moduleCode.slice(bodyStart, bodyEnd)) };
 }
 

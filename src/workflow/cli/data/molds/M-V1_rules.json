@@ -1,0 +1,780 @@
+{
+  "schemaVersion": "1.0.0",
+  "moldCode": "M-V1",
+  "skillId": "video-mold-drama-commerce",
+  "version": "v1.0",
+  "displayName": "M-V1 短剧带货 80% 直出模具（抖/视/红三端）",
+  "status": "初始待实测",
+  "hitRate": "0/0 待实测",
+  "verifiedSampleCount": 8,
+  "updatedAt": "2026-12-22T20:00:00+08:00",
+  "ownerRole": "bot:增长",
+  "docPath": "/Users/mac/Documents/Antigravity/Codex 工作区/飞书看板工作区/20261222-视频工作流流程图与Skill路由/molds/M-V1_DRAMA_COMMERCE_MOLD_AND_SKILL.md",
+  "routingSignals": {
+    "primaryGenres": [
+      "短剧带货",
+      "情景剧带货",
+      "品牌定制短剧",
+      "剧情种草"
+    ],
+    "universes": [
+      "U4",
+      "U5",
+      "U1"
+    ],
+    "targetPlatforms": [
+      "douyin",
+      "channels",
+      "xhs"
+    ],
+    "keywords": [
+      "短剧带货",
+      "情景剧",
+      "挂车短剧",
+      "小黄车",
+      "中老年短剧",
+      "职场短剧",
+      "反转带货",
+      "剧情种草",
+      "评论区软转化"
+    ],
+    "recommendedDurationSecRange": [
+      30,
+      45
+    ],
+    "supportedDurationSecRange": [
+      25,
+      60
+    ],
+    "aspectRatio": "9:16",
+    "excludeConditions": [
+      "纯风景无剧情展示",
+      "纯静态PPT录屏讲解",
+      "纯口播无人物冲突与场景反转",
+      "强行套用黑底暗黑极客模板（违反P0-9）"
+    ]
+  },
+  "linkedExistingSkills": [
+    "chatcut-short-film-guide",
+    "chatcut-ugc-ad-guide",
+    "video-beat-and-multitrack-craft",
+    "xhs-viral-cover-lab",
+    "xhs-comment-conversion"
+  ],
+  "linkedSkillBindings": [
+    {
+      "skillId": "video-beat-and-multitrack-craft",
+      "role": "对标1fps接触表拉片、9轨工程拆解与鼓点卡点对齐",
+      "stepNos": [
+        1,
+        2,
+        6
+      ],
+      "absPath": "/Users/mac/.codex/skills/video-beat-and-multitrack-craft/SKILL.md",
+      "requiredForPlatforms": [
+        "douyin",
+        "channels",
+        "xhs"
+      ]
+    },
+    {
+      "skillId": "chatcut-short-film-guide",
+      "role": "多镜剧情分镜板、先锁音后定镜、角色/场景锁图与跨镜连贯",
+      "stepNos": [
+        3,
+        4,
+        5
+      ],
+      "absPath": "/Users/mac/.gemini/config/skills/chatcut-short-film-guide/SKILL.md",
+      "requiredForPlatforms": [
+        "douyin",
+        "channels",
+        "xhs"
+      ]
+    },
+    {
+      "skillId": "chatcut-ugc-ad-guide",
+      "role": "痛点钩子变体、18-35s产品自然破局展示与Before-After视觉化",
+      "stepNos": [
+        3,
+        5
+      ],
+      "absPath": "/Users/mac/.gemini/config/skills/chatcut-ugc-ad-guide/SKILL.md",
+      "requiredForPlatforms": [
+        "douyin",
+        "channels",
+        "xhs"
+      ]
+    },
+    {
+      "skillId": "xhs-viral-cover-lab",
+      "role": "第0帧不透明定格封面与9:16内嵌3:4中心安全区验收",
+      "stepNos": [
+        7
+      ],
+      "absPath": "/Users/mac/.codex/skills/xhs-viral-cover-lab/SKILL.md",
+      "requiredForPlatforms": [
+        "douyin",
+        "channels",
+        "xhs"
+      ]
+    },
+    {
+      "skillId": "xhs-comment-conversion",
+      "role": "小红书本体零品牌核验与评论区首评唯一自然承接包生成",
+      "stepNos": [
+        7,
+        8
+      ],
+      "absPath": "/Users/mac/.gemini/config/skills/xhs-comment-conversion/SKILL.md",
+      "requiredForPlatforms": [
+        "xhs"
+      ]
+    }
+  ],
+  "structureBeats": [
+    {
+      "beatId": "B1_HOOK",
+      "order": 1,
+      "name": "强冲突/反差钩子",
+      "startSec": 0,
+      "endSec": 3,
+      "shotCountRange": [
+        2,
+        2
+      ],
+      "goal": "首帧直接切入矛盾峰值（羞辱、突发危机、反套路吐槽或身份倒挂），3秒内锁死停留并抛出悬念",
+      "emotionLevelPct": 85,
+      "productExposureRule": "严禁出现产品硬广、品牌口播或片头Logo",
+      "audioCue": "开场0.0-0.2s叠加impact或情绪重拍，首句台词直接入戏",
+      "visualCue": "第0帧不透明定格冲突表情/动作+短痛点钩子花字（<=10字）",
+      "forbidden": [
+        "黑场淡入",
+        "空镜慢摇",
+        "自我介绍",
+        "前3秒报品牌名"
+      ]
+    },
+    {
+      "beatId": "B2_ESCALATION",
+      "order": 2,
+      "name": "痛点升级/情绪反转",
+      "startSec": 3,
+      "endSec": 18,
+      "shotCountRange": [
+        6,
+        9
+      ],
+      "goal": "完成2次情绪递进或1次误解反转，把目标用户真实痛点具象化为可见代价，把情绪拉至临界点",
+      "emotionLevelPct": 95,
+      "productExposureRule": "仅铺垫痛点与失败旧做法代价，不提前泄底产品",
+      "audioCue": "J-Cut人声微前置0.15-0.30s，情绪转折点配whoosh/轻顿挫，BGM压低-20至-24dB",
+      "visualCue": "正反打中近景与手部/道具/屏幕特写快切交替，单镜<=4.0s",
+      "forbidden": [
+        "单镜站桩>4.0s",
+        "无画面支撑的长段说教",
+        "脱离现实常识的浮夸演技"
+      ]
+    },
+    {
+      "beatId": "B3_SOLUTION",
+      "order": 3,
+      "name": "产品自然介入解决",
+      "startSec": 18,
+      "endSec": 35,
+      "shotCountRange": [
+        7,
+        9
+      ],
+      "goal": "产品作为主角破局道具或行动解法自然出场，通过3步可视动作实现Before->After反转打脸",
+      "emotionLevelPct": 100,
+      "productExposureRule": "道具化自然介入，仅说1-2个可核实核心事实；严禁生硬广告读稿；小红书端严禁任何品牌词与Logo出镜",
+      "audioCue": "产品高光动作配叮(ding)或pop音效（偏差<=0.1s），BGM切换明快上扬但人声段仍压低-20至-24dB",
+      "visualCue": "动作特写+过程结果验证+对手震惊反应镜三连快切，配4-8字卖点结果花字",
+      "forbidden": [
+        "生硬念产品说明书",
+        "怼脸叫卖",
+        "编造夸大疗效或假亲测战绩",
+        "小红书端本体出现品牌名或Logo"
+      ]
+    },
+    {
+      "beatId": "B4_ANCHOR",
+      "order": 4,
+      "name": "结尾悬念/转化锚点",
+      "startSec": 35,
+      "endSec": 45,
+      "shotCountRange": [
+        3,
+        4
+      ],
+      "goal": "收束爽感并按平台规则承接转化（挂车、商品卡弹出、下集悬念或评论区自然追问）",
+      "emotionLevelPct": 90,
+      "productExposureRule": "按platformVariants执行差异化收口：抖音直挂车、视频号弹商品卡/促转发、小红书零品牌留评论钩子",
+      "audioCue": "结尾反转补刀配轻顿挫或回弹BGM收尾，严禁拖尾黑屏",
+      "visualCue": "避让底部挂车/文案遮挡区，保留高记忆定格表情或章节预告",
+      "forbidden": [
+        "结尾黑屏淡出超过1秒",
+        "小红书端口播引导点小黄车或买同款",
+        "违禁逼单话术"
+      ]
+    }
+  ],
+  "platformVariants": {
+    "douyin": {
+      "platformLabel": "抖音（短剧挂车）",
+      "targetAudience": "18-40岁泛年轻及下沉冲动消费群体",
+      "coreSubgenres": [
+        "职场逆袭",
+        "先婚后爱/甜宠反转",
+        "反套路打工人嘴替吐槽",
+        "功效美妆/个护/效率工具破局"
+      ],
+      "recommendedDurationSec": [
+        30,
+        45
+      ],
+      "avgShotDurationRangeSec": [
+        1.5,
+        2.2
+      ],
+      "aspectRatio": "9:16",
+      "coverSafeArea": {
+        "canvas": "1080x1920",
+        "topClearPx": 240,
+        "bottomClearPx": 440,
+        "rightClearPx": 160
+      },
+      "hookStyle": "前3秒直接甩强冲突/反套路神吐槽，快切强爽点",
+      "visualStyle": "高对比明快现代光影，产品视觉色块突出，重点痛点花字红/黄双色高亮",
+      "subtitleStyle": {
+        "yBandPx": [
+          1320,
+          1440
+        ],
+        "fontScale": 1.0,
+        "singleTrackOnly": true
+      },
+      "productInsertionRule": "18-35s道具化自然露出，允许合规提及单品名与真实功能点，联动自播间与看后搜",
+      "brandMentionPolicy": {
+        "allowBrandInVideo": true,
+        "allowBrandInTitle": true,
+        "allowBrandInCaption": true,
+        "requireTruthfulClaimsOnly": true
+      },
+      "conversionAnchor": "视频左下角小黄车 + 置顶评论商品锚点 + 品牌自播矩阵承接",
+      "complianceRedlines": [
+        "禁夸大疗效与绝对化违禁词",
+        "禁默片贴音与生硬口播念稿",
+        "禁虚构战绩与假人设反噬"
+      ],
+      "postingWindowsCst": [
+        "12:00-13:30",
+        "18:30-22:30"
+      ],
+      "prioritySkills": [
+        "chatcut-short-film-guide",
+        "chatcut-ugc-ad-guide",
+        "video-beat-and-multitrack-craft",
+        "xhs-viral-cover-lab"
+      ],
+      "sampleIds": [
+        "S01",
+        "S02",
+        "S03"
+      ]
+    },
+    "channels": {
+      "platformLabel": "微信视频号（中老年 / 职场情绪）",
+      "targetAudience": "35-65岁银发/成熟消费群体及职场管理者",
+      "coreSubgenres": [
+        "中老年温情/家庭尊严逆袭",
+        "银发情感与品质服饰/日用",
+        "真实职场雇佣博弈连载",
+        "人生清醒金句与实用好物"
+      ],
+      "recommendedDurationSec": [
+        40,
+        60
+      ],
+      "avgShotDurationRangeSec": [
+        1.8,
+        2.5
+      ],
+      "aspectRatio": "9:16",
+      "coverSafeArea": {
+        "canvas": "1080x1920",
+        "topClearPx": 240,
+        "bottomClearPx": 460,
+        "rightClearPx": 160
+      },
+      "hookStyle": "家庭冷暖、体面尊严、真实雇佣冲突开篇，引发熟人圈层共鸣与转发欲",
+      "visualStyle": "明亮高饱和自然光（严禁暗黑极客风或低对比高级灰），主角体面端庄，人即货架",
+      "subtitleStyle": {
+        "yBandPx": [
+          1280,
+          1440
+        ],
+        "fontScale": 1.25,
+        "highContrastStroke": true,
+        "singleTrackOnly": true
+      },
+      "productInsertionRule": "主角在温情/破局高光时刻自然穿用或实操展示，严禁3-2-1叫卖；账号采用2-3条纯剧情养权重+1条挂车节奏",
+      "brandMentionPolicy": {
+        "allowBrandInVideo": true,
+        "allowBrandInTitle": true,
+        "allowBrandInCaption": true,
+        "accountMixRatioPureToCart": "2:1 或 3:1"
+      },
+      "conversionAnchor": "中/尾段自定义弹出微信小店商品卡、微信内免跳转小程序链接，叠加家庭群转发与企微社群复购",
+      "complianceRedlines": [
+        "禁过度暗黑压抑或低清土味失真画面",
+        "禁纯硬广连续挂车导致账号限流",
+        "禁虚假医疗保健承诺"
+      ],
+      "postingWindowsCst": [
+        "04:00-09:00",
+        "12:00-13:30",
+        "21:00-23:00"
+      ],
+      "prioritySkills": [
+        "chatcut-short-film-guide",
+        "chatcut-ugc-ad-guide",
+        "video-beat-and-multitrack-craft",
+        "xhs-viral-cover-lab"
+      ],
+      "sampleIds": [
+        "S04",
+        "S05",
+        "S06"
+      ]
+    },
+    "xhs": {
+      "platformLabel": "小红书（高审美短剧 / 情景剧 + 本体零品牌评论软转化）",
+      "targetAudience": "18-34岁一二线都市女性（占比>70%）与出海/职场垂类高审美用户",
+      "coreSubgenres": [
+        "都市轻喜剧痛点反转",
+        "高审美女频/职场细糠短剧",
+        "打工人/出海BD真实场景破局"
+      ],
+      "recommendedDurationSec": [
+        30,
+        45
+      ],
+      "avgShotDurationRangeSec": [
+        1.6,
+        2.4
+      ],
+      "aspectRatio": "9:16（首帧严格内嵌3:4中心安全区）",
+      "coverSafeArea": {
+        "canvas": "1080x1920",
+        "inner3x4RectPx": {
+          "x": [
+            56,
+            1024
+          ],
+          "y": [
+            240,
+            1680
+          ]
+        },
+        "frame0Opaque": true
+      },
+      "hookStyle": "高颜值氛围悬念、轻喜剧生活尴尬或都市职场真实扎心锚点，拒绝下沉土味嚎叫",
+      "visualStyle": "4K电影/杂志质感自然光影，克制高级排版，封面通过3:4裁切0丢字验收",
+      "subtitleStyle": {
+        "yBandPx": [
+          1320,
+          1440
+        ],
+        "fontScale": 0.95,
+        "singleTrackOnly": true
+      },
+      "productInsertionRule": "本体仅展示真实痛点动作与无品牌解法结果，严禁怼脸广告与参数口播；全部商业承接下沉至评论区",
+      "brandMentionPolicy": {
+        "allowBrandInVideo": false,
+        "allowBrandInCover": false,
+        "allowBrandInTitle": false,
+        "allowBrandInCaption": false,
+        "allowBrandInHashtags": false,
+        "commentZoneRule": "仅允许在评论区第1条首评自然穿插目标品牌恰好1次，其余回复全部0品牌词（强制对接xhs-comment-conversion）"
+      },
+      "conversionAnchor": "评论区首评唯一自然软承接（贴合原帖具体痛点锚点 + 去AI味真人口吻 + 真实老表情包）引导看后搜与私域转化",
+      "complianceRedlines": [
+        "【P0一票否决】视频画面、封面、标题、正文、话题标签严禁出现任何品牌词与Logo变体",
+        "【P0一票否决】评论区严禁重复出现2次及以上目标品牌词",
+        "禁AI客服腔、教程腔与虚构亲测战绩"
+      ],
+      "postingWindowsCst": [
+        "08:00-09:30",
+        "12:00-13:30",
+        "20:30-23:00"
+      ],
+      "prioritySkills": [
+        "chatcut-short-film-guide",
+        "video-beat-and-multitrack-craft",
+        "xhs-viral-cover-lab",
+        "xhs-comment-conversion"
+      ],
+      "sampleIds": [
+        "S07",
+        "S08"
+      ]
+    }
+  },
+  "audioProfileDefaults": {
+    "requireAudioProfileBeforeStoryboard": true,
+    "audioProfileFilename": "audio_profile.json",
+    "primaryTrack": "dialogue_vo",
+    "voiceStyle": "清晰自然口语对白与真实情绪起伏，按角色年龄性别自由选声，严禁默片贴音",
+    "jCutPreRollSecRange": [
+      0.15,
+      0.3
+    ],
+    "targetIntegratedLufsRange": [
+      -14.8,
+      -14.5
+    ],
+    "truePeakMaxDbtp": -1.0,
+    "bgmSource": "local_2000_instrumental_bgm_library",
+    "bgmDuckingDbRange": [
+      -24,
+      -20
+    ],
+    "bgmDuckingDescription": "人声对白/口播段BGM相对人声主轨严格压低-20至-24dB，无人声情绪空隙允许平滑回弹6-8dB",
+    "sfxTypes": [
+      "whoosh",
+      "ding",
+      "impact_reversal",
+      "pop_caption"
+    ],
+    "sfxMaxOffsetSec": 0.1,
+    "forbiddenVoices": [
+      "xisha_ip_20261208"
+    ],
+    "forbiddenBgm": [
+      "bgm_bencky1.wav",
+      "cheap_synthetic_bgm"
+    ],
+    "preferredMaleVoices": [
+      "male-qn-jingying-jingpin",
+      "Reliable_Executive",
+      "Male_Announcer"
+    ]
+  },
+  "visualPacingRules": {
+    "avgShotDurationRangeSec": [
+      1.5,
+      2.5
+    ],
+    "opening3sMinShots": 2,
+    "maxSingleShotDurationSec": 4.0,
+    "hardRejectDragShotSec": 4.5,
+    "benchmarkAvgShotRatioRange": [
+      0.85,
+      1.15
+    ],
+    "forbidRaw8sSlowmo": true,
+    "forbidBlackTemplateHegemonyP0_9": true,
+    "coverFrame0Opaque": true,
+    "captionSpringPhysics": {
+      "omega": 14.5,
+      "zeta": 0.72
+    },
+    "subtitleHardRules": {
+      "singleTrackOnly": true,
+      "forbidDoubleSubtitles": true,
+      "forbidOrphanCharWrap": true,
+      "forbidTofuEmoji": true,
+      "forbidFaceOcclusion": true,
+      "hookCaptionMaxChars": 10,
+      "sellingPointCaptionMaxChars": 8
+    }
+  },
+  "vetoGates": [
+    {
+      "gateId": "VG-MV1-01",
+      "name": "音轨形态与人声主轨合规",
+      "severity": "P0_VETO",
+      "cannotBeOffsetByTotalScore": true,
+      "thresholds": {
+        "requireAudioProfileJson": true,
+        "integratedLufsRange": [
+          -14.8,
+          -14.5
+        ],
+        "truePeakMaxDbtp": -1.0,
+        "forbidUnrequestedNarration": true,
+        "forbidLipSyncMismatch": true,
+        "forbidVoices": [
+          "xisha_ip_20261208"
+        ]
+      },
+      "evidenceRequired": [
+        "audio_profile.json",
+        "ffmpeg_ebur128_loudness.log",
+        "human_listen_start_mid_end_note"
+      ],
+      "failureAction": "立即阻断放行，退回Step 6重混并全项复验",
+      "linkedBossFeedbackRef": "#25｜硬伤1（音轨形态与原片一致）"
+    },
+    {
+      "gateId": "VG-MV1-02",
+      "name": "快切镜长与节奏紧凑度对齐",
+      "severity": "P0_VETO",
+      "cannotBeOffsetByTotalScore": true,
+      "thresholds": {
+        "avgShotDurationRangeSec": [
+          1.5,
+          2.5
+        ],
+        "opening3sMinShots": 2,
+        "maxSingleShotDurationSec": 4.0,
+        "benchmarkAvgShotRatioRange": [
+          0.85,
+          1.15
+        ],
+        "forbidRaw8sSlowmo": true
+      },
+      "evidenceRequired": [
+        "edl_shots.json",
+        "contact_sheet_1fps_5x3.jpg",
+        "shot_pacing_ratio_report.json"
+      ],
+      "failureAction": "立即阻断放行，退回Step 5/6重剪提速并复测镜长",
+      "linkedBossFeedbackRef": "#25｜硬伤4（剪辑节奏与平均镜长对齐）"
+    },
+    {
+      "gateId": "VG-MV1-03",
+      "name": "转场/关键动作与SFX精确对齐",
+      "severity": "P0_VETO",
+      "cannotBeOffsetByTotalScore": true,
+      "thresholds": {
+        "maxAbsOffsetSec": 0.1,
+        "requireSourceActionMatch": true,
+        "allowedSfxClasses": [
+          "whoosh",
+          "ding",
+          "impact_reversal",
+          "pop_caption"
+        ]
+      },
+      "evidenceRequired": [
+        "sfx_sync_audit.json",
+        "sfx_listen_verification_note"
+      ],
+      "failureAction": "立即阻断放行，逐帧重对SFX时间点后复听复验",
+      "linkedBossFeedbackRef": "#25｜硬伤2（关键动作与Foley对齐）"
+    },
+    {
+      "gateId": "VG-MV1-04",
+      "name": "BGM压低比例与三端合规软植入红线",
+      "severity": "P0_VETO",
+      "cannotBeOffsetByTotalScore": true,
+      "thresholds": {
+        "bgmDuckingDbRange": [
+          -24,
+          -20
+        ],
+        "forbidBgmList": [
+          "bgm_bencky1.wav",
+          "cheap_synthetic_bgm"
+        ],
+        "forbidHardAdReadoutInBeat3": true,
+        "xhsZeroBrandInBody": true,
+        "xhsFirstCommentBrandCountExact": 1
+      },
+      "evidenceRequired": [
+        "bgm_ducking_comparison_note",
+        "brand_leak_audit.json",
+        "xhs_comment_pack_check"
+      ],
+      "failureAction": "立即阻断放行，调整混音侧链并清除违规硬广或小红书本体品牌泄露",
+      "linkedBossFeedbackRef": "#25｜硬伤3（配乐风格/BPM与人声压低比例匹配）+ 小红书零品牌铁律"
+    }
+  ],
+  "qualityAssurance": {
+    "blindReviewMinScore": 88,
+    "blindReviewQuestionCount": 5,
+    "requireAllVetoGatesBeforeBlindReview": true,
+    "requireCoverFrame0Verification": true
+  },
+  "safetyGuardrails": {
+    "batchRunnerPaused": true,
+    "forbidPaidCallWithoutQuote": true,
+    "forbidExternalPublishWithoutApproval": true,
+    "forbidFlowTouchInMoldAuthoring": true
+  },
+  "verifiedSamples": [
+    {
+      "sampleId": "S01",
+      "platform": "douyin",
+      "accountOrBrand": "@姜十七 × 韩束（银色大地出品）",
+      "workTitle": "《以成长来装束》 / 《心动不止一刻》",
+      "releaseDate": "2023-02-28 / 2023-04-02",
+      "reportedMetrics": "单部播放分别超6.1亿与10亿-12.2亿，多部联合播破50亿，带动2023全年韩束抖音GMV约33.4亿元",
+      "pendingVerificationFields": [
+        "单集精确平均镜长[待实核]",
+        "单条小黄车CTR[待实核]"
+      ],
+      "sources": [
+        "36kr.com",
+        "jiemian.com",
+        "cbndata.com",
+        "tmtpost.com"
+      ],
+      "extractedGenes": [
+        "红蛮腰强色块道具化植入",
+        "短剧种草+小黄车+自播矩阵闭环"
+      ]
+    },
+    {
+      "sampleId": "S02",
+      "platform": "douyin",
+      "accountOrBrand": "珀莱雅 × 好有本领（柠萌影视旗下）",
+      "workTitle": "《反抗背后》（同期矩阵含《反击吧妻子》等）",
+      "releaseDate": "2023-09-10前后",
+      "reportedMetrics": "女性觉醒定制短剧矩阵累计综合播放破5亿",
+      "pendingVerificationFields": [
+        "单部独立播放与独立GMV[待实核]",
+        "单集平均镜长[待实核]"
+      ],
+      "sources": [
+        "36kr.com",
+        "jiemian.com",
+        "socialbeta.com",
+        "stcn.com"
+      ],
+      "extractedGenes": [
+        "00后职场痛点转译为熬夜急救刚需",
+        "功能功效藏进反击行动而非念参数"
+      ]
+    },
+    {
+      "sampleId": "S03",
+      "platform": "douyin",
+      "accountOrBrand": "@七颗猩猩（合作华为/韩束/薇婷等）",
+      "workTitle": "《重生之我在霸总短剧里当保姆》（王妈系列）",
+      "releaseDate": "2024-03",
+      "reportedMetrics": "核心系列全网播放超20亿、单集常获千万播与百万赞、1个多月涨粉超300万；新榜有数披露21-60s星图报价约50万",
+      "pendingVerificationFields": [
+        "单条商单挂车GMV[待实核]",
+        "逐镜平均镜长[待实核]"
+      ],
+      "sources": [
+        "36kr.com",
+        "newrank.cn",
+        "thecover.cn"
+      ],
+      "extractedGenes": [
+        "反套路打工人嘴替高频快切",
+        "吐槽式神转折软植入降广告防御"
+      ]
+    },
+    {
+      "sampleId": "S04",
+      "platform": "channels",
+      "accountOrBrand": "@爱丽丝服饰ALICE（老板娘陆姐矩阵）",
+      "workTitle": "中老年温情/人间冷暖情景短剧系列",
+      "releaseDate": "2023-2024连载",
+      "reportedMetrics": "半年产出多条10W+点赞剧情短视频；视频号首播GMV约400万、3天破1000万，单季矩阵GMV破7000万",
+      "pendingVerificationFields": [
+        "单条挂车短视频独立转化率[待实核]",
+        "精确平均镜长[待实核]"
+      ],
+      "sources": [
+        "ebrun.com",
+        "newrank.cn",
+        "dfcfw.com"
+      ],
+      "extractedGenes": [
+        "人即货架不叫卖",
+        "明亮高饱和+超大清晰字幕+2-3纯剧情配1挂车"
+      ]
+    },
+    {
+      "sampleId": "S05",
+      "platform": "channels",
+      "accountOrBrand": "听花岛（及视频号切片/情感分销矩阵）",
+      "workTitle": "《闪婚老伴是豪门》",
+      "releaseDate": "2024-08-29",
+      "reportedMetrics": "抖音端原生播破5亿、话题总量破25亿，多日登顶DataEye热力榜并席卷视频号社交裂变",
+      "pendingVerificationFields": [
+        "视频号单渠道分销GMV[待实核]",
+        "切片平均镜长[待实核]"
+      ],
+      "sources": [
+        "cyzone.cn",
+        "douban.com",
+        "36kr.com"
+      ],
+      "extractedGenes": [
+        "银发家庭尊严强委屈钩子+身份反转打脸",
+        "结尾悬念卡点挂微信内免跳转小程序车"
+      ]
+    },
+    {
+      "sampleId": "S06",
+      "platform": "channels",
+      "accountOrBrand": "@闲人唐老板",
+      "workTitle": "「19岁男保姆（凯凯）」连续剧式职场雇佣情景短剧",
+      "releaseDate": "2023-2024连载",
+      "reportedMetrics": "一年吸粉超300万，连续4个月入围视频号榜单TOP3，直播带货场均GMV破1500万",
+      "pendingVerificationFields": [
+        "单条视频号小店挂车转化率[待实核]",
+        "单集平均镜长[待实核]"
+      ],
+      "sources": [
+        "pedaily.cn",
+        "36kr.com",
+        "newrank.cn"
+      ],
+      "extractedGenes": [
+        "真实职场雇佣博弈连载替代浮夸霸总",
+        "短剧章节式封面锁追更+社群复购"
+      ]
+    },
+    {
+      "sampleId": "S07",
+      "platform": "xhs",
+      "accountOrBrand": "@夏天妹妹 × 溪木源",
+      "workTitle": "《月老也无能为力》",
+      "releaseDate": "2023-2024公开复盘",
+      "reportedMetrics": "预估互动量突破12W（轻量化情景短剧1.0种草样本）",
+      "pendingVerificationFields": [
+        "精确总播放量与进店成交额[待实核]",
+        "逐镜平均镜长[待实核]"
+      ],
+      "sources": [
+        "growthhk.cn",
+        "itopmarketing.com"
+      ],
+      "extractedGenes": [
+        "轻喜剧约会尴尬痛点半遮面道具解围",
+        "本司实操叠加本体零品牌+评论区首评唯一承接"
+      ]
+    },
+    {
+      "sampleId": "S08",
+      "platform": "xhs",
+      "accountOrBrand": "小红书「薯地剧光灯」标杆《痴人之爱》 & 剧情号矩阵（如@哇塞阿冷）",
+      "workTitle": "《痴人之爱》 / 《万能实习生》",
+      "releaseDate": "2024-05/06",
+      "reportedMetrics": "《痴人之爱》24h播破520万、两周累计破7000万-7500万、话题曝光超2亿；薯地剧光灯话题近90天互动超1800W+",
+      "pendingVerificationFields": [
+        "衍生切片评论区转化率[待实核]",
+        "精确平均镜长[待实核]"
+      ],
+      "sources": [
+        "36kr.com",
+        "thepaper.cn",
+        "lanjinger.com",
+        "itopmarketing.com"
+      ],
+      "extractedGenes": [
+        "4K电影质感细糠画风适配一二线女粉",
+        "9:16内嵌3:4安全区封面+评论区课代表式种草承接"
+      ]
+    }
+  ]
+}

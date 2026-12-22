@@ -1,0 +1,3007 @@
+{
+  "schemaVersion": "1.1.0",
+  "ruleSetId": "video-workflow-skill-routing-v1.1",
+  "generatedAt": "2026-12-22T19:55:00+08:00",
+  "owner": "bot:增长",
+  "registryRef": "real_skills_registry.json",
+  "evolutionLedgerRef": "skill_evolution_ledger.json",
+  "engineSpec": {
+    "evaluationMode": "deterministic_first_match_then_modifiers",
+    "forbiddenPlaceholderSourceModes": [
+      "",
+      "UNKNOWN",
+      "PLACEHOLDER",
+      "TITLE_ONLY",
+      "GUESSED",
+      "TBD",
+      "N/A",
+      "AUTO"
+    ],
+    "steps": [
+      "1. 校验 diagnosis 必填 7 维度字段（sourceMode/contentForm/universe/voiceMode/rhythmProfile/conversionGoal/budgetMode）及必填 audioProfile（来自前置 audio_profile.json）均合法；若 sourceMode 命中 forbiddenPlaceholderSourceModes、缺字段或 audioProfile 缺失，立即拦截并报错（ERR_INVALID_DIAGNOSIS / ERR_MISSING_AUDIO_PROFILE）。",
+      "2. 校验 audioProfile 内在一致性：若 hasVoiceover === false 则 voiceType 必须为 'none'；若 hasVoiceover === true 则 voiceType 不可为 'none'；avgShotDurationSec 必须 > 0；若 preflightConfig.voiceoverEnabled === true 且 audioProfile.hasVoiceover === false，立即一票否决报错 ERR_FORBIDDEN_VOICEOVER_WHEN_SOURCE_SILENT。",
+      "3. 若 sourceMode === 'COVER_META_RECONSTRUCT'，强制校验 reconstructEvidence（fetchFailureStage + availableAssets 非空）；否则拦截 ERR_MISSING_RECONSTRUCT_EVIDENCE。",
+      "4. 按 priority 升序遍历 rules[]，支持顶层字段与点路径字段（如 audioProfile.hasVoiceover）精确匹配/数组包含命中；命中首条规则即停止，未命中时落入 fallbackRule。",
+      "5. 按 order 升序遍历 postModifiers[]（whenAll 全满足 + 可选 whenAny 至少命中一项），去重追加 companionSkills、exclusions、mandatoryChecklist，并覆盖合并 scriptGateAssertion（含 4 项 #25 一票否决强校验）。",
+      "6. 校验路由目标落盘真实性：若 routeTargetType === 'mold_route'，primarySkill 必须存在于 moldCatalog 且其全部 backingSkills[] 均存在于 skillCatalog 与本机真实 SKILL.md；若 routeTargetType === 'direct_skill'，primarySkill 必须存在于 skillCatalog 与本机真实 SKILL.md；全部 companionSkills[] 亦须实测存在 SKILL.md，严禁虚构未装 Skill。最终输出 skill_route.json。"
+    ]
+  },
+  "universeMeta": {
+    "U1": {
+      "label": "U1 动漫/国漫/日漫/治愈漫剧/3D卡通",
+      "defaultTier": "P0重仓",
+      "visualGuard": "严禁放教程顶栏胶囊或硬塞 U6 黑底模板，保持电影级动画/绘本/写实萌宠烟火与光影一致"
+    },
+    "U2": {
+      "label": "U2 Hypit×小Lin 动态科普",
+      "defaultTier": "P0重仓",
+      "visualGuard": "语义词锚点 + 70% 代码动效（HyperFrames/Remotion）+ 30% 情绪微镜，高明度可读图表"
+    },
+    "U3": {
+      "label": "U3 明亮苹果暖白编辑部/现代工坊",
+      "defaultTier": "主力",
+      "visualGuard": "鼓励暖白/浅灰现代编辑部质感与高对比 UI 卡片，严禁退回黑底霸权"
+    },
+    "U4": {
+      "label": "U4 真人实拍/播客/数字人口播",
+      "defaultTier": "主力",
+      "visualGuard": "还原真人肤色与真实办公/访谈环境，透明图层直叠，严禁硬塞暗黑代码蒙版"
+    },
+    "U5": {
+      "label": "U5 商业实物大片",
+      "defaultTier": "按需",
+      "visualGuard": "70% 4K 静帧代码动效 + 30% Flow 2s 物理肉片，严守 0 裸手与白色食物反差底红线"
+    },
+    "U6": {
+      "label": "U6 暗黑极客终端（仅按需）",
+      "defaultTier": "按需",
+      "visualGuard": "仅限硬核极客/AI 终端题材按需选用 #06080F + 香槟金 + 沉稳男声，严禁跨品类覆盖"
+    },
+    "U7": {
+      "label": "U7 小红书 3:4 图文互转/社媒种草",
+      "defaultTier": "按需",
+      "visualGuard": "9:16 内嵌 3:4 安全区（x:56..1024, y:240..1680），本体零品牌，首评唯一软转"
+    }
+  },
+  "audioProfileSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "audio_profile.json（对标原片前置音轨与节奏体检契约）",
+    "type": "object",
+    "required": [
+      "hasVoiceover",
+      "voiceType",
+      "avgShotDurationSec",
+      "bgmGenre",
+      "bgmBpm",
+      "keyActionFoleyAnchors"
+    ],
+    "properties": {
+      "hasVoiceover": {
+        "type": "boolean",
+        "description": "原片是否存在人声旁白/对白/口播。为 false 时触发一票否决硬锁，严禁后期乱加任何旁白或配音轨。"
+      },
+      "voiceType": {
+        "type": "string",
+        "enum": [
+          "none",
+          "dialogue",
+          "narration",
+          "avatar_speech"
+        ],
+        "description": "原片人声形态：none=无口播/纯环境音默剧；dialogue=多角色对白；narration=单人叙述旁白；avatar_speech=出镜真人或数字人口播。"
+      },
+      "avgShotDurationSec": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "description": "原片有效叙事区段的平均镜长（秒）= 有效时长 / 镜头数，作为成片 ±15% 节奏门禁基线。"
+      },
+      "bgmGenre": {
+        "type": "string",
+        "minLength": 1,
+        "description": "原片 BGM 曲风标签（如 chinese_rural_comedy_folk / cinematic_orchestral_healing / lofi_modern_editorial / upbeat_tech_percussion / bright_acoustic_ugc / none）。"
+      },
+      "bgmBpm": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 40,
+        "maximum": 240,
+        "description": "librosa / beat_rhythm_align.py 实测原片 BGM 节拍 BPM；无配乐或 COVER_META_RECONSTRUCT 无法抽音频时允许为 null。"
+      },
+      "keyActionFoleyAnchors": {
+        "type": "array",
+        "description": "关键动作 Foley 拟音时间锚点清单（每项绝对对齐偏差须 <= 0.1s；M-V4 猫咪美食强制 >= 5 个锚点）。",
+        "items": {
+          "type": "object",
+          "required": [
+            "tsSec",
+            "action"
+          ],
+          "properties": {
+            "tsSec": {
+              "type": "number",
+              "minimum": 0
+            },
+            "action": {
+              "type": "string",
+              "minLength": 1
+            },
+            "foleySound": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "bgmVoiceoverDuckingDb": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "可选实测值：有人声段相较无人声段的 BGM 压低 dB 值（有口播要求在 -20 至 -24 dB 之间；无口播时为 null）。"
+      }
+    }
+  },
+  "diagnosisSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "required": [
+      "sourceMode",
+      "contentForm",
+      "universe",
+      "voiceMode",
+      "rhythmProfile",
+      "conversionGoal",
+      "budgetMode",
+      "audioProfile"
+    ],
+    "properties": {
+      "sourceMode": {
+        "type": "string",
+        "enum": [
+          "FULL_VIDEO_FRAMES",
+          "COVER_META_RECONSTRUCT"
+        ],
+        "description": "对标素材可拉取性状态：FULL_VIDEO_FRAMES=合法拉取可解码原片抽帧+抽音频；COVER_META_RECONSTRUCT=平台受限仅获封面/元信息/商品图，降级为结构重构。"
+      },
+      "contentForm": {
+        "type": "string",
+        "enum": [
+          "漫剧短剧",
+          "数字人口播",
+          "MG动效科普",
+          "实拍混剪",
+          "产品演示",
+          "UGC实物带货"
+        ]
+      },
+      "universe": {
+        "type": "string",
+        "enum": [
+          "U1",
+          "U2",
+          "U3",
+          "U4",
+          "U5",
+          "U6",
+          "U7"
+        ]
+      },
+      "voiceMode": {
+        "type": "string",
+        "enum": [
+          "多声优对白",
+          "单人真声或数字人",
+          "纯环境音Foley",
+          "无口播配乐"
+        ]
+      },
+      "rhythmProfile": {
+        "type": "string",
+        "enum": [
+          "快切卡点",
+          "叙事稳拍",
+          "信息密度拆解",
+          "一镜到底"
+        ]
+      },
+      "conversionGoal": {
+        "type": "string",
+        "enum": [
+          "涨粉爆款",
+          "评论软转化",
+          "软件试用获客",
+          "实物带货转化",
+          "品牌信任IP"
+        ]
+      },
+      "budgetMode": {
+        "type": "string",
+        "enum": [
+          "ultra_flow_4k",
+          "low_cost_local",
+          "libtv_quote_gated"
+        ]
+      },
+      "subTrack": {
+        "type": "string",
+        "enum": [
+          "cat_cooking",
+          "pet_anime",
+          "drama_commerce",
+          "ai_avatar_ip",
+          "general"
+        ],
+        "default": "general",
+        "description": "赛道模具细分标识（用于将 M-V4 猫咪美食与 M-V3 萌宠动漫永久硬拆，以及显式命中 M-V1 短剧带货、M-V2 讲 AI 数字人个人 IP）。"
+      },
+      "audioProfile": {
+        "$ref": "#/audioProfileSchema"
+      },
+      "preflightConfig": {
+        "type": "object",
+        "description": "可选：制作/混音前置配置，供门禁拦截非法覆写（例如原片无配音却尝试 voiceoverEnabled=true）。",
+        "properties": {
+          "voiceoverEnabled": {
+            "type": "boolean"
+          },
+          "plannedAvgShotDurationSec": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "plannedBgmGenre": {
+            "type": "string"
+          },
+          "plannedBgmBpm": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "plannedBgmDuckingDb": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      },
+      "benchmarkId": {
+        "type": "string"
+      },
+      "projectId": {
+        "type": "string"
+      },
+      "targetPlatform": {
+        "type": "string",
+        "enum": [
+          "douyin",
+          "xiaohongshu",
+          "shipinhao",
+          "youtube",
+          "multi"
+        ]
+      },
+      "styleTemplateHint": {
+        "type": "string",
+        "enum": [
+          "none",
+          "collage-explainer",
+          "finance-explainer",
+          "animated-science-explainer",
+          "3d-brand-explainer",
+          "3d-true-crime"
+        ]
+      },
+      "reconstructEvidence": {
+        "type": "object",
+        "required": [
+          "fetchFailureStage",
+          "availableAssets"
+        ],
+        "properties": {
+          "fetchFailureStage": {
+            "type": "string",
+            "minLength": 2
+          },
+          "availableAssets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "disclosureNote": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "routeOutputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "required": [
+      "routeSchemaVersion",
+      "routeTargetType",
+      "moldCode",
+      "matchedRuleId",
+      "matchedRulePriority",
+      "appliedModifierIds",
+      "diagnosis",
+      "primarySkill",
+      "backingSkills",
+      "backingSkillPaths",
+      "companionSkills",
+      "companionSkillPaths",
+      "rationale",
+      "exclusions",
+      "mandatoryChecklist",
+      "scriptGateAssertion"
+    ],
+    "properties": {
+      "routeSchemaVersion": {
+        "type": "string",
+        "const": "1.1.0"
+      },
+      "routeTargetType": {
+        "type": "string",
+        "enum": [
+          "mold_route",
+          "direct_skill"
+        ]
+      },
+      "moldCode": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "M-V1",
+          "M-V2",
+          "M-V3",
+          "M-V4",
+          null
+        ]
+      },
+      "matchedRuleId": {
+        "type": "string"
+      },
+      "matchedRulePriority": {
+        "type": "integer"
+      },
+      "appliedModifierIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "diagnosis": {
+        "type": "object"
+      },
+      "primarySkill": {
+        "type": "string",
+        "description": "一等主路由目标：命中四大核心赛道时为 video-mold-* 模具标识（并强制绑定已装 backingSkills）；其余形态为本机已装真实 Skill ID。"
+      },
+      "backingSkills": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "string"
+        },
+        "description": "本机实测存在 SKILL.md 的底层执行 Skill 清单（绝不虚构未装 Skill）。"
+      },
+      "backingSkillPaths": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "companionSkills": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "string"
+        }
+      },
+      "companionSkillPaths": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "rationale": {
+        "type": "string",
+        "minLength": 10
+      },
+      "exclusions": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "required": [
+            "skillOrPattern",
+            "reason"
+          ],
+          "properties": {
+            "skillOrPattern": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "mandatoryChecklist": {
+        "type": "array",
+        "minItems": 2,
+        "items": {
+          "type": "string"
+        }
+      },
+      "scriptGateAssertion": {
+        "type": "object",
+        "required": [
+          "requireRouteSchemaVersion",
+          "requirePrimarySkillExists",
+          "requireBackingSkillsExist",
+          "requireCompanionSkillsExist",
+          "forbidPlaceholderSourceMode",
+          "requireAudioProfile",
+          "requireBossGateForLibtvPaid",
+          "forbidBrandInBodyForXhs",
+          "forbidBlackBgHegemony",
+          "requireFlowSingleThreadLock",
+          "forbidUnapprovedBatchRun",
+          "requireCover9x16SafetyBox",
+          "allowFrameByFrame1to1Claim",
+          "requireReconstructDisclosure",
+          "minBlindReviewScore",
+          "forbidVoiceoverWhenSourceSilent",
+          "maxAvgShotDurationDeviationRatio",
+          "forbidRaw8sSlowPlay",
+          "requireKeyActionFoleyAnchors",
+          "maxFoleySyncOffsetSec",
+          "minKeyActionFoleyAnchorsCount",
+          "requireBgmGenreAndBpmMatch",
+          "bgmVoiceoverDuckingDbRange"
+        ],
+        "properties": {
+          "requireRouteSchemaVersion": {
+            "type": "string",
+            "const": "1.1.0"
+          },
+          "requirePrimarySkillExists": {
+            "type": "boolean",
+            "const": true
+          },
+          "requireBackingSkillsExist": {
+            "type": "boolean",
+            "const": true
+          },
+          "requireCompanionSkillsExist": {
+            "type": "boolean",
+            "const": true
+          },
+          "forbidPlaceholderSourceMode": {
+            "type": "boolean",
+            "const": true
+          },
+          "requireAudioProfile": {
+            "type": "boolean",
+            "const": true
+          },
+          "requireBossGateForLibtvPaid": {
+            "type": "boolean"
+          },
+          "forbidBrandInBodyForXhs": {
+            "type": "boolean"
+          },
+          "forbidBlackBgHegemony": {
+            "type": "boolean"
+          },
+          "requireFlowSingleThreadLock": {
+            "type": "boolean"
+          },
+          "forbidUnapprovedBatchRun": {
+            "type": "boolean",
+            "const": true
+          },
+          "requireCover9x16SafetyBox": {
+            "type": "boolean",
+            "const": true
+          },
+          "allowFrameByFrame1to1Claim": {
+            "type": "boolean"
+          },
+          "requireReconstructDisclosure": {
+            "type": "boolean"
+          },
+          "minBlindReviewScore": {
+            "type": "integer",
+            "minimum": 88
+          },
+          "forbidVoiceoverWhenSourceSilent": {
+            "type": "boolean",
+            "description": "一票否决1：当 audioProfile.hasVoiceover === false 时必须为 true，硬拦截任何旁白/配音轨配置。"
+          },
+          "maxAvgShotDurationDeviationRatio": {
+            "type": "number",
+            "maximum": 0.15,
+            "description": "一票否决2：成片平均镜长相对原片偏差不得超过 ±15%（0.15），严禁 8s 原素材慢播。"
+          },
+          "forbidRaw8sSlowPlay": {
+            "type": "boolean",
+            "const": true
+          },
+          "requireKeyActionFoleyAnchors": {
+            "type": "boolean",
+            "description": "一票否决3：必填关键动作 Foley 0.1s 帧对齐清单（M-V4 猫咪美食为刚性必查）。"
+          },
+          "maxFoleySyncOffsetSec": {
+            "type": "number",
+            "maximum": 0.1
+          },
+          "minKeyActionFoleyAnchorsCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "requireBgmGenreAndBpmMatch": {
+            "type": "boolean",
+            "const": true,
+            "description": "一票否决4：必填 BGM 曲风/BPM 对照及有人声段压低比例（-20~-24dB）校验。"
+          },
+          "bgmVoiceoverDuckingDbRange": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "有口播时为 [-24, -20]（dB）；无口播时为 null（禁止误触发人声闪避）。"
+          }
+        }
+      }
+    }
+  },
+  "moldCatalog": {
+    "video-mold-drama-commerce": {
+      "moldCode": "M-V1",
+      "moldSkillId": "video-mold-drama-commerce",
+      "displayName": "M-V1 短剧带货 80% 直出模具",
+      "version": "v1.0",
+      "status": "初始待实测",
+      "installedAsStandaloneSkillMd": false,
+      "honestyNote": "当前为活模具规格卡（未独立安装 ~/.gemini/config/skills/video-mold-drama-commerce/SKILL.md），实际执行强绑定下方已装真实 backingSkills。",
+      "moldSpecRef": "molds/M-V1_DRAMA_COMMERCE_MOLD_AND_SKILL.md",
+      "moldRulesRef": "molds/M-V1_rules.json",
+      "evolutionLedgerRef": "skill_evolution_ledger.json#M-V1",
+      "backingSkills": [
+        "chatcut-short-film-guide",
+        "chatcut-ugc-ad-guide"
+      ]
+    },
+    "video-mold-ai-avatar-ip": {
+      "moldCode": "M-V2",
+      "moldSkillId": "video-mold-ai-avatar-ip",
+      "displayName": "M-V2 讲 AI 的数字人个人 IP 80% 直出模具",
+      "version": "v1.0",
+      "status": "初始待实测",
+      "installedAsStandaloneSkillMd": false,
+      "honestyNote": "当前为活模具规格卡（未独立安装 ~/.gemini/config/skills/video-mold-ai-avatar-ip/SKILL.md），实际执行强绑定下方已装真实 backingSkills。",
+      "moldSpecRef": "molds/M-V2_AI_AVATAR_IP_MOLD_AND_SKILL.md",
+      "moldRulesRef": "molds/M-V2_rules.json",
+      "evolutionLedgerRef": "skill_evolution_ledger.json#M-V2",
+      "backingSkills": [
+        "market-video-to-avatar",
+        "hyperframes",
+        "chatcut-digital-human"
+      ]
+    },
+    "video-mold-pet-anime": {
+      "moldCode": "M-V3",
+      "moldSkillId": "video-mold-pet-anime",
+      "displayName": "M-V3 萌宠动漫与拟人日常反差（独立专属模具，禁承接烹饪美食）",
+      "version": "v1.0",
+      "status": "初始待实测",
+      "installedAsStandaloneSkillMd": false,
+      "honestyNote": "当前为活模具规格卡（未独立安装 ~/.gemini/config/skills/video-mold-pet-anime/SKILL.md），实际执行强绑定下方已装真实 backingSkills；与 M-V4 永久拆离。",
+      "moldSpecRef": "molds/M-V3_PET_ANIME_MOLD_AND_SKILL.md",
+      "moldRulesRef": "molds/M-V3_rules.json",
+      "evolutionLedgerRef": "skill_evolution_ledger.json#M-V3",
+      "backingSkills": [
+        "anime-1to1-factory",
+        "video-herness"
+      ]
+    },
+    "video-mold-cat-cooking": {
+      "moldCode": "M-V4",
+      "moldSkillId": "video-mold-cat-cooking",
+      "displayName": "M-V4 猫咪美食与厨房 ASMR（独立单列模具，严禁混入 M-V3）",
+      "version": "v1.1",
+      "status": "纠偏待实测",
+      "installedAsStandaloneSkillMd": false,
+      "honestyNote": "当前为活模具规格卡（未独立安装 ~/.gemini/config/skills/video-mold-cat-cooking/SKILL.md），实际执行强绑定下方已装真实 backingSkills；已合入 #25 四大硬伤一票否决升级。",
+      "moldSpecRef": "molds/M-V4_CAT_COOKING_MOLD_AND_SKILL.md",
+      "moldRulesRef": "molds/M-V4_rules.json",
+      "evolutionLedgerRef": "skill_evolution_ledger.json#M-V4",
+      "backingSkills": [
+        "anime-1to1-factory",
+        "video-beat-and-multitrack-craft",
+        "herness"
+      ]
+    }
+  },
+  "skillCatalog": {
+    "anime-1to1-factory": {
+      "skillId": "anime-1to1-factory",
+      "role": "primary",
+      "category": "主制作",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/anime-1to1-factory/SKILL.md",
+      "codexSkillPath": "/Users/mac/.codex/skills/anime-1to1-factory/SKILL.md",
+      "dualRuntimeAvailable": true,
+      "verifiedExists": true,
+      "summary": "U1 动漫/萌宠/猫咪美食短剧 Google Flow 0 积分链式首帧 + Veo/Omni 单线程高质实拍与角色锚定 SOP"
+    },
+    "video-1to1-iteration-engine": {
+      "skillId": "video-1to1-iteration-engine",
+      "role": "primary_or_companion",
+      "category": "主制作",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/video-1to1-iteration-engine/SKILL.md",
+      "codexSkillPath": "/Users/mac/.codex/skills/video-1to1-iteration-engine/SKILL.md",
+      "dualRuntimeAvailable": true,
+      "verifiedExists": true,
+      "summary": "1:1 爆款短视频持续迭代与量化质检引擎（qa_video_audit.py、studio_audio_master.py、无上下文盲审与 v1->v2->v3 留痕）"
+    },
+    "market-video-to-avatar": {
+      "skillId": "market-video-to-avatar",
+      "role": "primary",
+      "category": "主制作",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/market-video-to-avatar/SKILL.md",
+      "codexSkillPath": "/Users/mac/.codex/skills/market-video-to-avatar/SKILL.md",
+      "dualRuntimeAvailable": true,
+      "verifiedExists": true,
+      "summary": "对标逐帧拉片拆语速/停顿/动效振幅，制作 Ruby/授权人像 + 透明图文图层的原创口播广告"
+    },
+    "chatcut-digital-human": {
+      "skillId": "chatcut-digital-human",
+      "role": "primary_or_companion",
+      "category": "主制作",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/chatcut-digital-human/SKILL.md",
+      "codexSkillPath": null,
+      "dualRuntimeAvailable": false,
+      "verifiedExists": true,
+      "summary": "直对镜头数字人/照片开口说话生成（M-V2 底层关联，提交付费前须先确认报价与肖像授权）"
+    },
+    "reverse-any-video": {
+      "skillId": "reverse-any-video",
+      "role": "primary",
+      "category": "主制作",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/reverse-any-video/SKILL.md",
+      "codexSkillPath": "/Users/mac/.codex/skills/reverse-any-video/SKILL.md",
+      "dualRuntimeAvailable": true,
+      "verifiedExists": true,
+      "summary": "基于完整可解码原片逐帧测切点与入出场时序，重建可编辑 HyperFrames 工程并执行视觉 diff 核验"
+    },
+    "hyperframes": {
+      "skillId": "hyperframes",
+      "role": "primary_or_companion",
+      "category": "主制作",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/hyperframes/SKILL.md",
+      "codexSkillPath": "/Users/mac/.codex/skills/hyperframes/SKILL.md",
+      "dualRuntimeAvailable": true,
+      "verifiedExists": true,
+      "summary": "HTML 时间轴渲染视频框架：用于动态科普、信息卡图层、MG 字卡及无原片结构重构制作"
+    },
+    "style-sampling": {
+      "skillId": "style-sampling",
+      "role": "primary",
+      "category": "主制作",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/style-sampling/SKILL.md",
+      "codexSkillPath": "/Users/mac/.codex/skills/style-sampling/SKILL.md",
+      "dualRuntimeAvailable": true,
+      "verifiedExists": true,
+      "summary": "五大成熟栏目风格模板复用（Collage/Finance/Animated Science/3D Brand/3D True Crime）产出新选题剧集"
+    },
+    "video-shotcraft": {
+      "skillId": "video-shotcraft",
+      "role": "primary_or_companion",
+      "category": "主制作",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/video-shotcraft/SKILL.md",
+      "codexSkillPath": "/Users/mac/.codex/skills/video-shotcraft/SKILL.md",
+      "dualRuntimeAvailable": true,
+      "verifiedExists": true,
+      "summary": "基于真实网页/前端录屏、124 张镜头配方卡、Remotion 与鼓点音效的电影感产品宣传片制作"
+    },
+    "chatcut-short-film-guide": {
+      "skillId": "chatcut-short-film-guide",
+      "role": "primary",
+      "category": "主制作",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/chatcut-short-film-guide/SKILL.md",
+      "codexSkillPath": null,
+      "dualRuntimeAvailable": false,
+      "verifiedExists": true,
+      "summary": "ChatCut 多场景 AI 短片/剧情短片规划与分镜剪辑指南（M-V1 及本地剧情短片底层关联）"
+    },
+    "chatcut-ugc-ad-guide": {
+      "skillId": "chatcut-ugc-ad-guide",
+      "role": "primary",
+      "category": "主制作",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/chatcut-ugc-ad-guide/SKILL.md",
+      "codexSkillPath": null,
+      "dualRuntimeAvailable": false,
+      "verifiedExists": true,
+      "summary": "基于商品链接或实拍图制作实物电商/UGC 种草带货广告（M-V1 底层关联，严格区分软件宣传片）"
+    },
+    "chatcut-app-promo-guide": {
+      "skillId": "chatcut-app-promo-guide",
+      "role": "primary",
+      "category": "主制作",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/chatcut-app-promo-guide/SKILL.md",
+      "codexSkillPath": null,
+      "dualRuntimeAvailable": false,
+      "verifiedExists": true,
+      "summary": "软件/App/网站/SaaS 产品演示与宣传片制作（动效界面对比 + 可验证功能展示，禁与实物带货混用）"
+    },
+    "chatcut-talking-head-guide": {
+      "skillId": "chatcut-talking-head-guide",
+      "role": "primary",
+      "category": "主制作",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/chatcut-talking-head-guide/SKILL.md",
+      "codexSkillPath": null,
+      "dualRuntimeAvailable": false,
+      "verifiedExists": true,
+      "summary": "语音主导的真人实拍混剪、访谈高光切片、去口癖删停顿、B-Roll 与安全区字幕精剪"
+    },
+    "chatcut-viral-video-cloner": {
+      "skillId": "chatcut-viral-video-cloner",
+      "role": "primary",
+      "category": "主制作",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/chatcut-viral-video-cloner/SKILL.md",
+      "codexSkillPath": null,
+      "dualRuntimeAvailable": false,
+      "verifiedExists": true,
+      "summary": "无口播/强视觉节奏型爆款视频动作复刻与换人/换背景/换商品混剪"
+    },
+    "video-herness": {
+      "skillId": "video-herness",
+      "role": "primary",
+      "category": "主制作",
+      "geminiSkillPath": "/Users/mac/.gemini/config/plugins/libtv/skills/video-herness/SKILL.md",
+      "codexSkillPath": null,
+      "dualRuntimeAvailable": false,
+      "verifiedExists": true,
+      "summary": "LibTV 对标拆镜与原创成片通道（M-V3 付费备选底层，必须先过老板报价确认与 480p 低配红线）"
+    },
+    "music-driven-product-ad": {
+      "skillId": "music-driven-product-ad",
+      "role": "primary",
+      "category": "主制作",
+      "geminiSkillPath": "/Users/mac/.gemini/config/plugins/libtv/skills/music-driven-product-ad/SKILL.md",
+      "codexSkillPath": null,
+      "dualRuntimeAvailable": false,
+      "verifiedExists": true,
+      "summary": "LibTV 20 秒音乐驱动一镜到底横移穿越产品广告（必须先过老板报价确认红线）"
+    },
+    "herness": {
+      "skillId": "herness",
+      "role": "companion",
+      "category": "基线",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/herness/SKILL.md",
+      "codexSkillPath": "/Users/mac/.codex/skills/herness/SKILL.md",
+      "dualRuntimeAvailable": true,
+      "verifiedExists": true,
+      "summary": "全局红线、U1-U7 内容宇宙视觉音色基线、不计过期积分高质策略、暂停批量保护与两段式交付协议"
+    },
+    "video-beat-and-multitrack-craft": {
+      "skillId": "video-beat-and-multitrack-craft",
+      "role": "companion",
+      "category": "必配工艺",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/video-beat-and-multitrack-craft/SKILL.md",
+      "codexSkillPath": "/Users/mac/.codex/skills/video-beat-and-multitrack-craft/SKILL.md",
+      "dualRuntimeAvailable": true,
+      "verifiedExists": true,
+      "summary": "1fps 5x3 接触表省 85% Token 拉片、剪映 9 轨（A-F Roll + VO/BGM/SFX）与 librosa 鼓点/BPM/Foley 对齐"
+    },
+    "xhs-viral-cover-lab": {
+      "skillId": "xhs-viral-cover-lab",
+      "role": "companion",
+      "category": "封面",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/xhs-viral-cover-lab/SKILL.md",
+      "codexSkillPath": "/Users/mac/.codex/skills/xhs-viral-cover-lab/SKILL.md",
+      "dualRuntimeAvailable": true,
+      "verifiedExists": true,
+      "summary": "9:16 内嵌 3:4 双画幅中心安全区（x:56..1024, y:240..1680）与高点击封面视觉样式库"
+    },
+    "xhs-comment-conversion": {
+      "skillId": "xhs-comment-conversion",
+      "role": "companion",
+      "category": "转化",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/xhs-comment-conversion/SKILL.md",
+      "codexSkillPath": null,
+      "dualRuntimeAvailable": false,
+      "verifiedExists": true,
+      "summary": "小红书本体零品牌 + 首评唯一 1 次 hiCreator 自然承接、挂原帖锚点与去 AI 味评论三件套"
+    },
+    "guizang-social-card": {
+      "skillId": "guizang-social-card",
+      "role": "companion",
+      "category": "封面",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/guizang-social-card/SKILL.md",
+      "codexSkillPath": "/Users/mac/.codex/skills/guizang-social-card/SKILL.md",
+      "dualRuntimeAvailable": true,
+      "verifiedExists": true,
+      "summary": "瑞士网格/杂志级 9:16 极简封面唯一 HTML+Playwright 渲染底座（文字块 <=2，禁多胶囊/黄框/遮脸）"
+    },
+    "remotion-best-practices": {
+      "skillId": "remotion-best-practices",
+      "role": "companion",
+      "category": "必配工艺",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/remotion-best-practices/SKILL.md",
+      "codexSkillPath": "/Users/mac/.codex/skills/remotion-best-practices/SKILL.md",
+      "dualRuntimeAvailable": true,
+      "verifiedExists": true,
+      "summary": "60FPS React 代码动效、物理弹簧动画与词级动态字幕工程规范"
+    },
+    "hyperframes-registry": {
+      "skillId": "hyperframes-registry",
+      "role": "companion",
+      "category": "必配工艺",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/hyperframes-registry/SKILL.md",
+      "codexSkillPath": "/Users/mac/.codex/skills/hyperframes-registry/SKILL.md",
+      "dualRuntimeAvailable": true,
+      "verifiedExists": true,
+      "summary": "450+ 现成可编辑 HyperFrames 动效组件与转场/图表/字幕块（手写前先查库）"
+    },
+    "media-use": {
+      "skillId": "media-use",
+      "role": "companion",
+      "category": "必配工艺",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/media-use/SKILL.md",
+      "codexSkillPath": "/Users/mac/.codex/skills/media-use/SKILL.md",
+      "dualRuntimeAvailable": true,
+      "verifiedExists": true,
+      "summary": "HyperFrames 配套音画素材筹备、抠图、调色与混音规范"
+    },
+    "animate": {
+      "skillId": "animate",
+      "role": "companion",
+      "category": "必配工艺",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/animate/SKILL.md",
+      "codexSkillPath": "/Users/mac/.codex/skills/animate/SKILL.md",
+      "dualRuntimeAvailable": true,
+      "verifiedExists": true,
+      "summary": "交互动效节奏、阻尼弹簧曲线与自然退场设计规范（禁用线性/ease-in 僵硬滑片）"
+    },
+    "chatcut-lipsync": {
+      "skillId": "chatcut-lipsync",
+      "role": "companion",
+      "category": "必配工艺",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/chatcut-lipsync/SKILL.md",
+      "codexSkillPath": null,
+      "dualRuntimeAvailable": false,
+      "verifiedExists": true,
+      "summary": "既有成片与终版人声的精准口型同步（严禁默片硬贴音或 2D 贴片遮嘴）"
+    },
+    "bigao-ai-account": {
+      "skillId": "bigao-ai-account",
+      "role": "companion",
+      "category": "转化",
+      "geminiSkillPath": "/Users/mac/.gemini/config/skills/bigao-ai-account/SKILL.md",
+      "codexSkillPath": "/Users/mac/.codex/skills/bigao-ai-account/SKILL.md",
+      "dualRuntimeAvailable": true,
+      "verifiedExists": true,
+      "summary": "AI 工具实测与生意拆解风格的口播结构、演示清单与高点击标题框架"
+    },
+    "libtv-use": {
+      "skillId": "libtv-use",
+      "role": "companion",
+      "category": "主制作",
+      "geminiSkillPath": "/Users/mac/.gemini/config/plugins/libtv/skills/libtv-use/SKILL.md",
+      "codexSkillPath": null,
+      "dualRuntimeAvailable": false,
+      "verifiedExists": true,
+      "summary": "LibTV 实时模型查询、480p 最低配选型与报价前置核对入口"
+    }
+  },
+  "defaultGateAssertion": {
+    "requireRouteSchemaVersion": "1.1.0",
+    "requirePrimarySkillExists": true,
+    "requireBackingSkillsExist": true,
+    "requireCompanionSkillsExist": true,
+    "forbidPlaceholderSourceMode": true,
+    "requireAudioProfile": true,
+    "requireBossGateForLibtvPaid": false,
+    "forbidBrandInBodyForXhs": false,
+    "forbidBlackBgHegemony": true,
+    "requireFlowSingleThreadLock": false,
+    "forbidUnapprovedBatchRun": true,
+    "requireCover9x16SafetyBox": true,
+    "allowFrameByFrame1to1Claim": true,
+    "requireReconstructDisclosure": false,
+    "minBlindReviewScore": 88,
+    "forbidVoiceoverWhenSourceSilent": false,
+    "maxAvgShotDurationDeviationRatio": 0.15,
+    "forbidRaw8sSlowPlay": true,
+    "requireKeyActionFoleyAnchors": true,
+    "maxFoleySyncOffsetSec": 0.1,
+    "minKeyActionFoleyAnchorsCount": 1,
+    "requireBgmGenreAndBpmMatch": true,
+    "bgmVoiceoverDuckingDbRange": [
+      -24,
+      -20
+    ]
+  },
+  "rules": [
+    {
+      "id": "R01_LIBTV_MUSIC_ONETAKE_PRODUCT",
+      "priority": 10,
+      "label": "LibTV 音乐驱动一镜到底产品广告（付费报价门禁）",
+      "when": {
+        "budgetMode": "libtv_quote_gated",
+        "contentForm": [
+          "产品演示",
+          "UGC实物带货"
+        ],
+        "rhythmProfile": "一镜到底"
+      },
+      "output": {
+        "routeTargetType": "direct_skill",
+        "moldCode": null,
+        "primarySkill": "music-driven-product-ad",
+        "backingSkills": [
+          "music-driven-product-ad"
+        ],
+        "companionSkills": [
+          "libtv-use",
+          "video-beat-and-multitrack-craft",
+          "guizang-social-card",
+          "herness"
+        ],
+        "rationale": "命中 LibTV 报价门禁通道且为一镜到底产品/实物广告，路由至已装 music-driven-product-ad，强制挂接老板报价确认与 480p 低配红线，并按 audio_profile.json 核验 BGM 曲风/BPM 与动作 Foley。",
+        "exclusions": [
+          {
+            "skillOrPattern": "未经老板报价确认直接发起 LibTV 付费生成或擅自升 720p/1080p",
+            "reason": "违反 LibTV 付费硬闸门：必须先列出模型、方式、时长、条数与预计总积分并获老板确认"
+          },
+          {
+            "skillOrPattern": "video-mold-cat-cooking / video-mold-pet-anime",
+            "reason": "本任务为 LibTV 音乐产品一镜到底，非萌宠动漫或猫咪美食模具"
+          }
+        ],
+        "mandatoryChecklist": [
+          "通过 libtv-use 查实最低价 480p 模型并输出报价单，获老板明确确认后再提交",
+          "核对 audio_profile.json 的 BGM 曲风/BPM 与动作切点，落盘批次幂等台账防重复扣分",
+          "成片同步渲染 1080x1920 极简封面并过 4 项一票否决体感门禁与 -14.5~-14.8 LUFS 硬质检"
+        ],
+        "scriptGateAssertion": {
+          "requireBossGateForLibtvPaid": true
+        }
+      }
+    },
+    {
+      "id": "R02_LIBTV_PET_ANIME_MV3",
+      "priority": 20,
+      "label": "M-V3 萌宠动漫 · LibTV 报价门禁通道（video-mold-pet-anime -> video-herness）",
+      "when": {
+        "budgetMode": "libtv_quote_gated",
+        "contentForm": "漫剧短剧",
+        "universe": "U1",
+        "subTrack": "pet_anime"
+      },
+      "output": {
+        "routeTargetType": "mold_route",
+        "moldCode": "M-V3",
+        "primarySkill": "video-mold-pet-anime",
+        "backingSkills": [
+          "video-herness",
+          "anime-1to1-factory"
+        ],
+        "companionSkills": [
+          "libtv-use",
+          "video-beat-and-multitrack-craft",
+          "guizang-social-card",
+          "herness"
+        ],
+        "rationale": "命中 M-V3 萌宠动漫独立模具且预算走 LibTV 门禁，主路由指向 video-mold-pet-anime 并显式映射本机已装底层 video-herness（480p 报价确认）与 anime-1to1-factory 角色/节拍规范。",
+        "exclusions": [
+          {
+            "skillOrPattern": "video-mold-cat-cooking（M-V4）",
+            "reason": "M-V3 与 M-V4 永久硬拆：萌宠动漫日常反差/冒险短剧不得混入猫咪美食烹饪模具"
+          },
+          {
+            "skillOrPattern": "未报价直跑 LibTV / 8s 原素材慢播",
+            "reason": "必须先过老板报价门禁，且平均镜长偏差严控在 ±15% 以内"
+          }
+        ],
+        "mandatoryChecklist": [
+          "先完成 audio_profile.json 音轨体检与 0 积分拆镜，严禁原片无旁白时擅加配音",
+          "通过 libtv-use 向老板提交 480p 报价单获批后再生成，落盘批次幂等键",
+          "按 M-V3 核验角色一致、平均镜长 ±15%、互动 Foley <=0.1s 与 BGM 曲风/BPM 匹配"
+        ],
+        "scriptGateAssertion": {
+          "requireBossGateForLibtvPaid": true,
+          "requireKeyActionFoleyAnchors": true,
+          "minKeyActionFoleyAnchorsCount": 3
+        }
+      }
+    },
+    {
+      "id": "R02B_LIBTV_GENERAL_REMAKE",
+      "priority": 25,
+      "label": "LibTV 通用对标二创通道（付费报价门禁 -> video-herness）",
+      "when": {
+        "budgetMode": "libtv_quote_gated"
+      },
+      "output": {
+        "routeTargetType": "direct_skill",
+        "moldCode": null,
+        "primarySkill": "video-herness",
+        "backingSkills": [
+          "video-herness"
+        ],
+        "companionSkills": [
+          "libtv-use",
+          "video-beat-and-multitrack-craft",
+          "guizang-social-card",
+          "herness"
+        ],
+        "rationale": "命中 LibTV 付费门禁预算模式，统一经本机已装 video-herness 走 0 积分拆镜 -> audio_profile.json 体检 -> 批次台账 -> 480p 首个 6 折模型报价确认 -> 生成复验闭环。",
+        "exclusions": [
+          {
+            "skillOrPattern": "以付费试跑代替询价 / 无幂等键重跑",
+            "reason": "违反 LibTV 省分与防重复扣分铁律"
+          },
+          {
+            "skillOrPattern": "擅自开启 Google Flow 批量脚本",
+            "reason": "本任务指定 LibTV 门禁通道，严禁跨通道混烧算力或解除 paused=true"
+          }
+        ],
+        "mandatoryChecklist": [
+          "先用本地 ffprobe/scenedetect 完成 0 积分拉片拆镜与 audio_profile.json 体检",
+          "向老板列明模型+生成方式+时长+条数+预计总积分（默认 480p 首个 6 折或 Seedance 2.5 Flash Draft），获批后再提交",
+          "落盘批次台账与幂等键，过 4 项一票否决体感门禁与 >=88 分盲审"
+        ],
+        "scriptGateAssertion": {
+          "requireBossGateForLibtvPaid": true
+        }
+      }
+    },
+    {
+      "id": "R03_MOLD_MV4_CAT_COOKING",
+      "priority": 30,
+      "label": "M-V4 猫咪美食（独立单列模具 · video-mold-cat-cooking · 如 #25 辣子鸡）",
+      "when": {
+        "contentForm": "漫剧短剧",
+        "universe": "U1",
+        "subTrack": "cat_cooking"
+      },
+      "output": {
+        "routeTargetType": "mold_route",
+        "moldCode": "M-V4",
+        "primarySkill": "video-mold-cat-cooking",
+        "backingSkills": [
+          "anime-1to1-factory",
+          "video-beat-and-multitrack-craft",
+          "herness"
+        ],
+        "companionSkills": [
+          "video-1to1-iteration-engine",
+          "guizang-social-card",
+          "xhs-viral-cover-lab"
+        ],
+        "rationale": "命中 M-V4 猫咪美食独立专属模具（video-mold-cat-cooking v1.1，严禁混入 M-V3 萌宠动漫），显式映射本机真实底层 anime-1to1-factory（角色/灶台母图链式锁图 + Flow 单线程实拍）、video-beat-and-multitrack-craft（0.1s 厨房 ASMR/Foley 踩点与平均镜长 ±15% 精剪）与 herness，并刚性激活 #25 复盘 4 项一票否决硬门禁。",
+        "exclusions": [
+          {
+            "skillOrPattern": "video-mold-pet-anime（M-V3 萌宠动漫）",
+            "reason": "老板 19:35 定调硬隔离：猫咪美食/厨房烹饪 ASMR 独立单列为 M-V4，严禁与通用萌宠日常/冒险 M-V3 混用"
+          },
+          {
+            "skillOrPattern": "原片 hasVoiceover=false 时擅自叠加 AI 旁白/解说配音轨",
+            "reason": "#25 硬伤1 一票否决：原片无旁白时强制零旁白，仅留动物自然声 + 真实厨房 Foley + 适配 BGM"
+          },
+          {
+            "skillOrPattern": "8s Flow 原素材直接慢播 / 平均镜长偏离原片 > ±15%",
+            "reason": "#25 硬伤4 一票否决：必须按原片动作峰值卡点精剪，严禁拖沓慢播"
+          },
+          {
+            "skillOrPattern": "market-video-to-avatar / U6 暗黑极客黑底模板（#06080F）",
+            "reason": "违反新版 P0-9：M-V4 须保持高亮农家烟火食欲光影，严禁暗黑模板或数字人套壳"
+          }
+        ],
+        "mandatoryChecklist": [
+          "前置校验 audio_profile.json：当 hasVoiceover===false 时硬锁禁止任何旁白生成或混入（voiceoverEnabled=true 必须直接拦截报错）",
+          "逐动作填写 >=5 个厨房/反转 keyActionFoleyAnchors（喷火/舀水/切菜/爆炒/摔倒等），实际 Foley 起点与画面动作帧绝对偏差 <=0.1s",
+          "校验成片平均镜长相对 audioProfile.avgShotDurationSec 偏差 <= ±15%（0.85x–1.15x），严禁 8s 原素材不剪直接慢播",
+          "分段对照原片 BGM 曲风与 BPM（农家轻喜剧民乐/节奏俏皮配乐），无口播时禁止误触人声侧链闪避，并保留对照试听结论",
+          "出 1080x1920 极简纯字投影封面（0 胶囊/0 遮脸/0 错字），四项一票否决体感门禁 4/4 全绿后方可进入终审（原 94 分纯技术盲审已废止）"
+        ],
+        "scriptGateAssertion": {
+          "requireKeyActionFoleyAnchors": true,
+          "maxFoleySyncOffsetSec": 0.1,
+          "minKeyActionFoleyAnchorsCount": 5,
+          "maxAvgShotDurationDeviationRatio": 0.15,
+          "forbidRaw8sSlowPlay": true,
+          "requireBgmGenreAndBpmMatch": true,
+          "forbidBlackBgHegemony": true
+        }
+      }
+    },
+    {
+      "id": "R04_MOLD_MV3_PET_ANIME",
+      "priority": 40,
+      "label": "M-V3 萌宠动漫与拟人日常反差（video-mold-pet-anime · 如 #08 小猫骑士）",
+      "when": {
+        "contentForm": "漫剧短剧",
+        "universe": "U1",
+        "subTrack": [
+          "pet_anime",
+          "general"
+        ],
+        "budgetMode": "ultra_flow_4k"
+      },
+      "output": {
+        "routeTargetType": "mold_route",
+        "moldCode": "M-V3",
+        "primarySkill": "video-mold-pet-anime",
+        "backingSkills": [
+          "anime-1to1-factory",
+          "video-herness"
+        ],
+        "companionSkills": [
+          "video-1to1-iteration-engine",
+          "video-beat-and-multitrack-craft",
+          "guizang-social-card",
+          "herness"
+        ],
+        "rationale": "命中 M-V3 萌宠动漫独立模具（video-mold-pet-anime v1.0），当前预算为 ultra_flow_4k，默认经本机已装 anime-1to1-factory 跑链式角色锁图 + Google Flow 单线程高质实拍（仅在显式切 libtv_quote_gated 时启用 video-herness 并走报价门禁），严格按 audio_profile.json 三态分流人声与 ±15% 镜长节拍。",
+        "exclusions": [
+          {
+            "skillOrPattern": "video-mold-cat-cooking（M-V4 猫咪美食）",
+            "reason": "M-V3 与 M-V4 永久拆离：凡涉及做饭/切菜/土灶/美食试吃必须切入 M-V4，非烹饪萌宠拟人/奇幻寓言留守 M-V3"
+          },
+          {
+            "skillOrPattern": "未按 audio_profile.json 乱加旁白 / xisha_ip_20261208 尖锐克隆音色",
+            "reason": "原片无旁白则绝对禁加；有叙述/对白时须整条连贯专业配音 + BGM 压低 -20~-24dB，禁用已停用尖锐音色"
+          },
+          {
+            "skillOrPattern": "正片中段硬塞软件教程或 U6 黑底蒙版",
+            "reason": "破坏 U1 萌宠动漫沉浸感，商业承接仅限片尾 <=2s 情绪转译金句或评论区软转化"
+          }
+        ],
+        "mandatoryChecklist": [
+          "先落盘 audio_profile.json 确定三态人声（纯默剧 / 极简画外音 / 动漫短对话）与原片平均镜长基线",
+          "链式首帧锁死主角服饰/道具/毛发锚点，Google Flow 严格单线程执行且全镜 MD5 互异",
+          "成片平均镜长相对原片偏差 <= ±15%（严禁 8s 慢播），互动表情 Foley 偏差 <=0.1s，BGM 曲风与 BPM 对照试听通过",
+          "1080x1920 极简电影海报封面（文字块 <=2、0 胶囊、0 遮脸）+ 4 项一票否决体感门禁 + >=88 分盲审"
+        ],
+        "scriptGateAssertion": {
+          "requireFlowSingleThreadLock": true,
+          "requireKeyActionFoleyAnchors": true,
+          "minKeyActionFoleyAnchorsCount": 3,
+          "maxAvgShotDurationDeviationRatio": 0.15,
+          "forbidBlackBgHegemony": true
+        }
+      }
+    },
+    {
+      "id": "R05_MOLD_MV1_DRAMA_COMMERCE",
+      "priority": 50,
+      "label": "M-V1 短剧带货（video-mold-drama-commerce · 情景反转 + 实物挂车转化）",
+      "when": {
+        "contentForm": [
+          "漫剧短剧",
+          "UGC实物带货"
+        ],
+        "conversionGoal": "实物带货转化",
+        "subTrack": "drama_commerce"
+      },
+      "output": {
+        "routeTargetType": "mold_route",
+        "moldCode": "M-V1",
+        "primarySkill": "video-mold-drama-commerce",
+        "backingSkills": [
+          "chatcut-short-film-guide",
+          "chatcut-ugc-ad-guide"
+        ],
+        "companionSkills": [
+          "video-beat-and-multitrack-craft",
+          "xhs-viral-cover-lab",
+          "guizang-social-card",
+          "herness"
+        ],
+        "rationale": "命中 M-V1 短剧带货 80% 直出模具（video-mold-drama-commerce v1.0），显式关联本机已装 chatcut-short-film-guide（多场冲突反转剧情）与 chatcut-ugc-ad-guide（实物卖点种草转化），按 audio_profile.json 锁定对白/Foley/BGM 压低比例与 ±15% 紧凑切镜。",
+        "exclusions": [
+          {
+            "skillOrPattern": "chatcut-app-promo-guide / video-mold-cat-cooking",
+            "reason": "短剧带货聚焦人物冲突与实物卖点转折，严禁挪用 SaaS 软件宣传片或猫咪做菜模具"
+          },
+          {
+            "skillOrPattern": "虚构成交战绩/违规医疗功效承诺/无授权外发挂车",
+            "reason": "严格遵守真实商品卖点与合规边界，严禁擅自对外发帖或挂车"
+          }
+        ],
+        "mandatoryChecklist": [
+          "先落盘 audio_profile.json 核验对白/旁白形态、平均镜长与转折点 Foley 锚点（<=0.1s）",
+          "有人声段 BGM 压低 -20~-24dB，反转高潮点 BGM 刹停/重拍精准卡位",
+          "严格控平均镜长偏差 <= ±15%，商品特写遵循 0 裸手/反差底物理防翻车红线",
+          "1080x1920 极简封面 + 4 项一票否决体感门禁 + >=88 分盲审"
+        ],
+        "scriptGateAssertion": {
+          "requireKeyActionFoleyAnchors": true,
+          "minKeyActionFoleyAnchorsCount": 3,
+          "maxAvgShotDurationDeviationRatio": 0.15
+        }
+      }
+    },
+    {
+      "id": "R05B_MOLD_MV1_DRAMA_COMMERCE_AUTO",
+      "priority": 52,
+      "label": "M-V1 短剧带货（未填 subTrack 时由 漫剧短剧+实物带货转化 自动识别）",
+      "when": {
+        "contentForm": "漫剧短剧",
+        "conversionGoal": "实物带货转化"
+      },
+      "output": {
+        "routeTargetType": "mold_route",
+        "moldCode": "M-V1",
+        "primarySkill": "video-mold-drama-commerce",
+        "backingSkills": [
+          "chatcut-short-film-guide",
+          "chatcut-ugc-ad-guide"
+        ],
+        "companionSkills": [
+          "video-beat-and-multitrack-craft",
+          "xhs-viral-cover-lab",
+          "guizang-social-card",
+          "herness"
+        ],
+        "rationale": "漫剧短剧叠加实物带货转化目标，自动命中 M-V1 短剧带货模具并绑定本机已装 chatcut-short-film-guide 与 chatcut-ugc-ad-guide。",
+        "exclusions": [
+          {
+            "skillOrPattern": "chatcut-app-promo-guide / anime-1to1-factory 纯涨粉无卖点路线",
+            "reason": "带货短剧必须在剧情冲突中完成真实实物卖点承接，不得照搬无转化剧情模板"
+          }
+        ],
+        "mandatoryChecklist": [
+          "核验 audio_profile.json、对白人声 BGM 压低 -20~-24dB 与 ±15% 镜长节拍",
+          "动作/反转 Foley 锚点误差 <=0.1s，严禁 8s 慢播与虚假战绩承诺",
+          "1080x1920 极简封面 + 4 项一票否决体感门禁 + >=88 分盲审"
+        ],
+        "scriptGateAssertion": {
+          "requireKeyActionFoleyAnchors": true,
+          "minKeyActionFoleyAnchorsCount": 3,
+          "maxAvgShotDurationDeviationRatio": 0.15
+        }
+      }
+    },
+    {
+      "id": "R05C_SHORT_DRAMA_LOCAL_CHATCUT",
+      "priority": 55,
+      "label": "低成本本地非带货剧情短片（ChatCut 路线）",
+      "when": {
+        "contentForm": "漫剧短剧",
+        "budgetMode": "low_cost_local"
+      },
+      "output": {
+        "routeTargetType": "direct_skill",
+        "moldCode": null,
+        "primarySkill": "chatcut-short-film-guide",
+        "backingSkills": [
+          "chatcut-short-film-guide"
+        ],
+        "companionSkills": [
+          "video-beat-and-multitrack-craft",
+          "guizang-social-card",
+          "herness"
+        ],
+        "rationale": "低成本本地多镜非带货剧情短片不占用 Google Flow 锁与 LibTV 付费，路由至已装 chatcut-short-film-guide。",
+        "exclusions": [
+          {
+            "skillOrPattern": "anime-1to1-factory（抢占 Google Flow 锁）/ video-herness（触发付费）",
+            "reason": "low_cost_local 严禁抢占 Flow 锁或隐式触发第三方付费"
+          }
+        ],
+        "mandatoryChecklist": [
+          "先完成 audio_profile.json 体检与黑白分镜板角色锁死，再进本地剪辑",
+          "平均镜长偏差 <= ±15%，动作 Foley <=0.1s，过 4 项一票否决与 >=88 分盲审"
+        ],
+        "scriptGateAssertion": {
+          "requireFlowSingleThreadLock": false
+        }
+      }
+    },
+    {
+      "id": "R06_SHORT_DRAMA_NON_U1_FLOW_4K",
+      "priority": 60,
+      "label": "非 U1 宇宙写实/商业剧情短片（Google Flow 4K 迭代闭环）",
+      "when": {
+        "contentForm": "漫剧短剧",
+        "universe": [
+          "U2",
+          "U3",
+          "U4",
+          "U5",
+          "U6",
+          "U7"
+        ],
+        "budgetMode": "ultra_flow_4k"
+      },
+      "output": {
+        "routeTargetType": "direct_skill",
+        "moldCode": null,
+        "primarySkill": "video-1to1-iteration-engine",
+        "backingSkills": [
+          "video-1to1-iteration-engine"
+        ],
+        "companionSkills": [
+          "video-beat-and-multitrack-craft",
+          "guizang-social-card",
+          "herness"
+        ],
+        "rationale": "非 U1 宇宙的高画质剧情短片不套用动漫/猫咪美食模具，由已装 video-1to1-iteration-engine 统领 6 板块剧本、Flow <=15s 短切片锁图与盲审迭代。",
+        "exclusions": [
+          {
+            "skillOrPattern": "video-mold-pet-anime / video-mold-cat-cooking（强转卡通画风）",
+            "reason": "目标宇宙非 U1，严禁题材画风错配"
+          }
+        ],
+        "mandatoryChecklist": [
+          "严格按 audio_profile.json 控制配音有无、平均镜长 ±15% 与 Foley 0.1s 对齐",
+          "Google Flow 单线程执行，逐镜 <=15s 锁首帧防发散，杜绝默片硬贴嘴型穿帮",
+          "过 4 项一票否决体感门禁、qa_video_audit.py 与 >=88 分无上下文盲审"
+        ],
+        "scriptGateAssertion": {
+          "requireFlowSingleThreadLock": true
+        }
+      }
+    },
+    {
+      "id": "R07_MOLD_MV2_AI_AVATAR_IP",
+      "priority": 70,
+      "label": "M-V2 讲 AI 的数字人个人 IP（video-mold-ai-avatar-ip · 显式赛道命中）",
+      "when": {
+        "contentForm": "数字人口播",
+        "subTrack": "ai_avatar_ip",
+        "budgetMode": [
+          "low_cost_local",
+          "ultra_flow_4k"
+        ]
+      },
+      "output": {
+        "routeTargetType": "mold_route",
+        "moldCode": "M-V2",
+        "primarySkill": "video-mold-ai-avatar-ip",
+        "backingSkills": [
+          "market-video-to-avatar",
+          "hyperframes",
+          "chatcut-digital-human"
+        ],
+        "companionSkills": [
+          "chatcut-lipsync",
+          "video-beat-and-multitrack-craft",
+          "xhs-viral-cover-lab",
+          "guizang-social-card",
+          "herness"
+        ],
+        "rationale": "命中 M-V2 讲 AI 的数字人个人 IP 80% 直出模具（video-mold-ai-avatar-ip v1.0），显式关联本机真实底层 market-video-to-avatar（语速对照与透明图文叠层）、hyperframes（0 积分信息卡/流程动效）与 chatcut-digital-human（数字人镜头生成，付费前先报价授权），同步严守真口型、BGM -20~-24dB 压低与 ±15% 节奏门禁。",
+        "exclusions": [
+          {
+            "skillOrPattern": "默片硬贴配音 / 2D 静态贴片遮嘴 / xisha_ip_20261208 尖锐克隆音色",
+            "reason": "嘴型穿帮与已停用尖锐音色属 P0 否决项，必须走授权人像/真口型对嘴"
+          },
+          {
+            "skillOrPattern": "video-mold-cat-cooking / video-mold-pet-anime / 虚构 AI 变现假战绩",
+            "reason": "讲 AI 个人 IP 严守真实授权事实边界，禁止假 ROI 与跨模具混用"
+          },
+          {
+            "skillOrPattern": "全片强制 U6 黑底霸权（当目标宇宙为 U3/U4 时）",
+            "reason": "遵循 v3.0 新版 P0-9，按人设选用 U3 现代编辑部或 U4 真实实景，不强套黑底壳"
+          }
+        ],
+        "mandatoryChecklist": [
+          "先落盘 audio_profile.json：核对 avatar_speech 语速、原片平均镜长（偏差 <= ±15%）与关键词弹窗/交互 Foley 锚点（<=0.1s）",
+          "人声口播段 BGM 压低 -20~-24dB，口播读 hiCreator 拆空格为 Hi Creator 亲耳核验零吞音",
+          "透明信息卡/字卡走 hyperframes 0 积分渲染，逐帧核验手腕/脸部与字幕零碰撞；若调用 chatcut-digital-human 付费先过报价与肖像授权",
+          "1080x1920 极简封面（兼顾 3:4 安全区）+ 4 项一票否决体感门禁 + >=88 分盲审"
+        ],
+        "scriptGateAssertion": {
+          "requireFlowSingleThreadLock": false,
+          "maxAvgShotDurationDeviationRatio": 0.15,
+          "requireBgmGenreAndBpmMatch": true,
+          "bgmVoiceoverDuckingDbRange": [
+            -24,
+            -20
+          ]
+        }
+      }
+    },
+    {
+      "id": "R07B_MOLD_MV2_AI_AVATAR_IP_DEFAULT",
+      "priority": 72,
+      "label": "M-V2 讲 AI 的数字人个人 IP（通用数字人口播默认命中）",
+      "when": {
+        "contentForm": "数字人口播",
+        "conversionGoal": [
+          "品牌信任IP",
+          "评论软转化",
+          "软件试用获客",
+          "涨粉爆款"
+        ],
+        "budgetMode": [
+          "low_cost_local",
+          "ultra_flow_4k"
+        ]
+      },
+      "output": {
+        "routeTargetType": "mold_route",
+        "moldCode": "M-V2",
+        "primarySkill": "video-mold-ai-avatar-ip",
+        "backingSkills": [
+          "market-video-to-avatar",
+          "hyperframes",
+          "chatcut-digital-human"
+        ],
+        "companionSkills": [
+          "chatcut-lipsync",
+          "video-beat-and-multitrack-craft",
+          "xhs-viral-cover-lab",
+          "guizang-social-card",
+          "herness"
+        ],
+        "rationale": "数字人口播用于 IP 信任/评论软转化/软件获客/涨粉爆款，默认归口 M-V2（video-mold-ai-avatar-ip）并绑定本机已装 market-video-to-avatar、hyperframes 与 chatcut-digital-human。",
+        "exclusions": [
+          {
+            "skillOrPattern": "默片硬贴配音 / 裸手僵硬悬空首帧 / 尖锐克隆音色 xisha_ip_20261208",
+            "reason": "必须满足真口型、数字人首帧 3 红线与专业清晰男/女声规范"
+          },
+          {
+            "skillOrPattern": "anime-1to1-factory / chatcut-ugc-ad-guide",
+            "reason": "数字人口播不套用动漫短剧或纯实物带货模板"
+          }
+        ],
+        "mandatoryChecklist": [
+          "先落盘 audio_profile.json 校验口播语速、平均镜长 ±15%、交互 Foley <=0.1s 与 BGM 压低 -20~-24dB",
+          "透明产品图文层与字卡逐帧无遮脸无碰手，口播读 Hi Creator 零吞音",
+          "1080x1920 极简封面 + 4 项一票否决体感门禁 + >=88 分盲审"
+        ],
+        "scriptGateAssertion": {
+          "requireFlowSingleThreadLock": false,
+          "bgmVoiceoverDuckingDbRange": [
+            -24,
+            -20
+          ]
+        }
+      }
+    },
+    {
+      "id": "R08_AVATAR_PHYSICAL_COMMERCE",
+      "priority": 78,
+      "label": "数字人口播 · 纯实物带货转化直连（market-video-to-avatar）",
+      "when": {
+        "contentForm": "数字人口播",
+        "conversionGoal": "实物带货转化",
+        "budgetMode": [
+          "low_cost_local",
+          "ultra_flow_4k"
+        ]
+      },
+      "output": {
+        "routeTargetType": "direct_skill",
+        "moldCode": null,
+        "primarySkill": "market-video-to-avatar",
+        "backingSkills": [
+          "market-video-to-avatar"
+        ],
+        "companionSkills": [
+          "chatcut-ugc-ad-guide",
+          "chatcut-lipsync",
+          "video-beat-and-multitrack-craft",
+          "xhs-viral-cover-lab",
+          "guizang-social-card",
+          "herness"
+        ],
+        "rationale": "数字人口播叠加实物带货转化目标，走已装 market-video-to-avatar 协同 chatcut-ugc-ad-guide 叠透明实物卖点卡。",
+        "exclusions": [
+          {
+            "skillOrPattern": "默片硬贴配音 / 虚构带货销量截图",
+            "reason": "必须真口型且严禁虚构商品功效与成交数据"
+          }
+        ],
+        "mandatoryChecklist": [
+          "核验 audio_profile.json、平均镜长 ±15% 与人声段 BGM 压低 -20~-24dB",
+          "透明商品图层零遮脸，过 4 项一票否决与 >=88 分盲审"
+        ],
+        "scriptGateAssertion": {
+          "requireFlowSingleThreadLock": false
+        }
+      }
+    },
+    {
+      "id": "R09_MG_EXPLAINER_STYLE_SAMPLING",
+      "priority": 90,
+      "label": "MG 动效科普 · 五大成熟系列栏目风格采样（style-sampling）",
+      "when": {
+        "contentForm": "MG动效科普",
+        "universe": [
+          "U2",
+          "U3"
+        ],
+        "conversionGoal": "品牌信任IP",
+        "rhythmProfile": [
+          "叙事稳拍",
+          "信息密度拆解"
+        ],
+        "styleTemplateHint": [
+          "collage-explainer",
+          "finance-explainer",
+          "animated-science-explainer",
+          "3d-brand-explainer",
+          "3d-true-crime"
+        ]
+      },
+      "output": {
+        "routeTargetType": "direct_skill",
+        "moldCode": null,
+        "primarySkill": "style-sampling",
+        "backingSkills": [
+          "style-sampling"
+        ],
+        "companionSkills": [
+          "hyperframes",
+          "hyperframes-registry",
+          "video-beat-and-multitrack-craft",
+          "animate",
+          "guizang-social-card",
+          "herness"
+        ],
+        "rationale": "明确命中五大成熟科普栏目模板，由已装 style-sampling 复用已验证叙事与视觉语法产出新集，严禁借用原博主肖像、声音与品牌标识。",
+        "exclusions": [
+          {
+            "skillOrPattern": "复用原博主本人肖像、原声、Logo 或节目名",
+            "reason": "style-sampling 合规红线：只学结构与语法，100% 替换为我方原创音画"
+          },
+          {
+            "skillOrPattern": "video-mold-cat-cooking / video-mold-pet-anime",
+            "reason": "本条为代码动效科普栏目，非萌宠动漫/猫咪美食模具"
+          }
+        ],
+        "mandatoryChecklist": [
+          "先落盘 audio_profile.json 核定解说语速、平均镜长 ±15% 与 BGM -20~-24dB 压低",
+          "卡片/图表动效节点 Foley 偏差 <=0.1s，单片主色 <=3 种",
+          "1080x1920 极简封面 + 4 项一票否决体感门禁 + >=88 分盲审"
+        ],
+        "scriptGateAssertion": {
+          "requireFlowSingleThreadLock": false
+        }
+      }
+    },
+    {
+      "id": "R10_MG_EXPLAINER_REVERSE_FULL_FRAMES",
+      "priority": 100,
+      "label": "MG 动效科普 · 有完整原片逐帧反推可编辑工程（reverse-any-video）",
+      "when": {
+        "contentForm": "MG动效科普",
+        "sourceMode": "FULL_VIDEO_FRAMES",
+        "budgetMode": "low_cost_local"
+      },
+      "output": {
+        "routeTargetType": "direct_skill",
+        "moldCode": null,
+        "primarySkill": "reverse-any-video",
+        "backingSkills": [
+          "reverse-any-video"
+        ],
+        "companionSkills": [
+          "hyperframes",
+          "hyperframes-registry",
+          "video-beat-and-multitrack-craft",
+          "animate",
+          "guizang-social-card",
+          "herness"
+        ],
+        "rationale": "拥有完整可解码对标原片的 MG 动效科普，采用本机已装 reverse-any-video 逐帧测切点与元素入出场时序，重建可编辑 HyperFrames 工程并执行视觉 diff，同时按 audio_profile.json 严格锁住平均镜长 ±15%、弹窗 Foley 0.1s 对齐与 BGM 压低比例。",
+        "exclusions": [
+          {
+            "skillOrPattern": "居中大字 + 渐变底 + 线性 ease-in 静态 PPT 滑片",
+            "reason": "低码率静态 PPT 属硬质检红牌缺陷，必须保留 60FPS 物理阻尼弹簧与局部高倍聚焦"
+          },
+          {
+            "skillOrPattern": "anime-1to1-factory / video-herness",
+            "reason": "MG 动效科普走 0 模型费代码动效重建，严禁用视频模型直出糊掉中文图表文字"
+          },
+          {
+            "skillOrPattern": "直接整帧播放原视频画面敷衍交差",
+            "reason": "reverse-any-video 严禁整帧照搬原片，全部文字/卡片/图表/UI 须 HTML 重建"
+          }
+        ],
+        "mandatoryChecklist": [
+          "先落盘 audio_profile.json 与 measure cuts / 1fps 5x3 接触表，锁定平均镜长基线（成片偏差 <= ±15%）",
+          "手写动效前先查 hyperframes-registry 现成组件，保持物理阻尼弹簧（禁 linear / ease-in），转场与字卡 Foley <=0.1s 对齐",
+          "背景层与动效层分离（背景轮播 <=4.5s），有口播段 BGM 压低 -20~-24dB",
+          "跑通 hyperframes check、视觉 diff、qa_video_audit.py、4 项一票否决与 >=88 分盲审"
+        ],
+        "scriptGateAssertion": {
+          "requireFlowSingleThreadLock": false
+        }
+      }
+    },
+    {
+      "id": "R11_MG_EXPLAINER_HYPERFRAMES_RECONSTRUCT",
+      "priority": 110,
+      "label": "MG 动效科普 · 结构重构/原创/混合动效（hyperframes）",
+      "when": {
+        "contentForm": "MG动效科普"
+      },
+      "output": {
+        "routeTargetType": "direct_skill",
+        "moldCode": null,
+        "primarySkill": "hyperframes",
+        "backingSkills": [
+          "hyperframes"
+        ],
+        "companionSkills": [
+          "hyperframes-registry",
+          "media-use",
+          "remotion-best-practices",
+          "video-beat-and-multitrack-craft",
+          "animate",
+          "guizang-social-card",
+          "herness"
+        ],
+        "rationale": "无完整原片（COVER_META_RECONSTRUCT 结构重构）或原创/混合动效科普，直接以本机已装 hyperframes 为主引擎搭建可编辑时间轴，严禁缺原片时误调 reverse-any-video。",
+        "exclusions": [
+          {
+            "skillOrPattern": "reverse-any-video（在无完整原 MP4 时强行调用）",
+            "reason": "reverse-any-video 强依赖可解码原片做逐帧切点与视觉 diff，无原片时必须走 hyperframes"
+          },
+          {
+            "skillOrPattern": "纯文生视频生成中文信息图表与密集小字",
+            "reason": "视频模型直出中文小字必出现糊字与错别字"
+          }
+        ],
+        "mandatoryChecklist": [
+          "落盘 audio_profile.json（缺原音频时 bgmBpm 标 null 并注明）与定量 SPEC.md",
+          "背景层与动效层双 P0 分离，单图轮播 <=4.5s，交互/字卡 Foley 误差 <=0.1s",
+          "跑通 hyperframes check、snapshot 抽帧、4 项一票否决门禁与 >=88 分盲审"
+        ],
+        "scriptGateAssertion": {
+          "requireFlowSingleThreadLock": false
+        }
+      }
+    },
+    {
+      "id": "R12_PRODUCT_DEMO_SAAS_APP_PROMO",
+      "priority": 120,
+      "label": "产品演示 · 软件/SaaS/工作台低成本信息密度演示（如 #45 获客演示样片）",
+      "when": {
+        "contentForm": "产品演示",
+        "conversionGoal": [
+          "软件试用获客",
+          "品牌信任IP",
+          "评论软转化"
+        ],
+        "budgetMode": "low_cost_local",
+        "rhythmProfile": [
+          "信息密度拆解",
+          "叙事稳拍"
+        ]
+      },
+      "output": {
+        "routeTargetType": "direct_skill",
+        "moldCode": null,
+        "primarySkill": "chatcut-app-promo-guide",
+        "backingSkills": [
+          "chatcut-app-promo-guide"
+        ],
+        "companionSkills": [
+          "video-shotcraft",
+          "remotion-best-practices",
+          "video-beat-and-multitrack-craft",
+          "animate",
+          "xhs-viral-cover-lab",
+          "guizang-social-card",
+          "herness"
+        ],
+        "rationale": "命中软件/SaaS/工作台类产品演示（如 #45 视频工作台 27s 9:16 获客演示），由本机已装 chatcut-app-promo-guide 统领软件价值叙事与前后时间码对照，协同 video-shotcraft/Remotion/阻尼弹簧实现 0 Flow 锁本地直出，并按 audio_profile.json 严格核验口播 BGM 压低 -20~-24dB 与点击/切换 Foley <=0.1s。",
+        "exclusions": [
+          {
+            "skillOrPattern": "chatcut-ugc-ad-guide / video-mold-drama-commerce",
+            "reason": "实物带货模板不适用于软件/SaaS 工作台演示"
+          },
+          {
+            "skillOrPattern": "video-mold-cat-cooking / 抢占 Google Flow 单线程锁",
+            "reason": "软件产品演示走真实界面录屏、已验素材左右对照与本地代码渲染，严禁抢占 Flow 锁"
+          },
+          {
+            "skillOrPattern": "未核实功能夸大 / 泄露个人工作台域名或密钥",
+            "reason": "对外演示严禁暴露内部域名、密钥或未上线能力"
+          }
+        ],
+        "mandatoryChecklist": [
+          "落盘 audio_profile.json 锁定单人叙述音轨、平均镜长（偏差 <= ±15%）、UI 点击/划动 Foley（<=0.1s）与 BGM 压低 -20~-24dB",
+          "全部界面演示与前后对照使用真实已验素材/时间码（禁止静图充数或虚构指标）",
+          "全片 60fps 真动态导出，male-qn-jingying-jingpin 整条连贯男声 + 2000 首曲库终混至 -14.5~-14.8 LUFS",
+          "单独渲染 1080x1920 极简封面（安全框 x:56..1024, y:240..1680，0 品牌词/0 域名）并过 4 项一票否决与 >=88 分盲审"
+        ],
+        "scriptGateAssertion": {
+          "requireFlowSingleThreadLock": false,
+          "bgmVoiceoverDuckingDbRange": [
+            -24,
+            -20
+          ]
+        }
+      }
+    },
+    {
+      "id": "R13_PRODUCT_DEMO_WEB_SHOTCRAFT_FASTCUT",
+      "priority": 130,
+      "label": "产品演示 · 前端/网页快切卡点电影感宣传片（video-shotcraft）",
+      "when": {
+        "contentForm": "产品演示",
+        "budgetMode": "low_cost_local",
+        "rhythmProfile": [
+          "快切卡点",
+          "一镜到底"
+        ]
+      },
+      "output": {
+        "routeTargetType": "direct_skill",
+        "moldCode": null,
+        "primarySkill": "video-shotcraft",
+        "backingSkills": [
+          "video-shotcraft"
+        ],
+        "companionSkills": [
+          "remotion-best-practices",
+          "video-beat-and-multitrack-craft",
+          "animate",
+          "guizang-social-card",
+          "herness"
+        ],
+        "rationale": "快切卡点或一镜到底风格的网页/软件产品宣传片，路由至已装 video-shotcraft，基于真实页面捕获、124 张镜头配方卡与鼓点卡点音效合成电影感成片。",
+        "exclusions": [
+          {
+            "skillOrPattern": "chatcut-ugc-ad-guide",
+            "reason": "软件/网页宣传片不走实物带货 UGC 模板"
+          },
+          {
+            "skillOrPattern": "模糊整屏录屏直接硬剪",
+            "reason": "必须采用局部镜头卡放大聚焦与 <=0.1s 真实交互音效"
+          }
+        ],
+        "mandatoryChecklist": [
+          "先落盘 audio_profile.json 并做最小只读产品检查，严禁修改业务代码仓",
+          "结合 beat_rhythm_align.py 鼓点切镜与真实音效卡点，平均镜长偏差 <= ±15%",
+          "独立渲染 1080x1920 封面，过 4 项一票否决与 >=88 分盲审"
+        ],
+        "scriptGateAssertion": {
+          "requireFlowSingleThreadLock": false
+        }
+      }
+    },
+    {
+      "id": "R14_PRODUCT_DEMO_COMMERCIAL_FLOW_4K",
+      "priority": 140,
+      "label": "产品演示 · 商业大片 70% 静帧动效 + 30% Flow 2s 肉片（ultra_flow_4k）",
+      "when": {
+        "contentForm": "产品演示",
+        "budgetMode": "ultra_flow_4k"
+      },
+      "output": {
+        "routeTargetType": "direct_skill",
+        "moldCode": null,
+        "primarySkill": "video-1to1-iteration-engine",
+        "backingSkills": [
+          "video-1to1-iteration-engine"
+        ],
+        "companionSkills": [
+          "video-shotcraft",
+          "remotion-best-practices",
+          "video-beat-and-multitrack-craft",
+          "guizang-social-card",
+          "herness"
+        ],
+        "rationale": "高定商业产品大片采用 70% 4K 静帧代码动效 + 30% Google Flow 2s 真实物理动态镜头（带控音咒语剥离纯音效），由已装 video-1to1-iteration-engine 统领低抽卡审图与 1:1 迭代质检。",
+        "exclusions": [
+          {
+            "skillOrPattern": "全片纯视频模型盲抽（未先定 4K 静帧与色盘）",
+            "reason": "必须先核 4K 静帧抠图白边、品牌色盘与字体样张，再仅送 <=5 段核心动态镜头进 Flow"
+          }
+        ],
+        "mandatoryChecklist": [
+          "遵循 70% 静帧代码动效 + 30% Flow 2s 核心肉片策略，英文 Prompt 追加控音咒语并逐项对齐 Foley <=0.1s",
+          "Google Flow 单线程互斥执行，Veo 8s 原片抽帧截干净区间，严禁 8s 慢播（偏差 <= ±15%）",
+          "执行饮食/实物物理红线（0 裸手、白色食物配暖砂岩/深摩卡反差底、干态原料禁泡水）"
+        ],
+        "scriptGateAssertion": {
+          "requireFlowSingleThreadLock": true
+        }
+      }
+    },
+    {
+      "id": "R15_UGC_PHYSICAL_ECOMMERCE_AD",
+      "priority": 150,
+      "label": "UGC 实物带货 · 非剧情类单品电商种草广告（chatcut-ugc-ad-guide）",
+      "when": {
+        "contentForm": "UGC实物带货",
+        "budgetMode": [
+          "low_cost_local",
+          "ultra_flow_4k"
+        ]
+      },
+      "output": {
+        "routeTargetType": "direct_skill",
+        "moldCode": null,
+        "primarySkill": "chatcut-ugc-ad-guide",
+        "backingSkills": [
+          "chatcut-ugc-ad-guide"
+        ],
+        "companionSkills": [
+          "video-beat-and-multitrack-craft",
+          "xhs-viral-cover-lab",
+          "guizang-social-card",
+          "herness"
+        ],
+        "rationale": "非短剧剧情类的实物电商 UGC 种草广告，路由至本机已装 chatcut-ugc-ad-guide（若含强剧情冲突反转则由 R05 走 M-V1 短剧带货模具），严格隔离软件宣传片与动漫短剧路线。",
+        "exclusions": [
+          {
+            "skillOrPattern": "chatcut-app-promo-guide / video-shotcraft",
+            "reason": "软件 SaaS 宣传片技能不适用于实物商品 UGC 种草广告"
+          },
+          {
+            "skillOrPattern": "video-mold-pet-anime / video-mold-cat-cooking / U6 黑底模板",
+            "reason": "实物带货强调真实材质、光影与信任感，严禁硬套卡通或暗黑极客外壳"
+          },
+          {
+            "skillOrPattern": "饮食/实物拍摄违规（纯白底拍白色食物、裸手入画、未核实原料形态）",
+            "reason": "违反商业实物拍摄 4 条物理防翻车红线"
+          }
+        ],
+        "mandatoryChecklist": [
+          "先核查商品实拍图/链接真实卖点与合规准入，落盘 audio_profile.json（口播压低 -20~-24dB / 体验动作 Foley <=0.1s）",
+          "遵循实物物理防翻车红线（0 裸手或手套高握留空、白色食物配暖砂岩/深摩卡反差底）",
+          "平均镜长偏差 <= ±15%，1080x1920 极简封面（兼顾小红书 3:4 安全区），过 4 项一票否决与 >=88 分盲审"
+        ],
+        "scriptGateAssertion": {
+          "requireFlowSingleThreadLock": false
+        }
+      }
+    },
+    {
+      "id": "R16_LIVE_MIX_TALKING_HEAD_INTERVIEW",
+      "priority": 160,
+      "label": "实拍混剪 · 有口播/访谈/播客高光精剪（chatcut-talking-head-guide）",
+      "when": {
+        "contentForm": "实拍混剪",
+        "voiceMode": [
+          "单人真声或数字人",
+          "多声优对白"
+        ]
+      },
+      "output": {
+        "routeTargetType": "direct_skill",
+        "moldCode": null,
+        "primarySkill": "chatcut-talking-head-guide",
+        "backingSkills": [
+          "chatcut-talking-head-guide"
+        ],
+        "companionSkills": [
+          "video-beat-and-multitrack-craft",
+          "xhs-viral-cover-lab",
+          "guizang-social-card",
+          "herness"
+        ],
+        "rationale": "语音驱动的真人实拍混剪、访谈切片或实景教程，路由至本机已装 chatcut-talking-head-guide 挑选最强金句高光、去口癖删停顿并叠 B-Roll 与安全区单行字幕。",
+        "exclusions": [
+          {
+            "skillOrPattern": "video-mold-pet-anime / video-mold-cat-cooking / hyperframes",
+            "reason": "已有实拍口播/访谈素材应保留真人实景表现力，不应整片重绘为动漫或纯代码动画"
+          },
+          {
+            "skillOrPattern": "双字幕叠加 / 粗暴跳剪丢气口 / 怪异合成 BGM",
+            "reason": "老素材原生字幕须裁清，保留 0.07-0.15s 自然微气口与 2000 首曲库纯器乐 BGM（压低 -20~-24dB）"
+          }
+        ],
+        "mandatoryChecklist": [
+          "落盘 audio_profile.json 核定原声语速、平均镜长 ±15% 与 BGM -20~-24dB 压低比例",
+          "按 9 轨架构在关键词节点叠加 B-Roll 证据画面与单行安全区字幕（无双字幕/孤字）",
+          "出 1080x1920 极简封面（0 遮脸），过 4 项一票否决与 >=88 分盲审"
+        ],
+        "scriptGateAssertion": {
+          "requireFlowSingleThreadLock": false,
+          "bgmVoiceoverDuckingDbRange": [
+            -24,
+            -20
+          ]
+        }
+      }
+    },
+    {
+      "id": "R17_LIVE_MIX_VISUAL_CLONER",
+      "priority": 170,
+      "label": "实拍混剪 · 无口播/纯节奏视觉复刻混剪（chatcut-viral-video-cloner）",
+      "when": {
+        "contentForm": "实拍混剪",
+        "voiceMode": [
+          "纯环境音Foley",
+          "无口播配乐"
+        ]
+      },
+      "output": {
+        "routeTargetType": "direct_skill",
+        "moldCode": null,
+        "primarySkill": "chatcut-viral-video-cloner",
+        "backingSkills": [
+          "chatcut-viral-video-cloner"
+        ],
+        "companionSkills": [
+          "video-beat-and-multitrack-craft",
+          "guizang-social-card",
+          "herness"
+        ],
+        "rationale": "无口播纯音乐/环境音节奏型实拍混剪，路由至本机已装 chatcut-viral-video-cloner 复刻核心运动与转场，配合 librosa 强拍卡点与 <=0.1s 动作 Foley 对齐。",
+        "exclusions": [
+          {
+            "skillOrPattern": "chatcut-talking-head-guide / 擅加外部旁白",
+            "reason": "无口播实拍混剪禁止走语音主导剪辑技能或违背 audio_profile.json 擅加旁白"
+          }
+        ],
+        "mandatoryChecklist": [
+          "落盘 audio_profile.json 锁定 hasVoiceover=false 禁配音红线、BPM 强拍与平均镜长 ±15%",
+          "核查换人/换商品边缘融合与光影一致性，严禁低码率静图充数",
+          "出 1080x1920 极简封面，过 4 项一票否决与 >=88 分盲审"
+        ],
+        "scriptGateAssertion": {
+          "requireFlowSingleThreadLock": false
+        }
+      }
+    }
+  ],
+  "postModifiers": [
+    {
+      "id": "M01_AUDIO_SILENT_SOURCE_VETO",
+      "order": 5,
+      "label": "一票否决1：原片无旁白（hasVoiceover=false）硬锁禁加配音",
+      "whenAll": {
+        "audioProfile.hasVoiceover": false
+      },
+      "effects": {
+        "addCompanionSkills": [],
+        "addExclusions": [
+          {
+            "skillOrPattern": "擅自生成或混入任何旁白/解说配音轨（voiceoverEnabled=true）",
+            "reason": "#25 复盘一票否决硬锁：audioProfile.hasVoiceover === false 时，脚本、TTS 与终混链路严禁出现旁白轨，传入 voiceoverEnabled=true 必须立即拦截报错"
+          }
+        ],
+        "addMandatoryChecklist": [
+          "强校验 audioProfile.hasVoiceover===false && voiceType==='none'：脚本禁写旁白词、TTS 禁调用、终混禁混入人声轨且禁用人声侧链闪避"
+        ],
+        "setGateAssertions": {
+          "forbidVoiceoverWhenSourceSilent": true,
+          "bgmVoiceoverDuckingDbRange": null
+        }
+      }
+    },
+    {
+      "id": "M02_AUDIO_VOICEOVER_DUCKING_GUARD",
+      "order": 8,
+      "label": "一票否决4补充：有口播/旁白时强制核验 BGM 压低 -20~-24dB",
+      "whenAll": {
+        "audioProfile.hasVoiceover": true
+      },
+      "effects": {
+        "addCompanionSkills": [],
+        "addExclusions": [
+          {
+            "skillOrPattern": "BGM 压盖人声（压低幅度不足 20dB）或 BGM 曲风/BPM 与原片背离",
+            "reason": "有人声轨道时必须按 BGM 曲风与 BPM 对照试听，且人声段相对无人声段 BGM 压低锁定 -20~-24dB"
+          }
+        ],
+        "addMandatoryChecklist": [
+          "校验人声段 BGM 压低比例处于 -20~-24dB 区间，且曲风/BPM 保留原片 vs 成片对照试听结论"
+        ],
+        "setGateAssertions": {
+          "forbidVoiceoverWhenSourceSilent": false,
+          "requireBgmGenreAndBpmMatch": true,
+          "bgmVoiceoverDuckingDbRange": [
+            -24,
+            -20
+          ]
+        }
+      }
+    },
+    {
+      "id": "M03_COVER_META_RECONSTRUCT_GUARD",
+      "order": 10,
+      "label": "无原片降级保护与防脑补门禁",
+      "whenAll": {
+        "sourceMode": "COVER_META_RECONSTRUCT"
+      },
+      "effects": {
+        "addCompanionSkills": [],
+        "addExclusions": [
+          {
+            "skillOrPattern": "宣称「1:1逐帧复刻」或伪造未见镜头拆解结论",
+            "reason": "当前为 COVER_META_RECONSTRUCT 降级模式，缺少完整可解码原片，严禁脑补未见画面细节或调用 reverse-any-video"
+          }
+        ],
+        "addMandatoryChecklist": [
+          "在脚本与交接包显式声明 sourceMode=COVER_META_RECONSTRUCT 及 reconstructEvidence（失败环节 + 实际可用素材），仅定位为「结构/母题重构」"
+        ],
+        "setGateAssertions": {
+          "allowFrameByFrame1to1Claim": false,
+          "requireReconstructDisclosure": true
+        }
+      }
+    },
+    {
+      "id": "M04_XHS_SOFT_CONVERSION_GUARD",
+      "order": 20,
+      "label": "小红书本体零品牌 + 首评唯一软转化注入器",
+      "whenAny": [
+        {
+          "conversionGoal": "评论软转化"
+        },
+        {
+          "universe": "U7"
+        },
+        {
+          "targetPlatform": [
+            "xiaohongshu",
+            "multi"
+          ]
+        }
+      ],
+      "effects": {
+        "addCompanionSkills": [
+          "xhs-viral-cover-lab",
+          "xhs-comment-conversion"
+        ],
+        "addExclusions": [
+          {
+            "skillOrPattern": "小红书封面/内图/标题/正文/标签出现 hiCreator 或评论区多次刷屏品牌",
+            "reason": "小红书合规硬红线：本体全零品牌，hiCreator 仅允许在第一条评论（首评）自然出现恰好 1 次，其余追问 0 次"
+          }
+        ],
+        "addMandatoryChecklist": [
+          "使用 xhs-comment-conversion 生成挂住原帖具体锚点的真人体感评论三件套，复核本体 0 品牌 + 首评唯一 1 次 hiCreator",
+          "封面严守 9:16 内嵌 3:4 中心安全区（x:56..1024, y:240..1680），防止小红书裁切吞字"
+        ],
+        "setGateAssertions": {
+          "forbidBrandInBodyForXhs": true
+        }
+      }
+    },
+    {
+      "id": "M05_NON_U6_ANTI_BLACK_BG_HEGEMONY",
+      "order": 30,
+      "label": "新版 P0-9 防题材画风错配与黑底模板霸权",
+      "whenAll": {
+        "universe": [
+          "U1",
+          "U2",
+          "U3",
+          "U4",
+          "U5",
+          "U7"
+        ]
+      },
+      "effects": {
+        "addCompanionSkills": [],
+        "addExclusions": [
+          {
+            "skillOrPattern": "强制套用 U6 深黑底板（#06080F）与一刀切禁浅色/禁女声",
+            "reason": "遵循 v3.0 破茧升级与新版 P0-9：按 U1-U7 内容宇宙与角色人设自由还原原生质感与声优"
+          }
+        ],
+        "addMandatoryChecklist": [],
+        "setGateAssertions": {
+          "forbidBlackBgHegemony": true
+        }
+      }
+    },
+    {
+      "id": "M06_ULTRA_FLOW_SINGLE_THREAD_GUARD",
+      "order": 40,
+      "label": "Google Flow 单线程锁与暂停批量保护",
+      "whenAll": {
+        "budgetMode": "ultra_flow_4k"
+      },
+      "effects": {
+        "addCompanionSkills": [],
+        "addExclusions": [
+          {
+            "skillOrPattern": "多脚本并发抢 Google Flow 会话 / 擅自解除 suishouji-runner paused=true",
+            "reason": "防账号风控与并发冲突硬红线：Google Flow 必须严格单线程互斥（并发 <=1），且老板下达恢复令前严禁开启自动批量跑片"
+          }
+        ],
+        "addMandatoryChecklist": [
+          "执行前校验本地 Flow 单线程互斥锁，遵循到期清零积分不降画质策略，单镜 <=15s 锁首帧实拍（导出精剪按 ±15% 贴合原片镜长，严禁 8s 慢播）"
+        ],
+        "setGateAssertions": {
+          "requireFlowSingleThreadLock": true,
+          "forbidUnapprovedBatchRun": true
+        }
+      }
+    },
+    {
+      "id": "M07_LIBTV_PAID_BOSS_GATE",
+      "order": 50,
+      "label": "LibTV 付费报价前置闸门",
+      "whenAll": {
+        "budgetMode": "libtv_quote_gated"
+      },
+      "effects": {
+        "addCompanionSkills": [
+          "libtv-use"
+        ],
+        "addExclusions": [
+          {
+            "skillOrPattern": "未获老板明确确认前提交任何 LibTV 付费生成或重跑任务",
+            "reason": "LibTV 付费硬闸门：任何会扣积分的试跑/批量/重拍均须先报模型+方式+时长+条数+预计总积分并获确认"
+          }
+        ],
+        "addMandatoryChecklist": [
+          "LibTV 报价单已获老板书面/消息明确批准，且已登记批次幂等键与任务 ID 回读入口"
+        ],
+        "setGateAssertions": {
+          "requireBossGateForLibtvPaid": true
+        }
+      }
+    },
+    {
+      "id": "M08_U6_DARK_GEEK_CRAFT",
+      "order": 60,
+      "label": "U6 暗黑极客终端按需启用与比高拆解协同",
+      "whenAll": {
+        "universe": "U6"
+      },
+      "effects": {
+        "addCompanionSkills": [
+          "bigao-ai-account"
+        ],
+        "addExclusions": [
+          {
+            "skillOrPattern": "低信息密度静态暗黑大字报 / 杂乱霓虹渐变",
+            "reason": "U6 仅在极客/终端实测题材按需启用，必须保持高密度交互 UI 与沉稳男声，杜绝廉价 PPT"
+          }
+        ],
+        "addMandatoryChecklist": [
+          "U6 配色锁定曜石黑 #06080F + 香槟金 #E5C67E + 瓷白 #F8FAFC，男声选用 male-qn-jingying-jingpin / Reliable_Executive"
+        ],
+        "setGateAssertions": {
+          "forbidBlackBgHegemony": false
+        }
+      }
+    }
+  ],
+  "fallbackRule": {
+    "id": "R99_FALLBACK_ITERATION_ENGINE",
+    "priority": 999,
+    "label": "兜底确定性路由（体系化 1:1 迭代质检引擎）",
+    "output": {
+      "routeTargetType": "direct_skill",
+      "moldCode": null,
+      "primarySkill": "video-1to1-iteration-engine",
+      "backingSkills": [
+        "video-1to1-iteration-engine"
+      ],
+      "companionSkills": [
+        "video-beat-and-multitrack-craft",
+        "guizang-social-card",
+        "herness"
+      ],
+      "rationale": "兜底路由：当输入组合未命中前列四大模具与专项细分规则时，确定性落入本机已装 video-1to1-iteration-engine 执行 0 积分拉片、audio_profile.json 体检、4 项一票否决体感门禁与 >=88 分盲审闭环。",
+      "exclusions": [
+        {
+          "skillOrPattern": "无路由记录直接开工 / 凭感觉一刀切套旧模板",
+          "reason": "兜底路由仍须严格产出 skill_route.json 与 audio_profile.json 并通过全部脚本前置强校验"
+        }
+      ],
+      "mandatoryChecklist": [
+        "补充核查是否应归入 M-V1 至 M-V4 四大模具或提报新增专项规则至 skill_routing_rules.json",
+        "完成 1fps 拉片、audio_profile.json 体检、4 项一票否决门禁、1080x1920 极简封面与 >=88 分盲审"
+      ],
+      "scriptGateAssertion": {
+        "requireRouteSchemaVersion": "1.1.0",
+        "requirePrimarySkillExists": true,
+        "requireBackingSkillsExist": true,
+        "forbidPlaceholderSourceMode": true,
+        "requireAudioProfile": true
+      }
+    }
+  },
+  "testVectors": [
+    {
+      "vectorId": "TV01_HASH25_CAT_COOKING_MV4",
+      "title": "① #25 猫咪美食《今天猫咪给大家做辣子鸡》（真实样本 · M-V4 独立单列 + 无旁白一票否决）",
+      "diagnosis": {
+        "benchmarkId": "dy-7718343666057694498",
+        "projectId": "story_mxyibe7k_j20g",
+        "sourceMode": "FULL_VIDEO_FRAMES",
+        "contentForm": "漫剧短剧",
+        "universe": "U1",
+        "subTrack": "cat_cooking",
+        "voiceMode": "纯环境音Foley",
+        "rhythmProfile": "快切卡点",
+        "conversionGoal": "涨粉爆款",
+        "budgetMode": "ultra_flow_4k",
+        "targetPlatform": "douyin",
+        "audioProfile": {
+          "hasVoiceover": false,
+          "voiceType": "none",
+          "avgShotDurationSec": 4.93,
+          "bgmGenre": "chinese_rural_comedy_folk",
+          "bgmBpm": 118,
+          "bgmVoiceoverDuckingDb": null,
+          "keyActionFoleyAnchors": [
+            {
+              "tsSec": 1.8,
+              "action": "来福偷吃红辣椒喷出巨型烈焰火柱",
+              "foleySound": "flame_whoosh_burst"
+            },
+            {
+              "tsSec": 5.4,
+              "action": "常威开小挖机舀水扑灭辣椒地火苗",
+              "foleySound": "water_splash_hiss"
+            },
+            {
+              "tsSec": 21.6,
+              "action": "来福抱大葱脚滑摔倒",
+              "foleySound": "comedy_slip_thud"
+            },
+            {
+              "tsSec": 30.2,
+              "action": "常威木墩案板咚咚切辣椒姜蒜",
+              "foleySound": "cleaver_chop_wood_rhythm"
+            },
+            {
+              "tsSec": 49.5,
+              "action": "土灶大铁锅热油倒辣椒鸡块猛力爆炒",
+              "foleySound": "wok_sizzle_stir_fry"
+            },
+            {
+              "tsSec": 58.0,
+              "action": "大白鹅偷吃辣子鸡辣到头顶冒火",
+              "foleySound": "goose_honk_sizzle_alarm"
+            }
+          ]
+        },
+        "preflightConfig": {
+          "voiceoverEnabled": false,
+          "plannedAvgShotDurationSec": 4.85,
+          "plannedBgmGenre": "chinese_rural_comedy_folk",
+          "plannedBgmBpm": 118,
+          "plannedBgmDuckingDb": null
+        }
+      },
+      "expected": {
+        "matchedRuleId": "R03_MOLD_MV4_CAT_COOKING",
+        "routeTargetType": "mold_route",
+        "moldCode": "M-V4",
+        "primarySkill": "video-mold-cat-cooking",
+        "backingSkills": [
+          "anime-1to1-factory",
+          "video-beat-and-multitrack-craft",
+          "herness"
+        ],
+        "requiredCompanionSkills": [
+          "video-1to1-iteration-engine",
+          "guizang-social-card",
+          "xhs-viral-cover-lab"
+        ],
+        "mustExclude": [
+          "video-mold-pet-anime",
+          "voiceoverEnabled=true"
+        ],
+        "expectedGateAssertions": {
+          "requireRouteSchemaVersion": "1.1.0",
+          "requirePrimarySkillExists": true,
+          "requireBackingSkillsExist": true,
+          "forbidPlaceholderSourceMode": true,
+          "requireAudioProfile": true,
+          "forbidVoiceoverWhenSourceSilent": true,
+          "maxAvgShotDurationDeviationRatio": 0.15,
+          "forbidRaw8sSlowPlay": true,
+          "requireKeyActionFoleyAnchors": true,
+          "maxFoleySyncOffsetSec": 0.1,
+          "minKeyActionFoleyAnchorsCount": 5,
+          "requireBgmGenreAndBpmMatch": true,
+          "bgmVoiceoverDuckingDbRange": null,
+          "requireFlowSingleThreadLock": true,
+          "forbidBlackBgHegemony": true
+        },
+        "vetoAssertionTests": [
+          {
+            "mutatePreflight": {
+              "voiceoverEnabled": true
+            },
+            "expectedRejectionCode": "ERR_FORBIDDEN_VOICEOVER_WHEN_SOURCE_SILENT",
+            "reason": "#25 原片 audioProfile.hasVoiceover=false，传入 voiceoverEnabled=true 必须一票否决报错"
+          },
+          {
+            "mutatePreflight": {
+              "plannedAvgShotDurationSec": 7.6
+            },
+            "expectedRejectionCode": "ERR_SHOT_PACING_DEVIATION_EXCEEDED",
+            "reason": "7.6s 相对原片 4.93s 偏差 +54.2%（超过 ±15% 红线，典型 8s 原素材慢播），必须拦截"
+          }
+        ]
+      }
+    },
+    {
+      "vectorId": "TV02_HASH45_PRODUCT_DEMO",
+      "title": "② #45 视频工作台原创 9:16 获客演示样片（真实已验样本 · 纯软件产品演示）",
+      "diagnosis": {
+        "benchmarkId": "orig-studio-demo-45",
+        "projectId": "proj_mxyh1b9h_htdq",
+        "sourceMode": "FULL_VIDEO_FRAMES",
+        "contentForm": "产品演示",
+        "universe": "U3",
+        "subTrack": "general",
+        "voiceMode": "单人真声或数字人",
+        "rhythmProfile": "信息密度拆解",
+        "conversionGoal": "软件试用获客",
+        "budgetMode": "low_cost_local",
+        "targetPlatform": "shipinhao",
+        "audioProfile": {
+          "hasVoiceover": true,
+          "voiceType": "narration",
+          "avgShotDurationSec": 4.5,
+          "bgmGenre": "lofi_modern_editorial",
+          "bgmBpm": 96,
+          "bgmVoiceoverDuckingDb": -22,
+          "keyActionFoleyAnchors": [
+            {
+              "tsSec": 0.15,
+              "action": "首屏三张痛点卡片弹簧滑入",
+              "foleySound": "soft_ui_pop_cascade"
+            },
+            {
+              "tsSec": 5.55,
+              "action": "切换 #08 vs #27 同片号左右对比舞台",
+              "foleySound": "clean_whoosh_wipe"
+            },
+            {
+              "tsSec": 8.83,
+              "action": "时间轴游标精准落位 00:03.28 滞留修正点",
+              "foleySound": "precision_tick_ding"
+            }
+          ]
+        },
+        "preflightConfig": {
+          "voiceoverEnabled": true,
+          "plannedAvgShotDurationSec": 4.5,
+          "plannedBgmGenre": "lofi_modern_editorial",
+          "plannedBgmBpm": 96,
+          "plannedBgmDuckingDb": -22
+        }
+      },
+      "expected": {
+        "matchedRuleId": "R12_PRODUCT_DEMO_SAAS_APP_PROMO",
+        "routeTargetType": "direct_skill",
+        "moldCode": null,
+        "primarySkill": "chatcut-app-promo-guide",
+        "backingSkills": [
+          "chatcut-app-promo-guide"
+        ],
+        "requiredCompanionSkills": [
+          "video-shotcraft",
+          "remotion-best-practices",
+          "video-beat-and-multitrack-craft",
+          "animate",
+          "xhs-viral-cover-lab",
+          "guizang-social-card",
+          "herness"
+        ],
+        "expectedGateAssertions": {
+          "forbidVoiceoverWhenSourceSilent": false,
+          "maxAvgShotDurationDeviationRatio": 0.15,
+          "requireKeyActionFoleyAnchors": true,
+          "requireBgmGenreAndBpmMatch": true,
+          "bgmVoiceoverDuckingDbRange": [
+            -24,
+            -20
+          ],
+          "forbidBlackBgHegemony": true,
+          "requireFlowSingleThreadLock": false
+        }
+      }
+    },
+    {
+      "vectorId": "TV03_HASH08_PET_ANIME_MV3",
+      "title": "③ #08 动漫短剧《小猫骑士只想送信》（真实已验样本 · M-V3 萌宠动漫 + 评论软转化）",
+      "diagnosis": {
+        "benchmarkId": "dy-7699856306240228627",
+        "projectId": "vid-20261222-08",
+        "sourceMode": "FULL_VIDEO_FRAMES",
+        "contentForm": "漫剧短剧",
+        "universe": "U1",
+        "subTrack": "pet_anime",
+        "voiceMode": "单人真声或数字人",
+        "rhythmProfile": "叙事稳拍",
+        "conversionGoal": "评论软转化",
+        "budgetMode": "ultra_flow_4k",
+        "targetPlatform": "multi",
+        "audioProfile": {
+          "hasVoiceover": true,
+          "voiceType": "narration",
+          "avgShotDurationSec": 3.12,
+          "bgmGenre": "cinematic_orchestral_healing",
+          "bgmBpm": 84,
+          "bgmVoiceoverDuckingDb": -22,
+          "keyActionFoleyAnchors": [
+            {
+              "tsSec": 3.2,
+              "action": "小猫骑士轻轻放下迷你银剑抱紧火漆信封",
+              "foleySound": "metal_sword_soft_clink"
+            },
+            {
+              "tsSec": 12.6,
+              "action": "暴雨积水洼扑身护住红火漆信封",
+              "foleySound": "rain_puddle_splash"
+            },
+            {
+              "tsSec": 30.8,
+              "action": "小猫踮脚轻敲冷漠铁门无回音",
+              "foleySound": "hollow_iron_door_knock"
+            },
+            {
+              "tsSec": 41.2,
+              "action": "暖光橡木工作室木门缓缓推开",
+              "foleySound": "warm_wood_door_creak"
+            }
+          ]
+        },
+        "preflightConfig": {
+          "voiceoverEnabled": true,
+          "plannedAvgShotDurationSec": 3.34,
+          "plannedBgmGenre": "cinematic_orchestral_healing",
+          "plannedBgmBpm": 84,
+          "plannedBgmDuckingDb": -22
+        }
+      },
+      "expected": {
+        "matchedRuleId": "R04_MOLD_MV3_PET_ANIME",
+        "routeTargetType": "mold_route",
+        "moldCode": "M-V3",
+        "primarySkill": "video-mold-pet-anime",
+        "backingSkills": [
+          "anime-1to1-factory",
+          "video-herness"
+        ],
+        "requiredCompanionSkills": [
+          "video-1to1-iteration-engine",
+          "video-beat-and-multitrack-craft",
+          "guizang-social-card",
+          "herness",
+          "xhs-viral-cover-lab",
+          "xhs-comment-conversion"
+        ],
+        "mustExclude": [
+          "video-mold-cat-cooking"
+        ],
+        "expectedGateAssertions": {
+          "forbidVoiceoverWhenSourceSilent": false,
+          "forbidBrandInBodyForXhs": true,
+          "maxAvgShotDurationDeviationRatio": 0.15,
+          "requireKeyActionFoleyAnchors": true,
+          "minKeyActionFoleyAnchorsCount": 3,
+          "requireBgmGenreAndBpmMatch": true,
+          "bgmVoiceoverDuckingDbRange": [
+            -24,
+            -20
+          ],
+          "requireFlowSingleThreadLock": true,
+          "forbidBlackBgHegemony": true
+        }
+      }
+    },
+    {
+      "vectorId": "TV04_AI_AVATAR_IP_MV2",
+      "title": "④ 讲 AI 的数字人个人 IP · 出海达人建联口播（脱敏样本 · M-V2 模具）",
+      "diagnosis": {
+        "benchmarkId": "dy-desensitized-avatar-bd-04",
+        "sourceMode": "FULL_VIDEO_FRAMES",
+        "contentForm": "数字人口播",
+        "universe": "U4",
+        "subTrack": "ai_avatar_ip",
+        "voiceMode": "单人真声或数字人",
+        "rhythmProfile": "快切卡点",
+        "conversionGoal": "评论软转化",
+        "budgetMode": "low_cost_local",
+        "targetPlatform": "xiaohongshu",
+        "audioProfile": {
+          "hasVoiceover": true,
+          "voiceType": "avatar_speech",
+          "avgShotDurationSec": 3.6,
+          "bgmGenre": "upbeat_modern_tech_light",
+          "bgmBpm": 108,
+          "bgmVoiceoverDuckingDb": -21,
+          "keyActionFoleyAnchors": [
+            {
+              "tsSec": 0.8,
+              "action": "开场痛点关键词透明字卡弹入",
+              "foleySound": "crisp_card_pop"
+            },
+            {
+              "tsSec": 7.2,
+              "action": "透明达人筛池界面图层切入与光标点击",
+              "foleySound": "mouse_click_soft"
+            },
+            {
+              "tsSec": 18.4,
+              "action": "三步拆解流程卡片依次错峰展开",
+              "foleySound": "swoosh_step_reveal"
+            }
+          ]
+        },
+        "preflightConfig": {
+          "voiceoverEnabled": true,
+          "plannedAvgShotDurationSec": 3.5,
+          "plannedBgmGenre": "upbeat_modern_tech_light",
+          "plannedBgmBpm": 108,
+          "plannedBgmDuckingDb": -21
+        }
+      },
+      "expected": {
+        "matchedRuleId": "R07_MOLD_MV2_AI_AVATAR_IP",
+        "routeTargetType": "mold_route",
+        "moldCode": "M-V2",
+        "primarySkill": "video-mold-ai-avatar-ip",
+        "backingSkills": [
+          "market-video-to-avatar",
+          "hyperframes",
+          "chatcut-digital-human"
+        ],
+        "requiredCompanionSkills": [
+          "chatcut-lipsync",
+          "video-beat-and-multitrack-craft",
+          "xhs-viral-cover-lab",
+          "guizang-social-card",
+          "herness",
+          "xhs-comment-conversion"
+        ],
+        "expectedGateAssertions": {
+          "forbidVoiceoverWhenSourceSilent": false,
+          "forbidBrandInBodyForXhs": true,
+          "maxAvgShotDurationDeviationRatio": 0.15,
+          "requireBgmGenreAndBpmMatch": true,
+          "bgmVoiceoverDuckingDbRange": [
+            -24,
+            -20
+          ],
+          "forbidBlackBgHegemony": true
+        }
+      }
+    },
+    {
+      "vectorId": "TV05_MG_EXPLAINER_REVERSE",
+      "title": "⑤ MG 动效科普 · U2 动态科普逐帧反推可编辑工程（脱敏样本 · reverse-any-video）",
+      "diagnosis": {
+        "benchmarkId": "dy-desensitized-mg-explainer-05",
+        "sourceMode": "FULL_VIDEO_FRAMES",
+        "contentForm": "MG动效科普",
+        "universe": "U2",
+        "subTrack": "general",
+        "voiceMode": "单人真声或数字人",
+        "rhythmProfile": "信息密度拆解",
+        "conversionGoal": "软件试用获客",
+        "budgetMode": "low_cost_local",
+        "targetPlatform": "douyin",
+        "audioProfile": {
+          "hasVoiceover": true,
+          "voiceType": "narration",
+          "avgShotDurationSec": 2.8,
+          "bgmGenre": "clean_explainer_marimba_beat",
+          "bgmBpm": 112,
+          "bgmVoiceoverDuckingDb": -22,
+          "keyActionFoleyAnchors": [
+            {
+              "tsSec": 1.1,
+              "action": "数据折线图节点跳升弹出",
+              "foleySound": "ui_blip_ascend"
+            },
+            {
+              "tsSec": 6.4,
+              "action": "双栏对比卡片擦除转场",
+              "foleySound": "paper_whoosh_fast"
+            },
+            {
+              "tsSec": 14.0,
+              "action": "结论印章砸落定格",
+              "foleySound": "stamp_impact_crisp"
+            }
+          ]
+        },
+        "preflightConfig": {
+          "voiceoverEnabled": true,
+          "plannedAvgShotDurationSec": 2.9,
+          "plannedBgmGenre": "clean_explainer_marimba_beat",
+          "plannedBgmBpm": 112,
+          "plannedBgmDuckingDb": -22
+        }
+      },
+      "expected": {
+        "matchedRuleId": "R10_MG_EXPLAINER_REVERSE_FULL_FRAMES",
+        "routeTargetType": "direct_skill",
+        "moldCode": null,
+        "primarySkill": "reverse-any-video",
+        "backingSkills": [
+          "reverse-any-video"
+        ],
+        "requiredCompanionSkills": [
+          "hyperframes",
+          "hyperframes-registry",
+          "video-beat-and-multitrack-craft",
+          "animate",
+          "guizang-social-card",
+          "herness"
+        ],
+        "expectedGateAssertions": {
+          "forbidVoiceoverWhenSourceSilent": false,
+          "maxAvgShotDurationDeviationRatio": 0.15,
+          "requireBgmGenreAndBpmMatch": true,
+          "bgmVoiceoverDuckingDbRange": [
+            -24,
+            -20
+          ],
+          "allowFrameByFrame1to1Claim": true
+        }
+      }
+    },
+    {
+      "vectorId": "TV06_DRAMA_COMMERCE_MV1_AND_UGC",
+      "title": "⑥ 短剧带货 M-V1（COVER_META_RECONSTRUCT 降级重构 · 覆盖 M-V1 + 实物带货 + 防脑补）",
+      "diagnosis": {
+        "benchmarkId": "xhs-desensitized-drama-commerce-06",
+        "sourceMode": "COVER_META_RECONSTRUCT",
+        "contentForm": "UGC实物带货",
+        "universe": "U5",
+        "subTrack": "drama_commerce",
+        "voiceMode": "多声优对白",
+        "rhythmProfile": "快切卡点",
+        "conversionGoal": "实物带货转化",
+        "budgetMode": "low_cost_local",
+        "targetPlatform": "xiaohongshu",
+        "reconstructEvidence": {
+          "fetchFailureStage": "everyinfra_xhs_video_403_rate_limit",
+          "availableAssets": [
+            "product_detail_photos_x5",
+            "benchmark_cover_3x4.jpg",
+            "benchmark_script_outline.md"
+          ],
+          "disclosureNote": "原片视频流受限未拉取，严格按商品实拍图与反转结构提纲走 M-V1 结构重构，不宣称 1:1 逐帧复刻"
+        },
+        "audioProfile": {
+          "hasVoiceover": true,
+          "voiceType": "dialogue",
+          "avgShotDurationSec": 2.4,
+          "bgmGenre": "bright_acoustic_ugc_twist",
+          "bgmBpm": null,
+          "bgmVoiceoverDuckingDb": -21,
+          "keyActionFoleyAnchors": [
+            {
+              "tsSec": 1.2,
+              "action": "开场冲突摔盒反转点",
+              "foleySound": "box_drop_impact"
+            },
+            {
+              "tsSec": 8.5,
+              "action": "实物开箱拉链与质感近景特写",
+              "foleySound": "crisp_unbox_zip"
+            },
+            {
+              "tsSec": 16.0,
+              "action": "反转卖点对比弹窗定格",
+              "foleySound": "reveal_chime_pop"
+            }
+          ]
+        },
+        "preflightConfig": {
+          "voiceoverEnabled": true,
+          "plannedAvgShotDurationSec": 2.5,
+          "plannedBgmGenre": "bright_acoustic_ugc_twist",
+          "plannedBgmBpm": 116,
+          "plannedBgmDuckingDb": -21
+        }
+      },
+      "expected": {
+        "matchedRuleId": "R05_MOLD_MV1_DRAMA_COMMERCE",
+        "routeTargetType": "mold_route",
+        "moldCode": "M-V1",
+        "primarySkill": "video-mold-drama-commerce",
+        "backingSkills": [
+          "chatcut-short-film-guide",
+          "chatcut-ugc-ad-guide"
+        ],
+        "requiredCompanionSkills": [
+          "video-beat-and-multitrack-craft",
+          "xhs-viral-cover-lab",
+          "guizang-social-card",
+          "herness",
+          "xhs-comment-conversion"
+        ],
+        "expectedGateAssertions": {
+          "forbidVoiceoverWhenSourceSilent": false,
+          "forbidBrandInBodyForXhs": true,
+          "allowFrameByFrame1to1Claim": false,
+          "requireReconstructDisclosure": true,
+          "maxAvgShotDurationDeviationRatio": 0.15,
+          "requireKeyActionFoleyAnchors": true,
+          "minKeyActionFoleyAnchorsCount": 3,
+          "requireBgmGenreAndBpmMatch": true,
+          "bgmVoiceoverDuckingDbRange": [
+            -24,
+            -20
+          ]
+        }
+      }
+    }
+  ],
+  "extendedTestVectors": [
+    {
+      "vectorId": "TV06B_LIVE_MIX_TALKING_HEAD",
+      "title": "⑥B 实拍混剪 · 老板个人 IP 访谈高光切片（chatcut-talking-head-guide）",
+      "diagnosis": {
+        "benchmarkId": "orig-ip-interview-06b",
+        "sourceMode": "FULL_VIDEO_FRAMES",
+        "contentForm": "实拍混剪",
+        "universe": "U4",
+        "subTrack": "general",
+        "voiceMode": "单人真声或数字人",
+        "rhythmProfile": "叙事稳拍",
+        "conversionGoal": "品牌信任IP",
+        "budgetMode": "low_cost_local",
+        "targetPlatform": "youtube",
+        "audioProfile": {
+          "hasVoiceover": true,
+          "voiceType": "avatar_speech",
+          "avgShotDurationSec": 4.2,
+          "bgmGenre": "warm_podcast_acoustic",
+          "bgmBpm": 92,
+          "bgmVoiceoverDuckingDb": -23,
+          "keyActionFoleyAnchors": [
+            {
+              "tsSec": 2.4,
+              "action": "金句 B-Roll 切入卡片",
+              "foleySound": "subtle_cut_whoosh"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "matchedRuleId": "R16_LIVE_MIX_TALKING_HEAD_INTERVIEW",
+        "routeTargetType": "direct_skill",
+        "moldCode": null,
+        "primarySkill": "chatcut-talking-head-guide",
+        "backingSkills": [
+          "chatcut-talking-head-guide"
+        ],
+        "requiredCompanionSkills": [
+          "video-beat-and-multitrack-craft",
+          "xhs-viral-cover-lab",
+          "guizang-social-card",
+          "herness"
+        ]
+      }
+    },
+    {
+      "vectorId": "TV06C_PURE_UGC_AD",
+      "title": "⑥C 非剧情单品 UGC 实物带货（chatcut-ugc-ad-guide）",
+      "diagnosis": {
+        "benchmarkId": "dy-desensitized-ugc-06c",
+        "sourceMode": "FULL_VIDEO_FRAMES",
+        "contentForm": "UGC实物带货",
+        "universe": "U5",
+        "subTrack": "general",
+        "voiceMode": "单人真声或数字人",
+        "rhythmProfile": "快切卡点",
+        "conversionGoal": "实物带货转化",
+        "budgetMode": "low_cost_local",
+        "targetPlatform": "douyin",
+        "audioProfile": {
+          "hasVoiceover": true,
+          "voiceType": "avatar_speech",
+          "avgShotDurationSec": 2.2,
+          "bgmGenre": "bright_pop_ecom",
+          "bgmBpm": 120,
+          "bgmVoiceoverDuckingDb": -21,
+          "keyActionFoleyAnchors": [
+            {
+              "tsSec": 1.0,
+              "action": "商品按压出水实拍特写",
+              "foleySound": "pump_spray_crisp"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "matchedRuleId": "R15_UGC_PHYSICAL_ECOMMERCE_AD",
+        "routeTargetType": "direct_skill",
+        "moldCode": null,
+        "primarySkill": "chatcut-ugc-ad-guide",
+        "backingSkills": [
+          "chatcut-ugc-ad-guide"
+        ],
+        "requiredCompanionSkills": [
+          "video-beat-and-multitrack-craft",
+          "xhs-viral-cover-lab",
+          "guizang-social-card",
+          "herness"
+        ]
+      }
+    },
+    {
+      "vectorId": "TV05B_MG_EXPLAINER_HYPERFRAMES_DEGRADED",
+      "title": "⑤B MG 动效科普 · COVER_META_RECONSTRUCT 自动切 hyperframes",
+      "diagnosis": {
+        "benchmarkId": "xhs-desensitized-mg-cover-only-05b",
+        "sourceMode": "COVER_META_RECONSTRUCT",
+        "contentForm": "MG动效科普",
+        "universe": "U2",
+        "subTrack": "general",
+        "voiceMode": "单人真声或数字人",
+        "rhythmProfile": "信息密度拆解",
+        "conversionGoal": "涨粉爆款",
+        "budgetMode": "low_cost_local",
+        "targetPlatform": "douyin",
+        "reconstructEvidence": {
+          "fetchFailureStage": "source_link_deleted_by_author",
+          "availableAssets": [
+            "saved_cover_9x16.png",
+            "topic_outline.md"
+          ]
+        },
+        "audioProfile": {
+          "hasVoiceover": true,
+          "voiceType": "narration",
+          "avgShotDurationSec": 3.0,
+          "bgmGenre": "clean_explainer_marimba_beat",
+          "bgmBpm": null,
+          "bgmVoiceoverDuckingDb": -22,
+          "keyActionFoleyAnchors": [
+            {
+              "tsSec": 1.5,
+              "action": "主概念图标弹出",
+              "foleySound": "ui_pop"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "matchedRuleId": "R11_MG_EXPLAINER_HYPERFRAMES_RECONSTRUCT",
+        "routeTargetType": "direct_skill",
+        "moldCode": null,
+        "primarySkill": "hyperframes",
+        "backingSkills": [
+          "hyperframes"
+        ],
+        "requiredCompanionSkills": [
+          "hyperframes-registry",
+          "media-use",
+          "remotion-best-practices",
+          "video-beat-and-multitrack-craft",
+          "animate",
+          "guizang-social-card",
+          "herness"
+        ]
+      }
+    },
+    {
+      "vectorId": "TV07_LIBTV_QUOTE_GATED_REMAKE",
+      "title": "⑦ 边界向量 · LibTV 报价门禁通道（video-herness + 强制老板报价确认）",
+      "diagnosis": {
+        "benchmarkId": "dy-desensitized-libtv-07",
+        "sourceMode": "FULL_VIDEO_FRAMES",
+        "contentForm": "数字人口播",
+        "universe": "U4",
+        "subTrack": "general",
+        "voiceMode": "单人真声或数字人",
+        "rhythmProfile": "一镜到底",
+        "conversionGoal": "软件试用获客",
+        "budgetMode": "libtv_quote_gated",
+        "targetPlatform": "douyin",
+        "audioProfile": {
+          "hasVoiceover": true,
+          "voiceType": "avatar_speech",
+          "avgShotDurationSec": 30.0,
+          "bgmGenre": "none",
+          "bgmBpm": null,
+          "bgmVoiceoverDuckingDb": null,
+          "keyActionFoleyAnchors": []
+        }
+      },
+      "expected": {
+        "matchedRuleId": "R02B_LIBTV_GENERAL_REMAKE",
+        "routeTargetType": "direct_skill",
+        "moldCode": null,
+        "primarySkill": "video-herness",
+        "backingSkills": [
+          "video-herness"
+        ],
+        "requiredCompanionSkills": [
+          "libtv-use",
+          "video-beat-and-multitrack-craft",
+          "guizang-social-card",
+          "herness"
+        ]
+      }
+    }
+  ],
+  "negativeGateVectors": [
+    {
+      "caseId": "NG01_HASH25_SILENT_SOURCE_VOICEOVER_VETO",
+      "description": "#25 猫咪美食原片 hasVoiceover=false，却传入 voiceoverEnabled=true 企图乱加旁白",
+      "baseVectorId": "TV01_HASH25_CAT_COOKING_MV4",
+      "override": {
+        "preflightConfig": {
+          "voiceoverEnabled": true
+        }
+      },
+      "expectedRejectionCode": "ERR_FORBIDDEN_VOICEOVER_WHEN_SOURCE_SILENT"
+    },
+    {
+      "caseId": "NG02_HASH25_SLOW_8S_PACING_VETO",
+      "description": "#25 原片平均镜长 4.93s，成片直接 8s 慢播（plannedAvgShotDurationSec=7.6s，偏差 +54.2% > ±15%）",
+      "baseVectorId": "TV01_HASH25_CAT_COOKING_MV4",
+      "override": {
+        "preflightConfig": {
+          "plannedAvgShotDurationSec": 7.6
+        }
+      },
+      "expectedRejectionCode": "ERR_SHOT_PACING_DEVIATION_EXCEEDED"
+    },
+    {
+      "caseId": "NG03_MV4_MISSING_FOLEY_ANCHORS_VETO",
+      "description": "M-V4 猫咪美食缺少关键动作 Foley 锚点（keyActionFoleyAnchors 少于 5 项）",
+      "baseVectorId": "TV01_HASH25_CAT_COOKING_MV4",
+      "override": {
+        "audioProfile": {
+          "keyActionFoleyAnchors": [
+            {
+              "tsSec": 1.8,
+              "action": "喷火"
+            }
+          ]
+        }
+      },
+      "expectedRejectionCode": "ERR_INSUFFICIENT_FOLEY_ANCHORS"
+    },
+    {
+      "caseId": "NG04_BGM_DUCKING_OUT_OF_RANGE_VETO",
+      "description": "有口播项目 BGM 压低仅 -8dB（未满足 -20~-24dB 区间）",
+      "baseVectorId": "TV02_HASH45_PRODUCT_DEMO",
+      "override": {
+        "preflightConfig": {
+          "plannedBgmDuckingDb": -8
+        }
+      },
+      "expectedRejectionCode": "ERR_BGM_DUCKING_OUT_OF_RANGE"
+    },
+    {
+      "caseId": "NG05_PLACEHOLDER_SOURCE_MODE",
+      "description": "使用占位符 sourceMode（TITLE_ONLY）企图跳过拉片与音轨体检",
+      "override": {
+        "sourceMode": "TITLE_ONLY"
+      },
+      "expectedRejectionCode": "ERR_FORBIDDEN_PLACEHOLDER_SOURCE_MODE"
+    },
+    {
+      "caseId": "NG06_MISSING_AUDIO_PROFILE",
+      "description": "缺少前置必填 audioProfile（audio_profile.json）企图盲进脚本/剪辑",
+      "override": {
+        "audioProfile": null
+      },
+      "expectedRejectionCode": "ERR_MISSING_AUDIO_PROFILE"
+    },
+    {
+      "caseId": "NG07_NONEXISTENT_PRIMARY_SKILL",
+      "description": "伪造或手工篡改 skill_route.json 指向本机未装且未映射模具的 Skill（如 multi-genre-anime-video-remake）",
+      "tamperedRouteField": {
+        "primarySkill": "multi-genre-anime-video-remake"
+      },
+      "expectedRejectionCode": "ERR_PRIMARY_SKILL_NOT_FOUND_ON_DISK"
+    }
+  ]
+}

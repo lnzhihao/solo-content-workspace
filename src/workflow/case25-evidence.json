@@ -1,0 +1,266 @@
+{
+  "projectId": "story_mxyibe7k_j20g",
+  "issueRef": "#25",
+  "auditedAt": "2026-12-22T19:55:00+08:00",
+  "sourceDurationSec": 64.1,
+  "sourceAudioStreamCount": 0,
+  "sourceBgmBpm": null,
+  "sourceConfirmedNoVoiceover": true,
+  "sourceShots": [
+    {
+      "idx": 1,
+      "startSec": 0.0,
+      "endSec": 1.433,
+      "durSec": 1.43,
+      "sceneScore": 0.524,
+      "visual": "特写：胖橘咬红辣椒"
+    },
+    {
+      "idx": 2,
+      "startSec": 1.433,
+      "endSec": 2.6,
+      "durSec": 1.17,
+      "sceneScore": 0.528,
+      "visual": "中景双猫：胖橘仰头朝天喷出烈焰火柱"
+    },
+    {
+      "idx": 3,
+      "startSec": 2.6,
+      "endSec": 3.933,
+      "durSec": 1.33,
+      "sceneScore": 0.423,
+      "visual": "中景切角：辣椒田着火、狸花震惊呆看胖橘"
+    },
+    {
+      "idx": 4,
+      "startSec": 3.933,
+      "endSec": 7.267,
+      "durSec": 3.33,
+      "sceneScore": 0.449,
+      "visual": "狸花开迷你黄挖掘机浇水灭火"
+    },
+    {
+      "idx": 5,
+      "startSec": 7.267,
+      "endSec": 10.367,
+      "durSec": 3.1,
+      "sceneScore": 0.367,
+      "visual": "胖橘绑树嚎哭、狸花举辣椒训斥"
+    },
+    {
+      "idx": 6,
+      "startSec": 10.367,
+      "endSec": 14.667,
+      "durSec": 4.3,
+      "sceneScore": 0.467,
+      "visual": "鸡舍内胖橘贴耳忽悠大公鸡出门"
+    },
+    {
+      "idx": 7,
+      "startSec": 14.667,
+      "endSec": 18.233,
+      "durSec": 3.57,
+      "sceneScore": 0.493,
+      "visual": "青砖拐角狸花举黑铁锅伏击公鸡"
+    },
+    {
+      "idx": 8,
+      "startSec": 18.233,
+      "endSec": 24.1,
+      "durSec": 5.87,
+      "sceneScore": 0.51,
+      "visual": "狸花刷大铁锅、胖橘抱葱姜蒜摔倒傻笑"
+    },
+    {
+      "idx": 9,
+      "startSec": 24.1,
+      "endSec": 29.033,
+      "durSec": 4.93,
+      "sceneScore": 0.435,
+      "visual": "狸花木盆洗鸡回头死亡凝视、胖橘躺椅翻车"
+    },
+    {
+      "idx": 10,
+      "startSec": 29.033,
+      "endSec": 32.8,
+      "durSec": 3.77,
+      "sceneScore": 0.483,
+      "visual": "狸花切红椒姜蒜、背景胖橘面壁罚站"
+    },
+    {
+      "idx": 11,
+      "startSec": 32.8,
+      "endSec": 38.7,
+      "durSec": 5.9,
+      "sceneScore": 0.358,
+      "visual": "胖橘推开狸花抢刀猛剁鸡块"
+    },
+    {
+      "idx": 12,
+      "startSec": 38.7,
+      "endSec": 42.067,
+      "durSec": 3.37,
+      "sceneScore": 0.661,
+      "visual": "双猫拥抱转圈 + 40.733s 突推胖橘贴脸得意眯眼特写"
+    },
+    {
+      "idx": 13,
+      "startSec": 42.067,
+      "endSec": 47.1,
+      "durSec": 5.03,
+      "sceneScore": 0.604,
+      "visual": "土灶口胖橘鼓腮吹火窜出烈焰"
+    },
+    {
+      "idx": 14,
+      "startSec": 47.1,
+      "endSec": 49.633,
+      "durSec": 2.53,
+      "sceneScore": 0.255,
+      "visual": "戴塑料盆头盔的胖橘倒青椒葱蒜入油锅"
+    },
+    {
+      "idx": 15,
+      "startSec": 49.633,
+      "endSec": 54.733,
+      "durSec": 5.1,
+      "sceneScore": 0.446,
+      "visual": "倒鸡块与酱油、狸花猛火颠勺爆炒"
+    },
+    {
+      "idx": 16,
+      "startSec": 54.733,
+      "endSec": 64.1,
+      "durSec": 9.37,
+      "sceneScore": null,
+      "visual": "辣子鸡出锅→白鹅偷吃辣冒火→双猫满院追打白鹅"
+    }
+  ],
+  "sourceGap": "本地落盘的 source.mp4 仅有 1 条 HEVC 视频流（nb_streams=1, audioStream=null），下载时丢失了原片音轨流（疑似仅抓取了 DASH 视频单轨）。这直接导致生产环节缺失自动化原片音轨体检，进而触发擅自加旁白与错配 BGM。",
+  "sourceHook": "1.5s强钩子：胖橘偷吃红辣椒当场喷火烧辣椒田（高反差萌宠+荒诞视觉爆点留人）；互动触发：反差搞笑+农家做菜治愈+白鹅抢食神反转，天然触发点赞/收藏做菜梗/转发朋友/评论玩梗；老版硬伤：强加生硬旁白破坏了默剧喜剧的原生感染力",
+  "v1AvgShotSec": 4.97,
+  "v1Cuts": [
+    4.233,
+    8.233,
+    11.733,
+    16.233,
+    20.233,
+    26.067,
+    30.9,
+    34.9,
+    40.733,
+    44.567,
+    49.567,
+    56.983
+  ],
+  "v1DurationSec": 64.6,
+  "v1BgmBpm": 85.7,
+  "releaseStatus": "已打回整改",
+  "releaseSnapshotAt": "2026-12-22T12:16:20.036Z",
+  "recut": {
+    "v2": {
+      "durationSec": 53.3,
+      "avgShotSec": 3.135,
+      "voiceoverSec": 0.0,
+      "lufs": -14.51
+    },
+    "v3": {
+      "durationSec": 55.033,
+      "avgShotSec": 3.237,
+      "voiceoverSec": 0.0,
+      "lufs": -14.39,
+      "projectId": "story_mxyraw6s_pqnm"
+    },
+    "flowCreditsUsed": 0,
+    "localChanges": [
+      {
+        "shotNo": "C01",
+        "difference": "开场4K特写1.25s已紧贴原片1.43s(-0.18s)，但原生咬辣椒脆响穿透力偏弱",
+        "rewrite": "保留v2 4K右移特写，帧锁叠加爱给HD嚼脆ASMR(A05_voBXDaUyrJKp)强化前1.5s停滑解压钩子"
+      },
+      {
+        "shotNo": "C08",
+        "difference": "【1:1对照标红偏差】v2 4.43s比原片5.87s短1.44s(1.24x偏急)，摔倒后葱蒜散落与胖橘抬头傻笑定格偏短",
+        "rewrite": "回调提速至1.15x、扩窗至1.25..7.05s(成片5.04s)，补足0.61s抬头傻笑与狸花停手凝视喜剧留白"
+      },
+      {
+        "shotNo": "C11",
+        "difference": "【1:1对照标红偏差】v2 4.03s比原片5.90s短1.87s(1.26x剁肉过急)，狸花震惊点头收尾略仓促且构图偏松",
+        "rewrite": "降速至1.14x扩至4.56s+4K 1.15x微推近放大菜刀鸡块，并同步叠层爱给A01快速哒哒切菜声拉满解压感"
+      },
+      {
+        "shotNo": "C13",
+        "difference": "【1:1对照明显偏差】v2 C13(2.08s)含0.6s走近过渡且全画幅景别明显偏远，原片41.3s为满屏大鼻头极近特写(1.33s)",
+        "rewrite": "后移入点至5.65s(成片1.52s，贴近原片1.33s)+4K 1.38x超紧贴脸特写裁切(crop=1560:2774:300:360)+瞬点sfx_pop复刻表情包冲击力"
+      },
+      {
+        "shotNo": "C16",
+        "difference": "【1:1对照标红偏差】v2 3.68s比原片5.10s短1.42s，锅气高抛颠勺与铁铲磕锅真实金属感偏弱",
+        "rewrite": "扩窗至3.05..7.65s(1.06x成片4.34s)+收紧4K锅口特写(crop=1680:2986:240:500)+双层叠加爱给A02热油滋啦与A03铁锅铁铲翻炒(mVrg0afb8Qb2)"
+      },
+      {
+        "shotNo": "C17",
+        "difference": "【1:1对照标红偏差】v2 6.43s比原片9.37s短2.94s，白鹅偷吃咬脆与脸红冒火反转停顿(0.26s)略仓促",
+        "rewrite": "扩窗至0.40..7.85s(1.06x成片7.03s)，偷吃帧叠爱给A05嚼脆ASMR，红脸冒火瞬间拉宽BS-6刹停至0.32s(-48dB)并精准切入爱给A04综艺搞笑反转音效(kayqdmfYLrOP)"
+      }
+    ],
+    "foley": [
+      {
+        "timeSec": 0.233,
+        "description": "爱给A05嚼脆ASMR：胖橘咬红辣椒咔嚓脆响"
+      },
+      {
+        "timeSec": 1.474,
+        "description": "喷火起势轻破风"
+      },
+      {
+        "timeSec": 14.858,
+        "description": "挥平底锅前置破风"
+      },
+      {
+        "timeSec": 20.717,
+        "description": "摔倒抬头呆萌傻笑啵一声"
+      },
+      {
+        "timeSec": 25.85,
+        "description": "爱给A01木砧板快速切菜哒哒ASMR（与原生刀声双层共振）"
+      },
+      {
+        "timeSec": 29.774,
+        "description": "胖橘高举菜刀刀光一闪叮"
+      },
+      {
+        "timeSec": 30.3,
+        "description": "爱给A01快速剁鸡块木墩ASMR（对齐胖橘机关枪连斩）"
+      },
+      {
+        "timeSec": 35.99,
+        "description": "胖橘4K极近贴脸得意切入啵"
+      },
+      {
+        "timeSec": 42.255,
+        "description": "爱给A02热油油锅滋啦ASMR（食材下锅至C16全程滚烫爆香）"
+      },
+      {
+        "timeSec": 43.733,
+        "description": "爱给A03铁锅铁铲翻炒ASMR（真实金属锅铲磕铁锅高潮）"
+      }
+    ],
+    "bgmTitle": "短视频喜剧-戏谑滑稽-欢乐颂歌 (A07_HD)",
+    "beatStops": 6
+  },
+  "reportedSteps": {
+    "3": [
+      240,
+      "原交接报告记录 13 镜脚本。放行登记仍待补。"
+    ],
+    "4": [
+      300,
+      "三视图、院落母图和 13 镜首帧实存。"
+    ],
+    "5": [
+      7200,
+      "原交接报告记录 13 镜 4K 素材，耗时含两次重试。"
+    ]
+  }
+}
