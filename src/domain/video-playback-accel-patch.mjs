@@ -17,6 +17,7 @@
 
 export const VIDEO_PLAYBACK_ACCEL_PATCH_MARKER = '/* === VIDEO_PLAYBACK_ACCEL_V209 === */';
 export const EDGE_VIDEO_206_PATCH_MARKER = '/* === EDGE_VIDEO_206_V209B === */';
+export const THUMB_EDGE_CACHE_PATCH_MARKER = '/* === THUMB_EDGE_CACHE_V211 === */';
 export const STUDIO_UI_PLAYBACK_PATCH_MARKER = '/* === STUDIO_UI_PLAYBACK_ACCEL_V209 === */';
 export const STUDIO_UI_EDGE_VIDEO_PATCH_MARKER = '/* === STUDIO_UI_EDGE_VIDEO_206_V209B === */';
 export const GDRIVE_EDGE_BLOCK_BYTES = 4 * 1024 * 1024; // 4 MiB aligned edge blocks
@@ -1155,13 +1156,26 @@ const UI_RESOLVE_VIDEO_ANCHOR = `      const resolveProjectVideoSrc = (proj) => 
         );
       };`;
 
-const UI_RESOLVE_VIDEO_REPLACEMENT = `      const wrapEdgeVideoUrl = (rawUrl) => {
+const UI_RESOLVE_VIDEO_REPLACEMENT = `      const resolveStreamHostUrl = (mediaPath) => {
+        const clean = String(mediaPath || '').trim();
+        if (!clean) return '';
+        if (clean.startsWith('/api/media/gdrive-stream/') || clean.startsWith('/api/media/edge-video')) {
+          try {
+            if (typeof window !== 'undefined' && window.location && window.location.hostname === 'suishouji.wang') {
+              return \`https://work.suishouji.wang\${clean}\`;
+            }
+          } catch {}
+        }
+        return clean;
+      };
+
+      const wrapEdgeVideoUrl = (rawUrl) => {
         const clean = safeHref(rawUrl);
         if (!clean) return '';
         if (/^https:\/\/(?:[a-z0-9-]+\.)?solostack-workbench\.pages\.dev\/.+\.(?:mp4|mov|webm|m4v)(?:$|\?)/i.test(clean)) {
-          return \`/api/media/edge-video?url=\${encodeURIComponent(clean)}\`;
+          return resolveStreamHostUrl(\`/api/media/edge-video?url=\${encodeURIComponent(clean)}\`);
         }
-        return clean;
+        return resolveStreamHostUrl(clean);
       };
 
       const resolveProjectVideoSrc = (proj) => {
@@ -1179,7 +1193,7 @@ const UI_RESOLVE_VIDEO_REPLACEMENT = `      const wrapEdgeVideoUrl = (rawUrl) =>
         const previewDirect = safeHref(proj.previewVideoUrl || proj.previewStreamUrl || proj.cloudSync?.previewStreamUrl || '');
         if (previewDirect) return wrapEdgeVideoUrl(previewDirect);
         const pDriveId = String(proj.previewDriveId || proj.cloudSync?.previewDriveId || '').trim();
-        return pDriveId ? \`/api/media/gdrive-stream/\${encodeURIComponent(pDriveId)}\` : '';
+        return pDriveId ? resolveStreamHostUrl(\`/api/media/gdrive-stream/\${encodeURIComponent(pDriveId)}\`) : '';
       };
 
       const resolveOriginalDownloadInfo = (proj) => {
@@ -1792,6 +1806,76 @@ export function patchLiveWorkerVideoPlayback(sourceCode) {
       throw new Error('patchLiveWorkerVideoPlayback: missing gdrive-stream route anchor for edge-video');
     }
     out = out.replace(routeAnchor, routeReplacement);
+  }
+
+  // 3c. Upgrade handleGdriveThumb to fast JPEG w400 default + Cloudflare Cache API (avoids 2MB PNG head-of-line blocking)
+  if (!out.includes(THUMB_EDGE_CACHE_PATCH_MARKER)) {
+    const oldThumbStart = 'async function handleGdriveThumb(request, driveId) {';
+    const oldThumbEnd = '\nconst COVER_PROXY_HOST_SUFFIXES = [';
+    const ts = out.indexOf(oldThumbStart);
+    const te = out.indexOf(oldThumbEnd, ts);
+    if (ts !== -1 && te !== -1) {
+      const newThumbFn = `async function handleGdriveThumb(request, driveId, ctx = null) {
+  ${THUMB_EDGE_CACHE_PATCH_MARKER}
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+  }
+  if (!GDRIVE_ID_RE.test(driveId)) {
+    return new Response('Invalid Drive ID', { status: 400 });
+  }
+  const reqUrl = new URL(request.url);
+  const rawSz = String(reqUrl.searchParams.get('sz') || 'w400').trim();
+  const sz = /^w(?:320|400|480|600|800)$/.test(rawSz) ? rawSz : 'w400';
+  const edgeCache = (typeof caches !== 'undefined' && caches?.default) ? caches.default : null;
+  const cKey = new Request(\`https://suishouji.wang/__ssj_gdrive_thumb/v2/\${encodeURIComponent(driveId)}?sz=\${sz}\`, { method: 'GET' });
+  if (edgeCache) {
+    const hit = await edgeCache.match(cKey).catch(() => null);
+    if (hit && hit.status === 200) {
+      const h = new Headers(hit.headers);
+      h.set('x-ssj-edge-cache', 'HIT');
+      return new Response(request.method === 'HEAD' ? null : hit.body, { status: 200, headers: h });
+    }
+  }
+  const target = \`https://drive.google.com/thumbnail?id=\${encodeURIComponent(driveId)}&sz=\${sz}\`;
+  let upstream;
+  try {
+    upstream = await fetch(target, {
+      method: 'GET',
+      headers: { 'user-agent': 'Mozilla/5.0' },
+      redirect: 'follow',
+      cf: { cacheEverything: true, cacheTtl: 604800 }
+    });
+  } catch {
+    return new Response(null, { status: 502 });
+  }
+  const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+  if (!upstream.ok || !ct.startsWith('image/')) {
+    return new Response(null, { status: 502 });
+  }
+  const outHeaders = new Headers({
+    'content-type': ct,
+    'cache-control': 'public, max-age=604800, immutable',
+    'x-ssj-edge-cache': 'MISS-CACHED',
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    'access-control-allow-origin': '*'
+  });
+  const cl = upstream.headers.get('content-length');
+  if (cl) outHeaders.set('content-length', cl);
+  if (edgeCache && upstream.body && typeof upstream.body.tee === 'function') {
+    const [brClient, brCache] = upstream.body.tee();
+    const putP = edgeCache.put(cKey, new Response(brCache, { status: 200, headers: outHeaders })).catch(() => {});
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(putP);
+    return new Response(request.method === 'HEAD' ? null : brClient, { status: 200, headers: outHeaders });
+  }
+  return new Response(request.method === 'HEAD' ? null : upstream.body, { status: 200, headers: outHeaders });
+}\n`;
+      out = out.slice(0, ts) + newThumbFn + out.slice(te);
+      out = out.replace(
+        "if(url.pathname.startsWith('/api/media/gdrive-thumb/')) return handleGdriveThumb(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-thumb/'.length)));",
+        "if(url.pathname.startsWith('/api/media/gdrive-thumb/')) return handleGdriveThumb(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-thumb/'.length)), ctx);"
+      );
+    }
   }
 
   // 4. Patch all 4 studio entry HTML bundles in the embedded static files object (if present)

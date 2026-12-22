@@ -228,7 +228,7 @@ export default {async fetch(request,env,ctx){
   if(url.pathname.startsWith('/api/v2/'))return response({error:'IDENTITY_NOT_CONFIGURED',message:'可信登录与实体存储尚未配置'},503);
   if(url.pathname.startsWith('/api/media/gdrive-stream/')) return handleGdriveStream(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-stream/'.length)), env, ctx);
   if(url.pathname === '/api/media/edge-video') return handleEdgeVideoProxy(request, env, ctx);
-  if(url.pathname.startsWith('/api/media/gdrive-thumb/')) return handleGdriveThumb(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-thumb/'.length)));
+  if(url.pathname.startsWith('/api/media/gdrive-thumb/')) return handleGdriveThumb(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-thumb/'.length)), ctx);
   if(url.pathname === '/api/media/cover-proxy') return handleCoverProxy(request, url);
   if(url.pathname==='/api/studio/status'&&request.method==='GET')return response({everyinfra:Boolean(env.EVERYINFRA_API_KEY&&String(env.EVERYINFRA_API_KEY).trim()),bailian:Boolean((env.DASHSCOPE_API_KEY&&String(env.DASHSCOPE_API_KEY).trim())||(env.GEMINI_API_KEY&&String(env.GEMINI_API_KEY).trim())),storage:Boolean(env.DB||useGdriveStore(env))});
   if(url.pathname==='/api/studio/sync-status'&&request.method==='GET')return response({ok:true,mode:'primary',upstreamBase:'self',storageBackend:useGdriveStore(env)?'gdrive+kv':(env.DB?'d1':'none'),dualTargetConfigured:Boolean(env.XHS_BOARD_SYNC_URL&&env.XHS_BOARD_SYNC_TOKEN)});
@@ -1555,21 +1555,35 @@ async function handleEdgeVideoProxy(request, env = null, ctx = null) {
 }
 
 
-async function handleGdriveThumb(request, driveId) {
+async function handleGdriveThumb(request, driveId, ctx = null) {
+  /* === THUMB_EDGE_CACHE_V211 === */
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
   }
   if (!GDRIVE_ID_RE.test(driveId)) {
     return new Response('Invalid Drive ID', { status: 400 });
   }
-  const target = `https://drive.google.com/thumbnail?id=${encodeURIComponent(driveId)}&sz=w800`;
+  const reqUrl = new URL(request.url);
+  const rawSz = String(reqUrl.searchParams.get('sz') || 'w400').trim();
+  const sz = /^w(?:320|400|480|600|800)$/.test(rawSz) ? rawSz : 'w400';
+  const edgeCache = (typeof caches !== 'undefined' && caches?.default) ? caches.default : null;
+  const cKey = new Request(`https://suishouji.wang/__ssj_gdrive_thumb/v2/${encodeURIComponent(driveId)}?sz=${sz}`, { method: 'GET' });
+  if (edgeCache) {
+    const hit = await edgeCache.match(cKey).catch(() => null);
+    if (hit && hit.status === 200) {
+      const h = new Headers(hit.headers);
+      h.set('x-ssj-edge-cache', 'HIT');
+      return new Response(request.method === 'HEAD' ? null : hit.body, { status: 200, headers: h });
+    }
+  }
+  const target = `https://drive.google.com/thumbnail?id=${encodeURIComponent(driveId)}&sz=${sz}`;
   let upstream;
   try {
     upstream = await fetch(target, {
-      method: request.method,
+      method: 'GET',
       headers: { 'user-agent': 'Mozilla/5.0' },
       redirect: 'follow',
-      cf: { cacheEverything: true, cacheTtl: 86400 }
+      cf: { cacheEverything: true, cacheTtl: 604800 }
     });
   } catch {
     return new Response(null, { status: 502 });
@@ -1580,17 +1594,21 @@ async function handleGdriveThumb(request, driveId) {
   }
   const outHeaders = new Headers({
     'content-type': ct,
-    'cache-control': 'public, max-age=604800',
+    'cache-control': 'public, max-age=604800, immutable',
+    'x-ssj-edge-cache': 'MISS-CACHED',
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
     'access-control-allow-origin': '*'
   });
   const cl = upstream.headers.get('content-length');
   if (cl) outHeaders.set('content-length', cl);
-  return new Response(request.method === 'HEAD' ? null : upstream.body, {
-    status: 200,
-    headers: outHeaders
-  });
+  if (edgeCache && upstream.body && typeof upstream.body.tee === 'function') {
+    const [brClient, brCache] = upstream.body.tee();
+    const putP = edgeCache.put(cKey, new Response(brCache, { status: 200, headers: outHeaders })).catch(() => {});
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(putP);
+    return new Response(request.method === 'HEAD' ? null : brClient, { status: 200, headers: outHeaders });
+  }
+  return new Response(request.method === 'HEAD' ? null : upstream.body, { status: 200, headers: outHeaders });
 }
 
 const COVER_PROXY_HOST_SUFFIXES = [
