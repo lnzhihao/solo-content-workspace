@@ -5,11 +5,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   VIDEO_PLAYBACK_ACCEL_PATCH_MARKER,
+  EDGE_VIDEO_206_PATCH_MARKER,
   STUDIO_UI_PLAYBACK_PATCH_MARKER,
   parseByteRangeHeader,
   parseContentRangeHeader,
   buildDownloadDisposition,
   planAlignedBlockRange,
+  isAllowedEdgeVideoUrl,
+  createEdgeVideoProxyHandler,
   createEdgeCachedGdriveStreamHandler,
   patchStudioUnifiedPlaybackHtml,
   patchLiveWorkerVideoPlayback
@@ -264,7 +267,7 @@ test('patchStudioUnifiedPlaybackHtml enforces pure cover wall, preload=metadata,
   assert.throws(() => patchStudioUnifiedPlaybackHtml('<html>broken</html>'), /missing anchor/);
 });
 
-test('patchLiveWorkerVideoPlayback upgrades handleGdriveStream, passes ctx, adds preview schema, and is idempotent', () => {
+test('patchLiveWorkerVideoPlayback upgrades handleGdriveStream, adds /api/media/edge-video 206 proxy, passes ctx, and is idempotent', () => {
   const mockWorker = [
     "if(url.pathname.startsWith('/api/media/gdrive-stream/')) return handleGdriveStream(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-stream/'.length)), env);",
     "async function handleGdriveStream(request, driveId, env = null) { return new Response('old'); }",
@@ -272,8 +275,80 @@ test('patchLiveWorkerVideoPlayback upgrades handleGdriveStream, passes ctx, adds
   ].join('\n');
   const patched = patchLiveWorkerVideoPlayback(mockWorker);
   assert.ok(patched.includes(VIDEO_PLAYBACK_ACCEL_PATCH_MARKER));
+  assert.ok(patched.includes(EDGE_VIDEO_206_PATCH_MARKER));
+  assert.ok(patched.includes("if(url.pathname === '/api/media/edge-video') return handleEdgeVideoProxy(request, env, ctx);"));
   assert.ok(patched.includes("handleGdriveStream(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-stream/'.length)), env, ctx)"));
   assert.equal(patchLiveWorkerVideoPlayback(patched), patched);
+});
+
+test('edge-video proxy enforces host allowlist and converts 200-only pages.dev MP4 into true HTTP 206 + Cache API HIT', async () => {
+  assert.equal(isAllowedEdgeVideoUrl('https://solostack-workbench.pages.dev/s01e01-halloween-16x9.mp4'), true);
+  assert.equal(isAllowedEdgeVideoUrl('https://evil.example.com/test.mp4'), false);
+  assert.equal(isAllowedEdgeVideoUrl('http://solostack-workbench.pages.dev/test.mp4'), false);
+  assert.equal(isAllowedEdgeVideoUrl('https://solostack-workbench.pages.dev/secret.json'), false);
+
+  const TOTAL = 12000;
+  const payload = makeSyntheticMp4Bytes(TOTAL);
+  let upstreamCount = 0;
+  const handler = createEdgeVideoProxyHandler({
+    blockSize: 4096,
+    async fetchImpl() {
+      upstreamCount++;
+      // Simulate solostack-workbench.pages.dev ignoring Range and returning full 200 OK
+      return new Response(payload.slice(0), {
+        status: 200,
+        headers: { 'content-type': 'video/mp4', 'content-length': String(TOTAL) }
+      });
+    }
+  });
+
+  const edgeCache = makeMockCache();
+  const ctx = makeMockCtx();
+  const env = { EDGE_CACHE: edgeCache };
+  const target = 'https://solostack-workbench.pages.dev/s01e01-halloween-16x9.mp4';
+  const proxyUrl = `https://suishouji.wang/api/media/edge-video?url=${encodeURIComponent(target)}`;
+
+  // 0. Disallowed host -> 403
+  const rBad = await handler(new Request('https://suishouji.wang/api/media/edge-video?url=https://evil.com/a.mp4'), env, ctx);
+  assert.equal(rBad.status, 403);
+
+  // 1. Cold Range bytes=0-1023 -> returns TRUE HTTP 206 (1024 bytes, NOT full 12000) and caches in edgeCache
+  const r1 = await handler(new Request(proxyUrl, { headers: { Range: 'bytes=0-1023' } }), env, ctx);
+  assert.equal(r1.status, 206);
+  assert.equal(r1.headers.get('content-range'), `bytes 0-1023/${TOTAL}`);
+  assert.equal(r1.headers.get('content-length'), '1024');
+  assert.equal(r1.headers.get('accept-ranges'), 'bytes');
+  assert.equal(r1.headers.get('x-ssj-edge-cache'), 'MISS-CACHED');
+  assert.deepEqual(new Uint8Array(await r1.arrayBuffer()), payload.slice(0, 1024));
+  await ctx.flush();
+  assert.equal(upstreamCount, 1);
+
+  // 2. Warm seek Range bytes=6000- -> EDGE CACHE HIT (0 extra upstream calls!) and capped at 4096 bytes
+  const r2 = await handler(new Request(proxyUrl, { headers: { Range: 'bytes=6000-' } }), env, ctx);
+  assert.equal(r2.status, 206);
+  assert.equal(r2.headers.get('x-ssj-edge-cache'), 'HIT');
+  assert.equal(r2.headers.get('content-range'), `bytes 6000-10095/${TOTAL}`);
+  assert.deepEqual(new Uint8Array(await r2.arrayBuffer()), payload.slice(6000, 10096));
+  assert.equal(upstreamCount, 1);
+
+  // 3. HEAD returns HIT-META with total Content-Length
+  const rHead = await handler(new Request(proxyUrl, { method: 'HEAD' }), env, ctx);
+  assert.equal(rHead.status, 200);
+  assert.equal(rHead.headers.get('x-ssj-edge-cache'), 'HIT-META');
+  assert.equal(rHead.headers.get('content-length'), String(TOTAL));
+  assert.equal(upstreamCount, 1);
+
+  // 4. Out-of-bounds range returns 416
+  const r416 = await handler(new Request(proxyUrl, { headers: { Range: 'bytes=99999-' } }), env, ctx);
+  assert.equal(r416.status, 416);
+
+  // 5. ?download=1 streams full file with attachment disposition from edge cache
+  const rDl = await handler(new Request(`${proxyUrl}&download=1&filename=halloween.mp4`), env, ctx);
+  assert.equal(rDl.status, 200);
+  assert.equal(rDl.headers.get('x-ssj-edge-cache'), 'HIT-DOWNLOAD');
+  assert.match(rDl.headers.get('content-disposition') || '', /^attachment;/);
+  assert.deepEqual(new Uint8Array(await rDl.arrayBuffer()), payload);
+  assert.equal(upstreamCount, 1);
 });
 
 test('MP4 faststart inspection, automatic remux, preview transcode args, and upload-studio-v2 dual-track payload', async () => {

@@ -16,11 +16,220 @@
  */
 
 export const VIDEO_PLAYBACK_ACCEL_PATCH_MARKER = '/* === VIDEO_PLAYBACK_ACCEL_V209 === */';
+export const EDGE_VIDEO_206_PATCH_MARKER = '/* === EDGE_VIDEO_206_V209B === */';
 export const STUDIO_UI_PLAYBACK_PATCH_MARKER = '/* === STUDIO_UI_PLAYBACK_ACCEL_V209 === */';
+export const STUDIO_UI_EDGE_VIDEO_PATCH_MARKER = '/* === STUDIO_UI_EDGE_VIDEO_206_V209B === */';
 export const GDRIVE_EDGE_BLOCK_BYTES = 4 * 1024 * 1024; // 4 MiB aligned edge blocks
 export const GDRIVE_SMALL_PROBE_BYTES = 256 * 1024; // 256 KiB fast probe threshold
+export const EDGE_VIDEO_MAX_CACHE_BYTES = 32 * 1024 * 1024; // 32 MiB safe cap for full-object edge slicing
 
 const GDRIVE_ID_RE = /^[A-Za-z0-9_-]{15,80}$/;
+
+/**
+ * Strict allowlist for /api/media/edge-video to prevent SSRF / open proxy abuse.
+ */
+export function isAllowedEdgeVideoUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || '').trim());
+    if (u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase();
+    const hostOk = host === 'solostack-workbench.pages.dev'
+      || host.endsWith('.solostack-workbench.pages.dev')
+      || host === 'suishouji.wang'
+      || host === 'work.suishouji.wang';
+    if (!hostOk) return false;
+    return /\.(?:mp4|mov|webm|m4v)$/i.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Create a standalone, unit-testable /api/media/edge-video handler that turns
+ * upstream 200-only static MP4 hosts (e.g. solostack-workbench.pages.dev) into
+ * true HTTP 206 Partial Content byte-range streams backed by Cloudflare Cache API.
+ */
+export function createEdgeVideoProxyHandler({
+  fetchImpl = fetch,
+  blockSize = GDRIVE_EDGE_BLOCK_BYTES,
+  maxCacheBytes = EDGE_VIDEO_MAX_CACHE_BYTES
+} = {}) {
+  const scheduleBg = (ctx, p) => {
+    const safe = Promise.resolve(p).catch(() => {});
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(safe);
+  };
+  const normalizeMime = (rawCt) => {
+    const c = String(rawCt || '').toLowerCase().split(';')[0].trim();
+    return (!c || c === 'application/octet-stream' || c === 'application/binary') ? 'video/mp4' : c;
+  };
+  const cacheKeyFor = (targetHref) =>
+    new Request(`https://suishouji.wang/__ssj_edge_video/v1?u=${encodeURIComponent(targetHref)}`, { method: 'GET' });
+
+  return async function handleEdgeVideoProxy(request, env = null, ctx = null) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+    }
+    const reqUrl = new URL(request.url);
+    const rawTarget = (reqUrl.searchParams.get('url') || '').trim();
+    if (!rawTarget || rawTarget.length > 2000 || !isAllowedEdgeVideoUrl(rawTarget)) {
+      return new Response('Forbidden edge-video url', { status: 403 });
+    }
+    const targetUrl = new URL(rawTarget);
+    const isDownload = reqUrl.searchParams.get('download') === '1' || reqUrl.searchParams.get('dl') === '1';
+    const downloadFilename = reqUrl.searchParams.get('filename') || targetUrl.pathname.split('/').pop() || 'video.mp4';
+    const edgeCache = env?.EDGE_CACHE || (typeof caches !== 'undefined' && caches?.default ? caches.default : null);
+    const cKey = cacheKeyFor(targetUrl.href);
+
+    const makeHeaders = ({ ct, length, start, end, totalBytes, etag, cacheState }) => {
+      const h = new Headers({
+        'content-type': ct || 'video/mp4',
+        'accept-ranges': 'bytes',
+        'cache-control': 'public, max-age=86400, stale-while-revalidate=604800',
+        'etag': etag || `W/"edgevid-${totalBytes || 0}"`,
+        'x-ssj-edge-cache': cacheState || 'MISS',
+        'x-content-type-options': 'nosniff',
+        'referrer-policy': 'no-referrer',
+        'access-control-allow-origin': '*',
+        'access-control-expose-headers': 'Content-Range, Content-Length, Accept-Ranges, ETag, X-SSJ-Edge-Cache'
+      });
+      if (Number.isFinite(length) && length >= 0) h.set('content-length', String(length));
+      if (Number.isFinite(start) && Number.isFinite(end) && totalBytes > 0) {
+        h.set('content-range', `bytes ${start}-${end}/${totalBytes}`);
+      }
+      if (isDownload) {
+        h.set('content-disposition', buildDownloadDisposition(downloadFilename, 'video'));
+      }
+      return h;
+    };
+
+    let cachedRes = edgeCache ? await edgeCache.match(cKey).catch(() => null) : null;
+    let cacheHit = Boolean(cachedRes && cachedRes.status === 200);
+
+    // Fast HEAD path if cached
+    if (request.method === 'HEAD' && cacheHit) {
+      const totalBytes = Number(cachedRes.headers.get('content-length') || 0);
+      return new Response(null, {
+        status: 200,
+        headers: makeHeaders({
+          ct: normalizeMime(cachedRes.headers.get('content-type')),
+          length: totalBytes || undefined,
+          totalBytes,
+          etag: cachedRes.headers.get('etag') || '',
+          cacheState: 'HIT-META'
+        })
+      });
+    }
+
+    let fullBuf = null;
+    let ct = 'video/mp4';
+    let etag = '';
+    if (cacheHit) {
+      ct = normalizeMime(cachedRes.headers.get('content-type'));
+      etag = cachedRes.headers.get('etag') || '';
+      if (isDownload && !request.headers.get('range')) {
+        const totalBytes = Number(cachedRes.headers.get('content-length') || 0);
+        return new Response(cachedRes.body, {
+          status: 200,
+          headers: makeHeaders({ ct, length: totalBytes || undefined, totalBytes, etag, cacheState: 'HIT-DOWNLOAD' })
+        });
+      }
+      fullBuf = new Uint8Array(await cachedRes.arrayBuffer());
+    } else {
+      const up = await fetchImpl(targetUrl.href, {
+        method: 'GET',
+        headers: { 'user-agent': 'Mozilla/5.0' },
+        redirect: 'follow'
+      }).catch(() => null);
+      if (!up || !up.ok) {
+        return new Response(JSON.stringify({ error: 'UPSTREAM_UNAVAILABLE', message: '视频源拉取失败' }), {
+          status: 502, headers: { 'content-type': 'application/json; charset=utf-8' }
+        });
+      }
+      ct = normalizeMime(up.headers.get('content-type'));
+      const clHeader = Number(up.headers.get('content-length') || 0);
+      if (clHeader > maxCacheBytes) {
+        // Safety fallback for unexpectedly large files (> 32 MiB): stream through directly
+        return new Response(request.method === 'HEAD' ? null : up.body, {
+          status: up.status,
+          headers: makeHeaders({ ct, length: clHeader, totalBytes: clHeader, etag: up.headers.get('etag') || '', cacheState: 'BYPASS-LARGE' })
+        });
+      }
+      fullBuf = new Uint8Array(await up.arrayBuffer());
+      const totalBytes = fullBuf.byteLength;
+      etag = (up.headers.get('etag') || '').trim() || `W/"edgevid-${totalBytes}"`;
+      if (edgeCache && totalBytes > 0 && totalBytes <= maxCacheBytes) {
+        scheduleBg(ctx, edgeCache.put(cKey, new Response(fullBuf.slice(0), {
+          status: 200,
+          headers: {
+            'content-type': ct,
+            'content-length': String(totalBytes),
+            'cache-control': 'public, max-age=604800, immutable',
+            'etag': etag
+          }
+        })));
+      }
+    }
+
+    const totalBytes = fullBuf.byteLength;
+    if (!etag) etag = `W/"edgevid-${totalBytes}"`;
+
+    if (request.method === 'HEAD') {
+      return new Response(null, {
+        status: 200,
+        headers: makeHeaders({ ct, length: totalBytes, totalBytes, etag, cacheState: cacheHit ? 'HIT-META' : 'MISS-CACHED' })
+      });
+    }
+
+    const rawRange = request.headers.get('range');
+    if (isDownload && !rawRange) {
+      return new Response(fullBuf, {
+        status: 200,
+        headers: makeHeaders({ ct, length: totalBytes, totalBytes, etag, cacheState: cacheHit ? 'HIT-DOWNLOAD' : 'MISS-CACHED' })
+      });
+    }
+
+    const parsedRange = parseByteRangeHeader(rawRange);
+    if (!parsedRange) {
+      return new Response(fullBuf, {
+        status: 200,
+        headers: makeHeaders({ ct, length: totalBytes, totalBytes, etag, cacheState: cacheHit ? 'HIT' : 'MISS-CACHED' })
+      });
+    }
+    if (parsedRange.invalid || parsedRange.multi) {
+      return new Response(null, { status: 416, headers: { 'content-range': `bytes */${totalBytes}`, 'accept-ranges': 'bytes' } });
+    }
+
+    let start, end;
+    if (parsedRange.suffix) {
+      const len = Math.min(totalBytes, parsedRange.suffixLen);
+      start = Math.max(0, totalBytes - len);
+      end = totalBytes - 1;
+    } else {
+      start = parsedRange.start;
+      if (start >= totalBytes) {
+        return new Response(null, { status: 416, headers: { 'content-range': `bytes */${totalBytes}`, 'accept-ranges': 'bytes' } });
+      }
+      if (parsedRange.open) {
+        end = Math.min(totalBytes - 1, start + blockSize - 1);
+      } else {
+        end = Math.min(totalBytes - 1, parsedRange.end);
+      }
+    }
+    const slice = fullBuf.subarray(start, end + 1);
+    return new Response(slice, {
+      status: 206,
+      headers: makeHeaders({
+        ct,
+        length: slice.byteLength,
+        start,
+        end,
+        totalBytes,
+        etag,
+        cacheState: cacheHit ? 'HIT' : 'MISS-CACHED'
+      })
+    });
+  };
+}
 
 /**
  * Parse an HTTP Range header (single byte range).
@@ -946,20 +1155,29 @@ const UI_RESOLVE_VIDEO_ANCHOR = `      const resolveProjectVideoSrc = (proj) => 
         );
       };`;
 
-const UI_RESOLVE_VIDEO_REPLACEMENT = `      const resolveProjectVideoSrc = (proj) => {
+const UI_RESOLVE_VIDEO_REPLACEMENT = `      const wrapEdgeVideoUrl = (rawUrl) => {
+        const clean = safeHref(rawUrl);
+        if (!clean) return '';
+        if (/^https:\/\/(?:[a-z0-9-]+\.)?solostack-workbench\.pages\.dev\/.+\.(?:mp4|mov|webm|m4v)(?:$|\?)/i.test(clean)) {
+          return \`/api/media/edge-video?url=\${encodeURIComponent(clean)}\`;
+        }
+        return clean;
+      };
+
+      const resolveProjectVideoSrc = (proj) => {
         if (!proj) return '';
         const clip0 = Array.isArray(proj.mergedClips) && proj.mergedClips.length ? proj.mergedClips[0] : null;
-        return resolveMediaSrc(
+        return wrapEdgeVideoUrl(resolveMediaSrc(
           proj.finalDriveId || proj.cloudSync?.finalDriveId || clip0?.driveId,
           proj.finalVideoUrl || proj.finalSrc || proj.cloudSync?.finalStreamUrl || clip0?.streamUrl,
           'stream'
-        );
+        ));
       };
 
       const resolveProjectPreviewSrc = (proj) => {
         if (!proj) return '';
         const previewDirect = safeHref(proj.previewVideoUrl || proj.previewStreamUrl || proj.cloudSync?.previewStreamUrl || '');
-        if (previewDirect) return previewDirect;
+        if (previewDirect) return wrapEdgeVideoUrl(previewDirect);
         const pDriveId = String(proj.previewDriveId || proj.cloudSync?.previewDriveId || '').trim();
         return pDriveId ? \`/api/media/gdrive-stream/\${encodeURIComponent(pDriveId)}\` : '';
       };
@@ -979,8 +1197,14 @@ const UI_RESOLVE_VIDEO_REPLACEMENT = `      const resolveProjectVideoSrc = (proj
             filename
           };
         }
-        const directUrl = resolveProjectVideoSrc(proj);
-        return { href: directUrl || resolveDriveOriginalUrl(proj), filename };
+        const rawDirect = resolveMediaSrc('', proj.finalVideoUrl || proj.finalSrc || proj.cloudSync?.finalStreamUrl || clip0?.streamUrl, 'stream');
+        if (/^https:\/\/(?:[a-z0-9-]+\.)?solostack-workbench\.pages\.dev\/.+\.(?:mp4|mov|webm|m4v)(?:$|\?)/i.test(rawDirect)) {
+          return {
+            href: \`/api/media/edge-video?url=\${encodeURIComponent(rawDirect)}&download=1&filename=\${encodeURIComponent(filename)}\`,
+            filename
+          };
+        }
+        return { href: rawDirect || resolveDriveOriginalUrl(proj), filename };
       };`;
 
 const UI_HOVER_SCHEDULE_ANCHOR = `        function schedule(cardEl) {
@@ -1038,7 +1262,7 @@ const UI_HOVER_SCHEDULE_REPLACEMENT = `        function schedule() {
 
 const UI_SINGLE_STAGE_ANCHOR = `        const activeFinalSrc = activeClip ? (resolveMediaSrc(activeClip.driveId, activeClip.streamUrl, 'stream') || finalSrc) : finalSrc;`;
 
-const UI_SINGLE_STAGE_REPLACEMENT = `        const activeFinalSrc = activeClip ? (resolveMediaSrc(activeClip.driveId, activeClip.streamUrl, 'stream') || finalSrc) : finalSrc;
+const UI_SINGLE_STAGE_REPLACEMENT = `        const activeFinalSrc = activeClip ? (wrapEdgeVideoUrl(resolveMediaSrc(activeClip.driveId, activeClip.streamUrl, 'stream')) || finalSrc) : finalSrc;
         const previewSrc = safeClipIdx === 0 ? resolveProjectPreviewSrc(current) : '';
         const hasPreviewTrack = Boolean(previewSrc && previewSrc !== activeFinalSrc);
         const usePreviewTrack = hasPreviewTrack && state.playQuality !== 'original';
@@ -1312,12 +1536,203 @@ const UPLOAD_MERGE_SANITIZE_NEW = `      finalDriveId,
         syncedAt: nowIso
       },`;
 
+const WORKER_EDGE_VIDEO_FN = `async function handleEdgeVideoProxy(request, env = null, ctx = null) {
+  ${EDGE_VIDEO_206_PATCH_MARKER}
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+  }
+  const reqUrl = new URL(request.url);
+  const rawTarget = (reqUrl.searchParams.get('url') || '').trim();
+  let targetUrl;
+  try {
+    targetUrl = new URL(rawTarget);
+  } catch {
+    return new Response('Forbidden edge-video url', { status: 403 });
+  }
+  const host = targetUrl.hostname.toLowerCase();
+  const hostOk = targetUrl.protocol === 'https:' && (
+    host === 'solostack-workbench.pages.dev' ||
+    host.endsWith('.solostack-workbench.pages.dev') ||
+    host === 'suishouji.wang' ||
+    host === 'work.suishouji.wang'
+  );
+  if (!hostOk || !/\\.(?:mp4|mov|webm|m4v)$/i.test(targetUrl.pathname)) {
+    return new Response('Forbidden edge-video url', { status: 403 });
+  }
+
+  const BLOCK_SIZE = 4 * 1024 * 1024;
+  const MAX_CACHE_BYTES = 32 * 1024 * 1024;
+  const isDownload = reqUrl.searchParams.get('download') === '1' || reqUrl.searchParams.get('dl') === '1';
+  const downloadFilename = reqUrl.searchParams.get('filename') || targetUrl.pathname.split('/').pop() || 'video.mp4';
+  const edgeCache = env?.EDGE_CACHE || (typeof caches !== 'undefined' && caches?.default ? caches.default : null);
+  const cKey = new Request(\`https://suishouji.wang/__ssj_edge_video/v1?u=\${encodeURIComponent(targetUrl.href)}\`, { method: 'GET' });
+  const scheduleBg = (p) => {
+    const safe = Promise.resolve(p).catch(() => {});
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(safe);
+  };
+  const normalizeMime = (rawCt) => {
+    const c = String(rawCt || '').toLowerCase().split(';')[0].trim();
+    return (!c || c === 'application/octet-stream' || c === 'application/binary') ? 'video/mp4' : c;
+  };
+  const buildDisp = (rawName) => {
+    const clean = String(rawName || '').replace(/[\\r\\n"\\\\]/g, '').replace(/[\\/:*?<>|]+/g, '_').trim() || 'video.mp4';
+    const fname = /\\.[a-z0-9]{2,5}$/i.test(clean) ? clean : \`\${clean}.mp4\`;
+    const ascii = fname.replace(/[^\\x20-\\x7e]/g, '_').replace(/_{2,}/g, '_') || 'video.mp4';
+    return \`attachment; filename="\${ascii}"; filename*=UTF-8''\${encodeURIComponent(fname)}\`;
+  };
+  const mkHeaders = ({ ct, length, start, end, totalBytes, etag, cacheState }) => {
+    const h = new Headers({
+      'content-type': ct || 'video/mp4',
+      'accept-ranges': 'bytes',
+      'cache-control': 'public, max-age=86400, stale-while-revalidate=604800',
+      'etag': etag || \`W/"edgevid-\${totalBytes || 0}"\`,
+      'x-ssj-edge-cache': cacheState || 'MISS',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+      'access-control-allow-origin': '*',
+      'access-control-expose-headers': 'Content-Range, Content-Length, Accept-Ranges, ETag, X-SSJ-Edge-Cache'
+    });
+    if (Number.isFinite(length) && length >= 0) h.set('content-length', String(length));
+    if (Number.isFinite(start) && Number.isFinite(end) && totalBytes > 0) {
+      h.set('content-range', \`bytes \${start}-\${end}/\${totalBytes}\`);
+    }
+    if (isDownload) h.set('content-disposition', buildDisp(downloadFilename));
+    return h;
+  };
+
+  const cachedRes = edgeCache ? await edgeCache.match(cKey).catch(() => null) : null;
+  const cacheHit = Boolean(cachedRes && cachedRes.status === 200);
+  if (request.method === 'HEAD' && cacheHit) {
+    const totalBytes = Number(cachedRes.headers.get('content-length') || 0);
+    return new Response(null, {
+      status: 200,
+      headers: mkHeaders({
+        ct: normalizeMime(cachedRes.headers.get('content-type')),
+        length: totalBytes || undefined,
+        totalBytes,
+        etag: cachedRes.headers.get('etag') || '',
+        cacheState: 'HIT-META'
+      })
+    });
+  }
+
+  let fullBuf = null;
+  let ct = 'video/mp4';
+  let etag = '';
+  if (cacheHit) {
+    ct = normalizeMime(cachedRes.headers.get('content-type'));
+    etag = cachedRes.headers.get('etag') || '';
+    if (isDownload && !request.headers.get('range')) {
+      const totalBytes = Number(cachedRes.headers.get('content-length') || 0);
+      return new Response(cachedRes.body, {
+        status: 200,
+        headers: mkHeaders({ ct, length: totalBytes || undefined, totalBytes, etag, cacheState: 'HIT-DOWNLOAD' })
+      });
+    }
+    fullBuf = new Uint8Array(await cachedRes.arrayBuffer());
+  } else {
+    const up = await fetch(targetUrl.href, {
+      method: 'GET',
+      headers: { 'user-agent': 'Mozilla/5.0' },
+      redirect: 'follow'
+    }).catch(() => null);
+    if (!up || !up.ok) {
+      return response({ error: 'UPSTREAM_UNAVAILABLE', message: '视频源拉取失败' }, 502);
+    }
+    ct = normalizeMime(up.headers.get('content-type'));
+    const clHeader = Number(up.headers.get('content-length') || 0);
+    if (clHeader > MAX_CACHE_BYTES) {
+      return new Response(request.method === 'HEAD' ? null : up.body, {
+        status: up.status,
+        headers: mkHeaders({ ct, length: clHeader, totalBytes: clHeader, etag: up.headers.get('etag') || '', cacheState: 'BYPASS-LARGE' })
+      });
+    }
+    fullBuf = new Uint8Array(await up.arrayBuffer());
+    const totalBytes = fullBuf.byteLength;
+    etag = (up.headers.get('etag') || '').trim() || \`W/"edgevid-\${totalBytes}"\`;
+    if (edgeCache && totalBytes > 0 && totalBytes <= MAX_CACHE_BYTES) {
+      scheduleBg(edgeCache.put(cKey, new Response(fullBuf.slice(0), {
+        status: 200,
+        headers: {
+          'content-type': ct,
+          'content-length': String(totalBytes),
+          'cache-control': 'public, max-age=604800, immutable',
+          'etag': etag
+        }
+      })));
+    }
+  }
+
+  const totalBytes = fullBuf.byteLength;
+  if (!etag) etag = \`W/"edgevid-\${totalBytes}"\`;
+  if (request.method === 'HEAD') {
+    return new Response(null, {
+      status: 200,
+      headers: mkHeaders({ ct, length: totalBytes, totalBytes, etag, cacheState: cacheHit ? 'HIT-META' : 'MISS-CACHED' })
+    });
+  }
+
+  const rawRange = request.headers.get('range');
+  if (!rawRange) {
+    return new Response(fullBuf, {
+      status: 200,
+      headers: mkHeaders({ ct, length: totalBytes, totalBytes, etag, cacheState: cacheHit ? (isDownload ? 'HIT-DOWNLOAD' : 'HIT') : 'MISS-CACHED' })
+    });
+  }
+  const t = rawRange.trim();
+  if (!/^bytes=/i.test(t) || t.includes(',')) {
+    return new Response(null, { status: 416, headers: { 'content-range': \`bytes */\${totalBytes}\`, 'accept-ranges': 'bytes' } });
+  }
+  const sp = t.slice(6).trim();
+  let start = 0;
+  let end = totalBytes - 1;
+  const om = /^(\\d+)-$/.exec(sp);
+  const cm = /^(\\d+)-(\\d+)$/.exec(sp);
+  const sm = /^-(\\d+)$/.exec(sp);
+  if (om) {
+    start = Number(om[1]);
+    if (start >= totalBytes) {
+      return new Response(null, { status: 416, headers: { 'content-range': \`bytes */\${totalBytes}\`, 'accept-ranges': 'bytes' } });
+    }
+    end = Math.min(totalBytes - 1, start + BLOCK_SIZE - 1);
+  } else if (cm) {
+    start = Number(cm[1]);
+    end = Math.min(totalBytes - 1, Number(cm[2]));
+    if (start >= totalBytes || end < start) {
+      return new Response(null, { status: 416, headers: { 'content-range': \`bytes */\${totalBytes}\`, 'accept-ranges': 'bytes' } });
+    }
+  } else if (sm) {
+    const len = Math.min(totalBytes, Number(sm[1]));
+    start = Math.max(0, totalBytes - len);
+    end = totalBytes - 1;
+  } else {
+    return new Response(null, { status: 416, headers: { 'content-range': \`bytes */\${totalBytes}\`, 'accept-ranges': 'bytes' } });
+  }
+
+  const slice = fullBuf.subarray(start, end + 1);
+  return new Response(slice, {
+    status: 206,
+    headers: mkHeaders({
+      ct,
+      length: slice.byteLength,
+      start,
+      end,
+      totalBytes,
+      etag,
+      cacheState: cacheHit ? 'HIT' : 'MISS-CACHED'
+    })
+  });
+}
+
+`;
+
 /**
  * Patch live Cloudflare Worker v208 source code to v209:
  * 1. Upgrade handleGdriveStream with 4MB aligned Cloudflare Cache API blocks, lookahead prefetch,
  *    ETag/206/416 compliance, HEAD metadata cache, and ?download=1 lossless streaming; pass ctx at call sites.
- * 2. Add dual-track previewDriveId/previewVideoUrl support to studioV2SanitizeProject and /upload-merge.
- * 3. Patch all 4 studio entry HTML bundles (/index.html, /studio-unified.html, /console.html, /admin.html).
+ * 2. Add /api/media/edge-video true HTTP 206 + Cache API proxy for pages.dev static MP4s.
+ * 3. Add dual-track previewDriveId/previewVideoUrl support to studioV2SanitizeProject and /upload-merge.
+ * 4. Patch all 4 studio entry HTML bundles (/index.html, /studio-unified.html, /console.html, /admin.html).
  * Strictly anchor-checked and idempotent.
  */
 export function patchLiveWorkerVideoPlayback(sourceCode) {
@@ -1360,6 +1775,23 @@ export function patchLiveWorkerVideoPlayback(sourceCode) {
         out = out.slice(0, idx) + replacement + out.slice(idx + target.length);
       }
     }
+  }
+
+  // 3b. Add /api/media/edge-video true 206 proxy for pages.dev MP4s (idempotent on v208 or v209)
+  if (!out.includes(EDGE_VIDEO_206_PATCH_MARKER)) {
+    const thumbAnchor = '\nasync function handleGdriveThumb(';
+    const thumbIdx = out.indexOf(thumbAnchor);
+    if (thumbIdx === -1) {
+      throw new Error('patchLiveWorkerVideoPlayback: missing handleGdriveThumb anchor for edge-video');
+    }
+    out = out.slice(0, thumbIdx) + '\n' + WORKER_EDGE_VIDEO_FN + out.slice(thumbIdx);
+
+    const routeAnchor = "if(url.pathname.startsWith('/api/media/gdrive-stream/')) return handleGdriveStream(request, decodeURIComponent(url.pathname.slice('/api/media/gdrive-stream/'.length)), env, ctx);";
+    const routeReplacement = routeAnchor + "\n  if(url.pathname === '/api/media/edge-video') return handleEdgeVideoProxy(request, env, ctx);";
+    if (!out.includes(routeAnchor)) {
+      throw new Error('patchLiveWorkerVideoPlayback: missing gdrive-stream route anchor for edge-video');
+    }
+    out = out.replace(routeAnchor, routeReplacement);
   }
 
   // 4. Patch all 4 studio entry HTML bundles in the embedded static files object (if present)
