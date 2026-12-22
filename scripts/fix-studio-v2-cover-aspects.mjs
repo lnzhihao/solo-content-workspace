@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Idempotent Studio V2 cover dimension auditor & aspectRatio fixer (supports --dry-run and --report). */
+/* Studio V2 full-site 9:16 vertical cover dimension auditor (supports --origin, --out-json, --out-md). */
 import fs from 'node:fs/promises';
 import { auditProjectsCovers, detectAspectRatioFromDimensions } from '../src/domain/cover-aspect-guard.mjs';
 
@@ -39,13 +39,19 @@ function parseImageSize(buf) {
   return null;
 }
 
-async function fetchDimensions(url, baseOrigin) {
-  if (!url) return null;
+async function fetchCoverProbe(url, baseOrigin) {
+  if (!url) return { httpStatus: 0, width: 0, height: 0, format: '' };
   const full = url.startsWith('/') ? baseOrigin + url : url;
-  const res = await fetch(full);
-  if (!res.ok) return null;
+  const res = await fetch(full, { cache: 'no-store' });
+  if (!res.ok) return { httpStatus: res.status, width: 0, height: 0, format: '' };
   const buf = Buffer.from(await res.arrayBuffer());
-  return parseImageSize(buf);
+  const parsed = parseImageSize(buf);
+  return {
+    httpStatus: res.status,
+    width: parsed?.width || 0,
+    height: parsed?.height || 0,
+    format: parsed?.format || ''
+  };
 }
 
 const args = process.argv.slice(2);
@@ -59,30 +65,37 @@ const stateData = await stateRes.json();
 const projects = Array.isArray(stateData?.projects) ? stateData.projects : [];
 
 const dimensionById = {};
+const httpStatusById = {};
 let cursor = 0;
 async function worker() {
   while (cursor < projects.length) {
     const p = projects[cursor++];
     const url = p.coverUrl || p.thumbnailUrl || '';
     try {
-      const dim = await fetchDimensions(url, baseOrigin);
-      if (dim) dimensionById[p.id] = dim;
+      const probe = await fetchCoverProbe(url, baseOrigin);
+      httpStatusById[p.id] = probe.httpStatus;
+      if (probe.width && probe.height) dimensionById[p.id] = probe;
     } catch {
-      /* leave unmeasured */
+      httpStatusById[p.id] = 0;
     }
   }
 }
 await Promise.all(Array.from({ length: 8 }, worker));
 
 const audit = auditProjectsCovers(projects, dimensionById);
+const http200Count = projects.filter(p => httpStatusById[p.id] === 200).length;
+const itemsWithHttp = audit.items.map(x => ({ ...x, httpStatus: httpStatusById[x.id] || 0 }));
 const summary = {
   scannedAt: new Date().toISOString(),
   origin: baseOrigin,
   total: audit.total,
-  mismatchCount: audit.mismatchCount,
-  croppedCount: audit.croppedCount,
-  patches: audit.patches,
-  items: audit.items
+  http200Count,
+  portraitCount: audit.portraitCount,
+  nonPortraitCount: audit.nonPortraitCount,
+  exact1080x1920Count: audit.exact1080x1920Count,
+  allVertical9x16: audit.allVertical9x16 && http200Count === audit.total,
+  nonPortrait: audit.nonPortrait,
+  items: itemsWithHttp
 };
 
 if (outJson) {
@@ -90,31 +103,28 @@ if (outJson) {
 }
 if (outMd) {
   const lines = [
-    `# Studio V2 全量封面尺寸扫描报告（共 ${audit.total} 条）`,
+    `# Studio V2 全量 9:16 竖屏封面巡检报告（共 ${audit.total} 条）`,
     '',
     `- 扫描时间：${summary.scannedAt}`,
     `- 扫描源：${baseOrigin}/api/studio-v2/state`,
-    `- 错标总数：**${audit.mismatchCount} 条**（横图 1920×1080 误标为 9:16 导致竖框裁切左右 68%：**${audit.croppedCount} 条**）`,
+    `- HTTP 200 正常：**${http200Count}/${audit.total}**`,
+    `- 实测竖屏（height > width）：**${audit.portraitCount}/${audit.total}**（非竖屏异常：**${audit.nonPortraitCount}**）`,
     '',
-    '## 一、全部错标 / 卡断清单',
+    '## 全量明细',
     '',
-    '| # | 项目 ID | 标题 | 当前标记 | 实际像素 | 应修正为 | 是否卡断 |',
-    '|---|---|---|---|---|---|---|',
-    ...audit.patches.map((p, i) => `| ${i + 1} | \`${p.id}\` | ${p.title.replace(/\|/g, '｜')} | ${p.fromAspectRatio} | ${p.width}×${p.height} | **${p.toAspectRatio}** | 是（横图塞竖框） |`),
-    '',
-    '## 二、全量 60 条明细',
-    '',
-    '| # | 项目 ID | 当前标记 | 实际像素 | 检测方向 | 状态 | 标题 |',
-    '|---|---|---|---|---|---|---|',
-    ...audit.items.map((x, i) => `| ${i + 1} | \`${x.id}\` | ${x.declaredAspectRatio} | ${x.width || '?'}×${x.height || '?'} | ${detectAspectRatioFromDimensions(x.width, x.height) || '-'} | ${x.mismatch ? '❌ 错标/卡断' : '✅ 正常'} | ${x.title.replace(/\|/g, '｜')} |`)
+    '| # | 项目 ID | 正片画幅 | HTTP | 实测像素 | 封面方向 | 状态 | 标题 |',
+    '|---|---|---|---|---|---|---|---|',
+    ...itemsWithHttp.map((x, i) => `| ${i + 1} | \`${x.id}\` | ${x.videoAspectRatio} | ${x.httpStatus} | ${x.width || '?'}×${x.height || '?'} | ${detectAspectRatioFromDimensions(x.width, x.height) || '-'} | ${x.ok && x.httpStatus === 200 ? '✅ 9:16 正常' : '❌ 异常'} | ${x.title.replace(/\|/g, '｜')} |`)
   ];
   await fs.writeFile(outMd, lines.join('\n') + '\n', 'utf8');
 }
 
 console.log(JSON.stringify({
-  total: audit.total,
-  mismatchCount: audit.mismatchCount,
-  croppedCount: audit.croppedCount,
+  total: summary.total,
+  http200Count: summary.http200Count,
+  portraitCount: summary.portraitCount,
+  nonPortraitCount: summary.nonPortraitCount,
+  allVertical9x16: summary.allVertical9x16,
   outJson: outJson || null,
   outMd: outMd || null
 }, null, 2));

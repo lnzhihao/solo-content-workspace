@@ -1,4 +1,4 @@
-/* Cover Aspect Ratio Detection & 9:16 Cover v3.1 Guardrail (pure ESM). */
+/* Cover Aspect Ratio Detection & 9:16 Vertical Douyin Cover v3.1 Guardrail (pure ESM). */
 
 export const COVER_V31_SPEC = Object.freeze({
   width: 1080,
@@ -31,15 +31,15 @@ export function detectAspectRatioFromDimensions(width, height) {
   return '1:1';
 }
 
-export function resolveCanonicalAspectRatio(project = {}, measuredCover = null) {
-  const covW = Number(measuredCover?.width || project?.coverMeta?.width || project?.coverWidth || 0);
-  const covH = Number(measuredCover?.height || project?.coverMeta?.height || project?.coverHeight || 0);
-  const fromCover = detectAspectRatioFromDimensions(covW, covH);
-  if (fromCover) return fromCover;
-
-  const qaW = Number(project?.qa?.width || project?.width || project?.mergedClips?.[0]?.width || 0);
-  const qaH = Number(project?.qa?.height || project?.height || project?.mergedClips?.[0]?.height || 0);
-  const fromVideo = detectAspectRatioFromDimensions(qaW, qaH);
+/**
+ * Resolve the canonical VIDEO aspect ratio (16:9 vs 9:16) for badges/player modal.
+ * Covers are ALWAYS 9:16 vertical Douyin covers, so video aspect ratio is determined
+ * by video dimensions / declared video aspectRatio / title hint (never overridden by 9:16 cover).
+ */
+export function resolveCanonicalAspectRatio(project = {}, measuredVideo = null) {
+  const vidW = Number(measuredVideo?.width || project?.qa?.width || project?.width || project?.mergedClips?.[0]?.width || 0);
+  const vidH = Number(measuredVideo?.height || project?.qa?.height || project?.height || project?.mergedClips?.[0]?.height || 0);
+  const fromVideo = detectAspectRatioFromDimensions(vidW, vidH);
   if (fromVideo) return fromVideo;
 
   const declared = normalizeAspectRatioString(project?.aspectRatio);
@@ -50,52 +50,66 @@ export function resolveCanonicalAspectRatio(project = {}, measuredCover = null) 
   return '9:16';
 }
 
+/**
+ * Validate a cover image against the universal 9:16 vertical Douyin cover v3.1 iron rule.
+ * Every Studio V2 cover MUST be vertical 9:16 (height > width) regardless of video aspectRatio.
+ * When requireExact1080x1920 is true (default for new uploads/ingest), exact 1080×1920 is enforced.
+ */
 export function validateCoverAgainstV31({
   declaredAspectRatio = '',
   width = 0,
   height = 0,
-  mainTitle = ''
+  mainTitle = '',
+  requireExact1080x1920 = false
 } = {}) {
   const w = Number(width) || 0;
   const h = Number(height) || 0;
-  const declared = normalizeAspectRatioString(declaredAspectRatio) || '9:16';
+  const videoAspectRatio = normalizeAspectRatioString(declaredAspectRatio) || '9:16';
   const detected = detectAspectRatioFromDimensions(w, h);
-  const canonical = detected || declared;
   const warnings = [];
 
-  const isLandscape = detected === '16:9';
-  const isPortrait = detected === '9:16';
-  const croppedByPortraitBox = Boolean(isLandscape && declared === '9:16');
-  const mismatch = Boolean(detected && declared && detected !== declared);
-
-  if (croppedByPortraitBox) {
-    warnings.push(`横图(${w}x${h})误标为9:16，将被竖框裁切左右约68%`);
-  } else if (mismatch) {
-    warnings.push(`封面实测方向(${detected}, ${w}x${h})与声明(${declared})不符`);
-  }
-
+  const hasDims = w > 0 && h > 0;
+  const isPortraitCover = Boolean(hasDims && h > w);
+  const isLandscapeCover = Boolean(hasDims && w >= h);
   const isExactV31Portrait = Boolean(w === COVER_V31_SPEC.width && h === COVER_V31_SPEC.height);
-  if (isPortrait && !isExactV31Portrait) {
+
+  if (!hasDims) {
+    warnings.push('无法获取封面尺寸，封面必须为 1080×1920 (9:16) 竖屏抖音封面');
+  } else if (isLandscapeCover) {
+    warnings.push(`封面(${w}x${h})非 9:16 竖屏，全站所有封面必须为 1080×1920 竖屏正常抖音封面（禁止横图留白或硬裁切）`);
+  } else {
     const ratioDiff = Math.abs((w / h) - (9 / 16));
     if (ratioDiff > COVER_V31_SPEC.ratioTolerance) {
-      warnings.push(`竖版封面比例偏离9:16 (${w}x${h})`);
+      warnings.push(`竖版封面比例偏离 9:16 (${w}x${h})`);
+    }
+    if (requireExact1080x1920 && !isExactV31Portrait) {
+      warnings.push(`新入库封面必须为精确 1080×1920 竖屏（当前 ${w}x${h}）`);
     }
   }
 
   const cleanTitle = String(mainTitle || '').trim();
   if (cleanTitle && cleanTitle.length > COVER_V31_SPEC.maxSingleLineTitleChars) {
-    warnings.push(`单行主标超过v3.1建议上限(${cleanTitle.length}>${COVER_V31_SPEC.maxSingleLineTitleChars}字)`);
+    warnings.push(`单行主标超过 v3.1 建议上限 (${cleanTitle.length}>${COVER_V31_SPEC.maxSingleLineTitleChars}字)`);
   }
 
+  const ok = Boolean(
+    isPortraitCover &&
+    (!requireExact1080x1920 || isExactV31Portrait) &&
+    Math.abs((w / h) - (9 / 16)) <= COVER_V31_SPEC.ratioTolerance
+  );
+
   return {
-    ok: !mismatch && !croppedByPortraitBox,
-    canonicalAspectRatio: canonical,
-    declaredAspectRatio: declared,
+    ok,
+    canonicalCoverAspectRatio: '9:16',
+    videoAspectRatio,
+    declaredAspectRatio: videoAspectRatio,
     detectedAspectRatio: detected || null,
     width: w || null,
     height: h || null,
-    mismatch,
-    croppedByPortraitBox,
+    isPortraitCover,
+    isLandscapeCover,
+    croppedByPortraitBox: isLandscapeCover,
+    mismatch: isLandscapeCover,
     isExactV31Portrait,
     warnings
   };
@@ -103,11 +117,11 @@ export function validateCoverAgainstV31({
 
 export function auditProjectsCovers(projects = [], dimensionById = {}) {
   const items = [];
-  const patches = [];
+  const nonPortrait = [];
   for (const proj of projects) {
     const dim = dimensionById[proj.id] || null;
-    const width = Number(dim?.width || proj?.coverMeta?.width || proj?.qa?.width || 0);
-    const height = Number(dim?.height || proj?.coverMeta?.height || proj?.qa?.height || 0);
+    const width = Number(dim?.width || proj?.coverMeta?.width || 0);
+    const height = Number(dim?.height || proj?.coverMeta?.height || 0);
     const verdict = validateCoverAgainstV31({
       declaredAspectRatio: proj.aspectRatio,
       width,
@@ -116,32 +130,40 @@ export function auditProjectsCovers(projects = [], dimensionById = {}) {
     const row = {
       id: proj.id,
       title: proj.title || '',
+      videoAspectRatio: verdict.videoAspectRatio,
       declaredAspectRatio: verdict.declaredAspectRatio,
-      canonicalAspectRatio: verdict.canonicalAspectRatio,
+      detectedCoverAspectRatio: verdict.detectedAspectRatio,
       width: verdict.width,
       height: verdict.height,
-      mismatch: verdict.mismatch,
-      croppedByPortraitBox: verdict.croppedByPortraitBox,
+      ok: verdict.ok,
+      isPortraitCover: verdict.isPortraitCover,
+      isLandscapeCover: verdict.isLandscapeCover,
       isExactV31Portrait: verdict.isExactV31Portrait,
       warnings: verdict.warnings
     };
     items.push(row);
-    if (verdict.mismatch) {
-      patches.push({
+    if (!verdict.ok) {
+      nonPortrait.push({
         id: proj.id,
         title: proj.title || '',
-        fromAspectRatio: verdict.declaredAspectRatio,
-        toAspectRatio: verdict.canonicalAspectRatio,
+        videoAspectRatio: verdict.videoAspectRatio,
         width: verdict.width,
-        height: verdict.height
+        height: verdict.height,
+        warnings: verdict.warnings
       });
     }
   }
+  const portraitCount = items.filter(x => x.isPortraitCover).length;
   return {
     total: items.length,
-    mismatchCount: patches.length,
-    croppedCount: items.filter(x => x.croppedByPortraitBox).length,
-    items,
-    patches
+    portraitCount,
+    nonPortraitCount: nonPortrait.length,
+    mismatchCount: nonPortrait.length,
+    croppedCount: items.filter(x => x.isLandscapeCover).length,
+    exact1080x1920Count: items.filter(x => x.isExactV31Portrait).length,
+    allVertical9x16: items.length > 0 && nonPortrait.length === 0,
+    nonPortrait,
+    patches: nonPortrait,
+    items
   };
 }

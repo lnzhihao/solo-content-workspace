@@ -16,20 +16,21 @@ test('detectAspectRatioFromDimensions classifies 1920x1080 as 16:9 and 1080x1920
   assert.equal(detectAspectRatioFromDimensions(0, 0), '');
 });
 
-test('resolveCanonicalAspectRatio prioritizes real pixel dimensions over mislabeled aspectRatio string', () => {
-  const mislabeled = {
+test('resolveCanonicalAspectRatio preserves video aspect ratio independent of 9:16 cover', () => {
+  const landscapeVideo = {
     id: 'anime_s01e01_halloween_16x9',
     title: '万圣节翻车魔法 16:9',
-    aspectRatio: '9:16',
+    aspectRatio: '16:9',
+    coverMeta: { width: 1080, height: 1920 },
     qa: { width: 1920, height: 1080 }
   };
-  assert.equal(resolveCanonicalAspectRatio(mislabeled), '16:9');
+  assert.equal(resolveCanonicalAspectRatio(landscapeVideo), '16:9');
 
-  const measuredOverride = {
+  const measuredVideo = {
     id: 'tonight_family03_family03_grandma_jam_16x9',
     aspectRatio: '9:16'
   };
-  assert.equal(resolveCanonicalAspectRatio(measuredOverride, { width: 1920, height: 1080 }), '16:9');
+  assert.equal(resolveCanonicalAspectRatio(measuredVideo, { width: 1920, height: 1080 }), '16:9');
 
   const exactPortrait = {
     id: 'anime_ep01_mikan_en_usd',
@@ -39,50 +40,70 @@ test('resolveCanonicalAspectRatio prioritizes real pixel dimensions over mislabe
   assert.equal(resolveCanonicalAspectRatio(exactPortrait), '9:16');
 });
 
-test('validateCoverAgainstV31 catches horizontal covers placed in 9:16 slots and checks v3.1 rules', () => {
-  const bad = validateCoverAgainstV31({
-    declaredAspectRatio: '9:16',
+test('validateCoverAgainstV31 enforces 9:16 vertical covers even for 16:9 videos', () => {
+  const badOnLandscapeVideo = validateCoverAgainstV31({
+    declaredAspectRatio: '16:9',
     width: 1920,
     height: 1080,
     mainTitle: '外婆的秘密草莓果酱'
   });
-  assert.equal(bad.ok, false);
-  assert.equal(bad.mismatch, true);
-  assert.equal(bad.croppedByPortraitBox, true);
-  assert.equal(bad.canonicalAspectRatio, '16:9');
-  assert.ok(bad.warnings.some(w => w.includes('68%')));
+  assert.equal(badOnLandscapeVideo.ok, false);
+  assert.equal(badOnLandscapeVideo.isPortraitCover, false);
+  assert.equal(badOnLandscapeVideo.isLandscapeCover, true);
+  assert.equal(badOnLandscapeVideo.canonicalCoverAspectRatio, '9:16');
+  assert.ok(badOnLandscapeVideo.warnings.some(w => w.includes('1080×1920')));
 
-  const good = validateCoverAgainstV31({
-    declaredAspectRatio: '9:16',
+  const goodOnLandscapeVideo = validateCoverAgainstV31({
+    declaredAspectRatio: '16:9',
     width: 1080,
     height: 1920,
-    mainTitle: '小猫骑士送信'
+    mainTitle: '外婆的秘密草莓果酱',
+    requireExact1080x1920: true
   });
-  assert.equal(good.ok, true);
-  assert.equal(good.mismatch, false);
-  assert.equal(good.croppedByPortraitBox, false);
-  assert.equal(good.isExactV31Portrait, true);
+  assert.equal(goodOnLandscapeVideo.ok, true);
+  assert.equal(goodOnLandscapeVideo.isPortraitCover, true);
+  assert.equal(goodOnLandscapeVideo.isExactV31Portrait, true);
+  assert.equal(goodOnLandscapeVideo.videoAspectRatio, '16:9');
+
+  const nonExactPortrait = validateCoverAgainstV31({
+    declaredAspectRatio: '9:16',
+    width: 800,
+    height: 1422,
+    requireExact1080x1920: true
+  });
+  assert.equal(nonExactPortrait.ok, false);
+  assert.equal(nonExactPortrait.isPortraitCover, true);
+  assert.equal(nonExactPortrait.isExactV31Portrait, false);
+
+  const gdriveThumbPortrait = validateCoverAgainstV31({
+    declaredAspectRatio: '16:9',
+    width: 800,
+    height: 1422,
+    requireExact1080x1920: false
+  });
+  assert.equal(gdriveThumbPortrait.ok, true);
   assert.equal(COVER_V31_SPEC.safeZone.xMin, 110);
   assert.equal(COVER_V31_SPEC.safeZone.xMax, 970);
   assert.equal(COVER_V31_SPEC.maxSingleLineTitleChars, 9);
 });
 
-test('auditProjectsCovers produces exact idempotent patch list', () => {
+test('auditProjectsCovers flags any non-portrait cover regardless of video aspectRatio', () => {
   const projects = [
-    { id: 'p1', title: '横图误标', aspectRatio: '9:16' },
-    { id: 'p2', title: '竖图正常', aspectRatio: '9:16' },
-    { id: 'p3', title: '横图正常', aspectRatio: '16:9' }
+    { id: 'p1', title: '横图在竖片', aspectRatio: '9:16' },
+    { id: 'p2', title: '竖图在竖片', aspectRatio: '9:16' },
+    { id: 'p3', title: '横图在横片', aspectRatio: '16:9' },
+    { id: 'p4', title: '竖图在横片', aspectRatio: '16:9' }
   ];
   const dims = {
     p1: { width: 1920, height: 1080 },
     p2: { width: 1080, height: 1920 },
-    p3: { width: 1920, height: 1080 }
+    p3: { width: 1920, height: 1080 },
+    p4: { width: 800, height: 1422 }
   };
   const report = auditProjectsCovers(projects, dims);
-  assert.equal(report.total, 3);
-  assert.equal(report.mismatchCount, 1);
-  assert.equal(report.croppedCount, 1);
-  assert.deepEqual(report.patches, [
-    { id: 'p1', title: '横图误标', fromAspectRatio: '9:16', toAspectRatio: '16:9', width: 1920, height: 1080 }
-  ]);
+  assert.equal(report.total, 4);
+  assert.equal(report.portraitCount, 2);
+  assert.equal(report.nonPortraitCount, 2);
+  assert.equal(report.allVertical9x16, false);
+  assert.deepEqual(report.nonPortrait.map(x => x.id), ['p1', 'p3']);
 });
