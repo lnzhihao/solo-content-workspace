@@ -128,7 +128,12 @@ test('summarizeConsumption defaults to 3d, unifies card & curve totals, uses Bei
   assert.equal(JSON.stringify(s3.resources).includes('$99.99'), false);
   assert.equal(JSON.stringify(s3.resources).includes('待核 Flow'), false);
 
-  // Verify 4 category groups & exact membership
+  // Verify 2 balanced 4+4 overview groups (eliminating 7+1 orphan row) AND 4 filter category groups
+  assert.equal(s3.overviewGroups.length, 2);
+  assert.equal(s3.overviewGroups[0].id, 'thinking');
+  assert.equal(s3.overviewGroups[0].items.length, 4);
+  assert.equal(s3.overviewGroups[1].id, 'multimodal');
+  assert.equal(s3.overviewGroups[1].items.length, 4);
   const groupMap = Object.fromEntries(s3.categoryGroups.map(g => [g.id, g]));
   assert.deepEqual(groupMap.thinking.items.map(r => r.id), ['res-antigravity', 'res-chatgpt-codex', 'res-deepseek', 'res-supergrok']);
   assert.deepEqual(groupMap.video.items.map(r => r.id), ['res-google-flow', 'res-aipi']);
@@ -236,5 +241,7 @@ test('built online worker bundles upgraded 接口消耗看板, /api/consumption/
   assert.ok(jsText.includes('剩余（绿）'));
   assert.ok(jsText.includes('音频 / 声音'));
   assert.ok(jsText.includes('$199.99/月'));
+  assert.ok(jsText.includes('已核实真实 ¥0.00'));
+  assert.equal(jsText.includes('preserveAspectRatio="none"'), false);
   assert.equal(jsText.includes('待核 Flow'), false);
 });

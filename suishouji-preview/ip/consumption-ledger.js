@@ -15,6 +15,11 @@
     { id: 'image_agg', label: '图像 / 聚合', fullTitle: '多模态 · 图像 / 数据聚合', subtitle: '图像接口 / 媒体与社媒聚合' }
   ];
 
+  const OVERVIEW_GROUPS = [
+    { id: 'thinking', fullTitle: '思维模型', subtitle: '推理 / 文本 / 代码', matchCategories: ['thinking'] },
+    { id: 'multimodal', fullTitle: '多模态模型', subtitle: '视频 · 音频/声音 · 图像/聚合', matchCategories: ['video', 'audio', 'image_agg'] }
+  ];
+
   const VIDEO_COST_PROFILES = [
     {
       id: 'anime_1to1_lite',
@@ -240,9 +245,9 @@
 
   function formatResetNoteCn(note) {
     const s = String(note || '').trim();
-    if (!s) return '1月8日 20:25 重置';
-    if (/Jan\s*8\s*at\s*8:25\s*PM/i.test(s)) return '1月8日 20:25 重置';
-    if (/Jan\s*8/i.test(s)) return '1月8日重置';
+    if (!s) return '1月8日 20:25 北京时间重置';
+    if (/Jan\s*8\s*at\s*8:25\s*PM/i.test(s)) return '1月8日 20:25 北京时间重置';
+    if (/Jan\s*8/i.test(s)) return '1月8日北京时间重置';
     return s;
   }
 
@@ -527,7 +532,7 @@
         name: 'Google Flow',
         category: '多模态 · 视频',
         categoryGroup: 'video',
-        subTag: '视频直出',
+        subTag: '视频 · 视频直出',
         modelSpec: `Veo 3.1 / Omni 1.2 Flash · 与 Whisk 共享 25,000 池`,
         status: flowLedger?.status === 'paused_auth_401' ? 'action_needed' : 'ready',
         statusLabel: flowLedger?.status === 'paused_auth_401' ? '需重登' : '正常',
@@ -548,8 +553,8 @@
         name: 'AIPI / AI 派',
         category: '多模态 · 视频',
         categoryGroup: 'video',
-        subTag: '多模态视频按次',
-        modelSpec: '按次计费钱包',
+        subTag: '视频 · 按次',
+        modelSpec: '多模态视频按次计费钱包',
         status: 'ready',
         statusLabel: '正常',
         consumedLabel: rangeTag,
@@ -569,7 +574,7 @@
         name: 'MiniMax TTS',
         category: '多模态 · 音频 / 声音',
         categoryGroup: 'audio',
-        subTag: '配音 / 声音合成',
+        subTag: '音频·声音',
         modelSpec: 'speech-2.8-turbo · 代理就绪',
         status: 'ready',
         statusLabel: '就绪',
@@ -590,8 +595,8 @@
         name: '万有引擎 EveryInfra',
         category: '多模态 · 图像 / 数据聚合',
         categoryGroup: 'image_agg',
-        subTag: '媒体 / 社媒接口聚合',
-        modelSpec: '180 RPM · 图像与数据聚合',
+        subTag: '图像·聚合',
+        modelSpec: '180 RPM · 媒体与社媒接口聚合',
         status: 'ready',
         statusLabel: '正常',
         consumedLabel: rangeTag,
@@ -630,6 +635,26 @@
       }
       return {
         ...cat,
+        summaryText,
+        items
+      };
+    });
+  }
+
+  function buildOverviewGroups(cards, { rangeDays = 3, sliced = null, wallets = {}, flow = {} } = {}) {
+    const safeDays = [3, 7, 90].includes(Number(rangeDays)) ? Number(rangeDays) : 3;
+    const tag = `近${safeDays}天`;
+    const totals = sliced?.totals || { totalTokens: 0, flowCredits: 0, apiCashCny: 0 };
+
+    return OVERVIEW_GROUPS.map(grp => {
+      const items = sortResourcesByConsumption(
+        (Array.isArray(cards) ? cards : []).filter(c => grp.matchCategories.includes(c.categoryGroup))
+      );
+      const summaryText = grp.id === 'thinking'
+        ? `${tag} ${formatTokensCn(totals.totalTokens)} Tok · 余额 ¥${Number(wallets.deepseekCny || 0).toFixed(2)} · 订阅 $${SUBSCRIPTION_MONTHLY_USD.toFixed(2)}/月`
+        : `${tag} ${Math.round(Number(totals.flowCredits) || 0).toLocaleString('zh-CN')} 积分 · 剩 ${Number(flow.remaining || 0).toLocaleString('zh-CN')} 积分 · 余额 $${Number(wallets.everyinfraUsd || 0).toFixed(2)} + ¥${Number(wallets.aipiCny || 0).toFixed(2)}`;
+      return {
+        ...grp,
         summaryText,
         items
       };
@@ -739,6 +764,13 @@
       flow
     });
 
+    const overviewGroups = buildOverviewGroups(rankedResources, {
+      rangeDays: safeDays,
+      sliced: activeSlice,
+      wallets,
+      flow
+    });
+
     const generatedAt = snapshot?.generatedAt || new Date().toISOString();
 
     return {
@@ -779,6 +811,7 @@
       localAssets: snapshot?.localAssets || null,
       flowBatchLedger: flowLedger,
       categories: RESOURCE_CATEGORIES,
+      overviewGroups,
       categoryGroups,
       resources: rankedResources,
       rubyTrialPlan: RUBY_TRIAL_PLAN
@@ -790,6 +823,7 @@
     ANTIGRAVITY_MONTHLY_USD,
     SUBSCRIPTION_MONTHLY_USD,
     RESOURCE_CATEGORIES,
+    OVERVIEW_GROUPS,
     VIDEO_COST_PROFILES,
     DEFAULT_RESOURCE_INVENTORY,
     RUBY_TRIAL_PLAN,
@@ -801,6 +835,7 @@
     sortResourcesByConsumption,
     buildRankedResourceCards,
     buildCategoryGroups,
+    buildOverviewGroups,
     summarizeConsumption,
     formatTokensCn
   };

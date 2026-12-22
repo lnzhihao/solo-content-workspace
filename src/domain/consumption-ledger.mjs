@@ -7,6 +7,7 @@ export const {
   ANTIGRAVITY_MONTHLY_USD,
   SUBSCRIPTION_MONTHLY_USD,
   RESOURCE_CATEGORIES,
+  OVERVIEW_GROUPS,
   VIDEO_COST_PROFILES,
   DEFAULT_RESOURCE_INVENTORY,
   RUBY_TRIAL_PLAN,
@@ -18,6 +19,7 @@ export const {
   sortResourcesByConsumption,
   buildRankedResourceCards,
   buildCategoryGroups,
+  buildOverviewGroups,
   summarizeConsumption,
   formatTokensCn
 } = L;

@@ -1,23 +1,33 @@
-/* 接口消耗看板（顶部全局近3天/7天/90天时间排序 · 灰已用/绿剩余双色柱体 · 思维/多模态分类） */
+/* 接口消耗看板（均衡 4+4 零留白 · 灰已用/绿剩余双色柱体 · 等比防拉伸 SVG + 全零一行收折） */
 #consumption .cs-wrap {
   display: grid;
-  gap: 14px;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+#consumption .cs-wrap *,
+#consumption .cs-wrap *::before,
+#consumption .cs-wrap *::after {
+  box-sizing: border-box;
 }
 #consumption .cs-panel {
   background: #ffffff;
   border: 1px solid #e3ece6;
   border-radius: 16px;
-  padding: 16px 18px;
+  padding: 15px 18px;
   box-shadow: 0 2px 8px rgba(19, 40, 28, 0.03);
+  min-width: 0;
 }
 #consumption .cs-topbar {
   background: #ffffff;
   border: 1px solid #e3ece6;
   border-radius: 16px;
-  padding: 14px 18px;
+  padding: 13px 18px;
   box-shadow: 0 2px 8px rgba(19, 40, 28, 0.03);
   display: grid;
-  gap: 11px;
+  gap: 10px;
+  min-width: 0;
 }
 #consumption .cs-topbar-row {
   display: flex;
@@ -31,6 +41,7 @@
   align-items: baseline;
   flex-wrap: wrap;
   gap: 10px;
+  min-width: 0;
 }
 #consumption .cs-title-wrap h2,
 #consumption .cs-head h2 {
@@ -102,7 +113,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 #consumption .cs-meta-inline {
   font-size: 12px;
@@ -112,6 +123,7 @@
 #consumption .cs-groups {
   display: grid;
   gap: 12px;
+  min-width: 0;
 }
 #consumption .cs-group-head {
   display: flex;
@@ -126,6 +138,7 @@
 #consumption .cs-group-title {
   display: inline-flex;
   align-items: baseline;
+  flex-wrap: wrap;
   gap: 8px;
 }
 #consumption .cs-group-title h3 {
@@ -145,10 +158,37 @@
   color: #144d2a;
   font-variant-numeric: tabular-nums;
 }
+/* 均衡紧凑自适应网格：宽屏 4 列满行(0留白) / 常规屏 2x2(0孤儿卡) / 手机 1 列(0溢出) */
 #consumption .cs-res-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(256px, 1fr));
   gap: 10px;
+  min-width: 0;
+}
+#consumption .cs-res-grid.is-quad {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+#consumption .cs-res-grid.is-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#consumption .cs-res-grid.is-single {
+  grid-template-columns: minmax(0, 560px);
+}
+@media (max-width: 1399px) {
+  #consumption .cs-res-grid.is-quad {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 639px) {
+  #consumption .cs-panel,
+  #consumption .cs-topbar {
+    padding: 12px 13px;
+    border-radius: 14px;
+  }
+  #consumption .cs-res-grid.is-quad,
+  #consumption .cs-res-grid.is-pair,
+  #consumption .cs-res-grid.is-single {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 #consumption .cs-res-card {
   border: 1px solid #e2ece5;
@@ -157,6 +197,7 @@
   background: #fbfdfb;
   display: grid;
   gap: 7px;
+  min-width: 0;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 #consumption .cs-res-card.is-top {
@@ -172,6 +213,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
 }
 #consumption .cs-res-name-wrap {
   display: inline-flex;
@@ -198,6 +240,9 @@
   white-space: nowrap;
   flex-shrink: 0;
 }
+#consumption .cs-subtag.is-video { background: #ecfdf5; border-color: #bbf7d0; color: #166534; }
+#consumption .cs-subtag.is-audio { background: #f0fdfa; border-color: #99f6e4; color: #115e59; }
+#consumption .cs-subtag.is-image_agg { background: #f8fafc; border-color: #cbd5e1; color: #334155; }
 #consumption .cs-dot-wrap {
   display: inline-flex;
   align-items: center;
@@ -206,6 +251,7 @@
   font-weight: 600;
   color: #4c6456;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 #consumption .cs-dot {
   width: 7px;
@@ -300,7 +346,7 @@
   text-overflow: ellipsis;
 }
 
-/* Section 2: Trend Chart */
+/* Section 2: Trend Chart (等比 SVG 零变形 + 全零一行摘要) */
 #consumption .cs-controls {
   display: flex;
   align-items: center;
@@ -324,6 +370,7 @@
   font-weight: 700;
   color: #4c6456;
   cursor: pointer;
+  white-space: nowrap;
 }
 #consumption .cs-seg button.is-active {
   background: #ffffff;
@@ -333,7 +380,7 @@
 #consumption .cs-chart-kpis {
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
+  gap: 14px;
   align-items: baseline;
   margin-bottom: 10px;
 }
@@ -366,12 +413,51 @@
   border: 1px solid #e7f0ea;
   border-radius: 12px;
   padding: 10px 8px 6px;
+  overflow: hidden;
 }
 #consumption .cs-chart-svg {
-  width: 100%;
-  height: 220px;
   display: block;
-  overflow: visible;
+  width: 100%;
+  height: 210px;
+}
+#consumption .cs-zero-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 11px 14px;
+  background: #f6faf7;
+  border: 1px solid #dcebe1;
+  border-radius: 11px;
+  font-size: 12.5px;
+  color: #2c4737;
+  font-variant-numeric: tabular-nums;
+}
+#consumption .cs-zero-strip-left {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#consumption .cs-zero-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: #dcfce7;
+  color: #166534;
+  white-space: nowrap;
+}
+#consumption .cs-zero-badge.is-missing {
+  background: #f1f5f9;
+  color: #475569;
+}
+#consumption .cs-zero-strip-right {
+  font-weight: 700;
+  color: #144d2a;
 }
 #consumption .cs-tooltip {
   position: absolute;
