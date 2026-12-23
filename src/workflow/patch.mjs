@@ -49,8 +49,8 @@ const catalog = {
 };
 const css = await read('workflow.css');
 const releaseSource = await read('../../suishouji-preview/ip/handoff-releases.js');
-const releaseLine = releaseSource.split('\n')[1];
-if (!releaseLine.includes('workspace-20261222-video-workflow-phase2')) throw new Error('缺工作流发布交接');
+const releaseLine = releaseSource.split('\n').find(line => line.includes('"id":"workspace-20261222-video-workflow-phase2"'));
+if (!releaseLine) throw new Error('缺工作流发布交接');
 const releaseEntry = JSON.parse(releaseLine.trim().replace(/,$/, ''));
 const browser = script(await read('cli/engine.mjs')) + '\n' + (await read('browser.mjs'));
 const backend = `${WORKFLOW_WORKER_MARKER}
@@ -127,13 +127,13 @@ export function patchStudioWorkflowHtml(source) {
   return html;
 }
 
-function patchHandoffAsset(source) {
+export function patchHandoffAsset(source, entry) {
   const pathname = '/ip/app-bundle.js';
   const asset = readAssetRange(source, pathname, 'text/javascript');
   const bundle = asset.html;
   const anchor = 'const releasedHandoffs = [\n';
   const at = bundle.indexOf(anchor) + anchor.length;
-  const insertion = '  ' + JSON.stringify(releaseEntry) + ',\n';
+  const insertion = '  ' + JSON.stringify(entry) + ',\n';
   const body = append(bundle, anchor, insertion);
   const slicePattern = /\["\/ip\/app-bundle\.js",(\d+),(\d+),"text\/javascript; charset=utf-8"\]/g;
   const ranges = [...source.matchAll(slicePattern)];
@@ -153,7 +153,7 @@ export function patchStudioWorkflowWorker(source) {
   for (const asset of assets.sort((a, b) => b.bodyStart - a.bodyStart)) {
     out = out.slice(0, asset.bodyStart) + JSON.stringify(patchStudioWorkflowHtml(asset.html)) + out.slice(asset.bodyEnd);
   }
-  out = patchHandoffAsset(out);
+  out = patchHandoffAsset(out, releaseEntry);
   out = once(out, 'async function handleStudioV2(request, env, url) {', anchor => backend + '\n' + anchor);
   out = append(out, "  const route = url.pathname.slice('/api/studio-v2'.length) || '/';", `
   if (['/workflow-catalog', '/workflow-summary', '/workflow-confirm'].includes(route)) {

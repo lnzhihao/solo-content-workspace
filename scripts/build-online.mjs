@@ -131,9 +131,10 @@ try {
 }
 const commercialBillingCode = await read('src/server/commercial-billing.mjs');
 const consumptionLedgerCode = await read('suishouji-preview/ip/consumption-ledger.js');
+const usageBalancesCode = (await read('src/server/usage-balances.mjs')).replace(/^export /gm, '');
 let consumptionSnapshotCode = '';
 try { consumptionSnapshotCode = await read('suishouji-preview/ip/consumption-snapshot.js'); } catch { consumptionSnapshotCode = ''; }
-const worker = protocol + handoffProtocolCode + commercialBillingCode + consumptionLedgerCode + consumptionSnapshotCode + (await read('src/server/worker-template.mjs'))
+const worker = protocol + handoffProtocolCode + commercialBillingCode + consumptionLedgerCode + usageBalancesCode + consumptionSnapshotCode + (await read('src/server/worker-template.mjs'))
   .replace('__ASSET_MAP__', () => JSON.stringify(files))
   .replace('/*__BUNDLE_SLICES__*/{}', () => JSON.stringify(bundleSlices))
   .replace('/*__GDRIVE_DB_CONFIG__*/{}', () => JSON.stringify(gdriveDbConfig));

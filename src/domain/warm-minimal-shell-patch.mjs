@@ -1,3 +1,5 @@
+import { ANTIGRAVITY_MONTHLY_USD, CODEX_MONTHLY_USD, SUPERGROK_MONTHLY_USD, SUBSCRIPTION_MONTHLY_USD } from './consumption-ledger.mjs';
+
 /**
  * Warm Minimal Shell & Consumption Dashboard v204 Patcher
  * Transforms live /studio-unified.html into the restrained warm-minimal shell
@@ -1454,9 +1456,9 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
   const round2 = n => Math.round((Number(n) || 0) * 100) / 100;
   const round1 = n => Math.round((Number(n) || 0) * 10) / 10;
   const clampPct = n => { const v = Number(n); return Number.isFinite(v) ? Math.max(0, Math.min(100, round1(v))) : 0; };
-  const AG_MONTHLY_USD = 199.99;
-  const CX_MONTHLY_USD = 20;
-  const GROK_MONTHLY_USD = 30;
+  const AG_MONTHLY_USD = ${ANTIGRAVITY_MONTHLY_USD};
+  const CX_MONTHLY_USD = ${CODEX_MONTHLY_USD};
+  const GROK_MONTHLY_USD = ${SUPERGROK_MONTHLY_USD};
   const SUB_MONTHLY_USD = round2(AG_MONTHLY_USD + CX_MONTHLY_USD + GROK_MONTHLY_USD);
   const MODULE_TITLES = {
     review: '制片与验收',
@@ -1559,15 +1561,15 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
     const flowCredits = shots * p.creditsPerShot;
     const ttsCny = calc.includeTts ? p.ttsCny : 0;
     const marginalCny = round2(p.deepseekCny + ttsCny);
-    const subUsd = Number(data?.subscriptionsMonthlyUsd || SUB_MONTHLY_USD);
     const monthly = Math.max(1, Math.round(Number(calc.monthlyVideos) || 60));
-    const rate = Math.max(1, Number(calc.usdToCny) || 7.3);
-    const allInCny = round2(marginalCny + (subUsd / monthly) * rate);
-    return { shots, flowCredits, marginalCny, allInCny, b30Cred: flowCredits * 30, b30Marg: round2(marginalCny * 30) };
+    const rate = Number(calc.usdToCny) > 0 ? Number(calc.usdToCny) : 7.3;
+    const subAmortizedCny = round2(SUB_MONTHLY_USD / monthly * rate);
+    const allInCny = round2(marginalCny + subAmortizedCny);
+    return { shots, flowCredits, marginalCny, allInCny, subAmortizedCny, b30Cred: flowCredits * 30, b30Marg: round2(marginalCny * 30) };
   }
 
   function toNullableNum(v) {
-    if (v === null || v === undefined) return null;
+    if (v === null || v === undefined || (typeof v === 'string' && !v.trim())) return null;
     const n = Number(v);
     return Number.isFinite(n) ? n : null;
   }
@@ -1599,7 +1601,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
       };
     }) : [];
     const firstActive = arr.find(p => (p.agTokens !== null && p.agTokens > 0) || (p.codexTokens !== null && p.codexTokens > 0) || p.flowCredits > 0 || p.apiCashCny > 0);
-    const firstNonMissingIdx = arr.findIndex(p => p.agTokens !== null || p.codexTokens !== null || p.flowCredits > 0 || p.apiCashCny > 0);
+    const firstNonMissingIdx = arr.findIndex(p => p.agTokens !== null || p.codexTokens !== null || p.flowCredits !== null || p.apiCashCny !== null);
     const agCovered = arr.filter(p => p.agTokens !== null);
     const cxCovered = arr.filter(p => p.codexTokens !== null);
     const firstAgPos = arr.find(p => p.agTokens !== null && p.agTokens > 0);
@@ -1711,6 +1713,19 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
         remBarLabel: '剩余 ' + formatWallet(balance, currency)
       };
     };
+    const providerBalance = (result, fallback) => {
+      const available = result?.status === 'available' && Number.isFinite(result.amount)
+        && ['USD', 'CNY'].includes(result.currency);
+      return {
+        status: available ? 'ready' : 'action_needed',
+        statusLabel: available ? '已查询' : '余额缺失',
+        consumedText: available ? (result.currency === 'USD' ? '$' : '¥') + result.amount.toLocaleString('zh-CN', {
+          minimumFractionDigits: 2, maximumFractionDigits: 8
+        }) : '余额待核',
+        remainingText: available ? '账户钱包 · 官方查询' : (result?.reason || fallback),
+        balanceMissing: !available
+      };
+    };
 
     const cards = sortCards([
       {
@@ -1799,15 +1814,13 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
       },
       {
         id: 'res-tikhub', name: 'TikHub', categoryGroup: 'data', subTag: '社媒数据',
-        modelSpec: '备用采集通道', status: 'action_needed', statusLabel: '待接入',
-        consumedText: '数据源待接入',
-        remainingText: '余额待核'
+        modelSpec: '备用采集通道',
+        ...providerBalance(d.providerBalances?.tikhub, '账户余额来源尚未同步')
       },
       {
         id: 'res-minimax', name: 'MiniMax TTS', categoryGroup: 'audio', subTag: '音频·声音',
-        modelSpec: 'speech-2.8-turbo · 代理就绪', status: 'ready', statusLabel: '就绪',
-        consumedLabel: '按量', consumedText: '代理就绪',
-        remainingText: '¥0.30/条',
+        modelSpec: 'speech-2.8-turbo · 按量合成',
+        ...providerBalance(d.providerBalances?.minimax, '语音代理只提供合成，账户账单权限未核实'),
         consumptionScore: 0.05
       },
       {
@@ -1856,7 +1869,12 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
   function fmtSpan(r) { return r.start === r.end ? r.start : (r.start + ' ~ ' + r.end); }
 
   function renderCoverageBar(sliced, d, snap) {
-    if (metricTab !== 'tokens') return '';
+    if (metricTab !== 'tokens') {
+      const key = getSeriesDefs(metricTab)[0].key;
+      const missingDays = sliced.pts.filter(point => point[key] === null).length;
+      if (!missingDays || !sliced.pts.some(point => point[key] > 0)) return '';
+      return '<div class="cs-cov-missing cs-metric-missing"><span class="cs-missing-badge">部分数据缺失</span><span>' + missingDays + ' 天未采集</span></div>';
+    }
     const cov = snap.coverage || d.coverage || {};
     const pr = sliced.providerRanges || {};
     const agStart = cov.antigravity?.startDate || pr.agStartDate || '未采集';
@@ -1886,7 +1904,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
       '</div>' +
       (missParts.length
         ? '<div class="cs-cov-missing"><span class="cs-missing-badge">数据缺失 · 未补零</span><span>' + esc(missParts.join('；')) + '</span></div>'
-        : '<div class="cs-cov-dates"><span class="cs-cov-ok">当前区间双端覆盖完整</span><span>2026-11-05 前无本地日志</span></div>') +
+        : (sliced.pts.length ? '<div class="cs-cov-dates"><span class="cs-cov-ok">当前区间双端覆盖完整</span></div>' : '')) +
     '</div>';
   }
 
@@ -1895,7 +1913,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
     const defs = getSeriesDefs(metricTab);
     const hasObservedValue = sliced.pts.some(point => defs.some(series => point[series.key] !== null));
     if (!hasObservedValue) {
-      return '<div class="cs-zero-strip" data-zero-state="no-data"><div class="cs-zero-strip-left"><span class="cs-zero-badge is-missing">暂无采集数据</span><span>尚未同步' + esc(lbl) + '日粒度快照，请点击底部「刷新」或导入快照。</span></div></div>';
+      return '<div class="cs-zero-strip" data-zero-state="no-data"><div class="cs-zero-strip-left"><span class="cs-zero-badge is-missing">暂无采集数据</span><span>' + esc(lbl) + '缺少每日用量记录</span></div></div>';
     }
     if (sliced.pts.some(point => defs.some(series => point[series.key] === null))) {
       return '<div class="cs-zero-strip" data-zero-state="partial"><div class="cs-zero-strip-left"><span class="cs-zero-badge is-missing">部分数据缺失</span><span>' + esc(lbl) + '已采集数据合计为 0</span></div></div>';
@@ -1916,13 +1934,13 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
     const pts = sliced.pts;
     const defs = getSeriesDefs(metricTab);
     const maxVal = calcSeriesMax(pts, defs);
-    if (!pts.length || maxVal <= 0) {
+    if (maxVal <= 0) {
       slotEl.innerHTML = renderZeroStrip(sliced, viewMeta);
       return;
     }
     const rawW = Math.floor(slotEl.clientWidth || slotEl.parentElement?.clientWidth - 36 || 760);
     const W = Math.max(220, rawW - 18);
-    const H = W < 420 ? 190 : Math.max(220, Math.min(280, Math.round(W * 0.28)));
+    const H = W < 420 ? 168 : 188;
     const padL = W < 420 ? 54 : 68;
     const padR = 16;
     const padT = 18;
@@ -2044,7 +2062,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
     const hasBar = Number.isFinite(r.usedPct) && Number.isFinite(r.remainingPct);
     const split = usedPct > 0 && remPct > 0;
     const rawAttr = r.rawTokens !== undefined && r.rawTokens !== null ? (' title="精确原数：' + esc(fmtRawTok(r.rawTokens)) + '" data-raw-tokens="' + esc(r.rawTokens) + '"') : '';
-    return '<article class="cs-res-card' + (idx === 0 ? ' is-top' : '') + '" data-resource-id="' + esc(r.id) + '" data-category="' + esc(r.categoryGroup) + '">' +
+    return '<article class="cs-res-card' + (idx === 0 ? ' is-top' : '') + (r.balanceMissing ? ' is-balance-missing' : '') + '" data-resource-id="' + esc(r.id) + '" data-category="' + esc(r.categoryGroup) + '">' +
       '<div class="cs-res-top"><span class="cs-res-name-wrap"><span class="cs-res-name">' + esc(r.name) + '</span><span class="cs-subtag is-' + esc(r.categoryGroup) + '">' + esc(r.subTag) + '</span></span><span class="cs-dot-wrap"><i class="cs-dot is-' + esc(r.status || 'ready') + '"></i>' + esc(r.statusLabel || '正常') + '</span></div>' +
       (r.modelSpec ? '<div class="cs-res-spec">' + esc(r.modelSpec) + '</div>' : '') +
       '<div class="cs-res-val"><strong' + rawAttr + '>' + esc(r.consumedText) + '</strong>' + (r.consumedLabel ? '<span class="cs-range-badge">' + esc(r.consumedLabel) + '</span>' : '') + '</div>' +
@@ -2191,7 +2209,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
           '<div class="cs-topbar-row">' +
             '<div class="cs-title-wrap"><span class="cs-meta-inline">' + esc(fullLbl) + ' · ' + esc(syncInfo) + '</span></div>' +
             '<div class="cs-topbar-right">' +
-              '<span class="cs-bar-legend" aria-label="双色柱体图例"><span><i class="cs-swatch is-used"></i>已使用（灰）</span><span><i class="cs-swatch is-rem"></i>剩余（绿）</span></span>' +
+              '<span class="cs-bar-legend" aria-label="用量图例"><span><i class="cs-swatch is-used"></i>已用</span><span><i class="cs-swatch is-rem"></i>剩余</span></span>' +
               '<div class="cs-seg" role="tablist" aria-label="全局时间范围">' +
                 '<button type="button" data-range="3" class="' + (rangeDays === 3 ? 'is-active' : '') + '">近 3 天</button>' +
                 '<button type="button" data-range="7" class="' + (rangeDays === 7 ? 'is-active' : '') + '">近 7 天</button>' +
@@ -2230,7 +2248,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
               '<label>汇率<input type="number" id="cs-rate" min="1" max="20" step="0.1" value="' + calc.usdToCny + '"></label>' +
               '<label style="display:flex;align-items:center;gap:6px;padding-bottom:6px;"><input type="checkbox" id="cs-tts" style="width:auto;"' + (calc.includeTts ? ' checked' : '') + '> 中文配音 (+¥0.30)</label>' +
             '</div>' +
-            '<div class="cs-calc-out"><span>单集 Flow：<strong>' + c.flowCredits + ' 积分</strong></span><span>边际现金：<strong>¥' + c.marginalCny.toFixed(2) + '</strong></span><span>含订阅摊销：<strong>¥' + c.allInCny.toFixed(2) + '</strong></span><span>30 集：<strong>' + c.b30Cred + ' 积分 + ¥' + c.b30Marg.toFixed(2) + '</strong></span></div>' +
+            '<div class="cs-calc-out"><span>单集 Flow <strong>' + c.flowCredits + ' 积分</strong></span><span>单集边际现金 <strong>¥' + c.marginalCny.toFixed(2) + '</strong></span><span>思维模型订阅 <strong>$' + SUB_MONTHLY_USD.toFixed(2) + '/月</strong></span><span>单集订阅摊销 <strong>¥' + c.subAmortizedCny.toFixed(2) + '</strong></span><span>单集合计 <strong>¥' + c.allInCny.toFixed(2) + '</strong></span><span>30 集边际用量 <strong>' + c.b30Cred + ' 积分 + ¥' + c.b30Marg.toFixed(2) + '</strong></span></div>' +
           '</div>' +
         '</details>' +
         '<div class="cs-bottom-dock-wrap" aria-label="快捷筛选与操作栏">' +
@@ -2406,9 +2424,9 @@ export const CONSUMPTION_YI_HISTORY_CSS_V207 = `
 
 /**
  * Build the live Worker tail block for /api/consumption/summary (v207).
- * Strictly preserves Codex $20/月 and Thinking subscription total $249.99/月 (0 change vs v206).
+ * Uses the same subscription prices as the studio dashboard and shared ledger.
  */
-export function buildLiveWorkerConsumptionTail(snapshot) {
+export function buildLiveWorkerConsumptionTail(snapshot, { includeProviderBalances = false } = {}) {
   const safeSnapJson = JSON.stringify(snapshot, null, 2);
   return `const __SSJ_CONSUMPTION_SNAPSHOT = ${safeSnapJson};
 
@@ -2483,7 +2501,16 @@ async function handleConsumptionSummary(request, env, url) {
   const s90 = __ssjSliceTotals(90);
   const sAll = __ssjSliceTotals('all');
   const active = rangeDays === 'all' ? sAll : (rangeDays === 3 ? s3 : (rangeDays === 7 ? s7 : s90));
-  const subUsd = 249.99, rate = 7.3, everyUsd = 85.39, aipiCny = 16.53, deepseekCny = 362.67;
+  const subUsd = ${SUBSCRIPTION_MONTHLY_USD}, everyUsd = 85.39, aipiCny = 16.53, deepseekCny = 362.67;
+  const monthlyRaw = Number(url.searchParams.get('monthlyVideos') || 60);
+  const monthlyVideos = Number.isFinite(monthlyRaw) && monthlyRaw > 0 ? Math.min(500, Math.max(1, Math.round(monthlyRaw))) : 60;
+  const rateRaw = Number(url.searchParams.get('usdToCny') || 7.3);
+  const rate = Number.isFinite(rateRaw) && rateRaw > 0 ? rateRaw : 7.3;
+  const subAmortizedCny = Math.round(subUsd / monthlyVideos * rate * 100) / 100;
+  const unitCost = marginalCny => ({
+    flowCredits: 45, marginalCny, subAmortizedCny,
+    allInCny: Math.round((marginalCny + subAmortizedCny) * 100) / 100, monthlyVideos
+  });
   const flowLedger = __SSJ_CONSUMPTION_SNAPSHOT.localAssets?.flowBatchLedger || {};
   const flowInitial = Number(flowLedger.initialBalance || flowLedger.flowCreditsBalanceBefore) || 23714;
   const flowSpent = Number(flowLedger.creditsSpent) || 5280;
@@ -2503,13 +2530,13 @@ async function handleConsumptionSummary(request, env, url) {
 
   const resources = [
     { id: 'res-antigravity', name: 'Antigravity', category: '思维模型', categoryGroup: 'thinking', subTag: '推理 / 代码', modelSpec: 'Gemini 4 Neon / Hydrogen / Carbon', status: 'ready', statusLabel: '正常', consumedLabel: tag, consumedText: __ssjFmtTokCn(active.agTokens) + ' Tok', rawTokens: active.agTokens, remainingText: '$199.99/月 · Ultra 20x', usedPct: agWk, remainingPct: agRemPct, progressPct: agWk, usedBarLabel: '周滚动已用 ' + agWk + '% (5h ' + ag5h + '%)', remBarLabel: '可用余量 ' + agRemPct + '%', consumptionScore: (active.agTokens / 1e6) + 0.02, balanceText: '$199.99/月' },
-    { id: 'res-chatgpt-codex', name: 'ChatGPT / Codex', category: '思维模型', categoryGroup: 'thinking', subTag: '代码 / 推理', modelSpec: 'GPT-6.2 / 6.3-Astra', status: 'ready', statusLabel: '正常', consumedLabel: tag, consumedText: __ssjFmtTokCn(active.codexTokens) + ' Tok', rawTokens: active.codexTokens, remainingText: '$20/月 · 滚动周限额', usedPct: cxWk, remainingPct: cxRemPct, progressPct: cxWk, usedBarLabel: '周滚动已用 ' + cxWk + '%', remBarLabel: '可用余量 ' + cxRemPct + '%', consumptionScore: (active.codexTokens / 1e6) + 0.01, balanceText: '$20/月' },
+    { id: 'res-chatgpt-codex', name: 'ChatGPT / Codex', category: '思维模型', categoryGroup: 'thinking', subTag: '代码 / 推理', modelSpec: 'GPT-6.2 / 6.3-Astra', status: 'ready', statusLabel: '正常', consumedLabel: tag, consumedText: __ssjFmtTokCn(active.codexTokens) + ' Tok', rawTokens: active.codexTokens, remainingText: '$${CODEX_MONTHLY_USD}/月 · 滚动周限额', usedPct: cxWk, remainingPct: cxRemPct, progressPct: cxWk, usedBarLabel: '周滚动已用 ' + cxWk + '%', remBarLabel: '可用余量 ' + cxRemPct + '%', consumptionScore: (active.codexTokens / 1e6) + 0.01, balanceText: '$${CODEX_MONTHLY_USD}/月' },
     { id: 'res-deepseek', name: 'DeepSeek API', category: '思维模型', categoryGroup: 'thinking', subTag: '剧本 / 文本 API', modelSpec: '约 ¥0.06/集 · 按量计费', status: 'ready', statusLabel: '正常', consumedLabel: tag, consumedText: '¥' + active.apiCashCny.toFixed(2), remainingText: '余 ¥' + deepseekCny.toFixed(2), usedPct: 0, remainingPct: 100, progressPct: 0, usedBarLabel: '已用 ¥0.00', remBarLabel: '剩余 ¥' + deepseekCny.toFixed(2), consumptionScore: active.apiCashCny * 100 + 0.005, balanceText: '¥' + deepseekCny.toFixed(2) },
     { id: 'res-supergrok', name: 'SuperGrok', category: '思维模型', categoryGroup: 'thinking', subTag: '搜索 / 推理', modelSpec: 'DeepSearch · 不限量订阅', status: 'ready', statusLabel: '正常', consumedLabel: tag, consumedText: '$30/月', remainingText: '不限量订阅 · 满额可用', usedPct: 0, remainingPct: 100, progressPct: 0, usedBarLabel: '不限量包月', remBarLabel: '剩余可用 100%', consumptionScore: 0.001, balanceText: '$30/月' },
     { id: 'res-google-flow', name: 'Google Flow', category: '多模态 · 视频', categoryGroup: 'video', subTag: '视频 · 视频直出', modelSpec: 'Veo 3.1 / Omni 1.2 Flash · 与 Whisk 共享 25,000 池', status: 'ready', statusLabel: '正常', consumedLabel: tag, consumedText: active.flowCredits.toLocaleString('zh-CN') + ' 积分', remainingText: '剩 ' + flowRem.toLocaleString('zh-CN') + ' 积分 · 1月8日 20:25 北京时间重置', usedPct: flowUsedPct, remainingPct: flowRemPct, progressPct: flowUsedPct, usedBarLabel: '已耗 ' + flowSpent.toLocaleString('zh-CN') + ' (' + flowUsedPct + '%)', remBarLabel: '剩余 ' + flowRem.toLocaleString('zh-CN') + ' / ' + flowInitial.toLocaleString('zh-CN'), consumptionScore: (active.flowCredits || flowSpent) * 0.45 + 1, balanceText: '剩 ' + flowRem.toLocaleString('zh-CN') + ' / ' + flowInitial.toLocaleString('zh-CN') },
     { id: 'res-everyinfra', name: '万有引擎 EveryInfra', category: '多模态 · 图像 / 数据聚合', categoryGroup: 'image_agg', subTag: '图像·聚合', modelSpec: '180 RPM · 媒体与社媒接口聚合', status: 'ready', statusLabel: '正常', consumedLabel: tag, consumedText: '$0.00', remainingText: '余 $' + everyUsd.toFixed(2), usedPct: 0, remainingPct: 100, progressPct: 0, usedBarLabel: '已用 $0.00', remBarLabel: '剩余 $' + everyUsd.toFixed(2), consumptionScore: 0.2, balanceText: '$' + everyUsd.toFixed(2) },
     { id: 'res-aipi', name: 'AIPI / AI 派', category: '多模态 · 视频', categoryGroup: 'video', subTag: '视频 · 按次', modelSpec: '多模态视频按次计费钱包', status: 'ready', statusLabel: '正常', consumedLabel: tag, consumedText: '¥0.00', remainingText: '余 ¥' + aipiCny.toFixed(2), usedPct: 0, remainingPct: 100, progressPct: 0, usedBarLabel: '已用 ¥0.00', remBarLabel: '剩余 ¥' + aipiCny.toFixed(2), consumptionScore: 0.1, balanceText: '¥' + aipiCny.toFixed(2) },
-    { id: 'res-minimax', name: 'MiniMax TTS', category: '多模态 · 音频 / 声音', categoryGroup: 'audio', subTag: '音频·声音', modelSpec: 'speech-2.8-turbo · 代理就绪', status: 'ready', statusLabel: '就绪', consumedLabel: tag, consumedText: '¥0.00', remainingText: '¥0.30/条 · 代理就绪', usedPct: 0, remainingPct: 100, progressPct: 0, usedBarLabel: '已用 ¥0.00', remBarLabel: '代理就绪 · 按量可用', consumptionScore: 0.05, balanceText: '¥0.30/条' }
+    { id: 'res-minimax', name: 'MiniMax TTS', category: '多模态 · 音频 / 声音', categoryGroup: 'audio', subTag: '音频·声音', modelSpec: 'speech-2.8-turbo · 按量合成', status: 'action_needed', statusLabel: '余额缺失', consumedText: '余额待核', remainingText: '语音代理只提供合成，账户账单权限未核实', balanceText: '余额待核', consumptionScore: 0.05 }
   ].sort((a, b) => (Number(b.consumptionScore) || 0) - (Number(a.consumptionScore) || 0));
 
   return response({
@@ -2520,7 +2547,7 @@ async function handleConsumptionSummary(request, env, url) {
     source: __SSJ_CONSUMPTION_SNAPSHOT.source,
     subscriptionsMonthlyUsd: subUsd,
     subscriptionsMonthlyCny: Math.round(subUsd * rate * 100) / 100,
-    wallets: { everyinfraUsd: everyUsd, aipiCny, deepseekCny, totalLiquidCny: Math.round((everyUsd * rate + aipiCny + deepseekCny) * 100) / 100 },
+${includeProviderBalances ? '    providerBalances: await readStudioUsageBalances(request, env),\n' : ''}    wallets: { everyinfraUsd: everyUsd, aipiCny, deepseekCny, totalLiquidCny: Math.round((everyUsd * rate + aipiCny + deepseekCny) * 100) / 100 },
     flow: { initialBalance: flowInitial, spent: flowSpent, remaining: flowRem, batchId: flowLedger.batchId || '20261222-suishouji-10-hicreator', resetNote: 'Resets Jan 8 at 8:25 PM', resetNoteCn: '1月8日 20:25 北京时间重置' },
     tokens: {
       antigravity3d: s3.agTokens, antigravity7d: s7.agTokens, antigravity30d: s30.agTokens, antigravity90d: s90.agTokens, antigravityAll: sAll.agTokens, antigravitySessions: agSessions,
@@ -2533,8 +2560,8 @@ async function handleConsumptionSummary(request, env, url) {
     dailyRange: __SSJ_CONSUMPTION_SNAPSHOT.dailyRange,
     dailySeries: __SSJ_CONSUMPTION_SNAPSHOT.dailySeries,
     unitCosts: {
-      animeSilentOrEn: { flowCredits: 45, marginalCny: 0.06, allInCny: 30.48, monthlyVideos: 60 },
-      animeCnVoice: { flowCredits: 45, marginalCny: 0.36, allInCny: 30.78, monthlyVideos: 60 }
+      animeSilentOrEn: unitCost(0.06),
+      animeCnVoice: unitCost(0.36)
     },
     videosHosted: videosCount,
     counts: { videos: videosCount, videosBytes },

@@ -22,10 +22,10 @@ import {
 } from '../scripts/export-opentoken-usage.mjs';
 import { createApiHandler } from '../src/api.mjs';
 
-test('subscription prices & unit-video cost remain 100% identical to v206 ($20 Codex, $249.99 total)', () => {
+test('subscription and cost use $100 Codex and $329.99 total', () => {
   assert.equal(ANTIGRAVITY_MONTHLY_USD, 199.99);
-  assert.equal(CODEX_MONTHLY_USD, 20);
-  assert.equal(SUBSCRIPTION_MONTHLY_USD, 249.99);
+  assert.equal(CODEX_MONTHLY_USD, 100);
+  assert.equal(SUBSCRIPTION_MONTHLY_USD, 329.99);
 
   const noTts = calculateVideoCost({
     profileId: 'anime_1to1_lite',
@@ -38,7 +38,8 @@ test('subscription prices & unit-video cost remain 100% identical to v206 ($20 C
   assert.equal(noTts.deepseekCny, 0.06);
   assert.equal(noTts.ttsCny, 0);
   assert.equal(noTts.marginalCny, 0.06);
-  assert.equal(noTts.allInCny, 30.5);
+  assert.equal(noTts.subAmortizedCny, 40.15);
+  assert.equal(noTts.allInCny, 40.21);
   assert.equal(noTts.batch3.flowCredits, 135);
   assert.equal(noTts.batch3.marginalCny, 0.18);
 
@@ -170,7 +171,7 @@ test('buildDailySeriesWithCoverage preserves null for missing intervals instead 
   assert.equal(dec22.totalTokens, 418_779_405 + 108_900_724);
 });
 
-test('summarizeConsumption supports 3d / 7d / 90d / all windows, unified 亿 unit, missing null preservation, and unchanged $20 / $249.99 prices', () => {
+test('summarizeConsumption supports 3d / 7d / 90d / all windows, unified 亿 unit, missing null preservation, and updated subscription prices', () => {
   assert.equal(formatBeijingTime('2026-12-22T06:35:00.000Z'), '2026-12-22 14:35 +08:00');
   assert.deepEqual(RESOURCE_CATEGORIES.map(c => c.id), ['thinking', 'video', 'audio', 'image_agg']);
 
@@ -215,16 +216,15 @@ test('summarizeConsumption supports 3d / 7d / 90d / all windows, unified 亿 uni
   // Default 3d
   const s3 = summarizeConsumption({ snapshot, everyinfraBalanceUsd: 85.386375, aipiBalanceCny: 16.53, videosCount: 131 });
   assert.equal(s3.rangeDays, 3);
-  assert.equal(s3.subscriptionsMonthlyUsd, 249.99);
-  assert.equal(s3.subscriptionsMonthlyCny, 1824.93);
+  assert.equal(s3.subscriptionsMonthlyUsd, 329.99);
+  assert.equal(s3.subscriptionsMonthlyCny, 2408.93);
   const ag3 = s3.resources.find(r => r.id === 'res-antigravity');
   const cx3 = s3.resources.find(r => r.id === 'res-chatgpt-codex');
   assert.equal(ag3.consumedText, '8.64 亿 Tok');
   assert.equal(cx3.consumedText, '0.012 亿 Tok'); // Unified in 亿 (NOT 1.2 M!)
-  assert.equal(cx3.remainingText, '$20/月 · 滚动周限额');
-  assert.equal(cx3.balanceText, '$20/月');
-  assert.ok(s3.overviewGroups[0].summaryText.includes('$249.99/月'));
-  assert.equal(s3.overviewGroups[0].summaryText.includes('$329.99'), false);
+  assert.equal(cx3.remainingText, '$100/月 · 滚动周限额');
+  assert.equal(cx3.balanceText, '$100/月');
+  assert.ok(s3.overviewGroups[0].summaryText.includes('$329.99/月'));
 
   // All-time ('all') starts from earliest real data date 2026-11-05 (skips leading all-null 11-04) and sums raw integers first
   const sAll = summarizeConsumption({ snapshot, rangeDays: 'all' });
@@ -263,12 +263,12 @@ test('createApiHandler serves GET /api/consumption/summary only when authenticat
   const data = JSON.parse(text);
   assert.equal(data.ok, true);
   assert.equal(data.deepseekConfigured, true);
-  assert.equal(data.subscriptionsMonthlyUsd, 249.99);
+  assert.equal(data.subscriptionsMonthlyUsd, 329.99);
   assert.equal(data.tokens.antigravity30d, 2000);
   assert.equal(data.unitCosts.animeSilentOrEn.monthlyVideos, 30);
 });
 
-test('built online worker bundles upgraded 接口消耗看板 (unified 亿, 全部历史, missing null guard, unchanged $20 / $249.99)', async () => {
+test('built online worker bundles upgraded 接口消耗看板 (unified 亿, 全部历史, missing null guard, $100 / $329.99)', async () => {
   const workerSource = await readFile(new URL('../build/online-worker.mjs', import.meta.url), 'utf8');
   const mod = await import(`data:text/javascript;base64,${Buffer.from(workerSource).toString('base64')}`);
   const worker = mod.default;
@@ -278,8 +278,8 @@ test('built online worker bundles upgraded 接口消耗看板 (unified 亿, 全�
   const payload = await res.json();
   assert.equal(payload.ok, true);
   assert.equal(payload.rangeDays, 3);
-  assert.equal(payload.subscriptionsMonthlyUsd, 249.99);
-  assert.equal(payload.subscriptionsMonthlyCny, 1824.93);
+  assert.equal(payload.subscriptionsMonthlyUsd, 329.99);
+  assert.equal(payload.subscriptionsMonthlyCny, 2408.93);
   assert.equal(payload.unitCosts.animeSilentOrEn.flowCredits, 45);
   assert.equal(payload.unitCosts.animeSilentOrEn.monthlyVideos, 45);
   assert.ok(Array.isArray(payload.resources) && payload.resources.length === 8);
@@ -289,14 +289,14 @@ test('built online worker bundles upgraded 接口消耗看板 (unified 亿, 全�
   assert.equal(payload.flow.remaining, 18434);
   const cxCard = payload.resources.find(r => r.id === 'res-chatgpt-codex');
   assert.ok(cxCard.consumedText.includes('亿 Tok'));
-  assert.equal(cxCard.balanceText, '$20/月');
+  assert.equal(cxCard.balanceText, '$100/月');
 
   // Verify rangeDays=all API path
   const resAll = await worker.fetch(new Request('https://work.suishouji.wang/api/consumption/summary?rangeDays=all'), {});
   assert.equal(resAll.status, 200);
   const payloadAll = await resAll.json();
   assert.equal(payloadAll.rangeDays, 'all');
-  assert.equal(payloadAll.subscriptionsMonthlyUsd, 249.99);
+  assert.equal(payloadAll.subscriptionsMonthlyUsd, 329.99);
   assert.ok(payloadAll.tokens.totalAllTokens === payloadAll.tokens.antigravityAll + payloadAll.tokens.codexAll);
   assert.ok(payloadAll.coverage && payloadAll.coverage.antigravity && payloadAll.coverage.codex);
 

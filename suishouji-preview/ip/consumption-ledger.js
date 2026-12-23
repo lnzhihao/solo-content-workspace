@@ -1,9 +1,9 @@
 /* Shared pure consumption & unit-video cost ledger (browser IIFE + Node ESM compatible, zero credentials). */
 (() => {
   const DEFAULT_EXCHANGE_RATE_USD_CNY = 7.3;
-  // Google AI Ultra 20x ($199.99) + ChatGPT / Codex ($20) + SuperGrok ($30)
+  // Google AI Ultra 20x ($199.99) + ChatGPT / Codex ($100) + SuperGrok ($30)
   const ANTIGRAVITY_MONTHLY_USD = 199.99;
-  const CODEX_MONTHLY_USD = 20;
+  const CODEX_MONTHLY_USD = 100;
   const SUPERGROK_MONTHLY_USD = 30;
   const SUBSCRIPTION_MONTHLY_USD = round2(ANTIGRAVITY_MONTHLY_USD + CODEX_MONTHLY_USD + SUPERGROK_MONTHLY_USD);
   const SHANGHAI_OFFSET_MS = 8 * 3600 * 1000;
@@ -125,7 +125,7 @@
       modelSpec: 'GPT-6.2 / 6.3-Astra',
       status: 'ready',
       statusLabel: '正常',
-      balanceText: '$20/月',
+      balanceText: `$${CODEX_MONTHLY_USD}/月`,
       detail: '周限额刷新'
     },
     {
@@ -182,11 +182,11 @@
       category: '多模态 · 音频 / 声音',
       categoryGroup: 'audio',
       subTag: '配音 / 声音合成',
-      modelSpec: 'speech-2.8-turbo · 代理就绪',
-      status: 'ready',
-      statusLabel: '就绪',
-      balanceText: '¥0.30/条',
-      detail: 'speech-2.8-turbo'
+      modelSpec: 'speech-2.8-turbo · 按量合成',
+      status: 'action_needed',
+      statusLabel: '余额缺失',
+      balanceText: '余额待核',
+      detail: '语音代理只提供合成，账户账单权限未核实'
     },
     {
       id: 'res-everyinfra',
@@ -313,7 +313,7 @@
 
     const safeSubUsd = Number.isFinite(Number(subscriptionUsd)) && Number(subscriptionUsd) >= 0 ? Number(subscriptionUsd) : SUBSCRIPTION_MONTHLY_USD;
     const subAmortizedUsd = round2(safeSubUsd / safeMonthly);
-    const subAmortizedCny = round2(subAmortizedUsd * safeRate);
+    const subAmortizedCny = round2(safeSubUsd / safeMonthly * safeRate);
 
     const allInCny = round2(marginalCny + subAmortizedCny);
     const allInUsd = round2(marginalUsd + subAmortizedUsd);
@@ -691,20 +691,14 @@
         category: '多模态 · 音频 / 声音',
         categoryGroup: 'audio',
         subTag: '音频·声音',
-        modelSpec: 'speech-2.8-turbo · 代理就绪',
-        status: 'ready',
-        statusLabel: '就绪',
-        consumedLabel: rangeTag,
-        consumedText: '¥0.00',
-        remainingText: '¥0.30/条 · 代理就绪',
-        usedPct: 0,
-        remainingPct: 100,
-        progressPct: 0,
-        usedBarLabel: '已用 ¥0.00',
-        remBarLabel: '代理就绪 · 按量可用',
+        modelSpec: 'speech-2.8-turbo · 按量合成',
+        status: 'action_needed',
+        statusLabel: '余额缺失',
+        consumedText: '余额待核',
+        remainingText: '语音代理只提供合成，账户账单权限未核实',
         consumptionScore: 0.05,
-        balanceText: '¥0.30/条',
-        detail: 'speech-2.8-turbo'
+        balanceText: '余额待核',
+        detail: '语音代理只提供合成，账户账单权限未核实'
       },
       {
         id: 'res-everyinfra',
@@ -948,6 +942,7 @@
     DEFAULT_EXCHANGE_RATE_USD_CNY,
     ANTIGRAVITY_MONTHLY_USD,
     CODEX_MONTHLY_USD,
+    SUPERGROK_MONTHLY_USD,
     SUBSCRIPTION_MONTHLY_USD,
     RESOURCE_CATEGORIES,
     OVERVIEW_GROUPS,

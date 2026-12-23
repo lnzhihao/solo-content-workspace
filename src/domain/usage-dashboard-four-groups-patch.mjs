@@ -3,13 +3,28 @@ import { WARM_MINIMAL_CONSUMPTION_SCRIPT } from './warm-minimal-shell-patch.mjs'
 export const STUDIO_USAGE_ASSETS = ['/index.html', '/studio-unified.html', '/console.html', '/admin.html'];
 export const USAGE_DASHBOARD_MARKER = '/* === STUDIO_USAGE_FOUR_GROUPS === */';
 
-const dashboardCss = String.raw`
+export const USAGE_DASHBOARD_CSS = String.raw`
     ${USAGE_DASHBOARD_MARKER}
-    #view-consumption .cs-wrap, #view-consumption .cs-groups { gap: 16px; }
+    #view-consumption { max-width: 1260px; container-type: inline-size; }
+    #view-consumption .cs-wrap, #view-consumption .cs-groups { gap: 13px; }
+    #view-consumption .cs-topbar { padding-bottom: 9px; gap: 8px; }
+    #view-consumption .cs-group-head { margin-bottom: 7px; padding-top: 4px; }
+    #view-consumption .cs-group-title h3 { font-size: 14px; }
+    #view-consumption .cs-res-grid { gap: 9px; }
+    #view-consumption .cs-res-grid.is-quad { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     #view-consumption .cs-res-grid.is-triple { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    #view-consumption .cs-res-grid.is-single { grid-template-columns: minmax(0, 1fr); }
-    #view-consumption .cs-res-card { align-content: start; padding: 12px 14px; gap: 6px; }
-    #view-consumption .cs-res-name-wrap { flex-wrap: wrap; min-width: 0; }
+    #view-consumption .cs-res-grid.is-single { grid-template-columns: minmax(0, 390px); }
+    #view-consumption .cs-res-grid.is-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #view-consumption .cs-res-card { align-content: start; padding: 10px 12px; gap: 4px; border-radius: 11px; }
+    #view-consumption .cs-res-card.is-top { border-color: #e5e6de; box-shadow: none; }
+    #view-consumption .cs-res-val { margin-top: 2px; }
+    #view-consumption .cs-res-val strong { font-size: 20px; }
+    #view-consumption .cs-res-name-wrap { flex-wrap: wrap; min-width: 0; gap: 2px 5px; }
+    #view-consumption .cs-dot-wrap { flex-shrink: 0; }
+    #view-consumption .cs-res-spec { color: #676a62; }
+    #view-consumption .cs-res-card.is-balance-missing .cs-dot-wrap { color: #865516; }
+    #view-consumption .cs-res-card.is-balance-missing .cs-res-val strong { font-size: 16px; color: #684c24; }
+    #view-consumption .cs-res-card.is-balance-missing .cs-res-rem { font-weight: 500; color: #6c6254; }
     #view-consumption .cs-res-spec, #view-consumption .cs-res-rem,
     #view-consumption .cs-bar-foot .is-used-txt, #view-consumption .cs-bar-foot .is-rem-txt {
       white-space: normal;
@@ -17,17 +32,29 @@ const dashboardCss = String.raw`
     }
     #view-consumption .cs-bar-foot { flex-wrap: wrap; gap: 2px 8px; }
     #view-consumption .cs-card-note { color: #6e6e68; font-size: 11px; font-variant-numeric: tabular-nums; }
+    #view-consumption .cs-dual-bar { height: 6px; }
+    #view-consumption .cs-chart-svg { display: block; }
+    #view-consumption .cs-zero-strip { padding: 8px 10px; gap: 6px 12px; }
+    #view-consumption .cs-metric-missing { margin-bottom: 6px; }
+    #view-consumption .cs-panel:has([data-zero-state]) { padding: 11px 12px; }
+    #view-consumption .cs-panel:has([data-zero-state]) .cs-head { margin-bottom: 7px; }
     #view-consumption .cs-cat-pill:focus-visible { outline: 2px solid #1b6f3d; outline-offset: 2px; }
-    @media (min-width: 640px) and (max-width: 1100px) {
-      #view-consumption .cs-res-grid.is-triple { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      #view-consumption .cs-res-grid.is-triple > :last-child { grid-column: 1 / -1; }
+    @container (min-width: 831px) and (max-width: 1060px) {
+      #view-consumption .cs-res-grid.is-quad .cs-subtag { display: none; }
     }
-    @media (max-width: 639px) {
-      #view-consumption .cs-res-grid.is-triple { grid-template-columns: minmax(0, 1fr); }
+    @container (max-width: 830px) {
+      #view-consumption .cs-res-grid.is-quad { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @container (max-width: 600px) {
+      #view-consumption .cs-res-grid.is-triple { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @container (max-width: 440px) {
+      #view-consumption .cs-res-grid:is(.is-quad, .is-triple, .is-pair) { grid-template-columns: minmax(0, 1fr); }
+      #view-consumption .cs-topbar-row { gap: 6px; }
     }
 `;
 
-function replaceUnique(source, anchor, replacement, label) {
+export function replaceUnique(source, anchor, replacement, label) {
   const matches = typeof anchor === 'string'
     ? source.split(anchor).length - 1
     : [...source.matchAll(new RegExp(anchor.source, anchor.flags + 'g'))].length;
@@ -42,7 +69,7 @@ export function patchStudioUsageHtml(source) {
   if (source.includes(USAGE_DASHBOARD_MARKER)) return source;
 
   let html = replaceUnique(source, /FEAT77_UI_PERF_UI_V212[\s\S]*?<\/style>/,
-    section => section.replace('</style>', () => dashboardCss + '  </style>'), '工作台样式');
+    section => section.replace('</style>', () => USAGE_DASHBOARD_CSS + '  </style>'), '工作台样式');
   html = replaceUnique(html,
     /(<button[^>]+data-tab="review"[^>]*>[\s\S]*?<\/button>)(\s+)(<button[^>]+data-tab="consumption"[^>]*>[\s\S]*?<\/button>)/,
     (_, review, spacing, usage) => usage.replace('nav-pill-consumption"', 'nav-pill-consumption active"').replace('aria-selected="false"', 'aria-selected="true"')

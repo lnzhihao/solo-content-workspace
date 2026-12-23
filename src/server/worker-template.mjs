@@ -3618,6 +3618,7 @@ async function handleConsumptionSummary(request, env, url) {
   return response({
     ok: true,
     ...summary,
+    providerBalances: await readStudioUsageBalances(request, env),
     counts: { videos: videosCount, videosBytes },
     deepseekConfigured: Boolean((env.DEEPSEEK_API_KEY && String(env.DEEPSEEK_API_KEY).trim()) || snapshot?.localAssets?.deepseekConfigured),
     snapshot

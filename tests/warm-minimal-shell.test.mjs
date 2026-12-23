@@ -122,14 +122,14 @@ test('patchStudioUnifiedHtml upgrades shell to warm minimal palette while preser
   assert.equal(patched.includes('发送消息'), false);
   assert.equal(patched.includes('语音输入'), false);
 
-  // 6. Strictly preserved grey (#94A3B8) used & green (#22C55E) remaining dual bars, Beijing reset, $199.99 / $20 / $249.99, unified 亿, 全部历史, missing标注, zero-row strip, 9:16 covers
+  // 6. Strictly preserved grey (#94A3B8) used & green (#22C55E) remaining dual bars, Beijing reset, $199.99 / $100 / $329.99, unified 亿, 全部历史, missing标注, zero-row strip, 9:16 covers
   assert.ok(patched.includes('#94A3B8'));
   assert.ok(patched.includes('#22C55E'));
-  assert.ok(patched.includes('已使用（灰）'));
-  assert.ok(patched.includes('剩余（绿）'));
+  assert.ok(patched.includes('已用'));
+  assert.ok(patched.includes('剩余'));
   assert.ok(patched.includes('1月8日 20:25 北京时间重置'));
   assert.ok(patched.includes('AG_MONTHLY_USD = 199.99'));
-  assert.ok(patched.includes('CX_MONTHLY_USD = 20'));
+  assert.ok(patched.includes('CX_MONTHLY_USD = 100'));
   assert.ok(patched.includes('全部历史'));
   assert.ok(patched.includes('数据缺失 · 未补零'));
   assert.ok(patched.includes('已核实真实 ¥0.00'));
@@ -137,7 +137,7 @@ test('patchStudioUnifiedHtml upgrades shell to warm minimal palette while preser
   assert.ok(patched.includes('object-fit: cover'));
   assert.equal(patched.includes('preserveAspectRatio="none"'), false);
 
-  // 7. Inline consumption script & live worker tail compile with zero JS syntax errors and preserve $20 / $249.99
+  // 7. Inline consumption script & live worker tail compile with zero JS syntax errors and preserve $100 / $329.99
   const scriptInner = WARM_MINIMAL_CONSUMPTION_SCRIPT.replace(/^<script>/, '').replace(/<\/script>$/, '');
   assert.doesNotThrow(() => new Script(scriptInner));
   const tailCode = buildLiveWorkerConsumptionTail({
@@ -147,10 +147,8 @@ test('patchStudioUnifiedHtml upgrades shell to warm minimal palette while preser
     dailySeries: [{ date: '2026-11-05', agTokens: null, codexTokens: 1200000, totalTokens: 1200000, flowCredits: 0, apiCashCny: 0 }]
   });
   assert.doesNotThrow(() => new Script(tailCode));
-  assert.ok(tailCode.includes('const subUsd = 249.99'));
-  assert.ok(tailCode.includes("'$20/月 · 滚动周限额'"));
-  assert.equal(tailCode.includes('$100/月'), false);
-  assert.equal(tailCode.includes('329.99'), false);
+  assert.ok(tailCode.includes('const subUsd = 329.99'));
+  assert.ok(tailCode.includes("'$100/月 · 滚动周限额'"));
 
   // 8. Patch is idempotent and does not duplicate style/header/mobile bar
   const patchedTwice = patchStudioUnifiedHtml(patched);

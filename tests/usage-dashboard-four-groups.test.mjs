@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   STUDIO_USAGE_ASSETS,
   USAGE_DASHBOARD_MARKER,
+  readAssetRange,
   patchStudioUsageHtml,
   patchStudioUsageWorker
 } from '../src/domain/usage-dashboard-four-groups-patch.mjs';
@@ -109,7 +113,7 @@ test('renders four groups, preserves verified zero and marks unverified provider
   assert.match(root.innerHTML, /\$12\.34/);
   assert.match(root.innerHTML, /¥56\.78/);
   assert.match(root.innerHTML, /近 30 天耗 1,952 蝉豆/);
-  for (const provider of ['tikhub', 'libtv', 'aigei']) {
+  for (const provider of ['tikhub', 'minimax', 'libtv', 'aigei']) {
     const card = root.innerHTML.match(new RegExp('data-resource-id="res-' + provider + '"[\\s\\S]*?</article>'))[0];
     assert.ok(card.includes('余额待核'));
     assert.ok(!card.includes('cs-dual-bar'));
@@ -117,3 +121,51 @@ test('renders four groups, preserves verified zero and marks unverified provider
   handlers.get('video')();
   assert.deepEqual([...root.innerHTML.matchAll(/data-group-id="([^"]+)"/g)].map(match => match[1]), ['video']);
 });
+
+test('renders a real zero balance as a number, preserves missing reasons and uses the shared subscription cost', async () => {
+  const { root } = await renderDashboard({
+    ok: true,
+    subscriptionsMonthlyUsd: 329.99,
+    providerBalances: {
+      minimax: { status: 'unavailable', reason: '账单权限未核实' },
+      tikhub: { status: 'available', amount: 0, currency: 'USD' }
+    }
+  });
+  const tikHub = root.innerHTML.match(/data-resource-id="res-tikhub"[\s\S]*?<\/article>/)[0];
+  assert.match(tikHub, /\$0\.00/);
+  assert.doesNotMatch(tikHub, /余额缺失|余额待核/);
+  assert.match(root.innerHTML, /账单权限未核实/);
+  assert.match(root.innerHTML, /\$100\/月/);
+  assert.match(root.innerHTML, /订阅 \$329\.99\/月/);
+  assert.match(root.innerHTML, /单集订阅摊销 <strong>¥40\.15/);
+  assert.match(root.innerHTML, /单集合计 <strong>¥40\.21/);
+});
+
+if (process.env.USAGE_V215_MODULE) {
+  test('v215 production patch retains the workflow backend and keeps wallet values outside public summary responses', async () => {
+    const { patchUsageV215Worker } = await import('../scripts/patch-studio-usage-v215.mjs');
+    const original = await readFile(process.env.USAGE_V215_MODULE, 'utf8');
+    const candidate = patchUsageV215Worker(original);
+    const workflowStart = '/* === STUDIO_WORKFLOW_BACKEND_V215 === */';
+    const consumptionStart = 'const __SSJ_CONSUMPTION_SNAPSHOT = ';
+    for (const path of STUDIO_USAGE_ASSETS) {
+      const { html } = readAssetRange(candidate, path);
+      assert.match(html, /STUDIO_WORKFLOW_V215/);
+      assert.match(html, /CX_MONTHLY_USD = 100/);
+    }
+    const workflowBlock = source => source.slice(source.indexOf(workflowStart), source.indexOf(consumptionStart));
+    assert.equal(workflowBlock(candidate), workflowBlock(original));
+    assert.throws(() => patchUsageV215Worker(original + '\n'), /指纹/);
+    const candidatePath = resolve(process.env.USAGE_V215_CANDIDATE);
+    assert.equal(await readFile(candidatePath, 'utf8'), candidate);
+    const { default: worker } = await import(pathToFileURL(candidatePath));
+    const request = new Request('https://work.suishouji.wang/api/consumption/summary?monthlyVideos=30&usdToCny=7');
+    const response = await worker.fetch(request, { TIKHUB_API_KEY: 'test-only-key' });
+    const data = await response.json();
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(data.providerBalances.tikhub.status, 'restricted');
+    assert.equal('amount' in data.providerBalances.tikhub, false);
+    assert.equal(data.unitCosts.animeSilentOrEn.subAmortizedCny, 77);
+    assert.equal(data.unitCosts.animeSilentOrEn.allInCny, 77.06);
+  });
+}

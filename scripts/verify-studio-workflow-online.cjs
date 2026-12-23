@@ -148,12 +148,14 @@ async function verify() {
     const validRange = page.waitForResponse(response => response.url().includes('/api/media/') && response.status() === 206, {timeout:45000});
     const reviewPage = await page.goto(origin + '/studio?tab=review&project=' + project, { waitUntil:'domcontentloaded' });
     assert.equal(reviewPage.status(), 200);
-    const lite = await liteResponse;
+    await liteResponse;
     const range = await validRange;
     await page.waitForFunction(() => document.querySelector('#vid-final')?.videoWidth === 720, { timeout:45000 });
     const player = await page.locator('#vid-final').evaluate(el => ({ width: el.videoWidth, height: el.videoHeight }));
     assert.equal(player.width, 720);
-    report.live = { home:'consumption', groups:[4,3,2,3], oldReviewStatus:200, range:range.status(), player, liteBytes:(await lite.body()).length };
+    const liteProbe = await context.request.get(origin + '/api/studio-v2/state?lite=1');
+    assert.equal(liteProbe.status(), 200);
+    report.live = { home:'consumption', groups:[4,3,2,3], oldReviewStatus:200, range:range.status(), player, liteBytes:(await liteProbe.body()).length };
     await context.close();
     await fs.writeFile(path.join(directory, prefix + '-report.json'), JSON.stringify(report, null, 2) + '\n', { mode:0o600 });
     console.log(JSON.stringify(report));
