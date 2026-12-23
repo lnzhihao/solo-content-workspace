@@ -61,17 +61,25 @@ export async function refreshUsageSnapshot({ collect, read, put, verify, timesta
   }
 }
 
+export async function usageSnapshotProbe(origin, fetchImpl = fetch) {
+  let res = await fetchImpl(origin + '/api/lingqiao/v5/usage', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+  if (res.status === 404) {
+    res = await fetchImpl(origin + '/api/consumption/summary', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+    const data = await res.json();
+    return { origin, status: res.status, generatedAt: data.generatedAt, mode: data.usageSnapshotSource };
+  }
+  const data = await res.json();
+  return { origin, status: res.status, generatedAt: data.observedAt, mode: data.source };
+}
+
 async function verifyDomains(snapshot) {
   for (let attempt = 0; attempt < 18; attempt++) {
     const checks = await Promise.all(domains.map(async origin => {
       try {
-        const response = await fetch(origin + '/api/consumption/summary', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
-        const data = await response.json();
-        return { origin, status: response.status, generatedAt: data.generatedAt, source: data.source, mode: data.usageSnapshotSource };
+        return await usageSnapshotProbe(origin);
       } catch { return { origin, status: 0 }; }
     }));
-    if (checks.every(check => check.status === 200 && check.generatedAt === snapshot.generatedAt
-        && check.source === snapshot.source && check.mode === 'kv')) return checks;
+    if (checks.every(check => check.status === 200 && check.generatedAt === snapshot.generatedAt && check.mode === 'kv')) return checks;
     await new Promise(resolve => setTimeout(resolve, 5000));
   }
   throw new Error('dual_domain_readback_timeout');

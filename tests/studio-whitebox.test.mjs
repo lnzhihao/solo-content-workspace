@@ -365,3 +365,79 @@ test('公开待审依赖同线白名单、当前修订、成片摘要和五关�
   assert.ok(draft.missing.some(row => row.code === 'MASTER_PROOF_REQUIRED'));
   assert.equal((await read(item.finalUrl)).status, 404);
 });
+
+test('历史原片精确匹配已登记 ID 和原流，授权正常新片可从服务端证据直接入墙', { skip: !candidate }, async () => {
+  const { project, evidence, acceptance, assets, grant } = await whiteboxStoredFixture({ id: 'isolated_new', duration: 10 });
+  evidence.publicReview = { ...grant, approved: true };
+  const historical = { id: 'existing_legacy', createdAt: '2026-12-22T17:00:00Z', status: 'completed',
+    finalDriveId: 'real-original-test-digest' };
+  const proven = { projectId: historical.id, historicalNativeAudio: true,
+    historicalPlayback: { kind: 'existing-original', url: '/api/media/gdrive-stream/real-original-test-digest', durationSec: 28.8, audioStreams: 1 } };
+  const duplicate = { ...historical, id: 'arbitrary_newly_created_project' };
+  const archives = { [historical.id]: { projectId: historical.id, title: '旧片真实标题' } };
+  const runner = await makeWhiteboxWorker(candidate, { projects: [project, historical, duplicate], assets,
+    media: { [project.id]: evidence, [historical.id]: proven }, acceptance: { [project.id]: acceptance },
+    publicIndex: { restoreArchiveWall: true, archives }, historicalProjects: archives });
+  const check = async route => await runner.fetch('/api/lingqiao/v5/' + route, { auth: false });
+  const result = await (await check('projects')).json();
+  assert.deepEqual(result.counts, { verified: 1, draft: 0, archive: 1 });
+  assert.equal(result.restoreArchiveWall, true);
+  const archive = await (await check('detail?project=' + historical.id)).json();
+  assert.equal(archive.status, 'draft_incomplete');
+  assert.equal(archive.workDate, '2026-12-23');
+  assert.equal(archive.archivePlayable, true);
+  assert.equal(archive.archiveAudioTracks, 1);
+  assert.equal(archive.durationSec, 28.8);
+  assert.ok(!JSON.stringify(archive).includes(historical.finalDriveId));
+  assert.equal((await check('detail?project=' + duplicate.id)).status, 404);
+  assert.equal((await check('detail?project=' + historical.id + '&product_code=aipi')).status, 404);
+  historical.finalDriveId = 'unregistered-replacement';
+  const revoked = await (await check('detail?project=' + historical.id)).json();
+  assert.equal(revoked.archivePlayable, false);
+  assert.equal((await check('media?project=' + historical.id + '&asset=original')).status, 404);
+  evidence.publicReview.approved = false;
+  assert.equal((await check('detail?project=' + project.id)).status, 404);
+});
+
+test('授权上传先预检，再按同一摘要入库并被公开待审即时读回', { skip: !candidate }, async () => {
+  const { project, evidence, acceptance, assets, grant } = await whiteboxStoredFixture({
+    id: 'isolated_actual_upload', line: 'hicreator', product: 'hicreator', duration: 10,
+  });
+  const registry = JSON.parse(await readFile(new URL('../src/whitebox/product-lines.json', import.meta.url)));
+  const { dossier } = normalizeWhiteboxContract(project.whitebox, registry);
+  const digest = await whiteboxDigest(dossier);
+  evidence.dossierDigest = acceptance.dossierDigest = digest;
+  evidence.publicReview = { ...grant, dossierDigest: digest, approved: true };
+  const runner = await makeWhiteboxWorker(candidate, { assets, media: { [project.id]: evidence }, acceptance: { [project.id]: acceptance },
+    publicIndex: { lines: ['hicreator'] } });
+  const now = '2026-12-24T00:00:00.000Z';
+  runner.store.set('studio_v2_workflow_verified_v1', { [project.id]: { projectId: project.id, recut: {
+    projectId: project.id, tableId: 'tblVdabKdArweOpW', readAt: now, version: 'v2',
+    shotRows: ['visual', 'audioRhythm', 'socialHook'].map(dimension => ({
+      projectId: project.id, version: 'v2', recordId: 'fixture-' + dimension, shotNo: 'S01', dimension, difference: '隔离变更', rewrite: '隔离复核',
+    })),
+    comparison: { v1: dossier.versions[0].url, v2: project.finalVideoUrl, timecode: '00:01', verifiedAt: now },
+  } } });
+  const path = '/api/studio-v2/upload-merge?product_code=hicreator';
+  const state = async () => (await (await runner.fetch('/api/lingqiao/v5/projects?product_code=hicreator', { auth: false })).json()).counts;
+  const body = { projectId: project.id, businessLine: project.businessLine, product_code: project.product_code, title: project.title,
+    whitebox: project.whitebox, revisionVersion: 'v2', mode: 'single', videoDriveId: 'isolation-only', finalStreamUrl: project.finalVideoUrl,
+    clips: [{ driveId: 'isolation-only', streamUrl: project.finalVideoUrl, durationSec: 10 }] };
+  const preflight = await runner.fetch(path, { body: { ...body, preflightOnly: true } });
+  const preflightData = await preflight.json();
+  assert.equal(preflight.status, 200, JSON.stringify(preflightData));
+  assert.equal(preflightData.dryRun, true);
+  assert.deepEqual(await state(), { verified: 0, draft: 0, archive: 0 });
+  const saved = await runner.fetch(path, { body });
+  const savedData = await saved.json();
+  assert.equal(saved.status, 200, JSON.stringify(savedData));
+  assert.equal(savedData.project.id, project.id);
+  assert.deepEqual(await state(), { verified: 1, draft: 0, archive: 0 });
+  const compat = await runner.fetch(path, { body: {
+    projectId: 'isolated_compat_upload', businessLine: project.businessLine, product_code: project.product_code,
+    title: '仅限隔离的兼容上传', videoDriveId: 'isolated-legacy-draft', draftOnly: true,
+  } });
+  assert.equal(compat.status, 200);
+  assert.equal((await compat.json()).status, 'draft_incomplete');
+  assert.deepEqual(await state(), { verified: 1, draft: 0, archive: 0 });
+});

@@ -17,13 +17,13 @@ const LINGQIAO_SHELL_DOCUMENT = '<!doctype html><html lang="zh-CN"><head><meta c
 async function lingqiaoRoute(request, env, ctx) {
   const url = new URL(request.url);
   const path = url.pathname;
-  if (path.startsWith(LINGQIAO_PUBLIC_API)) return handleLingqiaoPublicApi(request, env, url, path.slice(LINGQIAO_PUBLIC_API.length));
+  if (path.startsWith(LINGQIAO_PUBLIC_API)) return handleLingqiaoPublicApi(request, env, url, path.slice(LINGQIAO_PUBLIC_API.length), ctx);
   const read = request.method === 'GET' || request.method === 'HEAD';
   if (read && (LINGQIAO_SHELL_PATHS.has(path) || Object.hasOwn(LINGQIAO_WEB_ASSETS, path))) {
     const asset = LINGQIAO_WEB_ASSETS[path] || { body: LINGQIAO_SHELL_DOCUMENT, type: 'text/html; charset=utf-8' };
     const headers = lingqiaoHeaders({ 'content-type': asset.type });
     if (asset.type.startsWith('text/html')) headers.set('Content-Security-Policy',
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     return new Response(request.method === 'HEAD' ? null : asset.body, { headers });
   }
   if (read && (path.startsWith('/api/studio-v2/') || path === '/api/consumption/summary' ||

@@ -5,6 +5,7 @@ const workflowVersion = version => /^v[2-9]\d*(?:\.\d+)*$|^v1\d+(?:\.\d+)*$/.tes
 const workflowProjectId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,120}$/.test(id);
 const workflowMediaUrl = value => {
   if (typeof value !== 'string' || value.length > 450) return false;
+  if (/^\/__whitebox_media\/[\w.-]{1,140}$/.test(value)) return true;
   try {
     const url = new URL(value, 'https://suishouji.wang');
     return url.protocol === 'https:' && !url.username && !url.password &&

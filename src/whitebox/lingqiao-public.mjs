@@ -6,6 +6,11 @@ const lingqiaoText = value => typeof value === 'string' ? value.split('\n').map(
   /(?:\/Users\/|\/home\/|file:\/\/|localhost|127\.0\.0\.1|bearer\s+|(?:api.?key|token|secret|password|cookie|口令|凭证)\s*[:=：]|[?&](?:token|signature|access_token|key)=)/i.test(line)
     ? '［内部字段已隐藏］' : line).join('\n').slice(0, 12000) : null;
 const lingqiaoNum = value => Number.isFinite(value) ? value : null;
+const lingqiaoDate = value => {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? new Date(parsed + 8 * 3600_000).toISOString().slice(0, 10) : null;
+};
 const lingqiaoFields = (row, texts = [], numbers = []) => Object.fromEntries([
   ...texts.map(key => [key, lingqiaoText(row?.[key])]), ...numbers.map(key => [key, lingqiaoNum(row?.[key])]),
 ]);
@@ -83,7 +88,40 @@ function lingqiaoUsage(snapshot, freshness, range) {
   };
   const metric = (name, unit, key) => ({ name, unit, value: sum(key),
     daily: points.slice(-7).map(point => lingqiaoNum(point[key])) });
-  return { groups: [
+  const providers = array(snapshot.providers);
+  const readings = array(snapshot.orcaReadings);
+  const quota = key => {
+    const row = readings.find(reading => reading.key === key);
+    const used = lingqiaoNum(row?.latestValue);
+    return { remainingPercent: used != null && used >= 0 && used <= 100 ? 100 - used : null, observedAt: lingqiaoIso(row?.observedAt) };
+  };
+  const flow = snapshot.localAssets?.flowBatchLedger || {};
+  const observedBalances = snapshot.providerBalances || {};
+  const resources = [
+    { id: 'antigravity', name: 'Antigravity', group: 'thinking', models: [], metric: metric('Token', 'Tokens', 'agTokens'),
+      quota: [{ period: 'Gemini 5 小时', ...quota('local|antigravity|default|gemini-5h') },
+        { period: 'Gemini 本周', ...quota('local|antigravity|default|gemini-weekly') }] },
+    { id: 'chatgpt', name: 'ChatGPT / Codex', group: 'thinking', models: [], metric: metric('Token', 'Tokens', 'codexTokens'),
+      quota: [{ period: '本周', ...quota('local|codex|default|weekly') }] },
+    { id: 'deepseek', name: 'DeepSeek API', group: 'thinking', models: ['文本与推理 API'] },
+    { id: 'supergrok', name: 'SuperGrok', group: 'thinking', models: ['DeepSearch'] },
+    { id: 'flow', name: 'Google Flow', group: 'video', models: ['Veo 3.1', 'Omni 1.2 Flash'], metric: metric('积分', '积分', 'flowCredits'),
+      balance: lingqiaoNum(flow.flowCreditsBalanceAfter ?? flow.remaining), unit: '积分' },
+    { id: 'aipi', name: 'AIPI / AI 派', group: 'video', models: ['按次生成'] },
+    { id: 'minimax', name: 'MiniMax TTS', group: 'audio', models: ['speech-2.8-turbo'], metric: metric('音频调用', '元', 'audioCashCny') },
+    { id: 'everyinfra', name: '万有引擎 EveryInfra', group: 'data', models: ['媒体与社媒聚合'], metric: metric('数据调用', '元', 'dataCashCny') },
+    { id: 'tikhub', name: 'TikHub', group: 'data', models: ['社媒数据 API'] },
+  ].map(resource => {
+    const observed = providers.find(provider => provider.match === resource.id);
+    const balance = observedBalances[resource.id];
+    return { ...resource, models: array(observed?.models).filter(model => typeof model === 'string').slice(0, 12).map(lingqiaoText).filter(Boolean).concat(resource.models),
+      sessions: lingqiaoNum(observed?.sessions), balance: resource.balance ?? lingqiaoNum(balance?.amount ?? balance?.balance),
+      unit: resource.unit || (['CNY', 'USD'].includes(balance?.currency) ? balance.currency : null),
+      balanceAt: lingqiaoIso(balance?.observedAt) };
+  });
+  const trend = points.map(point => ({ date: lingqiaoDate(point.date), ...lingqiaoFields(point, [],
+    ['agTokens', 'codexTokens', 'flowCredits', 'audioCashCny', 'dataCashCny', 'apiCashCny']) })).filter(point => point.date);
+  return { resources, trend, groups: [
     { id: 'thinking', name: '思维模型', metrics: [metric('Antigravity', 'Tokens', 'agTokens'), metric('ChatGPT / Codex', 'Tokens', 'codexTokens')] },
     { id: 'video', name: '多模态视频', metrics: [metric('Google Flow', '积分', 'flowCredits')] },
     { id: 'audio', name: '音频与声音', metrics: [metric('音频 API', '元', 'audioCashCny')] },
@@ -105,21 +143,39 @@ async function lingqiaoAccess(env, url) {
     if (!lingqiaoId.test(project.id)) continue;
     const publishedArchive = whiteboxRecord(configuration.archives || {}, project.id);
     const old = publishedArchive && whiteboxRecord(scope.historicalProjects || {}, project.id);
-    const row = old ? { ...project, title: publishedArchive.title, workDate: publishedArchive.workDate,
+    const row = old ? { ...project, title: publishedArchive.title, workDate: publishedArchive.workDate || project.workDate || project.createdAt,
       businessLine: old.businessLine, product_code: old.product_code } : project;
     if ((product && row.product_code !== product) || (line && row.businessLine !== line)) continue;
     if (old) {
       const proof = whiteboxRecord(indexes.media, row.id);
-      items.push({ row, archived: true, duration: whiteboxArchiveDuration(row, proof), reasons: whiteboxArchiveReasons(row, proof) });
+      const restore = configuration.restoreArchiveWall === true;
+      const grant = restore ? publishedArchive : null;
+      const recorded = whiteboxProjectMedia(row);
+      const original = recorded.final || recorded.clips.find(Boolean) || recorded.preview;
+      const image = row.coverUrl || row.cloudSync?.coverStreamUrl;
+      const legacy = proof?.historicalPlayback;
+      const playback = restore && legacy?.kind === 'existing-original' && legacy.url === original &&
+        Number.isInteger(legacy.audioStreams) && legacy.audioStreams >= 0 && lingqiaoLegacySource(original, 'video');
+      const archiveCover = restore && grant.coverSource === image && lingqiaoLegacySource(image, 'image');
+      items.push({ row, archived: true, grant, archiveCover, playback, legacy: playback ? legacy : null,
+        finalUrl: playback ? lingqiaoAssetUrl(row.id, 'original') : '', coverUrl: archiveCover ? lingqiaoAssetUrl(row.id, 'cover') : '',
+        duration: playback && Number.isFinite(legacy.durationSec) ? legacy.durationSec : whiteboxArchiveDuration(row, proof),
+        reasons: whiteboxArchiveReasons(row, proof).map(reason => playback && reason.code === 'NATIVE_AUDIO_ISOLATED'
+          ? { code: 'HISTORICAL_ORIGINAL_AUDIO', label: '存量含 Google 原声，按历史原版保留' } : reason),
+        interact: restore });
       continue;
     }
     const entry = whiteboxLine(indexes.registry, row.businessLine);
     if (!row.whitebox || !entry || entry.product_code !== row.product_code || whiteboxHistoricalProject(row) || publishedArchive) continue;
     const draft = row.status === WHITEBOX_DRAFT;
-    const grant = whiteboxRecord((draft ? configuration.drafts : configuration.reviews) || {}, row.id);
+    const indexed = whiteboxRecord((draft ? configuration.drafts : configuration.reviews) || {}, row.id);
+    const trusted = whiteboxRecord(indexes.media, row.id);
+    const grant = indexed || (!draft && trusted?.publicReview?.approved === true ? {
+      ...trusted.publicReview, projectId: trusted.projectId, dossierDigest: trusted.dossierDigest, revision: trusted.revision,
+    } : null);
     if (typeof grant?.title !== 'string' || grant.businessLine !== row.businessLine ||
         grant.product_code !== row.product_code || grant.dossierDigest !== await whiteboxDigest(row.whitebox)) continue;
-    const publicRow = { ...row, title: grant.title, workDate: grant.workDate };
+    const publicRow = { ...row, title: grant.title, workDate: grant.workDate || row.workDate || row.createdAt };
     if (draft) {
       items.push({ row: publicRow, grant });
       continue;
@@ -134,7 +190,8 @@ async function lingqiaoAccess(env, url) {
     const coverUrl = lingqiaoAssetUrl(row.id, cover?.[0]);
     items.push({ row: publicRow, grant, report, verified: true, duration: report.durationSec, finalUrl, coverUrl, cover });
   }
-  return { items, indexes, lines: array(configuration.lines).filter(id => whiteboxLine(indexes.registry, id)).map(id => ({
+  return { items, indexes, restoreArchiveWall: configuration.restoreArchiveWall === true,
+    lines: array(configuration.lines).filter(id => whiteboxLine(indexes.registry, id)).map(id => ({
     businessLine: id, ...lingqiaoFields(whiteboxLine(indexes.registry, id), ['label', 'product_code']),
   })) };
 }
@@ -146,39 +203,77 @@ function lingqiaoAssets(grant, row, indexes) {
       asset.ownerAsset !== true && !asset.veoChineseLipSync && !asset.animeStaticLipSync));
 }
 
+function lingqiaoLegacySource(location, type) {
+  const drive = whiteboxDrivePath.exec(location || '');
+  if (drive && (type === 'image' ? drive[1] === 'gdrive-thumb' : drive[1] === 'gdrive-stream')) return location;
+  return lingqiaoReference(location, ['solostack-workbench.pages.dev']);
+}
+
+async function serveLingqiaoLegacyMedia(request, env, url, ctx, location, type) {
+  const headers = new Headers();
+  for (const name of ['range', 'if-range']) if (request.headers.has(name)) headers.set(name, request.headers.get(name));
+  const drive = whiteboxDrivePath.exec(location);
+  const upstream = new Request(new URL(location, url.origin), { method: request.method, headers, redirect: 'error' });
+  const res = drive
+    ? type === 'image' ? await handleGdriveThumb(upstream, drive[2], ctx) : await handleGdriveStream(upstream, drive[2], env, ctx)
+    : await fetch(upstream);
+  const mime = (res.headers.get('content-type') || '').split(';')[0].toLowerCase();
+  if (res.status !== 416 && (!res.ok || (type === 'image'
+    ? !['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'].includes(mime)
+    : !['video/mp4', 'video/webm', 'video/quicktime', 'application/octet-stream'].includes(mime)))) {
+    return lingqiaoJson({ error: 'LEGACY_SOURCE_UNAVAILABLE' }, 404);
+  }
+  const safe = lingqiaoHeaders();
+  for (const name of ['content-type', 'accept-ranges', 'content-length', 'content-range']) {
+    if (res.headers.has(name)) safe.set(name, res.headers.get(name));
+  }
+  return new Response(request.method === 'HEAD' ? null : res.body, { status: res.status, headers: safe });
+}
+
 function lingqiaoAssetUrl(project, asset) {
   return asset ? LINGQIAO_PUBLIC_API + 'media?' + new URLSearchParams({ project, asset }) : '';
 }
 
-function lingqiaoCard({ row, archived, verified, duration, reasons, grant, coverUrl }, registry) {
-  return { id: row.id, title: lingqiaoText(row.title), workDate: /^\d{4}-\d{2}-\d{2}$/.test(row.workDate) ? row.workDate : null,
+function lingqiaoCard({ row, archived, verified, duration, reasons, grant, coverUrl, finalUrl, legacy, interact }, registry) {
+  return { id: row.id, title: lingqiaoText(row.title), workDate: lingqiaoDate(row.workDate),
     whiteboxPlayback: archived ? 'archive' : verified ? 'verified' : 'draft', businessLineLabel: whiteboxLine(registry, row.businessLine)?.label || null,
-    interactions: grant?.interactions === true, durationSec: lingqiaoNum(duration),
+    interactions: interact === true || grant?.interactions === true, durationSec: lingqiaoNum(duration),
+    ...(archived ? { archivePlayable: Boolean(finalUrl), ...(legacy ? { archiveAudioTracks: legacy.audioStreams } : {}) } : {}),
+    ...(archived || verified ? { reviewStatus: Number(row.bossReview?.rating) >= 4 ? 'approved' : verified ? 'pending' : 'history' } : {}),
     ...(coverUrl ? { coverUrl } : {}),
     whiteboxArchiveReasons: array(reasons).map(reason => lingqiaoFields(reason, ['code', 'label'])) };
 }
 
-async function handleLingqiaoPublicApi(request, env, url, route) {
+async function handleLingqiaoPublicApi(request, env, url, route, ctx) {
   if (route === 'interactions') return handleLingqiaoInteraction(request, env, url);
   if (request.method !== 'GET' && !(route === 'media' && request.method === 'HEAD')) return lingqiaoJson({ error: 'METHOD_NOT_ALLOWED' }, 405);
+  if (route === 'benchmarks') return lingqiaoBenchmarks(request, env, ctx);
+  if (route === 'evolution') return lingqiaoEvolution(request, env, url);
+  if (route === 'devices') return lingqiaoDeviceStatus(env);
   if (route === 'usage') {
     const range = ['3', '7', '90', 'all'].includes(url.searchParams.get('range')) ? url.searchParams.get('range') : '3';
     const snapshot = await readStudioUsageSnapshot(env, __SSJ_CONSUMPTION_SNAPSHOT);
     return lingqiaoJson(lingqiaoUsage(snapshot, await describeStudioUsageSnapshot(env, snapshot, __SSJ_CONSUMPTION_SNAPSHOT), range));
   }
   if (!['projects', 'detail', 'media'].includes(route)) return lingqiaoJson({ error: 'NOT_FOUND' }, 404);
-  const { items, indexes, lines } = await lingqiaoAccess(env, url);
+  const { items, indexes, lines, restoreArchiveWall } = await lingqiaoAccess(env, url);
   if (route === 'projects') {
     const projects = items.map(item => lingqiaoCard(item, indexes.registry));
     const counts = { verified: 0, draft: 0, archive: 0 };
     for (const project of projects) counts[project.whiteboxPlayback]++;
-    return lingqiaoJson({ projects, counts, lines });
+    return lingqiaoJson({ projects, counts, lines, restoreArchiveWall });
   }
   const id = url.searchParams.get('project');
   const item = items.find(({ row }) => row.id === id);
-  if (!item || (item.archived && route === 'media')) return lingqiaoJson({ error: 'NOT_FOUND' }, 404);
+  if (!item) return lingqiaoJson({ error: 'NOT_FOUND' }, 404);
   const { row, grant } = item;
   const card = lingqiaoCard(item, indexes.registry);
+  if (item.archived && route === 'media') {
+    const asset = url.searchParams.get('asset');
+    if (asset === 'cover' && item.archiveCover) return await serveLingqiaoLegacyMedia(request, env, url, ctx, item.archiveCover, 'image');
+    if (asset === 'original' && item.playback) return await serveLingqiaoLegacyMedia(request, env, url, ctx, item.playback, 'video');
+    return lingqiaoJson({ error: 'NOT_FOUND' }, 404);
+  }
   const report = item.archived ? null : item.report || await whiteboxValidation(row, indexes);
   const eligible = lingqiaoAssets(grant, row, indexes);
   const published = new Map();
@@ -202,7 +297,7 @@ async function handleLingqiaoPublicApi(request, env, url, route) {
     return new Response(response.body, { status: response.status, headers: lingqiaoHeaders(response.headers) });
   }
   return lingqiaoJson({ ...card, ok: true, projectId: row.id, archived: item.archived === true, archiveReasons: card.whiteboxArchiveReasons,
-    status: item.verified ? report.status : WHITEBOX_DRAFT, ...(item.verified ? { finalUrl: item.finalUrl } : {}),
+    status: item.verified ? report.status : WHITEBOX_DRAFT, ...(item.finalUrl ? { finalUrl: item.finalUrl } : {}),
     durationSec: report ? lingqiaoNum(report.durationSec) : card.durationSec, maxDurationSec: WHITEBOX_MAX_DURATION,
     measuredLufs: lingqiaoNum(report?.measuredLufs), googleAudioStripped: report?.googleAudioStripped === true,
     qaGateStatus: report?.qaGateStatus || {}, signatures: array(report?.signatures).map(event => ({

@@ -3,8 +3,21 @@ import assert from 'node:assert/strict';
 import { todayNewProjectKeys } from '../src/domain/studio-today-new.mjs';
 import { describeStudioUsageSnapshot, readStudioUsageSnapshot, USAGE_SNAPSHOT_KV_KEY, USAGE_SNAPSHOT_STATUS_KEY } from '../src/server/usage-snapshot.mjs';
 import { prepareUsageSnapshot } from '../scripts/prepare-studio-usage-snapshot.mjs';
-import { refreshUsageSnapshot } from '../scripts/refresh-studio-usage-snapshot.mjs';
+import { refreshUsageSnapshot, usageSnapshotProbe } from '../scripts/refresh-studio-usage-snapshot.mjs';
 import { summarizeOrcaReadings } from '../scripts/export-opentoken-usage.mjs';
+
+test('四小时发布校验从正式公开聚合端点确认版本，并兼容 v217', async () => {
+  const site = 'https://work.suishouji.wang';
+  const generatedAt = '2026-12-23T08:00:00.000Z';
+  const modern = await usageSnapshotProbe(site, async url => {
+    assert.equal(new URL(url).pathname, '/api/lingqiao/v5/usage');
+    return Response.json({ observedAt: generatedAt, source: 'kv', stale: true });
+  });
+  assert.deepEqual(modern, { origin: site, status: 200, generatedAt, mode: 'kv' });
+  const legacy = await usageSnapshotProbe(site, async url => new URL(url).pathname.includes('/lingqiao/')
+    ? Response.json({}, { status: 404 }) : Response.json({ generatedAt, usageSnapshotSource: 'kv' }));
+  assert.deepEqual(legacy, modern);
+});
 
 test('today uses Shanghai production dates and counts unique playable films, without counting old edits', () => {
   const rows = [

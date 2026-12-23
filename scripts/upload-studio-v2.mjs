@@ -809,8 +809,10 @@ export async function runStudioV2IngestOne(opts, { fetchImpl = fetch, existingMa
   const whiteboxScope = opts.whiteboxPreflight ? {
     token: resolveStudioV2Auth(opts.token), businessLine: opts.businessLine, productCode: opts.productCode,
   } : undefined;
+  const recordedFinal = /^\/__whitebox_media\/[\w.-]{1,140}$/.test(opts.whitebox?.finalVideoUrl || '') ? opts.whitebox.finalVideoUrl : '';
+  const revisionVersion = opts.revisionVersion || opts.whitebox?.revision;
   if (whiteboxScope) {
-    if (!opts.projectId || !opts.videoDriveId || !opts.businessLine || !opts.productCode || !opts.whitebox) {
+    if (!opts.projectId || !opts.videoDriveId || !opts.businessLine || !opts.productCode || (!opts.whitebox && opts.draftOnly !== true)) {
       throw new Error('白盒 CLI 须先完成受限媒体登记，再提供 --project-id、--video-drive-id、--business-line、--product-code 与 --whitebox-json');
     }
     if (opts.previewVideoPath || (opts.coverPath && !opts.coverDriveId)) {
@@ -829,7 +831,9 @@ export async function runStudioV2IngestOne(opts, { fetchImpl = fetch, existingMa
       videoDriveId: opts.videoDriveId, previewDriveId: opts.previewDriveId, previewVideoUrl: opts.previewVideoUrl,
       coverDriveId: opts.coverDriveId, title: opts.title, aspectRatio: opts.aspectRatio,
       durationSec: parseDurationSec(opts.duration) || undefined, businessLine: opts.businessLine,
-      product_code: opts.productCode, whitebox: opts.whitebox,
+      product_code: opts.productCode, whitebox: opts.whitebox, revisionVersion, draftOnly: opts.draftOnly === true,
+      ...(recordedFinal ? { finalStreamUrl: recordedFinal, clips: [{ driveId: opts.videoDriveId, streamUrl: recordedFinal,
+        durationSec: parseDurationSec(opts.duration) || undefined }] } : {}),
     }, { token: opts.token || '', fetchImpl });
     if (!preflight.dryRun) throw new Error('当前目标未提供白盒预检，请使用已核对的候选地址');
     if (opts.dryRun) return { ok: true, dryRun: true, ...preflight };
@@ -990,6 +994,12 @@ export async function runStudioV2IngestOne(opts, { fetchImpl = fetch, existingMa
     payload.businessLine = opts.businessLine;
     payload.product_code = opts.productCode;
     payload.whitebox = opts.whitebox;
+    payload.revisionVersion = revisionVersion;
+    payload.draftOnly = opts.draftOnly === true;
+    if (recordedFinal) {
+      payload.finalStreamUrl = recordedFinal;
+      if (payload.clips.length === 1) payload.clips[0].streamUrl = recordedFinal;
+    }
   }
   if (opts.dryRun) {
     const verifyCommands = buildVerificationCommands({
@@ -1186,6 +1196,8 @@ async function main() {
     coverDriveId: args['cover-drive-id'] || '',
     projectId: args['project-id'] || '',
     whiteboxPreflight: true,
+    draftOnly: args['draft-only'] === 'true',
+    revisionVersion: args['revision-version'] || '',
     businessLine: args['business-line'],
     productCode: args['product-code'],
     whitebox: args['whitebox-json'] ? JSON.parse(await readFile(args['whitebox-json'], 'utf8')) : undefined,

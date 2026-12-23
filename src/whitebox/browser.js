@@ -136,7 +136,8 @@ window.StudioWhitebox = (() => {
     const events = rows(result.signatures).slice().reverse();
     return '<div class="wb-audit-grid">' + [
       ['时长', durationLabel(result)],
-      ['原声', result.googleAudioStripped ? '−an · 0 音频流' : result.archived ? '已停播' : '待验真'],
+      ['原声', result.googleAudioStripped ? '−an · 0 音频流' : result.archived
+        ? result.finalUrl ? '原版 · ' + result.archiveAudioTracks + ' 音频流' : '已停播' : '待验真'],
       ['响度', result.archived && result.measuredLufs == null ? historical : number(result.measuredLufs, ' LUFS')],
       ['飞书留痕', result.dossier?.feishuWhiteboxDocUrl ? '已登记' : result.archived ? historical : '待核验'],
     ].map(([k, v]) => '<div><span>' + escape(k) + '</span><strong>' + escape(v) + '</strong></div>').join('') + '</div>' +
@@ -157,6 +158,9 @@ window.StudioWhitebox = (() => {
     const main = [...new Map(ranked.map(row => [row.code, row])).values()];
     const labels = { ACCEPTANCE_REQUIRED: '五步验收签字待回读', ZERO_AUDIO_PROOF_REQUIRED: '逐镜原声隔离待核验',
       MEDIA_PROOF_REQUIRED: '成片媒体及实际时长待核验' };
+    if (result.archived && result.finalUrl) {
+      return '<div class="wb-warning"><strong>历史成片</strong><p>播放原有版本。历史验收记录独立保留。</p></div>';
+    }
     return '<div class="wb-warning" role="alert"><strong>' +
       (result.archived ? '历史黑盒隔离归档 · 已停播' : '送审阻断 · 白盒草稿') + '</strong>' +
       '<p>' + (result.archived ? '历史黑盒遗留 · 缺失对标拆解或原声证据。' : '缺少可核验资料，当前成片暂缓送审。') + '</p>' +
@@ -191,7 +195,8 @@ window.StudioWhitebox = (() => {
       text(result.businessLineLabel || result.businessLine || '归属待核验') + '</p><h2>' + text(result.title) + '</h2></div><div class="wb-title-actions">' +
       '<span class="wb-numbers">' + escape(durationLabel(result)) + '</span>' +
       link('飞书白盒文档', data.feishuWhiteboxDocUrl) + '</div></header>' + alert(result) +
-      (result.archived ? '<div class="wb-archive-detail">' + side + '</div>' : '<nav class="ssj-stepper wb-stepper" aria-label="五关状态">' + titles.map((name, i) => '<a href="#wb-step-' + (i + 1) +
+      (result.archived ? '<div class="wb-archive-detail">' + (result.finalUrl ? panel('历史成片', media('video', result.finalUrl, '历史成片')) : '') + side +
+        '</div>' : '<nav class="ssj-stepper wb-stepper" aria-label="五关状态">' + titles.map((name, i) => '<a href="#wb-step-' + (i + 1) +
         '" data-wb-step="' + (i + 1) + '" class="wb-' + (status['step' + (i + 1)] || 'pending') + '">' +
         (i + 1) + ' ' + escape(name) + '<span>' + statusLabel(status['step' + (i + 1)]) + '</span></a>').join('') + '</nav>' +
       (publicView ? publicStages(data, result, side) : '<p class="wb-scroll-note">向下查看分镜原文、素材与签字记录</p><div class="wb-layout"><aside class="wb-rail">' + panel('白盒产物', artifacts(data)) + '</aside><main class="wb-main">' +
@@ -327,7 +332,7 @@ window.StudioWhitebox = (() => {
       ['待补白盒草稿', 'draft'],
       ['待核验历史素材', 'awaiting-proof'],
       ['历史归档 · 业务线待核验', 'unassigned'],
-      ['历史黑盒隔离归档', 'archive'],
+      [projects.some(row => row.archivePlayable) ? '历史成片归档' : '历史黑盒隔离归档', 'archive'],
     ];
     const open = new Set([...root.querySelectorAll('details[open]')].map(row => row.dataset.shelf));
     root.innerHTML = sections.map(([label, shelf]) => {

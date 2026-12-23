@@ -1,12 +1,14 @@
 (() => {
   const base = '/api/lingqiao/v5/';
   const params = new URLSearchParams(location.search);
-  const aliases = { consumption: 'usage', evolution: 'workflow', assets: 'benchmarks' };
-  const routes = { usage: '接口消耗看板', review: '成片审片墙', workflow: '五步白盒工作流', benchmarks: '爆款素材库', phone: '手机操控' };
-  const icons = { usage: 'chart', review: 'film', workflow: 'layers', benchmarks: 'sparkles' };
+  const aliases = { consumption: 'usage', assets: 'benchmarks' };
+  const routes = { usage: '接口消耗看板', review: '成片审片墙', workflow: '五步白盒工作流', benchmarks: '爆款素材榜',
+    evolution: 'AI 编导进化库', phone: '手机操控' };
+  const icons = { usage: 'chart', review: 'film', workflow: 'layers', benchmarks: 'sparkles', evolution: 'evolution', phone: 'phone' };
   const requested = params.get('tab') || (/^\/benchmarks/.test(location.pathname) ? 'benchmarks' : 'usage');
   const tab = Object.hasOwn(routes, aliases[requested] || requested) ? aliases[requested] || requested : 'usage';
-  const links = { usage: '/', review: '/studio?tab=review', workflow: '/studio?tab=workflow', benchmarks: '/studio?tab=assets', phone: '/studio?tab=phone' };
+  const links = { usage: '/', review: '/studio?tab=review', workflow: '/studio?tab=workflow', benchmarks: '/studio?tab=benchmarks',
+    evolution: '/studio?tab=evolution', phone: '/studio?tab=phone' };
   const title = routes[tab];
   const main = document.querySelector('#lingqiao-content');
   const node = (tag, value, className) => {
@@ -16,7 +18,9 @@
     return el;
   };
   const anchor = (value, href, className) => Object.assign(node('a', value, className), { href });
-  const api = path => fetch(window.StudioWhitebox.scoped(base + path), { credentials: 'omit', cache: 'no-store' }).then(response => {
+  const api = (path, ownSession = false) => fetch(window.StudioWhitebox.scoped(base + path), {
+    credentials: ownSession ? 'same-origin' : 'omit', cache: 'no-store',
+  }).then(response => {
     if (!response.ok) throw new Error(response.status === 404 ? '找不到可公开浏览的记录' : '暂时无法读取数据');
     return response.json();
   });
@@ -24,7 +28,9 @@
   const when = value => value ? new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Shanghai' }).format(new Date(value)) : '暂无时间记录';
   document.title = title + ' · 随手记 Studio';
   document.querySelector('#lingqiao-title').textContent = title;
+  const sections = { usage: '制片与验收', benchmarks: '素材与进化', phone: '终端协作' };
   for (const [key, iconName] of Object.entries(icons)) {
+    if (sections[key]) document.querySelector('.lq-nav').append(node('p', sections[key], 'lq-nav-group'));
     const label = routes[key];
     const link = anchor(label, window.StudioWhitebox.scoped(links[key]), 'lq-nav-link');
     const icon = Object.assign(node('img', null, 'ssj-icon'), { src: '/_lingqiao/v5/' + iconName + '.svg', alt: '', width: 18, height: 18 });
@@ -60,7 +66,7 @@
     if (payload.text) row.append(node('p', payload.text));
     return row;
   }
-  function reviewActions(project) {
+  function reviewActions(project, limit = 15) {
     const area = node('section', null, 'lq-review-actions');
     area.append(node('h2', '审片与改片意见'));
     const actions = node('div', null, 'lq-action-row');
@@ -77,7 +83,7 @@
         const text = noteBox(action === 'decision' && decision === 'pass' ? '补充说明（可选）' : '填写具体修改意见');
         text.setAttribute('aria-label', '审片与改片意见');
         text.required = action === 'note' || decision === 'return';
-        const time = Object.assign(node('input'), { type: 'number', min: '0', max: '15', step: '0.01', required: action === 'note', placeholder: '秒，例如 2.25' });
+        const time = Object.assign(node('input'), { type: 'number', min: '0', max: String(limit), step: '0.01', required: action === 'note', placeholder: '秒，例如 2.25' });
         time.setAttribute('aria-label', '时间码（秒）');
         const send = Object.assign(button('提交' + label, 'ssj-btn is-dark'), { type: 'submit' });
         const requestId = crypto.randomUUID();
@@ -170,6 +176,7 @@
     const kpis = node('section', null, 'ssj-kpi-row');
     kpis.setAttribute('aria-label', '汇总指标');
     const groups = node('section', null, 'ssj-api-grid lq-usage-grid');
+    const trend = node('details', null, 'lq-stage lq-usage-trend');
     let active = '3';
     let requestNo = 0;
     async function refresh(range) {
@@ -215,8 +222,44 @@
             }
             card.append(bars);
           }
+          const breakdown = node('details', null, 'lq-provider-list');
+          breakdown.append(node('summary', '供应商、模型与配额'));
+          for (const resource of stats.resources || []) {
+            if (resource.group !== group.id) continue;
+            const item = node('section', null, 'lq-provider');
+            item.append(node('strong', resource.name), node('p', resource.models.join(' · ') || '模型待核验', 'lq-muted'));
+            const balance = resource.balance == null ? '余额缺失' : '余额 ' + fmt(resource.balance) + ' ' + (resource.unit || '');
+            const usage = resource.metric?.value == null ? '调用量缺失' : fmt(resource.metric.value) + ' ' + resource.metric.unit;
+            const sessions = resource.sessions == null ? '' : ' · ' + fmt(resource.sessions) + ' 次会话';
+            item.append(node('small', usage + sessions + ' · ' + balance));
+            if (resource.balanceAt) item.append(node('small', '余额观测 ' + when(resource.balanceAt), 'lq-muted'));
+            for (const entry of resource.quota || []) item.append(node('small', entry.period + ' · ' +
+              (entry.remainingPercent == null ? '配额缺失' : '剩余 ' + fmt(entry.remainingPercent) + '% · ' + when(entry.observedAt)), 'lq-muted'));
+            breakdown.append(item);
+          }
+          card.append(breakdown);
           return card;
         }));
+        const fields = [['date', '日期'], ['agTokens', 'Antigravity Token'], ['codexTokens', 'Codex Token'],
+          ['flowCredits', 'Flow 积分'], ['audioCashCny', '音频 API'], ['dataCashCny', '数据接口'], ['apiCashCny', 'API 合计']];
+        const table = node('table');
+        const heading = node('tr');
+        heading.append(...fields.map(([, label]) => Object.assign(node('th', label), { scope: 'col' })));
+        const tbody = node('tbody');
+        for (const point of [...(stats.trend || [])].reverse()) {
+          const row = node('tr');
+          row.append(...fields.map(([key]) => node('td', key === 'date' ? point.date : point[key] == null ? '缺失' : fmt(point[key]))));
+          tbody.append(row);
+        }
+        const thead = node('thead');
+        thead.append(heading);
+        table.append(thead, tbody);
+        const clip = node('div', null, 'lq-trend-scroll');
+        clip.append(table);
+        const hasValues = (stats.trend || []).some(point => fields.slice(1).some(([key]) => point[key] != null));
+        const hasUse = (stats.trend || []).some(point => fields.slice(1).some(([key]) => point[key] > 0));
+        trend.replaceChildren(node('summary', '逐日用量'),
+          hasUse ? clip : node('p', hasValues ? '所选时段无消耗' : '所选时段缺少观测', 'lq-muted'));
       } catch (error) {
         if (id === requestNo) date.textContent = error.message;
       }
@@ -227,7 +270,7 @@
       periods.append(button);
     }
     tools.append(periods, date);
-    main.replaceChildren(tools, kpis, groups);
+    main.replaceChildren(tools, kpis, groups, trend);
     refresh(active);
   }
   async function projects() {
@@ -239,18 +282,14 @@
       const detail = node('div');
       main.replaceChildren(crumb, detail);
       const result = await window.StudioWhitebox.mount(detail, id, '白盒项目', base + 'detail');
-      if (result?.interactions) detail.before(reviewActions(id));
+      if (result?.interactions) detail.before(reviewActions(id, result.archived ? result.durationSec ?? 15 : 15));
       return;
     }
     main.replaceChildren(node('p', '正在读取白盒项目', 'lq-muted'));
-    const { projects: list, lines, counts } = await api('projects');
+    const { projects: list, lines, counts, restoreArchiveWall } = await api('projects');
     const drafts = list.filter(project => project.whiteboxPlayback === 'draft');
     const verified = list.filter(project => project.whiteboxPlayback === 'verified');
-    if (tab === 'benchmarks') {
-      const grid = createProjectCards([...verified, ...drafts], 'workflow');
-      main.replaceChildren(node('p', '已公开的项目对标拆解。', 'lq-muted'), grid);
-      return;
-    }
+    const useUnifiedWall = restoreArchiveWall && tab === 'review';
     const toolbar = node('div', null, 'ssj-toolbar lq-toolbar');
     const input = Object.assign(node('input', null, 'ssj-search'), { type: 'search', placeholder: '搜索项目', ariaLabel: '搜索项目' });
     const empty = node('section', null, 'ssj-empty-state lq-empty');
@@ -275,7 +314,9 @@
     const filters = node('div', null, 'ssj-seg lq-segment');
     let shelfFilter = 'all';
     if (tab === 'review') {
-      for (const [value, label] of [['all', '全部'], ['pending', '待审'], ['draft', '草稿']]) {
+      const choices = useUnifiedWall ? [['all', '全部'], ['whitebox', '五步白盒'], ['pending', '待审'], ['approved', '已过审']]
+        : [['all', '全部'], ['pending', '待审'], ['draft', '草稿']];
+      for (const [value, label] of choices) {
         const filter = button(label);
         filter.value = value;
         filter.setAttribute('aria-pressed', String(shelfFilter === value));
@@ -291,6 +332,14 @@
     function paint() {
       const query = input.value.trim().toLocaleLowerCase();
       const matches = row => (row.title + ' ' + row.id).toLocaleLowerCase().includes(query);
+      if (useUnifiedWall) {
+        const visible = list.filter(matches).filter(row => shelfFilter === 'all' ||
+          (shelfFilter === 'whitebox' ? row.whiteboxPlayback !== 'archive' : row.reviewStatus === shelfFilter));
+        reviewGrid.replaceChildren(...groupProjectCards(visible, tab));
+        empty.replaceChildren(node('strong', '暂无匹配成片'));
+        empty.hidden = visible.length > 0;
+        return;
+      }
       const cards = shelfFilter === 'pending' ? [] : drafts.filter(matches);
       const reviewCards = shelfFilter === 'draft' ? [] : verified.filter(matches);
       reviewGrid.replaceChildren(...(reviewCards.length ? [createProjectCards(reviewCards, tab)] : []));
@@ -314,6 +363,20 @@
     input.addEventListener('input', paint);
     paint();
   }
+  function groupProjectCards(rows, target) {
+    const groups = new Map();
+    const ordered = [...rows].sort((a, b) => (b.workDate || '').localeCompare(a.workDate || ''));
+    for (const row of ordered) {
+      const date = row.workDate || '日期待核';
+      if (!groups.has(date)) groups.set(date, []);
+      groups.get(date).push(row);
+    }
+    return [...groups].map(([date, projects]) => {
+      const group = node('section', null, 'lq-date-group');
+      group.append(node('h2', date), createProjectCards(projects, target));
+      return group;
+    });
+  }
   function createProjectCards(rows, target) {
     const grid = node('div', null, 'ssj-review-grid lq-draft-grid');
     for (const project of rows) {
@@ -321,17 +384,142 @@
       const figure = node('div', null, 'ssj-poster-9x16 lq-draft-cover');
       if (project.coverUrl) figure.append(Object.assign(node('img'), { src: project.coverUrl, alt: '', loading: 'lazy' }));
       if (project.whiteboxPlayback === 'verified') {
-        figure.append(node('span', '待审成片', 'ssj-poster-pill'));
+        figure.append(node('span', project.reviewStatus === 'approved' ? '已过审 · 白盒' : '待审成片', 'ssj-poster-pill'));
         if (project.durationSec != null) figure.append(node('small', project.durationSec.toFixed(3) + ' 秒', 'lq-poster-duration'));
+      } else if (project.whiteboxPlayback === 'archive') {
+        figure.append(node('span', '历史', 'ssj-poster-pill'));
+        figure.append(node('small', project.archivePlayable ? '播放原片' : '片源待核验', 'lq-poster-duration'));
       } else figure.append(node('span', '白盒草稿'), node('small', '待补成片'));
       card.append(figure, node('strong', project.title), node('small', project.businessLineLabel || '归属待核验', 'lq-muted'));
       grid.append(card);
     }
     return grid;
   }
-  if (tab === 'usage') usage();
-  else if (tab === 'phone') {
-    main.replaceChildren(node('p', '播放与审阅可在手机完成。设备指令由已授权的操作端执行。', 'lq-muted'),
-      anchor('在手机打开审片', links.review, 'lq-primary'));
-  } else projects().catch(error => main.replaceChildren(node('p', error.message, 'lq-muted')));
+
+  async function benchmarks() {
+    const bar = node('form', null, 'ssj-toolbar lq-toolbar');
+    const search = Object.assign(node('input', null, 'ssj-search'), { type: 'search', placeholder: '搜索爆款素材', ariaLabel: '搜索爆款素材' });
+    const select = (label, choices) => {
+      const field = node('select', null, 'lq-line-select');
+      field.setAttribute('aria-label', label);
+      field.replaceChildren(...choices.map(([value, text]) => Object.assign(node('option', text), { value })));
+      return field;
+    };
+    const platform = select('素材平台', [['', '全部平台'], ['douyin', '抖音'], ['xiaohongshu', '小红书'], ['bilibili', '哔哩哔哩'], ['tiktok', 'TikTok']]);
+    const sort = select('素材排序', [['likes', '按点赞'], ['collects', '按收藏'], ['recent', '最新']]);
+    const recommended = Object.assign(node('input'), { type: 'checkbox' });
+    const label = node('label', null, 'lq-bench-toggle');
+    label.append(recommended, node('span', '仅推荐'));
+    bar.append(search, platform, sort, label, Object.assign(button('搜索'), { type: 'submit' }));
+    const summary = node('p', '正在读取爆款素材', 'lq-muted');
+    summary.setAttribute('role', 'status');
+    const grid = node('section', null, 'ssj-review-grid lq-benchmark-grid');
+    const pagination = node('nav', null, 'lq-action-row');
+    pagination.setAttribute('aria-label', '素材分页');
+    let requestNo = 0;
+    async function load(page) {
+      const requestId = ++requestNo;
+      const query = new URLSearchParams({ page: String(page), q: search.value.trim(), platform: platform.value, sort: sort.value,
+        recommended: recommended.checked ? '1' : '' });
+      try {
+        const data = await api('benchmarks?' + query);
+        if (requestId !== requestNo) return;
+        summary.textContent = data.total == null ? '素材总数待核验' : '共 ' + fmt(data.total) + ' 条爆款素材';
+        const cards = data.items.map(item => {
+          const card = node('article', null, 'ssj-review-card lq-draft-card');
+          const poster = node('div', null, 'ssj-poster-9x16 lq-draft-cover');
+          if (item.cover) poster.append(Object.assign(node('img'), { src: item.cover, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }));
+          poster.append(node('span', item.platform || '来源待核验', 'ssj-poster-pill'));
+          card.append(poster, node('strong', item.title || '标题缺失'),
+            node('small', [item.author, item.likes == null ? null : '点赞 ' + fmt(item.likes), item.collects == null ? null : '收藏 ' + fmt(item.collects)].filter(Boolean).join(' · '), 'lq-muted'));
+          if (item.url) card.append(Object.assign(anchor('查看原帖', item.url, 'lq-primary'), { target: '_blank', rel: 'noopener noreferrer' }));
+          return card;
+        });
+        grid.replaceChildren(...(cards.length ? cards : [node('p', '暂无匹配素材', 'lq-muted')]));
+        const prev = button('上一页'), next = button('下一页');
+        prev.disabled = page <= 1;
+        next.disabled = !data.totalPages || page >= data.totalPages;
+        prev.addEventListener('click', () => load(page - 1));
+        next.addEventListener('click', () => load(page + 1));
+        pagination.replaceChildren(prev, node('span', page + ' / ' + (data.totalPages || 1)), next);
+      } catch (error) {
+        if (requestId === requestNo) { summary.textContent = '素材暂不可用 · ' + error.message; grid.replaceChildren(); pagination.replaceChildren(); }
+      }
+    }
+    bar.addEventListener('submit', event => { event.preventDefault(); load(1); });
+    for (const input of [platform, sort, recommended]) input.addEventListener('change', () => load(1));
+    main.replaceChildren(bar, summary, grid, pagination);
+    await load(1);
+  }
+
+  async function evolution() {
+    const data = await api('evolution', true);
+    const grid = node('div', null, 'ssj-kpi-row');
+    for (const group of data.batches) {
+      const card = node('section', null, 'ssj-kpi-card');
+      card.append(node('h2', group.batch), node('strong', group.completed + ' / ' + group.total),
+        node('small', '成片 / 样本 · ' + group.reviewed + ' 份终审 · ' + (group.average == null ? '暂无均分' : fmt(group.average) + ' 分'), 'lq-muted'));
+      grid.append(card);
+    }
+    const ruleShelf = node('section', null, 'lq-stage');
+    ruleShelf.append(node('h2', '制片规则'), node('p', data.activeRules + ' / ' + data.ruleCount + ' 条生效'));
+    const status = node('p', null, 'lq-muted');
+    status.setAttribute('role', 'status');
+    const writeRule = async (id, method, input) => {
+      const response = await fetch('/api/studio-v2/rules' + (id ? '/' + encodeURIComponent(id) : ''), {
+        method, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
+      });
+      if (!response.ok) throw new Error('规则未保存，当前会话需具备规则管理权限。');
+      await evolution();
+    };
+    const rules = node('ul');
+    for (const row of data.rules) {
+      const rule = node('li');
+      rule.append(node('strong', row.title || row.id), node('small', row.enabled ? '生效' : '停用', 'lq-muted'));
+      if (row.rule || row.description || row.summary) rule.append(node('p', row.rule || row.description || row.summary));
+      if (data.manageRules && row.id) {
+        const toggle = button(row.enabled ? '停用' : '启用');
+        toggle.addEventListener('click', async () => {
+          toggle.disabled = true;
+          try { await writeRule(row.id, 'PATCH', { enabled: !row.enabled }); }
+          catch (error) { status.textContent = error.message; toggle.disabled = false; }
+        });
+        rule.append(toggle);
+      }
+      rules.append(rule);
+    }
+    if (rules.childElementCount) ruleShelf.append(rules);
+    else ruleShelf.append(node('p', '规则正文按原有工作台授权展示。', 'lq-muted'));
+    if (data.manageRules) {
+      const form = node('form', null, 'lq-action-form');
+      const title = Object.assign(node('input'), { placeholder: '规则标题', required: true, ariaLabel: '规则标题' });
+      const text = Object.assign(noteBox('填写制片规则'), { required: true, ariaLabel: '制片规则正文' });
+      form.append(title, text, Object.assign(button('新增规则'), { type: 'submit' }));
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        try { await writeRule('', 'POST', { title: title.value, rule: text.value, category: 'director', appliesTo: 'all' }); }
+        catch (error) { status.textContent = error.message; }
+      });
+      ruleShelf.append(form);
+    }
+    ruleShelf.append(status);
+    main.replaceChildren(grid, ruleShelf);
+  }
+
+  async function phone() {
+    const [device, media] = await Promise.all([api('devices'), api('projects')]);
+    const status = node('section', null, 'lq-stage');
+    status.append(node('h2', '设备状态'),
+      node('p', device.connected == null ? '当前缺少已授权设备桥接的在线回执。' :
+        '在线 ' + fmt(device.connected) + ' 台 · Android ' + (device.android ?? '待核验') + ' · iPhone ' + (device.ios ?? '待核验')));
+    if (device.observedAt) status.append(node('small', '最近观测 ' + when(device.observedAt), 'lq-muted'));
+    const recent = media.projects.filter(row => row.whiteboxPlayback === 'verified' || row.archivePlayable).slice(0, 8);
+    const cards = createProjectCards(recent, 'review');
+    const handoff = node('section', null, 'lq-stage');
+    handoff.append(node('h2', '手机审片'), anchor('打开成片审片墙', links.review, 'lq-primary'), cards);
+    main.replaceChildren(status, handoff);
+  }
+
+  const load = { usage, benchmarks, evolution, phone }[tab] || projects;
+  Promise.resolve(load()).catch(error => main.replaceChildren(node('p', error.message, 'lq-muted')));
 })();
