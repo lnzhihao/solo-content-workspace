@@ -17,7 +17,7 @@
 
 以上索引由各自经授权的保管方从可信源写入。普通同步、上架、审片客户端及 CLI 声明不能写入这些索引。共享管理员门控身份须按当前授权实际用途配置。各业务线独立身份优先使用既有管理员会话／密钥对应的稳定身份 ID。
 
-内置业务线只从 [产品注册表](../src/whitebox/product-lines.json) 加载。新增线可在该文件加一条，或用受信 Worker 配置 `WHITEBOX_PRODUCT_LINES_JSON` 加一条，再按现有账号系统赋予这条线的独立授权。运行配置只追加，不能覆写内置线。产品代码保持 `personal/hicreator/aipi` 兼容，新增线也要求归入其中一个产品。老板资产绑定仅 `personal_ip` 可用。AIPI 专用素材 ID 指向既有 A.1 可信登记并记录来源 `https://xhs-board.jennie.im/aipi`。请求来件不能注册新线或把旧 personal 猜成个人 IP、灵巧。
+内置业务线只从 [产品注册表](../src/whitebox/product-lines.json) 加载。新增线可在该文件加一条，或用受信 Worker 配置 `WHITEBOX_PRODUCT_LINES_JSON` 加一条，再按现有账号系统赋予这条线的独立授权。运行配置只追加，不能覆写内置线。产品代码保持 `personal/hicreator/aipi` 兼容，新增线也要求归入其中一个产品。老板资产绑定仅 `personal_ip` 可用。AIPI 专用素材 ID 指向既有 A.1 可信登记并记录来源 `https://xhs-board.jennie.im/aipi`。请求来件不能注册新线或把旧 personal 猜成个人 IP、灵桥。
 
 本次约束 Studio 绑定、送审和既有开拍确认。当前源码无可证明的 Google Flow 网页侧生成控制，外部 Flow、Kling、Seedance 的实际生成仍需上游按同一规则验收，再凭可信资产登记进入工作台。跑片执行器保持暂停。媒体代理只承载已登记的项目文件。旧的第三方外链和 Google Drive 直接分享地址由各自存储权限控制。
 
@@ -42,6 +42,12 @@ node scripts/patch-studio-whitebox-worker.mjs <v217模块> <候选模块>
 node --check <候选模块>
 WHITEBOX_CANDIDATE_MODULE=<候选模块> node --test tests/*.test.mjs src/workflow/cli/test/*.test.mjs
 node scripts/verify-studio-whitebox.cjs <候选模块> <受限原始视频目录> <受限截图目录>
+node scripts/verify-studio-whitebox-live.mjs staging <受限截图目录> <预发口令文件>
+node scripts/verify-studio-whitebox-live.mjs production <受限截图目录>
 ```
 
-截图与媒体验证产物在本地 `build/whitebox-private/`。真实样板包含编导计划，只用于草稿与阻断截图。成功态、切版本、放大和互斥试听来自明确标识的隔离测试夹具。飞书文档只读核对了 5 个步骤，未产生签字或剪片记录。
+预发 Worker `ssj-whitebox-qa187` 独立运行，正式路由流量为 0%，使用独立 KV 与独立登录凭证。预发媒体为项目资料中的真实 1fps 接触表和标注为静音的真实对标原片节选，通过项目和业务线权限保护，范围请求由实际 Worker 处理。预发只登记来源明确的 Step 1 签字。五轨缺实际源文件，满轨试听和全部签字的回归仅使用本机夹具。
+
+正式检查复用已授权管理员会话，只读验证两个域的历史归档、原声停播和页面。切流前先确认生产授权索引、已有项目迁移计划和原九项绑定备份，再记录新版本和原 v217 部署 ID。按单一合并发布流程切流后执行双域回读。需要回退时使用 Cloudflare Worker Deployments 对生产脚本恢复上一版的 100% 流量并复验，生产数据回退使用单独的快照与迁移记录。
+
+截图与媒体验证产物在本地 `build/whitebox-private/`，包含私有资料的预发包仅交内部独立验收。

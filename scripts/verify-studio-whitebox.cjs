@@ -182,7 +182,13 @@ async function run() {
       await page.getByRole('combobox', { name: '业务线' }).waitFor();
       assert.equal(await page.getByRole('combobox', { name: '业务线' }).inputValue(), 'whitebox_test_line');
       assert.ok(await safe());
-      await shot('隔离测试交互');
+      await page.locator('.wb-workbench').scrollIntoViewIfNeeded();
+      const subject = path.join(directory, '隔离测试交互-' + width + '@2x.png');
+      await page.locator('.wb-workbench').screenshot({ path: subject, animations: 'disabled' });
+      files.push(path.basename(subject));
+      assert.equal(await page.locator('.wb-audio').getByText('配音方式', { exact: true }).count(), 0);
+      assert.ok(await page.locator('.wb-take[open] [data-wb-copy]').count() >= 4);
+      assert.equal(await page.locator('.wb-take[open] [data-wb-copy]').first().evaluate(el => getComputedStyle(el).whiteSpace), 'nowrap');
       await page.getByRole('button', { name: '放大高清对标接触表' }).click();
       assert.equal(await page.locator('.wb-zoom').evaluate(el => el.open), true);
       await page.getByRole('button', { name: '150%' }).click();

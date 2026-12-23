@@ -102,3 +102,16 @@
 .review-lightbox-panel:has(.wb-review-only) .review-lightbox-counter,
 #review-lightbox-modal:has(.wb-review-only) .review-lightbox-counter { display:none }
 @media(max-width:760px) { .wb-layout>.wb-main { order:-1 }.wb-layout>.wb-rail { order:1 } }
+
+.wb-prompt-head { flex-wrap:wrap }
+.wb-prompt-head [data-wb-copy] { white-space:nowrap; flex:none }
+.wb-stepper .wb-overview-step { border:1px solid #cfd5e0; border-radius:8px; background:#fff; padding:10px; font-size:13px; min-height:42px }
+.wb-stepper .wb-overview-step small { display:block; margin-top:4px; color:#464d5b; font-size:12px }
+.wb-stepper { list-style:none }
+.wb-prompt h5,.wb-scroll-note { margin:0 0 6px }
+.wb-scroll-note { color:#464d5b; font-size:12px }
+.wb-review-only { overscroll-behavior:contain }
+.wb-rail .wb-card { padding:8px 12px }
+.wb-rail .wb-artifacts li { margin:0; padding:3px 0 }
+.wb-legacy-workflow > summary { cursor:pointer; padding:12px 4px }
+.wb-archive-detail { max-width:720px }

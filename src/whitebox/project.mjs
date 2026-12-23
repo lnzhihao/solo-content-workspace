@@ -18,16 +18,21 @@ export function whiteboxHistoricalProject(project) {
     knownLegacyIds.has(project?.id);
 }
 
+export function whiteboxArchiveDuration(project, evidence) {
+  const duration = evidence?.historicalDuration;
+  return whiteboxHistoricalProject(project) && finite(duration?.seconds) && duration.seconds > 0 &&
+    ['ffprobe', 'independent-qa'].includes(duration.method) ? duration.seconds : null;
+}
+
 export function whiteboxArchiveReasons(project, evidence) {
   if (!whiteboxHistoricalProject(project)) return [];
   const reasons = [{ code: 'WHITEBOX_REQUIRED', label: '缺白盒五步证据' }];
   if (knownLegacyIds.has(project.id) || evidence?.historicalNativeAudio === true) {
     reasons.push({ code: 'NATIVE_AUDIO_ISOLATED', label: '含 Google 原声，已停播' });
   }
-  const duration = evidence?.historicalDuration;
-  if (finite(duration?.seconds) && duration.seconds > WHITEBOX_MAX_DURATION &&
-      ['ffprobe', 'independent-qa'].includes(duration.method)) {
-    reasons.push({ code: 'HISTORICAL_DURATION_LIMIT', label: '实测 ' + duration.seconds.toFixed(2) + ' 秒，超过 15.0 秒' });
+  const duration = whiteboxArchiveDuration(project, evidence);
+  if (duration > WHITEBOX_MAX_DURATION) {
+    reasons.push({ code: 'HISTORICAL_DURATION_LIMIT', label: '实测 ' + duration.toFixed(2) + ' 秒，超过 15.0 秒' });
   }
   return reasons;
 }

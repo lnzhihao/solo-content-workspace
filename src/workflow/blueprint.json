@@ -257,7 +257,7 @@
     },
     {
       "stepNo": 6,
-      "title": "三轨音画与字幕终混",
+      "title": "独立音轨与字幕终混",
       "inputs": [
         "分轨视频素材",
         "audio_profile.json",
@@ -266,7 +266,7 @@
         "2000 首 BGM 库"
       ],
       "outputs": [
-        "整条连贯音轨（VO/ASMR + Foley + BGM）+ 终混成片 final_cut.mp4 + mix_audit.json"
+        "五轨独立音频（VO、环境底噪、拟音基底、多层 Foley、BGM）+ 终混母带 + final_cut.mp4 + mix_audit.json"
       ],
       "hardGates": [
         "4 项一票否决硬门禁前置落盘：1) 音轨形态严格对齐 audio_profile.json（原片无配音则严禁擅自加旁白）",

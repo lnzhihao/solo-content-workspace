@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { normalizeWhiteboxContract, whiteboxBindingIssues } from '../src/whitebox/contract.mjs';
-import { validateWhiteboxProject, whiteboxDigest } from '../src/whitebox/project.mjs';
+import { validateWhiteboxProject, whiteboxArchiveDuration, whiteboxArchiveReasons, whiteboxDigest } from '../src/whitebox/project.mjs';
 import { probeWhiteboxFile, stripWhiteboxShot, whiteboxCliProject } from '../scripts/whitebox-studio.mjs';
 import { runStudioV2IngestOne } from '../scripts/upload-studio-v2.mjs';
 import { makeWhiteboxWorker, whiteboxFixture } from '../test-fixtures/whitebox/isolated.mjs';
@@ -19,6 +19,23 @@ const check = (fixture, overrides = {}) => validateWhiteboxProject(fixture.proje
   evidence: fixture.evidence, acceptance: fixture.acceptance, digest: fixture.dossierDigest, ...overrides,
 });
 const has = (report, code) => report.missing.some(row => row.code === code);
+
+test('业务线显示灵桥，并从确有的对标直链回填来源', () => {
+  assert.equal(builtIn.lingqiao.label, '灵桥');
+  const url = 'https://www.example.org/reference/8';
+  const nested = normalizeWhiteboxContract({ businessLine: 'personal_ip', step1_benchmarkAndScript: { benchmarkUrlOrRef: url } }, builtIn);
+  assert.equal(nested.dossier.benchmark.source, 'example.org');
+  const explicit = normalizeWhiteboxContract({ businessLine: 'personal_ip', benchmark: { url, source: '原始来源' } }, builtIn);
+  assert.equal(explicit.dossier.benchmark.source, '原始来源');
+});
+
+test('历史时长提示与签字摘要共用逐片可信实测值，申报值不作为证据', () => {
+  const project = { id: 'xisha-ip-flow-01-real', status: 'completed', qa: { durationSec: 27.05 } };
+  assert.equal(whiteboxArchiveDuration(project), null);
+  const evidence = { historicalDuration: { seconds: 28.8, method: 'independent-qa' } };
+  assert.equal(whiteboxArchiveDuration(project, evidence), 28.8);
+  assert.ok(whiteboxArchiveReasons(project, evidence).some(row => row.label.includes('28.80 秒')));
+});
 
 test('可信媒体 15.0 秒通过，超限与时长冒报单独拦截', async () => {
   const f = await whiteboxFixture();

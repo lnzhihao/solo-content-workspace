@@ -22,6 +22,11 @@ export function whiteboxMergeRegistry(builtIn, extra = {}) {
 }
 
 const legacyLineId = line => line === 'personal' ? '' : line;
+function whiteboxBenchmarkSource(value) {
+  if (typeof value !== 'string') return null;
+  try { return new URL(value).hostname.replace(/^www\./, '') || null; }
+  catch { return value.trim() || null; }
+}
 export function whiteboxLine(registry, line) {
   return typeof line === 'string' && Object.hasOwn(registry, line) ? registry[line] : null;
 }
@@ -100,8 +105,8 @@ export function normalizeWhiteboxContract(value, registry) {
   const dossier = whiteboxDossier({
     ...value, product_code: line?.product_code ?? value.product_code, businessLine, maxDurationSec: 15, claimedDurationSec,
     lufsTarget: WHITEBOX_LUFS_TARGET, feishuWhiteboxDocUrl: feishu, feishuUrl: feishu,
-    benchmark: value.benchmark || (Object.keys(one).length ? {
-      url: one.benchmarkUrlOrRef, contactSheet: one.contactSheet1fpsUrl, source: one.source || (one.benchmarkUrlOrRef && !/^https:\/\//i.test(one.benchmarkUrlOrRef) ? one.benchmarkUrlOrRef : null), hook: one.hook,
+    benchmark: value.benchmark ? { ...value.benchmark, source: value.benchmark.source || whiteboxBenchmarkSource(value.benchmark.url) } : (Object.keys(one).length ? {
+      url: one.benchmarkUrlOrRef, contactSheet: one.contactSheet1fpsUrl, source: one.source || whiteboxBenchmarkSource(one.benchmarkUrlOrRef), hook: one.hook,
       drivers: one.drivers, differentiation: one.differentiation, camera: one.breakdown?.cameraAndEmotionCurve,
       cuts: one.breakdown?.cutTimestampsSec, cutDurations: one.breakdown?.shotDurationsUnequal, bpm, beats: one.beats,
     } : undefined),

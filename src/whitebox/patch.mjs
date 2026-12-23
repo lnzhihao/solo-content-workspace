@@ -21,9 +21,18 @@ export function patchWhiteboxStudioHtml(html) {
   out = add(out, '        <div class="xhs-grid" id="project-list" aria-label="成片网格列表"></div>',
     '\n        <div id="wb-other-projects"></div>');
   out = add(out, 'id="view-review" data-view="review" hidden>', '\n        <div data-whitebox-filter></div>');
+  const projects = '    <section aria-labelledby="wf-projects-title"><h2 id="wf-projects-title">Studio V2 项目追踪</h2>\n      <div id="wf-projects"></div><div id="wf-current" class="wf-project-detail"></div></section>';
+  out = replace(out, projects, '');
+  out = replace(out, '    <section aria-labelledby="wf-map-title"><h2 id="wf-map-title">9 步制作流程</h2><div class="wf-phases" id="wf-map"></div></section>', `
+    <section aria-labelledby="wf-projects-title"><h2 id="wf-projects-title">五步白盒制作</h2>
+      \${window.StudioWhitebox.workflowOverview()}<div id="wf-projects"></div><div id="wf-current" class="wf-project-detail"></div></section>
+    <details class="wf-card wb-legacy-workflow"><summary>展开九步执行参考</summary><div class="wf-phases" id="wf-map"></div></details>`);
+  out = replace(out, '三轨音画与字幕终混', '独立音轨与字幕终混');
+  out = replace(out, '整条连贯音轨（VO/ASMR + Foley + BGM）+ 终混成片 final_cut.mp4 + mix_audit.json',
+    '五轨独立音频（VO、环境底噪、拟音基底、多层 Foley、BGM）+ 终混母带 + final_cut.mp4 + mix_audit.json');
   out = add(out, '      ${recutView(false)}</section>`;', "\n    window.StudioWhitebox.mount(target.querySelector('[data-workflow-whitebox]'), chosen, project.title);");
   out = replace(out, 'target.innerHTML = \`<section class="wf-card wf-panel"><h3>${text(project.title)}</h3>',
-    'target.innerHTML = \`<div data-workflow-whitebox></div><section class="wf-card wf-panel"><h3>${text(project.title)}</h3>');
+    'target.innerHTML = \`<div data-workflow-whitebox></div><section class="wf-card wf-panel"><h3>${text(project.title)} · 执行记录</h3>');
   out = replace(out, "const STUDIO_SWR_KEY = 'ssj_studio_lite_swr_v1';", `try { localStorage.removeItem('ssj_studio_lite_swr_v1'); } catch {}`);
   out = replace(out, 'const all = state.studio.projects;\n        const visibleBase', `const all = state.studio.projects.filter(p => p.whiteboxPlayback === 'verified');
         window.StudioWhitebox.renderShelves(document.getElementById('wb-other-projects'), state.studio.projects, state.search);
@@ -79,7 +88,7 @@ export function patchWhiteboxStudioHtml(html) {
     "\n        window.StudioWhitebox.filters(document.querySelector('[data-whitebox-filter]'), 'review');");
   out = replace(out, '    const next = pathFor(project, step);', '    const next = window.StudioWhitebox.scoped(pathFor(project, step));');
   out = add(out, '  function renderProjects() {',
-    "\n    if (!root.querySelector('[data-whitebox-filter]')) root.insertAdjacentHTML('afterbegin', '<div data-whitebox-filter></div>');\n    window.StudioWhitebox.filters(root.querySelector('[data-whitebox-filter]'), 'workflow');");
+    "\n    if (!root.querySelector('[data-whitebox-filter]')) $('#wf-projects').insertAdjacentHTML('beforebegin', '<div data-whitebox-filter></div>');\n    window.StudioWhitebox.filters(root.querySelector('[data-whitebox-filter]'), 'workflow');");
   return out;
 }
 

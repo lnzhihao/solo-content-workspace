@@ -1,6 +1,6 @@
 {
   "personal_ip": { "product_code": "personal", "label": "个人 IP", "ownerAssets": true },
-  "lingqiao": { "product_code": "personal", "label": "灵巧", "ownerAssets": false },
+  "lingqiao": { "product_code": "personal", "label": "灵桥", "ownerAssets": false },
   "hicreator": { "product_code": "hicreator", "label": "hiCreator", "ownerAssets": false },
   "aipi": { "product_code": "aipi", "label": "AI 派", "ownerAssets": false, "aipiBenchmark": true }
 }

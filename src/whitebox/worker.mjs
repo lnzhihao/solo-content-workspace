@@ -131,7 +131,8 @@ function whiteboxSafeDossier(project, report, indexes) {
     ...dossier,
     contactSheet12Url: assetForUrl.has(dossier.contactSheet12Url) ? dossier.contactSheet12Url : '',
     benchmark: dossier.benchmark && { ...dossier.benchmark,
-      contactSheet: assetForUrl.has(dossier.benchmark.contactSheet) ? dossier.benchmark.contactSheet : '' },
+      contactSheet: assetForUrl.has(dossier.benchmark.contactSheet) ? dossier.benchmark.contactSheet : '',
+      previewUrl: !report.historical && allow(dossier.benchmark.previewUrl, ['silent-shot'])?.url || '' },
     visualBible: dossier.visualBible && { ...dossier.visualBible,
       characterSheets: array(dossier.visualBible.characterSheets).filter(src => assetForUrl.has(src)) },
     feishuWhiteboxDocUrl: documents.has(dossier.feishuWhiteboxDocUrl) ? dossier.feishuWhiteboxDocUrl : '',
@@ -156,11 +157,35 @@ function whiteboxSafeDossier(project, report, indexes) {
 }
 
 const whiteboxDrivePath = /^\/api\/media\/(gdrive-stream|gdrive-thumb)\/([\w-]+)$/;
+const whiteboxStoredPath = /^\/__whitebox_media\/([\w.-]{1,140})$/;
+
+async function whiteboxStoredMedia(request, store, key) {
+  const { value, metadata } = await store.getWithMetadata(key, { type: 'arrayBuffer' });
+  if (!value?.byteLength || !['image/jpeg', 'image/png', 'video/mp4', 'audio/wav'].includes(metadata?.mime)) return whiteboxScopeDenied();
+  const size = value.byteLength;
+  const headers = new Headers({ 'content-type': metadata.mime, 'accept-ranges': 'bytes', 'cache-control': 'private, no-store',
+    'x-content-type-options': 'nosniff' });
+  const requested = request.headers.get('range');
+  if (!requested) {
+    headers.set('content-length', String(size));
+    return new Response(request.method === 'HEAD' ? null : value, { headers });
+  }
+  const match = /^bytes=(\d*)-(\d*)$/.exec(requested);
+  const start = match?.[1] ? Number(match[1]) : Math.max(0, size - Number(match?.[2] || 0));
+  const end = match?.[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
+  if (!match || (!match[1] && !match[2]) || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end) {
+    headers.set('content-range', 'bytes */' + size);
+    return new Response(null, { status: 416, headers });
+  }
+  headers.set('content-range', 'bytes ' + start + '-' + end + '/' + size);
+  headers.set('content-length', String(end - start + 1));
+  return new Response(request.method === 'HEAD' ? null : value.slice(start, end + 1), { status: 206, headers });
+}
 
 function whiteboxGuardedMedia(dossier, projectId, allowed) {
   if (!dossier) return null;
   function guard(value) {
-    if (!whiteboxDrivePath.test(value || '')) return '';
+    if (!whiteboxDrivePath.test(value || '') && !whiteboxStoredPath.test(value || '')) return '';
     allowed.add(value);
     return '/api/studio-v2/whitebox-media?project=' + encodeURIComponent(projectId) + '&asset=' + encodeURIComponent(value);
   }
@@ -169,7 +194,8 @@ function whiteboxGuardedMedia(dossier, projectId, allowed) {
   const audioRow = row => row && { ...row, url: guard(row.url) };
   return {
     ...dossier,
-    benchmark: dossier.benchmark && { ...dossier.benchmark, contactSheet: guard(dossier.benchmark.contactSheet) },
+    benchmark: dossier.benchmark && { ...dossier.benchmark, contactSheet: guard(dossier.benchmark.contactSheet),
+      previewUrl: guard(dossier.benchmark.previewUrl) },
     contactSheet12Url: guard(dossier.contactSheet12Url),
     visualBible: dossier.visualBible && { ...dossier.visualBible, characterSheets: array(dossier.visualBible.characterSheets).map(guard).filter(Boolean) },
     versions: array(dossier.versions).map(row => ({ ...row, url: guard(row.url) })),
@@ -204,8 +230,11 @@ async function serveStudioWhitebox(request, env, url, ctx) {
   const dossier = whiteboxGuardedMedia(whiteboxSafeDossier(project, report, indexes), id, allowed);
   if (mediaRequest) {
     const asset = url.searchParams.get('asset');
+    if (!allowed.has(asset)) return whiteboxScopeDenied();
+    const storedAsset = whiteboxStoredPath.exec(asset || '');
+    if (storedAsset && env.WHITEBOX_PRIVATE_MEDIA) return whiteboxStoredMedia(request, env.WHITEBOX_PRIVATE_MEDIA, storedAsset[1]);
     const path = whiteboxDrivePath.exec(asset || '');
-    if (!path || !allowed.has(asset)) return whiteboxScopeDenied();
+    if (!path) return whiteboxScopeDenied();
     const headers = new Headers(request.headers);
     headers.delete('cookie');
     headers.delete('authorization');
@@ -217,13 +246,14 @@ async function serveStudioWhitebox(request, env, url, ctx) {
     resultHeaders.set('cache-control', 'private, no-store');
     return new Response(res.body, { status: res.status, headers: resultHeaders });
   }
+  const archiveEvidence = whiteboxRecord(indexes.media, project.id);
   return whiteboxPrivateResponse({
     ok: true, title: project.title, projectId: project.id, archived: report.historical,
     status: report.status, missing: report.missing, signatures: report.signatures,
-    archiveReasons: whiteboxArchiveReasons(project, whiteboxRecord(indexes.media, project.id)),
+    archiveReasons: whiteboxArchiveReasons(project, archiveEvidence),
     businessLine: project.businessLine || null, product_code: project.product_code || null,
     businessLineLabel: whiteboxLine(scope.registry, project.businessLine)?.label || null,
-    maxDurationSec: WHITEBOX_MAX_DURATION, durationSec: report.durationSec,
+    maxDurationSec: WHITEBOX_MAX_DURATION, durationSec: report.historical ? whiteboxArchiveDuration(project, archiveEvidence) : report.durationSec,
     googleAudioStripped: report.googleAudioStripped, veoChineseLipSyncBlocked: true,
     lufsTarget: WHITEBOX_LUFS_TARGET, measuredLufs: report.measuredLufs, qaGateStatus: report.qaGateStatus, dossier,
   });
