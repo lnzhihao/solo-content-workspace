@@ -213,10 +213,11 @@ async function serveLingqiaoLegacyMedia(request, env, url, ctx, location, type) 
   const headers = new Headers();
   for (const name of ['range', 'if-range']) if (request.headers.has(name)) headers.set(name, request.headers.get(name));
   const drive = whiteboxDrivePath.exec(location);
-  const upstream = new Request(new URL(location, url.origin), { method: request.method, headers, redirect: 'error' });
-  const res = drive
-    ? type === 'image' ? await handleGdriveThumb(upstream, drive[2], ctx) : await handleGdriveStream(upstream, drive[2], env, ctx)
-    : await fetch(upstream);
+  const upstream = new Request(new URL(location, url.origin), { method: request.method, headers, redirect: 'manual' });
+  const res = await (drive
+    ? type === 'image' ? handleGdriveThumb(upstream, drive[2], ctx) : handleGdriveStream(upstream, drive[2], env, ctx)
+    : fetch(upstream)).catch(() => null);
+  if (!res) return lingqiaoJson({ error: 'LEGACY_SOURCE_UNAVAILABLE' }, 404);
   const mime = (res.headers.get('content-type') || '').split(';')[0].toLowerCase();
   if (res.status !== 416 && (!res.ok || (type === 'image'
     ? !['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'].includes(mime)

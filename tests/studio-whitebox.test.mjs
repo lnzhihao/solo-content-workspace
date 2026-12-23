@@ -370,9 +370,9 @@ test('历史原片精确匹配已登记 ID 和原流，授权正常新片可从�
   const { project, evidence, acceptance, assets, grant } = await whiteboxStoredFixture({ id: 'isolated_new', duration: 10 });
   evidence.publicReview = { ...grant, approved: true };
   const historical = { id: 'existing_legacy', createdAt: '2026-12-22T17:00:00Z', status: 'completed',
-    finalDriveId: 'real-original-test-digest' };
+    finalVideoUrl: 'https://solostack-workbench.pages.dev/historical.mp4' };
   const proven = { projectId: historical.id, historicalNativeAudio: true,
-    historicalPlayback: { kind: 'existing-original', url: '/api/media/gdrive-stream/real-original-test-digest', durationSec: 28.8, audioStreams: 1 } };
+    historicalPlayback: { kind: 'existing-original', url: historical.finalVideoUrl, durationSec: 28.8, audioStreams: 1 } };
   const duplicate = { ...historical, id: 'arbitrary_newly_created_project' };
   const archives = { [historical.id]: { projectId: historical.id, title: '旧片真实标题' } };
   const runner = await makeWhiteboxWorker(candidate, { projects: [project, historical, duplicate], assets,
@@ -388,10 +388,26 @@ test('历史原片精确匹配已登记 ID 和原流，授权正常新片可从�
   assert.equal(archive.archivePlayable, true);
   assert.equal(archive.archiveAudioTracks, 1);
   assert.equal(archive.durationSec, 28.8);
-  assert.ok(!JSON.stringify(archive).includes(historical.finalDriveId));
+  assert.ok(!JSON.stringify(archive).includes(historical.finalVideoUrl));
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async upstream => {
+    assert.equal(upstream.url, historical.finalVideoUrl);
+    assert.equal(upstream.redirect, 'manual');
+    assert.equal(upstream.headers.get('range'), 'bytes=0-1');
+    assert.equal(upstream.headers.has('cookie'), false);
+    return new Response(Uint8Array.of(7, 8), { status: 206, headers: {
+      'content-type': 'video/mp4', 'content-range': 'bytes 0-1/100', 'accept-ranges': 'bytes',
+    } });
+  };
+  try {
+    const range = await runner.fetch(archive.finalUrl, { auth: false, headers: { Range: 'bytes=0-1' } });
+    assert.equal(range.status, 206);
+    assert.equal(range.headers.get('content-range'), 'bytes 0-1/100');
+    assert.deepEqual(new Uint8Array(await range.arrayBuffer()), Uint8Array.of(7, 8));
+  } finally { globalThis.fetch = originalFetch; }
   assert.equal((await check('detail?project=' + duplicate.id)).status, 404);
   assert.equal((await check('detail?project=' + historical.id + '&product_code=aipi')).status, 404);
-  historical.finalDriveId = 'unregistered-replacement';
+  historical.finalVideoUrl = 'https://solostack-workbench.pages.dev/unregistered-replacement.mp4';
   const revoked = await (await check('detail?project=' + historical.id)).json();
   assert.equal(revoked.archivePlayable, false);
   assert.equal((await check('media?project=' + historical.id + '&asset=original')).status, 404);
