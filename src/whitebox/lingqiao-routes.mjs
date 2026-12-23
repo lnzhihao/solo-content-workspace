@@ -3,10 +3,11 @@ const LINGQIAO_SHELL_PATHS = new Set([
   '/desk', '/portfolio', '/app', '/app/', '/console', '/console/', '/console.html', '/billing', '/admin', '/admin.html',
   '/benchmarks', '/benchmarks/', '/login', '/register', '/sign-in',
 ]);
+const LINGQIAO_IMAGE_HOSTS = LINGQIAO_BENCHMARK_CDNS.flatMap(host => ['https://' + host, 'https://*.' + host]).join(' ');
 const LINGQIAO_SHELL_DOCUMENT = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">' +
   '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow">' +
-  '<title>随手记 Studio</title><link rel="icon" href="/_lingqiao/v5/mark.svg"><link rel="stylesheet" href="/_lingqiao/v5/main.css">' +
-  '<script defer src="/_lingqiao/v5/whitebox.js"></script><script defer src="/_lingqiao/v5/shell.js"></script></head>' +
+  '<title>随手记 Studio</title><link rel="icon" href="/_lingqiao/v5/mark.svg"><link rel="stylesheet" href="' + LINGQIAO_WEB_ENTRYPOINTS['main.css'] + '">' +
+  '<script defer src="' + LINGQIAO_WEB_ENTRYPOINTS['whitebox.js'] + '"></script><script defer src="' + LINGQIAO_WEB_ENTRYPOINTS['shell.js'] + '"></script></head>' +
   '<body><a class="lq-skip" href="#lingqiao-content">跳到正文</a><div class="ssj-shell lq-shell"><aside class="ssj-rail lq-sidebar">' +
   '<div class="ssj-rail-top"><a class="ssj-brand" href="/"><img src="/_lingqiao/v5/mark.svg" width="26" height="26" alt=""><strong>随手记</strong><span class="ssj-brand-tag">Studio</span></a></div>' +
   '<button type="button" class="ssj-primary-pill" id="lq-intake">＋ 上传 / 合成</button><nav class="ssj-nav lq-nav" aria-label="工作台"></nav>' +
@@ -18,12 +19,15 @@ async function lingqiaoRoute(request, env, ctx) {
   const url = new URL(request.url);
   const path = url.pathname;
   if (path.startsWith(LINGQIAO_PUBLIC_API)) return handleLingqiaoPublicApi(request, env, url, path.slice(LINGQIAO_PUBLIC_API.length), ctx);
+  if (path === '/api/usage/summary') return handleLingqiaoPublicApi(request, env, url, 'usage', ctx);
   const read = request.method === 'GET' || request.method === 'HEAD';
   if (read && (LINGQIAO_SHELL_PATHS.has(path) || Object.hasOwn(LINGQIAO_WEB_ASSETS, path))) {
     const asset = LINGQIAO_WEB_ASSETS[path] || { body: LINGQIAO_SHELL_DOCUMENT, type: 'text/html; charset=utf-8' };
     const headers = lingqiaoHeaders({ 'content-type': asset.type });
+    if (asset.immutable) headers.set('Cache-Control', 'public, max-age=31536000, immutable');
     if (asset.type.startsWith('text/html')) headers.set('Content-Security-Policy',
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: " + LINGQIAO_IMAGE_HOSTS +
+      "; media-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     return new Response(request.method === 'HEAD' ? null : asset.body, { headers });
   }
   if (read && (path.startsWith('/api/studio-v2/') || path === '/api/consumption/summary' ||

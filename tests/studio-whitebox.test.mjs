@@ -388,6 +388,8 @@ test('历史原片精确匹配已登记 ID 和原流，授权正常新片可从�
   assert.equal(archive.archivePlayable, true);
   assert.equal(archive.archiveAudioTracks, 1);
   assert.equal(archive.durationSec, 28.8);
+  assert.equal(archive.posterVideoUrl, archive.finalUrl);
+  assert.equal(result.projects.find(row => row.id === project.id).posterPriority, undefined);
   assert.ok(!JSON.stringify(archive).includes(historical.finalVideoUrl));
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async upstream => {
@@ -410,9 +412,41 @@ test('历史原片精确匹配已登记 ID 和原流，授权正常新片可从�
   historical.finalVideoUrl = 'https://solostack-workbench.pages.dev/unregistered-replacement.mp4';
   const revoked = await (await check('detail?project=' + historical.id)).json();
   assert.equal(revoked.archivePlayable, false);
+  assert.equal(revoked.posterVideoUrl, undefined);
   assert.equal((await check('media?project=' + historical.id + '&asset=original')).status, 404);
   evidence.publicReview.approved = false;
   assert.equal((await check('detail?project=' + project.id)).status, 404);
+});
+
+test('封面入口只返回可信源，静态版本与内容摘要对应，旧用量入口返回公开四组', { skip: !candidate }, async () => {
+  const { project, evidence, acceptance, assets, grant } = await whiteboxStoredFixture({ id: 'xisha-ip-anime-action-01', duration: 10 });
+  evidence.publicReview = { ...grant, approved: true };
+  const runner = await makeWhiteboxWorker(candidate, { projects: [project], assets,
+    media: { [project.id]: evidence }, acceptance: { [project.id]: acceptance } });
+  const read = path => runner.fetch(path, { auth: false });
+  const home = await read('/');
+  assert.equal(home.headers.get('cache-control'), 'no-store');
+  const images = home.headers.get('content-security-policy').split(';').find(part => part.trimStart().startsWith('img-src'));
+  assert.match(images, /https:\/\/\*\.douyinpic\.com/);
+  assert.ok(!images.trim().split(/\s+/).includes('https:'));
+  const text = await home.text();
+  const entrypoints = Array.from(text.matchAll(/(?:src|href)="(\/_lingqiao\/v5\/[^"]+\.([a-f0-9]{16})\.(?:css|js))"/g));
+  assert.equal(entrypoints.length, 3);
+  for (const [, url, digest] of entrypoints) {
+    const asset = await read(url);
+    assert.equal(asset.status, 200);
+    assert.match(asset.headers.get('cache-control'), /immutable/);
+    assert.equal(createHash('sha256').update(await asset.text()).digest('hex').slice(0, 16), digest);
+  }
+  assert.equal((await read('/_lingqiao/v5/shell.js')).headers.get('cache-control'), 'no-store');
+  const result = await (await read('/api/lingqiao/v5/projects')).json();
+  assert.equal(result.projects[0].posterPriority, 1);
+  assert.match(result.projects[0].posterVideoUrl, /^\/api\/lingqiao\/v5\/media\?/);
+  const usage = await read('/api/usage/summary');
+  assert.equal(usage.status, 200);
+  assert.equal(usage.headers.get('x-robots-tag'), 'noindex, nofollow');
+  assert.equal((await usage.json()).groups.length, 4);
+  assert.equal((await runner.fetch('/api/usage/summary', { auth: false, body: {} })).status, 405);
 });
 
 test('授权上传先预检，再按同一摘要入库并被公开待审即时读回', { skip: !candidate }, async () => {

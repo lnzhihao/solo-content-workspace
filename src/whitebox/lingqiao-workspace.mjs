@@ -1,7 +1,14 @@
+const LINGQIAO_BENCHMARK_CDNS = ['xhscdn.com', 'douyinpic.com', 'douyincdn.com', 'huoshanstatic.com', 'hdslb.com',
+  'bilivideo.com', 'ytimg.com', 'tiktokcdn.com', 'tiktokcdn-us.com', 'tiktokcdn-eu.com', 'sinaimg.cn', 'byteimg.com'];
+
 function lingqiaoBenchmarkCover(value) {
-  const url = lingqiaoHttps(value);
-  if (!url || !/(?:^|\.)(?:xhscdn\.com|douyinpic\.com|douyincdn\.com|huoshanstatic\.com|hdslb\.com|bilivideo\.com|ytimg\.com|tiktokcdn\.com|tiktokcdn-us\.com|tiktokcdn-eu\.com|sinaimg\.cn|byteimg\.com)$/.test(url.hostname)) return '';
-  return url.href;
+  if (typeof value !== 'string' || value.length > 3000) return '';
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash) return '';
+    if (!LINGQIAO_BENCHMARK_CDNS.some(host => url.hostname === host || url.hostname.endsWith('.' + host))) return '';
+    return url.href;
+  } catch { return ''; }
 }
 
 async function lingqiaoBenchmarks(request, env, ctx) {
@@ -11,6 +18,9 @@ async function lingqiaoBenchmarks(request, env, ctx) {
     const value = url.searchParams.get(key);
     if (value) query.set(key, value.slice(0, key === 'q' ? 80 : 32));
   }
+  const platforms = { douyin: '抖音', xiaohongshu: '小红书', bilibili: '哔哩哔哩', tiktok: 'TikTok' };
+  const platform = query.get('platform');
+  if (Object.hasOwn(platforms, platform)) query.set('platform', platforms[platform]);
   const path = '/api/benchmarks?' + query;
   const upstream = env.LINGQIAO_BENCHMARK_REPLAY === 'production-readonly' ? null
     : await lingqiaoLegacyWorker.fetch(new Request(new URL(path, url.origin)), env, ctx).catch(() => null);

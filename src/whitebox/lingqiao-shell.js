@@ -363,32 +363,127 @@
     input.addEventListener('input', paint);
     paint();
   }
+  const frameJobs = new WeakMap();
+  const frameQueue = [];
+  let activeFrames = 0;
+  const frameObserver = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      frameObserver.unobserve(entry.target);
+      frameQueue.push(entry.target);
+    }
+    loadPosterFrames();
+  }, { rootMargin: '160px 0px' });
+  function loadPosterFrames() {
+    while (activeFrames < 2 && frameQueue.length) {
+      const figure = frameQueue.shift();
+      if (!figure.isConnected) continue;
+      activeFrames++;
+      capturePosterFrame(figure, frameJobs.get(figure)).finally(() => {
+        activeFrames--;
+        loadPosterFrames();
+      });
+    }
+  }
+  function capturePosterFrame(figure, url) {
+    return new Promise(resolve => {
+      const video = node('video');
+      video.muted = true;
+      video.preload = 'auto';
+      let done = false;
+      const finish = image => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        video.removeAttribute('src');
+        video.load();
+        if (image && figure.isConnected) figure.prepend(image);
+        figure.dataset.posterState = image ? 'frame' : 'unavailable';
+        resolve();
+      };
+      const timer = setTimeout(() => finish(null), 9000);
+      video.addEventListener('error', () => finish(null), { once: true });
+      video.addEventListener('loadedmetadata', () => {
+        video.currentTime = Math.min(Number.isFinite(video.duration) ? video.duration / 3 : .15, .25);
+      }, { once: true });
+      video.addEventListener('seeked', () => {
+        if (!video.videoWidth || !video.videoHeight) return finish(null);
+        try {
+          const frame = node('canvas');
+          frame.setAttribute('aria-hidden', 'true');
+          const scale = Math.min(1, 400 / video.videoWidth);
+          frame.width = Math.round(video.videoWidth * scale);
+          frame.height = Math.round(video.videoHeight * scale);
+          frame.getContext('2d').drawImage(video, 0, 0, frame.width, frame.height);
+          finish(frame);
+        } catch { finish(null); }
+      }, { once: true });
+      video.src = url;
+    });
+  }
+  function projectPoster(project, featured) {
+    const figure = node('div', null, 'ssj-poster-9x16 lq-draft-cover');
+    const missing = node('span', project.whiteboxPlayback === 'archive' ? '暂无已登记画面' : '封面待补', 'lq-poster-fallback');
+    figure.append(missing);
+    const showFallback = () => {
+      const source = project.posterVideoUrl;
+      if (!source?.startsWith(base + 'media?')) {
+        figure.dataset.posterState = 'missing';
+        return;
+      }
+      missing.textContent = '封面暂不可用，可打开原片';
+      figure.dataset.posterState = 'loading';
+      frameJobs.set(figure, source);
+      frameObserver.observe(figure);
+    };
+    if (!project.coverUrl?.startsWith(base + 'media?')) {
+      showFallback();
+      return figure;
+    }
+    const image = Object.assign(node('img'), {
+      alt: '', decoding: 'async', loading: featured ? 'eager' : 'lazy', fetchPriority: featured ? 'high' : 'auto',
+    });
+    figure.dataset.posterState = 'loading';
+    image.addEventListener('load', () => {
+      if (image.naturalWidth < 16 || image.naturalHeight < 16) {
+        image.remove();
+        showFallback();
+      } else figure.dataset.posterState = 'image';
+    }, { once: true });
+    image.addEventListener('error', () => {
+      image.remove();
+      showFallback();
+    }, { once: true });
+    image.src = project.coverUrl;
+    figure.prepend(image);
+    return figure;
+  }
   function groupProjectCards(rows, target) {
     const groups = new Map();
-    const ordered = [...rows].sort((a, b) => (b.workDate || '').localeCompare(a.workDate || ''));
+    const ordered = [...rows].sort((a, b) => (b.workDate || '').localeCompare(a.workDate || '') ||
+      (b.posterPriority || 0) - (a.posterPriority || 0));
     for (const row of ordered) {
       const date = row.workDate || '日期待核';
       if (!groups.has(date)) groups.set(date, []);
       groups.get(date).push(row);
     }
-    return [...groups].map(([date, projects]) => {
+    return [...groups].map(([date, projects], index) => {
       const group = node('section', null, 'lq-date-group');
-      group.append(node('h2', date), createProjectCards(projects, target));
+      group.append(node('h2', date), createProjectCards(projects, target, index === 0));
       return group;
     });
   }
-  function createProjectCards(rows, target) {
+  function createProjectCards(rows, target, firstGroup = true) {
     const grid = node('div', null, 'ssj-review-grid lq-draft-grid');
-    for (const project of rows) {
+    for (const [index, project] of rows.entries()) {
       const card = anchor(null, window.StudioWhitebox.scoped(links[target] + '&project=' + encodeURIComponent(project.id)), 'ssj-review-card lq-draft-card');
-      const figure = node('div', null, 'ssj-poster-9x16 lq-draft-cover');
-      if (project.coverUrl) figure.append(Object.assign(node('img'), { src: project.coverUrl, alt: '', loading: 'lazy' }));
+      const figure = projectPoster(project, firstGroup && index < 3);
       if (project.whiteboxPlayback === 'verified') {
         figure.append(node('span', project.reviewStatus === 'approved' ? '已过审 · 白盒' : '待审成片', 'ssj-poster-pill'));
         if (project.durationSec != null) figure.append(node('small', project.durationSec.toFixed(3) + ' 秒', 'lq-poster-duration'));
       } else if (project.whiteboxPlayback === 'archive') {
         figure.append(node('span', '历史', 'ssj-poster-pill'));
-        figure.append(node('small', project.archivePlayable ? '播放原片' : '片源待核验', 'lq-poster-duration'));
+        figure.append(node('small', project.archivePlayable ? '播放原片' : '原片源未登记', 'lq-poster-duration'));
       } else figure.append(node('span', '白盒草稿'), node('small', '待补成片'));
       card.append(figure, node('strong', project.title), node('small', project.businessLineLabel || '归属待核验', 'lq-muted'));
       grid.append(card);
@@ -425,14 +520,36 @@
         const data = await api('benchmarks?' + query);
         if (requestId !== requestNo) return;
         summary.textContent = data.total == null ? '素材总数待核验' : '共 ' + fmt(data.total) + ' 条爆款素材';
+        const platformColors = { 抖音: 'douyin', douyin: 'douyin', 小红书: 'xiaohongshu', xiaohongshu: 'xiaohongshu',
+          哔哩哔哩: 'bilibili', bilibili: 'bilibili', TikTok: 'tiktok', tiktok: 'tiktok' };
         const cards = data.items.map(item => {
-          const card = node('article', null, 'ssj-review-card lq-draft-card');
-          const poster = node('div', null, 'ssj-poster-9x16 lq-draft-cover');
-          if (item.cover) poster.append(Object.assign(node('img'), { src: item.cover, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }));
-          poster.append(node('span', item.platform || '来源待核验', 'ssj-poster-pill'));
-          card.append(poster, node('strong', item.title || '标题缺失'),
-            node('small', [item.author, item.likes == null ? null : '点赞 ' + fmt(item.likes), item.collects == null ? null : '收藏 ' + fmt(item.collects)].filter(Boolean).join(' · '), 'lq-muted'));
-          if (item.url) card.append(Object.assign(anchor('查看原帖', item.url, 'lq-primary'), { target: '_blank', rel: 'noopener noreferrer' }));
+          const card = node('article', null, 'lq-bench-card');
+          const info = node('div', null, 'lq-bench-info');
+          const platformBadge = node('span', item.platform || '来源待核验', 'lq-bench-platform');
+          platformBadge.dataset.platform = Object.hasOwn(platformColors, item.platform) ? platformColors[item.platform] : '';
+          const footer = node('div', null, 'lq-bench-footer');
+          footer.append(node('small', [item.author, item.likes == null ? null : '点赞 ' + fmt(item.likes),
+            item.collects == null ? null : '收藏 ' + fmt(item.collects)].filter(Boolean).join(' · '), 'lq-muted'));
+          if (item.url) footer.append(Object.assign(anchor('查看原帖', item.url, 'lq-bench-link'), { target: '_blank', rel: 'noopener noreferrer' }));
+          info.append(platformBadge, node('strong', item.title || '标题缺失'), footer);
+          card.append(info);
+          if (item.cover) {
+            const image = Object.assign(node('img', null, 'lq-bench-image'), {
+              alt: '', loading: 'lazy', decoding: 'async', referrerPolicy: 'no-referrer',
+            });
+            image.addEventListener('load', () => {
+              if (image.naturalWidth < 16 || image.naturalHeight < 16) {
+                image.remove();
+                return;
+              }
+              image.classList.add('is-ready');
+              card.prepend(image);
+            }, { once: true });
+            image.addEventListener('error', () => image.remove(), { once: true });
+            image.src = item.cover;
+            // Attach the pending image so browser lazy loading can observe its viewport.
+            card.append(image);
+          }
           return card;
         });
         grid.replaceChildren(...(cards.length ? cards : [node('p', '暂无匹配素材', 'lq-muted')]));

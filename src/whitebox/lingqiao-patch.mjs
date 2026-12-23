@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { replaceUnique } from '../domain/usage-dashboard-four-groups-patch.mjs';
 
@@ -23,9 +24,19 @@ const iconPaths = {
 for (const [name, shape] of Object.entries(iconPaths)) assets['/_lingqiao/v5/' + name + '.svg'] = {
   type: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#4b5260" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">' + shape + '</svg>',
 };
+const entrypoints = {};
+for (const name of ['main.css', 'whitebox.js', 'shell.js']) {
+  const original = '/_lingqiao/v5/' + name;
+  const asset = assets[original];
+  const digest = createHash('sha256').update(asset.body).digest('hex').slice(0, 16);
+  const versioned = original.replace(/\.(css|js)$/, '.' + digest + '.$1');
+  assets[versioned] = { ...asset, immutable: true };
+  entrypoints[name] = versioned;
+}
 
 export function patchLingqiaoPublic(source) {
   const legacy = replaceUnique(source, 'export default {async fetch(request,env,ctx){',
     'const lingqiaoLegacyWorker = {async fetch(request,env,ctx){', '灵桥公共入口');
-  return legacy + '\nconst LINGQIAO_WEB_ASSETS = ' + JSON.stringify(assets) + ';\n' + publicApi + '\n' + workspace + '\n' + interactions + '\n' + routes;
+  return legacy + '\nconst LINGQIAO_WEB_ASSETS = ' + JSON.stringify(assets) + ';\nconst LINGQIAO_WEB_ENTRYPOINTS = ' +
+    JSON.stringify(entrypoints) + ';\n' + publicApi + '\n' + workspace + '\n' + interactions + '\n' + routes;
 }

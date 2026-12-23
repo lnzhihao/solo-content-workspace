@@ -228,6 +228,7 @@ async function serveLingqiaoLegacyMedia(request, env, url, ctx, location, type) 
   for (const name of ['content-type', 'accept-ranges', 'content-length', 'content-range']) {
     if (res.headers.has(name)) safe.set(name, res.headers.get(name));
   }
+  if (type === 'image' && res.ok) safe.set('Cache-Control', 'private, max-age=300');
   return new Response(request.method === 'HEAD' ? null : res.body, { status: res.status, headers: safe });
 }
 
@@ -241,6 +242,8 @@ function lingqiaoCard({ row, archived, verified, duration, reasons, grant, cover
     interactions: interact === true || grant?.interactions === true, durationSec: lingqiaoNum(duration),
     ...(archived ? { archivePlayable: Boolean(finalUrl), ...(legacy ? { archiveAudioTracks: legacy.audioStreams } : {}) } : {}),
     ...(archived || verified ? { reviewStatus: Number(row.bossReview?.rating) >= 4 ? 'approved' : verified ? 'pending' : 'history' } : {}),
+    ...(finalUrl ? { posterVideoUrl: finalUrl } : {}),
+    ...(verified && row.id === 'xisha-ip-anime-action-01' ? { posterPriority: 1 } : {}),
     ...(coverUrl ? { coverUrl } : {}),
     whiteboxArchiveReasons: array(reasons).map(reason => lingqiaoFields(reason, ['code', 'label'])) };
 }
@@ -295,7 +298,9 @@ async function handleLingqiaoPublicApi(request, env, url, route, ctx) {
     const asset = published.get(url.searchParams.get('asset'));
     if (!asset || !env.WHITEBOX_PRIVATE_MEDIA) return lingqiaoJson({ error: 'NOT_FOUND' }, 404);
     const response = await whiteboxStoredMedia(request, env.WHITEBOX_PRIVATE_MEDIA, asset.key, asset);
-    return new Response(response.body, { status: response.status, headers: lingqiaoHeaders(response.headers) });
+    const headers = lingqiaoHeaders(response.headers);
+    if (item.cover?.[0] === url.searchParams.get('asset') && response.ok) headers.set('Cache-Control', 'private, max-age=300');
+    return new Response(response.body, { status: response.status, headers });
   }
   return lingqiaoJson({ ...card, ok: true, projectId: row.id, archived: item.archived === true, archiveReasons: card.whiteboxArchiveReasons,
     status: item.verified ? report.status : WHITEBOX_DRAFT, ...(item.finalUrl ? { finalUrl: item.finalUrl } : {}),
