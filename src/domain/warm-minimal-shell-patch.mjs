@@ -2191,7 +2191,8 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
     const agModels = snap.modelBreakdown?.antigravity?.models || d.tokens?.modelBreakdown?.antigravity?.models || [];
     const cxModels = snap.modelBreakdown?.chatgpt?.models || d.tokens?.modelBreakdown?.chatgpt?.models || [];
     const bjtTime = d.generatedAtBeijing || fmtBeijing(d.generatedAt);
-    const syncInfo = loadFailed ? (data ? '刷新失败 · 上次更新 ' + bjtTime : '同步失败 · 可在底部重试') : (data ? '更新 ' + bjtTime : '同步中');
+    const syncInfo = loadFailed ? (data ? '刷新失败 · 上次更新 ' + bjtTime : '同步失败 · 可在底部重试') :
+      (data ? (d.usageSnapshotStatus?.stale ? '快照陈旧 · 上次有效更新 ' : '更新 ') + bjtTime : '同步中');
     const trendHasData = sliced.pts.length > 0 && calcSeriesMax(sliced.pts, getSeriesDefs(metricTab)) > 0;
     const resOut = buildResourcesHtml(visibleGroups);
     const modOut = buildModelTablesHtml(agModels, cxModels);
@@ -2552,7 +2553,7 @@ async function handleConsumptionSummary(request, env, url) {
     generatedAtBeijing: __ssjFmtBjt(snapshot.generatedAt),
     source: snapshot.source,
     usageSnapshotSource: snapshot === __SSJ_CONSUMPTION_SNAPSHOT ? 'bundled' : 'kv',
-    subscriptionsMonthlyUsd: subUsd,
+${includeUsageSnapshot ? '    usageSnapshotStatus: await describeStudioUsageSnapshot(env, snapshot, __SSJ_CONSUMPTION_SNAPSHOT),\n' : ''}    subscriptionsMonthlyUsd: subUsd,
     subscriptionsMonthlyCny: Math.round(subUsd * rate * 100) / 100,
 ${includeProviderBalances ? '    providerBalances: await readStudioUsageBalances(request, env),\n' : ''}    wallets: { everyinfraUsd: everyUsd, aipiCny, deepseekCny, totalLiquidCny: null },
     flow: { initialBalance: flowInitial, spent: flowSpent, remaining: flowRem, batchId: flowLedger.batchId || '20261222-suishouji-10-hicreator', resetNote: 'Resets Jan 8 at 8:25 PM', resetNoteCn: '1月8日 20:25 北京时间重置' },

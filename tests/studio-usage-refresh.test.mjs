@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { todayNewProjectKeys } from '../src/domain/studio-today-new.mjs';
-import { readStudioUsageSnapshot, USAGE_SNAPSHOT_KV_KEY } from '../src/server/usage-snapshot.mjs';
+import { describeStudioUsageSnapshot, readStudioUsageSnapshot, USAGE_SNAPSHOT_KV_KEY, USAGE_SNAPSHOT_STATUS_KEY } from '../src/server/usage-snapshot.mjs';
 import { prepareUsageSnapshot } from '../scripts/prepare-studio-usage-snapshot.mjs';
+import { refreshUsageSnapshot } from '../scripts/refresh-studio-usage-snapshot.mjs';
 import { summarizeOrcaReadings } from '../scripts/export-opentoken-usage.mjs';
 
 test('today uses Shanghai production dates and counts unique playable films, without counting old edits', () => {
@@ -17,6 +18,54 @@ test('today uses Shanghai production dates and counts unique playable films, wit
   const now = Date.parse('2026-12-23T01:00:00Z');
   assert.deepEqual([...todayNewProjectKeys(rows, now)], ['vid-20261223-01', 'history']);
   assert.equal(todayNewProjectKeys([], now).size, 0);
+});
+
+test('daily publisher preserves the last valid snapshot on source failure and exposes that state', async () => {
+  const previous = {
+    format: 'ai-usage-snapshot-v1', generatedAt: '2026-12-23T06:30:00Z', dailySeries: [], orcaReadings: []
+  };
+  const stored = new Map([[USAGE_SNAPSHOT_KV_KEY, previous]]);
+  const read = async key => stored.get(key);
+  const put = async (key, value) => stored.set(key, value);
+  const timestamp = () => '2026-12-23T07:00:00Z';
+  await assert.rejects(refreshUsageSnapshot({
+    read, put, timestamp, collect: async () => { throw Error('collector failed'); }
+  }), /collection_failed/);
+  assert.strictEqual(await read(USAGE_SNAPSHOT_KV_KEY), previous);
+  assert.deepEqual(await describeStudioUsageSnapshot({ STATE_KV: { get: read } }, previous, {}, Date.parse(timestamp())),
+    { stale: true, reason: 'collection_failed', checkedAt: timestamp() });
+  assert.equal(stored.get(USAGE_SNAPSHOT_STATUS_KEY).snapshotAt, previous.generatedAt);
+  assert.deepEqual(await describeStudioUsageSnapshot({}, previous, {}, Date.parse('2026-12-23T12:00:00Z')),
+    { stale: true, reason: 'overdue' });
+});
+
+test('daily publication confirms new evidence and does not retimestamp repeated observations', async () => {
+  const reported = '2026-12-23T06:30:00Z';
+  const data = {
+    format: 'ai-usage-snapshot-v1', generatedAt: reported, source: 'test',
+    dailySeries: [{ date: '2026-12-23', agTokens: 12, codexTokens: 51 }],
+    orcaReadings: ['local|antigravity|default|gemini-weekly', 'local|antigravity|default|gemini-5h',
+      'local|codex|default|weekly'].map(key => ({ key, observedAt: reported, latestValue: 6 }))
+  };
+  const stored = new Map([[USAGE_SNAPSHOT_KV_KEY, data]]);
+  const read = async key => stored.get(key);
+  const put = async (key, value) => stored.set(key, value);
+  const refreshedAt = '2026-12-23T06:31:00Z';
+  await assert.rejects(refreshUsageSnapshot({
+    read, put, collect: async () => ({ ...data, generatedAt: refreshedAt })
+  }), /no_new_observations/);
+  assert.strictEqual(await read(USAGE_SNAPSHOT_KV_KEY), data);
+  const result = await refreshUsageSnapshot({
+    read, put, collect: async () => ({ ...data, generatedAt: refreshedAt,
+      dailySeries: [{ date: '2026-12-23', agTokens: 12, codexTokens: 52 }] }),
+    verify: async snapshot => {
+      assert.equal(snapshot.generatedAt, refreshedAt);
+      return ['suishouji.wang', 'work.suishouji.wang'];
+    }
+  });
+  assert.equal(result.before, reported);
+  assert.equal(result.after, refreshedAt);
+  assert.equal(stored.get(USAGE_SNAPSHOT_STATUS_KEY).state, 'ok');
 });
 
 test('snapshot refresh keeps observations and historical cash evidence without assigning zero to new unobserved cash', async () => {
