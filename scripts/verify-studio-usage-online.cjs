@@ -9,6 +9,7 @@ const playwrightPath = process.env.USAGE_PLAYWRIGHT_MODULE
   || path.join(os.homedir(), '.codex/skills/guizang-social-card/node_modules/playwright');
 const { chromium } = require(playwrightPath);
 const origin = process.env.USAGE_ORIGIN || 'https://suishouji.wang';
+const startPath = new URL(origin).hostname === 'work.suishouji.wang' ? '/studio' : '/';
 const project = 'story_mxyibe7k_j20g';
 const patchMarker = '/* === STUDIO_USAGE_FOUR_GROUPS === */';
 const mediaId = '1OzFY7thetm3daz81PyhE12-q-fPGBdOc';
@@ -51,11 +52,12 @@ const widths = [1920, 1280, 390];
       const page = await context.newPage();
       const pageErrors = [];
       page.on('pageerror', err => pageErrors.push(err.message));
-      const summary = page.waitForResponse(res => res.url().includes('/api/consumption/summary') && res.ok(), { timeout: 20000 });
-      const home = await page.goto(origin, { waitUntil: 'domcontentloaded' });
+      const [summaryResponse, home] = await Promise.all([
+        page.waitForResponse(res => res.url().includes('/api/consumption/summary') && res.ok(), { timeout: 20000 }),
+        page.goto(origin + startPath, { waitUntil: 'domcontentloaded' })
+      ]);
       assert.equal(home.status(), 200);
       assert.ok((await home.text()).includes(patchMarker));
-      const summaryResponse = await summary;
       if (refined) {
         const summaryBody = await summaryResponse.json();
         assert.equal(summaryBody.subscriptionsMonthlyUsd, 329.99);
@@ -67,6 +69,7 @@ const widths = [1920, 1280, 390];
       assert.equal(await page.locator('.nav-pills [data-tab]').first().getAttribute('data-tab'), 'consumption');
       assert.equal(await page.locator('.nav-pills [data-tab]').first().getAttribute('aria-selected'), 'true');
       assert.equal(await page.locator('#view-review').isVisible(), false);
+      if (refined) assert.equal(await page.locator('[data-tab="review"] .nav-pill-txt').first().textContent(), '审片');
       if (width === 390) {
         await page.locator('#mobile-nav-toggle').click();
         await page.locator('.nav-pills [data-tab="consumption"]').waitFor({ state: 'visible' });
