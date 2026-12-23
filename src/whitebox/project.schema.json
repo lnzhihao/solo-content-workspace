@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:suishouji:studio-whitebox:1",
+  "title": "白盒制片项目契约",
+  "description": "送审契约。草稿允许缺项。businessLine 须来自服务端注册表，探测、归属及签字须经服务端证据验证。",
+  "type": "object",
+  "required": ["id", "title", "product_code", "businessLine", "whitebox"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,120}$" },
+    "title": { "type": "string", "minLength": 1 },
+    "product_code": { "$ref": "#/$defs/product" },
+    "businessLine": { "$ref": "#/$defs/line" },
+    "whitebox": {
+      "type": "object",
+      "required": ["revision", "product_code", "businessLine", "taskId", "maxDurationSec", "lufsTarget",
+        "feishuWhiteboxDocUrl", "benchmark", "steps", "shots", "versions", "audio", "contactSheet12Url", "pitfalls"],
+      "properties": {
+        "revision": { "type": "string", "minLength": 1 },
+        "product_code": { "$ref": "#/$defs/product" },
+        "businessLine": { "$ref": "#/$defs/line" },
+        "taskId": { "type": "string", "minLength": 1 },
+        "maxDurationSec": { "const": 15, "default": 15 },
+        "lufsTarget": { "const": "-14.5~-14.8" },
+        "durationSec": { "readOnly": true, "type": ["number", "null"], "maximum": 15 },
+        "googleAudioStripped": { "readOnly": true, "type": "boolean" },
+        "veoChineseLipSyncBlocked": { "readOnly": true, "const": true },
+        "measuredLufs": { "readOnly": true, "type": ["number", "null"] },
+        "qaGateStatus": {
+          "readOnly": true, "type": "object", "required": ["step1", "step2", "step3", "step4", "step5"],
+          "additionalProperties": { "enum": ["pending", "passed", "rejected"] }
+        },
+        "feishuWhiteboxDocUrl": { "type": "string", "format": "uri" },
+        "aipiBenchmarkMaterialId": { "type": ["string", "null"] },
+        "aipiScenarioBucket": { "type": ["string", "null"] },
+        "benchmark": {
+          "type": "object", "required": ["url", "source", "contactSheet", "hook", "camera", "drivers", "differentiation", "cuts", "bpm", "beats"]
+        },
+        "steps": { "type": "array", "minItems": 5, "items": { "type": "object", "required": ["step"] } },
+        "shots": {
+          "type": "array", "minItems": 1,
+          "items": { "type": "object", "required": ["id", "text", "product_code", "businessLine", "keyframes", "versions"],
+            "properties": {
+              "product_code": { "$ref": "#/$defs/product" },
+              "businessLine": { "$ref": "#/$defs/line" },
+              "keyframes": { "type": "array", "minItems": 2 },
+              "versions": { "type": "array", "minItems": 1, "items": {
+                "type": "object", "required": ["id", "model", "url", "assetId", "resolution", "fps", "credits", "costCny", "action", "camera", "selectionReason", "prompts"],
+                "properties": { "prompts": { "type": "object", "required": ["image", "video", "negative", "lock"] } }
+              } }
+            }
+          }
+        },
+        "versions": { "type": "array", "minItems": 2, "items": { "type": "object", "required": ["id", "url"] } },
+        "audio": { "type": "object", "required": ["vo", "bgm", "sfx", "stems", "stemAssetIds"], "properties": {
+          "stems": { "type": "object", "required": ["voStemUrl", "roomToneStemUrl", "mmaudioBaseStemUrl", "heroFoleyStemUrl", "bgmStemUrl", "finalMixUrl"],
+            "properties": { "voStemUrl": { "type": ["string", "null"] } } }
+        } },
+        "contactSheet12Url": { "type": "string" },
+        "pitfalls": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  },
+  "$defs": {
+    "product": { "enum": ["personal", "hicreator", "aipi"] },
+    "line": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,49}$", "description": "以服务端 product-lines.json 与已授权运行配置为准。" }
+  }
+}

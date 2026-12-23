@@ -1,0 +1,26 @@
+{
+  "mode": "upsert_project",
+  "project": {
+    "id": "test_contract_draft",
+    "title": "隔离测试契约",
+    "product_code": "aipi",
+    "businessLine": "aipi",
+    "draftOnly": true,
+    "status": "draft_incomplete",
+    "whitebox": {
+      "product_code": "aipi",
+      "businessLine": "aipi",
+      "revision": "v1",
+      "taskId": "test_task_ref",
+      "maxDurationSec": 15,
+      "lufsTarget": "-14.5~-14.8",
+      "feishuWhiteboxDocUrl": null,
+      "aipiBenchmarkMaterialId": null,
+      "aipiScenarioBucket": null,
+      "steps": [{"step": 1, "text": "隔离测试文字"}],
+      "shots": [],
+      "versions": [],
+      "audio": {"vo": {"mode": "none"}, "stems": {"voStemUrl": null}}
+    }
+  }
+}

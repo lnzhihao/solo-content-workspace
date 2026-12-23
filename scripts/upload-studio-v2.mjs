@@ -572,11 +572,15 @@ export async function uploadMediaPairToDrive({
   return { vid, cov, method: 'gdrive_cli' };
 }
 
-export async function fetchStudioV2State(base, fetchImpl = fetch) {
-  const url = `${base.replace(/\/+$/, '')}/api/studio-v2/state`;
+export async function fetchStudioV2State(base, fetchImpl = fetch, scope = {}) {
+  const query = new URLSearchParams();
+  if (scope.businessLine) query.set('businessLine', scope.businessLine);
+  if (scope.productCode) query.set('product_code', scope.productCode);
+  const url = `${base.replace(/\/+$/, '')}/api/studio-v2/state${query.size ? '?' + query : ''}`;
   const res = await fetchImpl(url, {
     method: 'GET',
-    headers: { 'user-agent': DEFAULT_RUNNER_UA, 'cache-control': 'no-cache' },
+    headers: { 'user-agent': DEFAULT_RUNNER_UA, 'cache-control': 'no-cache',
+      ...(scope.token ? { 'x-runner-token': scope.token } : {}) },
     signal: AbortSignal.timeout(30000)
   });
   const text = await res.text();
@@ -637,7 +641,9 @@ export async function submitStudioV2UploadMerge(base, payload, { token = '', fet
   let data = {};
   try { data = JSON.parse(text); } catch { data = { raw: text }; }
   if (!res.ok || !data?.ok) {
-    throw new Error(`STUDIO_V2_UPLOAD_MERGE_${res.status}: ${data?.message || data?.error || text.slice(0, 240)}`);
+    const err = new Error(`STUDIO_V2_UPLOAD_MERGE_${res.status}: ${data?.message || data?.error || text.slice(0, 240)}`);
+    err.missing = data?.missing;
+    throw err;
   }
   return data;
 }
@@ -664,10 +670,11 @@ export async function verifyStudioV2Ingest({
   coverDriveId = '',
   verifyMedia = true,
   requirePortraitRemoteCover = false,
+  scope,
   fetchImpl = fetch
 }) {
   const cleanBase = base.replace(/\/+$/, '');
-  const stateData = await fetchStudioV2State(cleanBase, fetchImpl);
+  const stateData = await fetchStudioV2State(cleanBase, fetchImpl, scope);
   const project = findProjectInStudioV2State(stateData, { projectId, videoDriveId });
   if (!project) {
     throw new Error(`STUDIO_V2_VERIFY_NOT_FOUND: 回读 /api/studio-v2/state 未找到目标项目 (projectId=${projectId || '-'}, videoDriveId=${videoDriveId || '-'})`);
@@ -799,6 +806,34 @@ export function formatVerificationBanner(result) {
 export async function runStudioV2IngestOne(opts, { fetchImpl = fetch, existingMapRef = null } = {}) {
   const base = resolveStudioV2Base(opts.base);
   const folderId = opts.folderId || DEFAULT_DRIVE_FOLDER_ID;
+  const whiteboxScope = opts.whiteboxPreflight ? {
+    token: resolveStudioV2Auth(opts.token), businessLine: opts.businessLine, productCode: opts.productCode,
+  } : undefined;
+  if (whiteboxScope) {
+    if (!opts.projectId || !opts.videoDriveId || !opts.businessLine || !opts.productCode || !opts.whitebox) {
+      throw new Error('白盒 CLI 须先完成受限媒体登记，再提供 --project-id、--video-drive-id、--business-line、--product-code 与 --whitebox-json');
+    }
+    if (opts.previewVideoPath || (opts.coverPath && !opts.coverDriveId)) {
+      throw new Error('白盒 CLI 需要已经登记的封面和预览 ID，避免探测结果与实际绑定媒体漂移');
+    }
+    const capabilities = await fetchImpl(base + '/api/studio-v2/whitebox-lines', {
+      headers: whiteboxScope.token ? { 'x-runner-token': whiteboxScope.token } : {},
+      signal: AbortSignal.timeout(10000),
+    });
+    const supported = await capabilities.json().catch(() => null);
+    if (!capabilities.ok || supported?.preflightVersion !== 1) {
+      throw new Error('目标 Worker 尚未启用只读白盒预检，本次未发送入墙请求');
+    }
+    const preflight = await submitStudioV2UploadMerge(base, {
+      preflightOnly: true, projectId: opts.projectId, mode: opts.mode || 'single',
+      videoDriveId: opts.videoDriveId, previewDriveId: opts.previewDriveId, previewVideoUrl: opts.previewVideoUrl,
+      coverDriveId: opts.coverDriveId, title: opts.title, aspectRatio: opts.aspectRatio,
+      durationSec: parseDurationSec(opts.duration) || undefined, businessLine: opts.businessLine,
+      product_code: opts.productCode, whitebox: opts.whitebox,
+    }, { token: opts.token || '', fetchImpl });
+    if (!preflight.dryRun) throw new Error('当前目标未提供白盒预检，请使用已核对的候选地址');
+    if (opts.dryRun) return { ok: true, dryRun: true, ...preflight };
+  }
   const folderName = opts.folderName || DEFAULT_DRIVE_FOLDER_NAME;
   const allowNoCover = Boolean(opts.allowNoCover);
   const exactPortrait = true;
@@ -901,7 +936,7 @@ export async function runStudioV2IngestOne(opts, { fetchImpl = fetch, existingMa
 
   // 防重：默认先回读 /api/studio-v2/state 检查是否已有同 videoDriveId 项目
   if (!opts.skipDedup && !opts.allowDuplicate && !opts.projectId) {
-    const preState = await fetchStudioV2State(base, fetchImpl);
+    const preState = await fetchStudioV2State(base, fetchImpl, whiteboxScope);
     const existing = findProjectInStudioV2State(preState, { videoDriveId: vid.id });
     if (existing) {
       const verifyCommands = buildVerificationCommands({
@@ -950,6 +985,12 @@ export async function runStudioV2IngestOne(opts, { fetchImpl = fetch, existingMa
     allowLandscapeVideo: Boolean(opts.allowLandscapeVideo || opts.aspectRatio === '16:9')
   });
 
+  if (whiteboxScope) {
+    payload.mode = opts.mode || 'single';
+    payload.businessLine = opts.businessLine;
+    payload.product_code = opts.productCode;
+    payload.whitebox = opts.whitebox;
+  }
   if (opts.dryRun) {
     const verifyCommands = buildVerificationCommands({
       base,
@@ -982,6 +1023,7 @@ export async function runStudioV2IngestOne(opts, { fetchImpl = fetch, existingMa
     coverDriveId: finalCoverDriveId,
     verifyMedia: opts.skipMediaVerify !== true,
     requirePortraitRemoteCover: Boolean(finalCoverDriveId),
+    scope: whiteboxScope,
     fetchImpl
   });
 
@@ -1018,14 +1060,12 @@ export async function runStudioV2IngestOne(opts, { fetchImpl = fetch, existingMa
 
 function printUsage() {
   console.error([
-    'Usage:',
-    '  1) 上传本地成片与 1080×1920 封面直入 Studio V2 并自动回读验真：',
-    '     node scripts/upload-studio-v2.mjs --video <mp4> --cover <1080x1920.png> --title "<标题>" \\',
-    '       [--category tech_montage|healing_anime|family_pet_drama|digital_human|creative_visual] \\',
-    '       [--tool gemini|claude|codex|libtv] [--douyin-title "..."] [--xhs-title "..."] [--notes "..."] [--actual-credits 1200]',
-    '  2) 复用已有 Google Drive ID 入库（免重传大视频）：',
-    '     node scripts/upload-studio-v2.mjs --video-drive-id <id> --cover-drive-id <id> --title "<标题>" --duration 53.42 --spec 1080x1920',
-    '  3) 仅回读验真已有项目：',
+    '白盒入墙（已登记媒体）与只读验真',
+    '  写入须提供 --project-id --business-line --product-code --whitebox-json；--dry-run 仅调用服务端门禁。',
+    '  1) 预检已登记的媒体，去掉 --dry-run 后送审',
+    '     node scripts/upload-studio-v2.mjs --dry-run --project-id <片号> --video-drive-id <id> --cover-drive-id <id> --title "<标题>" \\',
+    '       --business-line <线路> --product-code <产品> --whitebox-json <私有白盒 JSON>',
+    '  2) 仅回读验真已有项目',
     '     node scripts/upload-studio-v2.mjs --verify-only --project-id <id>',
     '     node scripts/upload-studio-v2.mjs --verify-only --video-drive-id <id>'
   ].join('\n'));
@@ -1050,7 +1090,8 @@ async function main() {
       projectId: args['project-id'] || args.id || '',
       videoDriveId: args['video-drive-id'] || '',
       coverDriveId: args['cover-drive-id'] || '',
-      verifyMedia: args['skip-media-verify'] !== 'true'
+      verifyMedia: args['skip-media-verify'] !== 'true',
+      scope: { token: resolveStudioV2Auth(args.token), businessLine: args['business-line'], productCode: args['product-code'] }
     });
     const studioUrl = `${base}/studio?tab=review&project=${encodeURIComponent(ver.projectId)}`;
     const out = { ...ver, studioUrl };
@@ -1078,6 +1119,10 @@ async function main() {
         videoDriveId: item.videoDriveId || '',
         coverDriveId: item.coverDriveId || '',
         projectId: item.projectId || '',
+        whiteboxPreflight: true,
+        businessLine: item.businessLine,
+        productCode: item.product_code,
+        whitebox: item.whitebox,
         mode: item.mode || 'single',
         title: item.title,
         clipTitle: item.clipTitle || item.title,
@@ -1140,6 +1185,10 @@ async function main() {
     generatePreview: args['generate-preview'] === 'true',
     coverDriveId: args['cover-drive-id'] || '',
     projectId: args['project-id'] || '',
+    whiteboxPreflight: true,
+    businessLine: args['business-line'],
+    productCode: args['product-code'],
+    whitebox: args['whitebox-json'] ? JSON.parse(await readFile(args['whitebox-json'], 'utf8')) : undefined,
     mode: args.mode || '',
     title: args.title,
     clipTitle: args['clip-title'] || args.title,
@@ -1178,7 +1227,8 @@ async function main() {
 const isDirectEntry = process.argv[1] && resolve(fileURLToPath(import.meta.url)) === resolve(process.argv[1]);
 if (isDirectEntry) {
   main().catch((err) => {
-    console.error(err?.message || String(err));
+    console.error(err?.missing ? JSON.stringify({ error: err.message, status: 'draft_incomplete', missing: err.missing }) :
+      err?.message || String(err));
     process.exit(1);
   });
 }
