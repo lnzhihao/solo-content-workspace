@@ -331,16 +331,19 @@ async function summarizeCodexRawRollouts(homeDir, nowMs = Date.now()) {
   };
 }
 
-function summarizeOrcaReadings(doc) {
+export function summarizeOrcaReadings(doc) {
   if (!doc?.series || typeof doc.series !== 'object') return null;
   const rows = [];
   for (const [key, item] of Object.entries(doc.series)) {
     const pts = Array.isArray(item?.points) ? item.points : [];
-    const last = pts.length ? pts[pts.length - 1] : null;
+    const last = pts.findLast(point => Number.isFinite(point?.[0]) && point[0] > 0
+      && Number.isFinite(point[1]) && point[1] >= 0 && point[1] <= 100);
+    if (!last) continue;
     rows.push({
       key,
       windowMinutes: Number(item?.windowMinutes) || 0,
-      latestValue: last ? Number(last[1]) || 0 : 0,
+      latestValue: last[1],
+      observedAt: new Date(last[0] * 1000).toISOString(),
       pointsCount: pts.length
     });
   }

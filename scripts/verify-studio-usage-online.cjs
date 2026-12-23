@@ -24,6 +24,7 @@ const widths = [1920, 1280, 390];
   const fixture = process.env.USAGE_CANDIDATE_HTML ? await fs.readFile(process.env.USAGE_CANDIDATE_HTML) : null;
   const moduleSource = modulePath ? await fs.readFile(modulePath, 'utf8') : null;
   const worker = modulePath ? (await import(pathToFileURL(path.resolve(modulePath)))).default : null;
+  const snapshot = process.env.USAGE_CANDIDATE_SNAPSHOT ? JSON.parse(await fs.readFile(process.env.USAGE_CANDIDATE_SNAPSHOT, 'utf8')) : null;
   const documents = moduleSource ? Object.fromEntries([
     ['/', '/index.html'], ['/studio', '/studio-unified.html'], ['/index.html', '/index.html'],
     ['/studio-unified.html', '/studio-unified.html'], ['/console.html', '/console.html'], ['/admin.html', '/admin.html']
@@ -41,7 +42,8 @@ const widths = [1920, 1280, 390];
           if (document && request.isNavigationRequest() && request.resourceType() === 'document') {
             await route.fulfill({ contentType: 'text/html; charset=utf-8', body: document });
           } else if (worker && url.pathname === '/api/consumption/summary') {
-            const response = await worker.fetch(new Request(url), {});
+            const env = snapshot ? { STATE_KV: { get: async key => key === 'studio_usage_snapshot_v216' ? snapshot : null } } : {};
+            const response = await worker.fetch(new Request(url), env);
             await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
           } else await route.continue();
         });
@@ -112,7 +114,7 @@ const widths = [1920, 1280, 390];
       }
       await page.locator('[data-cat="all"]').click();
       await page.locator('[data-metric="cash"]').click();
-      const zero = page.locator('[data-zero-state="verified-zero"]');
+      const zero = page.locator('[data-zero-state="verified-zero"], [data-zero-state="partial"]');
       await zero.waitFor({ state: 'visible' });
       assert.equal(await page.locator('#cs-chart-slot svg').count(), 0);
       if (refined) assert.ok((await page.locator('#cs-sec-trend').boundingBox()).height < 150);

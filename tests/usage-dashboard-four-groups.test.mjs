@@ -112,7 +112,7 @@ test('renders four groups, preserves verified zero and marks unverified provider
   assert.match(root.innerHTML, /余 ¥0\.00/);
   assert.match(root.innerHTML, /\$12\.34/);
   assert.match(root.innerHTML, /¥56\.78/);
-  assert.match(root.innerHTML, /近 30 天耗 1,952 蝉豆/);
+  assert.match(root.innerHTML, /末次实测 68 蝉豆/);
   for (const provider of ['tikhub', 'minimax', 'libtv', 'aigei']) {
     const card = root.innerHTML.match(new RegExp('data-resource-id="res-' + provider + '"[\\s\\S]*?</article>'))[0];
     assert.ok(card.includes('余额待核'));
@@ -147,13 +147,12 @@ if (process.env.USAGE_V215_MODULE) {
     const original = await readFile(process.env.USAGE_V215_MODULE, 'utf8');
     const candidate = patchUsageV215Worker(original);
     const workflowStart = '/* === STUDIO_WORKFLOW_BACKEND_V215 === */';
-    const consumptionStart = 'const __SSJ_CONSUMPTION_SNAPSHOT = ';
     for (const path of STUDIO_USAGE_ASSETS) {
       const { html } = readAssetRange(candidate, path);
       assert.match(html, /STUDIO_WORKFLOW_V215/);
       assert.match(html, /CX_MONTHLY_USD = 100/);
     }
-    const workflowBlock = source => source.slice(source.indexOf(workflowStart), source.indexOf(consumptionStart));
+    const workflowBlock = source => source.slice(source.indexOf(workflowStart), source.indexOf('async function handleStudioV2('));
     assert.equal(workflowBlock(candidate), workflowBlock(original));
     assert.throws(() => patchUsageV215Worker(original + '\n'), /指纹/);
     const candidatePath = resolve(process.env.USAGE_V215_CANDIDATE);

@@ -88,6 +88,8 @@ export function projectToStudioV2Lite(p) {
     ...(p.aiAuditScore !== undefined && p.aiAuditScore !== null ? { aiAuditScore: p.aiAuditScore } : {}),
     ...(p.createdAt ? { createdAt: p.createdAt } : {}),
     ...(p.updatedAt ? { updatedAt: p.updatedAt } : {}),
+    ...(p.workDate ? { workDate: p.workDate } : {}),
+    ...(p.videoId ? { videoId: p.videoId } : {}),
     _lite: 1
   };
   const br = slimReview(p.bossReview);
@@ -538,6 +540,8 @@ export function patchLiveWorkerFeat77Backend(sourceCode) {
       ...(p.aiAuditScore !== undefined && p.aiAuditScore !== null ? { aiAuditScore: p.aiAuditScore } : {}),
       ...(p.createdAt ? { createdAt: p.createdAt } : {}),
       ...(p.updatedAt ? { updatedAt: p.updatedAt } : {}),
+      ...(p.workDate ? { workDate: p.workDate } : {}),
+      ...(p.videoId ? { videoId: p.videoId } : {}),
       _lite: 1
     };
     const br = slimRev(p.bossReview);

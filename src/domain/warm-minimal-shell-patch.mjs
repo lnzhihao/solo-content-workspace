@@ -1461,7 +1461,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
   const GROK_MONTHLY_USD = ${SUPERGROK_MONTHLY_USD};
   const SUB_MONTHLY_USD = round2(AG_MONTHLY_USD + CX_MONTHLY_USD + GROK_MONTHLY_USD);
   const MODULE_TITLES = {
-    review: '制片与验收',
+    review: '审片',
     consumption: '接口消耗看板',
     benchmarks: '爆款素材榜',
     evolution: 'AI 编导进化库',
@@ -1482,7 +1482,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
 
   // Sync centered module header & mobile drawer controls cleanly
   function syncModuleHeader(tab) {
-    const title = MODULE_TITLES[tab] || '制片与验收';
+    const title = MODULE_TITLES[tab] || '审片';
     const desktopTitle = document.getElementById('studio-module-title-text');
     const mobileTitle = document.getElementById('mobile-module-title');
     if (desktopTitle) desktopTitle.textContent = title;
@@ -1734,9 +1734,10 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
         consumedLabel: tag, consumedText: agTok === null ? '数据缺失' : fmtYi(agTok) + ' Tok', rawTokens: agTok,
         remainingText: '$' + AG_MONTHLY_USD.toFixed(2) + '/月 · Ultra 20x',
         usedPct: agUsedPct, remainingPct: agRemPct,
-        usedBarLabel: '周滚动已用 ' + agUsedPct + '%' + (ag5hVal === null ? '' : ' · 5 小时 ' + ag5hVal + '%'),
+        usedBarLabel: '周滚动已用 ' + agUsedPct + '%' + (ag5hVal === null ? '' : ' · 5 小时已用 ' + ag5hVal + '%、余 ' + round1(100 - ag5hVal) + '%'),
         remBarLabel: '可用余量 ' + agRemPct + '%',
         barNote: '周限额待核',
+        observation: agWk?.observedAt && 'Orca 快照 · ' + fmtBeijing(agWk.observedAt),
         consumptionScore: (agTok / 1e6) + 0.02
       },
       {
@@ -1748,6 +1749,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
         usedBarLabel: '周滚动已用 ' + cxUsedPct + '%',
         remBarLabel: '可用余量 ' + cxRemPct + '%',
         barNote: '周限额待核',
+        observation: cxWk?.observedAt && 'Orca 快照 · ' + fmtBeijing(cxWk.observedAt),
         consumptionScore: (cxTok / 1e6) + 0.01
       },
       {
@@ -1790,10 +1792,11 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
       },
       {
         id: 'res-chanjing', name: '蝉镜', categoryGroup: 'video', subTag: '数字人',
-        modelSpec: '基础版至 2027-01-08', status: 'ready', statusLabel: '已核对',
-        consumedText: '剩 68 蝉豆', consumedLabel: '实测',
-        remainingText: '近 30 天耗 1,952 蝉豆',
-        barNote: '2026-12-22 20:10（北京时间）',
+        modelSpec: '账户蝉豆', status: 'action_needed', statusLabel: '余额缺失',
+        consumedText: '余额待核',
+        remainingText: '开放平台查询凭据未配置',
+        observation: '末次实测 68 蝉豆 · 2026-12-22 20:10',
+        balanceMissing: true,
         consumptionScore: 0.1
       },
       {
@@ -1806,9 +1809,10 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
       },
       {
         id: 'res-aipi', name: 'AIPI / AI 派', categoryGroup: 'data', subTag: '素材接口',
-        modelSpec: '多模态视频按次计费钱包', status: 'ready', statusLabel: '正常',
-        consumedLabel: '钱包余额', consumedText: formatWallet(aipiBal, '¥'),
-        remainingText: '人民币钱包 · 按次计费',
+        modelSpec: '个人空间 · 人民币钱包', status: aipiBal === null ? 'action_needed' : 'ready',
+        statusLabel: aipiBal === null ? '余额缺失' : '已查询',
+        consumedText: formatWallet(aipiBal, '¥'), balanceMissing: aipiBal === null,
+        remainingText: aipiBal === null ? '个人空间钱包需登录核对' : '人民币钱包 · 按次计费',
         ...walletUsage('res-aipi', aipiBal, '¥'),
         consumptionScore: 0.2
       },
@@ -1825,10 +1829,10 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
       },
       {
         id: 'res-aigei', name: '爱给开放平台', categoryGroup: 'audio', subTag: '音效 / BGM',
-        modelSpec: '音效与背景音乐 API', status: 'ready', statusLabel: '就绪',
-        consumedText: '检索余 186 分', consumedLabel: '已核对',
-        remainingText: 'API 已就绪 · 铜币余额待核',
-        barNote: '2026-12-22 快照'
+        modelSpec: '音效与背景音乐 API', status: 'action_needed', statusLabel: '余额缺失',
+        consumedText: '铜币余额待核', balanceMissing: true,
+        remainingText: '爱给账户铜币页需登录核对',
+        observation: '检索额度末次快照 186 分 · 2026-12-22'
       }
     ]);
 
@@ -2069,6 +2073,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
       '<div class="cs-res-rem">' + esc(r.remainingText) + '</div>' +
       (hasBar ? '<div class="cs-dual-bar" role="img" aria-label="已使用 ' + usedPct + '%，剩余 ' + remPct + '%"><span class="cs-dual-used' + (split ? ' has-split' : '') + '" style="width:' + usedPct + '%"></span><span class="cs-dual-rem" style="width:' + remPct + '%"></span></div>' +
       '<div class="cs-bar-foot"><span class="is-used-txt">' + esc(r.usedBarLabel) + '</span><span class="is-rem-txt">' + esc(r.remBarLabel) + '</span></div>' : (r.barNote ? '<div class="cs-card-note">' + esc(r.barNote) + '</div>' : '')) +
+      (r.observation ? '<div class="cs-card-note">' + esc(r.observation) + '</div>' : '') +
     '</article>';
   }
 
@@ -2207,7 +2212,7 @@ export const WARM_MINIMAL_CONSUMPTION_SCRIPT = String.raw`<script>
       '<div class="cs-wrap">' +
         '<section class="cs-topbar" id="cs-sec-topbar" aria-label="接口消耗看板控制栏">' +
           '<div class="cs-topbar-row">' +
-            '<div class="cs-title-wrap"><span class="cs-meta-inline">' + esc(fullLbl) + ' · ' + esc(syncInfo) + '</span></div>' +
+            '<div class="cs-title-wrap"><span class="cs-meta-inline">' + esc(fullLbl) + ' · ' + esc(syncInfo) + (d.usageSnapshotSource === 'kv' ? ' · 本机采集快照' : ' · 随版快照') + '</span></div>' +
             '<div class="cs-topbar-right">' +
               '<span class="cs-bar-legend" aria-label="用量图例"><span><i class="cs-swatch is-used"></i>已用</span><span><i class="cs-swatch is-rem"></i>剩余</span></span>' +
               '<div class="cs-seg" role="tablist" aria-label="全局时间范围">' +
@@ -2426,7 +2431,7 @@ export const CONSUMPTION_YI_HISTORY_CSS_V207 = `
  * Build the live Worker tail block for /api/consumption/summary (v207).
  * Uses the same subscription prices as the studio dashboard and shared ledger.
  */
-export function buildLiveWorkerConsumptionTail(snapshot, { includeProviderBalances = false } = {}) {
+export function buildLiveWorkerConsumptionTail(snapshot, { includeProviderBalances = false, includeUsageSnapshot = false } = {}) {
   const safeSnapJson = JSON.stringify(snapshot, null, 2);
   return `const __SSJ_CONSUMPTION_SNAPSHOT = ${safeSnapJson};
 
@@ -2461,8 +2466,8 @@ function __ssjFmtBjt(iso) {
   return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ' +08:00';
 }
 
-function __ssjSliceTotals(range) {
-  const arr = Array.isArray(__SSJ_CONSUMPTION_SNAPSHOT.dailySeries) ? __SSJ_CONSUMPTION_SNAPSHOT.dailySeries : [];
+function __ssjSliceTotals(range, snapshot) {
+  const arr = Array.isArray(snapshot.dailySeries) ? snapshot.dailySeries : [];
   const isAll = String(range || '').toLowerCase() === 'all';
   let pts;
   if (isAll) {
@@ -2483,6 +2488,7 @@ function __ssjSliceTotals(range) {
 }
 
 async function handleConsumptionSummary(request, env, url) {
+  const snapshot = ${includeUsageSnapshot ? 'await readStudioUsageSnapshot(env, __SSJ_CONSUMPTION_SNAPSHOT)' : '__SSJ_CONSUMPTION_SNAPSHOT'};
   let videosCount = 0, videosBytes = 0;
   try {
     if (typeof useGdriveStore === 'function' && useGdriveStore(env)) {
@@ -2495,13 +2501,13 @@ async function handleConsumptionSummary(request, env, url) {
   const rangeParam = String(url?.searchParams?.get('rangeDays') || '3').trim().toLowerCase();
   const rangeDays = rangeParam === 'all' ? 'all' : ([3, 7, 90].includes(Number(rangeParam)) ? Number(rangeParam) : 3);
   const tag = rangeDays === 'all' ? '全部历史' : ('近' + rangeDays + '天');
-  const s3 = __ssjSliceTotals(3);
-  const s7 = __ssjSliceTotals(7);
-  const s30 = __ssjSliceTotals(30);
-  const s90 = __ssjSliceTotals(90);
-  const sAll = __ssjSliceTotals('all');
+  const s3 = __ssjSliceTotals(3, snapshot);
+  const s7 = __ssjSliceTotals(7, snapshot);
+  const s30 = __ssjSliceTotals(30, snapshot);
+  const s90 = __ssjSliceTotals(90, snapshot);
+  const sAll = __ssjSliceTotals('all', snapshot);
   const active = rangeDays === 'all' ? sAll : (rangeDays === 3 ? s3 : (rangeDays === 7 ? s7 : s90));
-  const subUsd = ${SUBSCRIPTION_MONTHLY_USD}, everyUsd = 85.39, aipiCny = 16.53, deepseekCny = 362.67;
+  const subUsd = ${SUBSCRIPTION_MONTHLY_USD}, everyUsd = 85.39, aipiCny = null, deepseekCny = 362.67;
   const monthlyRaw = Number(url.searchParams.get('monthlyVideos') || 60);
   const monthlyVideos = Number.isFinite(monthlyRaw) && monthlyRaw > 0 ? Math.min(500, Math.max(1, Math.round(monthlyRaw))) : 60;
   const rateRaw = Number(url.searchParams.get('usdToCny') || 7.3);
@@ -2511,20 +2517,20 @@ async function handleConsumptionSummary(request, env, url) {
     flowCredits: 45, marginalCny, subAmortizedCny,
     allInCny: Math.round((marginalCny + subAmortizedCny) * 100) / 100, monthlyVideos
   });
-  const flowLedger = __SSJ_CONSUMPTION_SNAPSHOT.localAssets?.flowBatchLedger || {};
+  const flowLedger = snapshot.localAssets?.flowBatchLedger || {};
   const flowInitial = Number(flowLedger.initialBalance || flowLedger.flowCreditsBalanceBefore) || 23714;
   const flowSpent = Number(flowLedger.creditsSpent) || 5280;
   const flowRem = Number.isFinite(Number(flowLedger.flowCreditsBalanceAfter)) ? Number(flowLedger.flowCreditsBalanceAfter) : 18434;
   const flowUsedPct = Math.round((flowSpent / flowInitial) * 1000) / 10;
   const flowRemPct = Math.round((100 - flowUsedPct) * 10) / 10;
-  const orca = Array.isArray(__SSJ_CONSUMPTION_SNAPSHOT.orcaReadings) ? __SSJ_CONSUMPTION_SNAPSHOT.orcaReadings : [];
+  const orca = Array.isArray(snapshot.orcaReadings) ? snapshot.orcaReadings : [];
   const agWk = Number(orca.find(r => r.key === 'local|antigravity|default|gemini-weekly')?.latestValue ?? 24);
   const ag5h = Number(orca.find(r => r.key === 'local|antigravity|default|gemini-5h')?.latestValue ?? 4);
   const cxWk = Number(orca.find(r => r.key === 'local|codex|default|weekly')?.latestValue ?? 2);
   const agRemPct = Math.round((100 - agWk) * 10) / 10;
   const cxRemPct = Math.round((100 - cxWk) * 10) / 10;
-  const agProv = (__SSJ_CONSUMPTION_SNAPSHOT.providers || []).find(p => p.match === 'antigravity') || {};
-  const cxProv = (__SSJ_CONSUMPTION_SNAPSHOT.providers || []).find(p => p.match === 'chatgpt') || {};
+  const agProv = (snapshot.providers || []).find(p => p.match === 'antigravity') || {};
+  const cxProv = (snapshot.providers || []).find(p => p.match === 'chatgpt') || {};
   const agSessions = Number(agProv.sessions) || 0;
   const cxSessions = Number(cxProv.sessions) || 0;
 
@@ -2535,30 +2541,31 @@ async function handleConsumptionSummary(request, env, url) {
     { id: 'res-supergrok', name: 'SuperGrok', category: '思维模型', categoryGroup: 'thinking', subTag: '搜索 / 推理', modelSpec: 'DeepSearch · 不限量订阅', status: 'ready', statusLabel: '正常', consumedLabel: tag, consumedText: '$30/月', remainingText: '不限量订阅 · 满额可用', usedPct: 0, remainingPct: 100, progressPct: 0, usedBarLabel: '不限量包月', remBarLabel: '剩余可用 100%', consumptionScore: 0.001, balanceText: '$30/月' },
     { id: 'res-google-flow', name: 'Google Flow', category: '多模态 · 视频', categoryGroup: 'video', subTag: '视频 · 视频直出', modelSpec: 'Veo 3.1 / Omni 1.2 Flash · 与 Whisk 共享 25,000 池', status: 'ready', statusLabel: '正常', consumedLabel: tag, consumedText: active.flowCredits.toLocaleString('zh-CN') + ' 积分', remainingText: '剩 ' + flowRem.toLocaleString('zh-CN') + ' 积分 · 1月8日 20:25 北京时间重置', usedPct: flowUsedPct, remainingPct: flowRemPct, progressPct: flowUsedPct, usedBarLabel: '已耗 ' + flowSpent.toLocaleString('zh-CN') + ' (' + flowUsedPct + '%)', remBarLabel: '剩余 ' + flowRem.toLocaleString('zh-CN') + ' / ' + flowInitial.toLocaleString('zh-CN'), consumptionScore: (active.flowCredits || flowSpent) * 0.45 + 1, balanceText: '剩 ' + flowRem.toLocaleString('zh-CN') + ' / ' + flowInitial.toLocaleString('zh-CN') },
     { id: 'res-everyinfra', name: '万有引擎 EveryInfra', category: '多模态 · 图像 / 数据聚合', categoryGroup: 'image_agg', subTag: '图像·聚合', modelSpec: '180 RPM · 媒体与社媒接口聚合', status: 'ready', statusLabel: '正常', consumedLabel: tag, consumedText: '$0.00', remainingText: '余 $' + everyUsd.toFixed(2), usedPct: 0, remainingPct: 100, progressPct: 0, usedBarLabel: '已用 $0.00', remBarLabel: '剩余 $' + everyUsd.toFixed(2), consumptionScore: 0.2, balanceText: '$' + everyUsd.toFixed(2) },
-    { id: 'res-aipi', name: 'AIPI / AI 派', category: '多模态 · 视频', categoryGroup: 'video', subTag: '视频 · 按次', modelSpec: '多模态视频按次计费钱包', status: 'ready', statusLabel: '正常', consumedLabel: tag, consumedText: '¥0.00', remainingText: '余 ¥' + aipiCny.toFixed(2), usedPct: 0, remainingPct: 100, progressPct: 0, usedBarLabel: '已用 ¥0.00', remBarLabel: '剩余 ¥' + aipiCny.toFixed(2), consumptionScore: 0.1, balanceText: '¥' + aipiCny.toFixed(2) },
+    { id: 'res-aipi', name: 'AIPI / AI 派', category: '多模态 · 视频', categoryGroup: 'video', subTag: '视频 · 按次', modelSpec: '个人空间人民币钱包', status: 'action_needed', statusLabel: '余额缺失', consumedText: '余额待核', remainingText: '个人空间钱包需登录核对', balanceText: '余额待核' },
     { id: 'res-minimax', name: 'MiniMax TTS', category: '多模态 · 音频 / 声音', categoryGroup: 'audio', subTag: '音频·声音', modelSpec: 'speech-2.8-turbo · 按量合成', status: 'action_needed', statusLabel: '余额缺失', consumedText: '余额待核', remainingText: '语音代理只提供合成，账户账单权限未核实', balanceText: '余额待核', consumptionScore: 0.05 }
   ].sort((a, b) => (Number(b.consumptionScore) || 0) - (Number(a.consumptionScore) || 0));
 
   return response({
     ok: true,
     rangeDays,
-    generatedAt: __SSJ_CONSUMPTION_SNAPSHOT.generatedAt,
-    generatedAtBeijing: __ssjFmtBjt(__SSJ_CONSUMPTION_SNAPSHOT.generatedAt),
-    source: __SSJ_CONSUMPTION_SNAPSHOT.source,
+    generatedAt: snapshot.generatedAt,
+    generatedAtBeijing: __ssjFmtBjt(snapshot.generatedAt),
+    source: snapshot.source,
+    usageSnapshotSource: snapshot === __SSJ_CONSUMPTION_SNAPSHOT ? 'bundled' : 'kv',
     subscriptionsMonthlyUsd: subUsd,
     subscriptionsMonthlyCny: Math.round(subUsd * rate * 100) / 100,
-${includeProviderBalances ? '    providerBalances: await readStudioUsageBalances(request, env),\n' : ''}    wallets: { everyinfraUsd: everyUsd, aipiCny, deepseekCny, totalLiquidCny: Math.round((everyUsd * rate + aipiCny + deepseekCny) * 100) / 100 },
+${includeProviderBalances ? '    providerBalances: await readStudioUsageBalances(request, env),\n' : ''}    wallets: { everyinfraUsd: everyUsd, aipiCny, deepseekCny, totalLiquidCny: null },
     flow: { initialBalance: flowInitial, spent: flowSpent, remaining: flowRem, batchId: flowLedger.batchId || '20261222-suishouji-10-hicreator', resetNote: 'Resets Jan 8 at 8:25 PM', resetNoteCn: '1月8日 20:25 北京时间重置' },
     tokens: {
       antigravity3d: s3.agTokens, antigravity7d: s7.agTokens, antigravity30d: s30.agTokens, antigravity90d: s90.agTokens, antigravityAll: sAll.agTokens, antigravitySessions: agSessions,
       codex3d: s3.codexTokens, codex7d: s7.codexTokens, codex30d: s30.codexTokens, codex90d: s90.codexTokens, codexAll: sAll.codexTokens, codexSessions: cxSessions,
       total3dTokens: s3.totalTokens, total7dTokens: s7.totalTokens, total30dTokens: s30.totalTokens, total90dTokens: s90.totalTokens, totalAllTokens: sAll.totalTokens, totalSessions: agSessions + cxSessions,
-      modelBreakdown: __SSJ_CONSUMPTION_SNAPSHOT.modelBreakdown
+      modelBreakdown: snapshot.modelBreakdown
     },
-    coverage: __SSJ_CONSUMPTION_SNAPSHOT.coverage || null,
-    auditMeta: __SSJ_CONSUMPTION_SNAPSHOT.auditMeta || null,
-    dailyRange: __SSJ_CONSUMPTION_SNAPSHOT.dailyRange,
-    dailySeries: __SSJ_CONSUMPTION_SNAPSHOT.dailySeries,
+    coverage: snapshot.coverage || null,
+    auditMeta: snapshot.auditMeta || null,
+    dailyRange: snapshot.dailyRange,
+    dailySeries: snapshot.dailySeries,
     unitCosts: {
       animeSilentOrEn: unitCost(0.06),
       animeCnVoice: unitCost(0.36)
@@ -2567,7 +2574,7 @@ ${includeProviderBalances ? '    providerBalances: await readStudioUsageBalances
     counts: { videos: videosCount, videosBytes },
     deepseekConfigured: true,
     resources,
-    snapshot: __SSJ_CONSUMPTION_SNAPSHOT
+    snapshot
   });
 }
 `;
