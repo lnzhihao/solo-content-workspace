@@ -11,7 +11,7 @@ window.StudioWhitebox = (() => {
   const number = (v, unit = '') => typeof v === 'number' && Number.isFinite(v) ? escape(v + unit) : absent;
   const url = value => {
     if (typeof value !== 'string') return '';
-    if (/^\/api\/studio-v2\/whitebox-media\?/.test(value)) return scoped(value);
+    if (/^\/api\/(?:studio-v2\/whitebox-media|lingqiao\/v5\/media)\?/.test(value)) return scoped(value);
     if (/^\/(?:api\/media\/(?:gdrive-stream|gdrive-thumb)\/[\w-]+|__whitebox_media\/[\w.-]+)$/.test(value)) return value;
     try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password ? u.href : ''; }
     catch { return ''; }
@@ -32,8 +32,9 @@ window.StudioWhitebox = (() => {
   const media = (kind, src, label, attrs = '') => url(src) ? '<' + kind + ' controls preload="none" ' + (kind === 'video' ? 'playsinline ' : '') +
     'aria-label="' + escape(label) + '" src="' + escape(url(src)) + '" ' + attrs + '></' + kind + '>'
     : '<p class="wb-empty">待核验，暂不可播放</p>';
-  const audio = (name, src) => '<div class="wb-audio-row"><strong>' + escape(name) + '</strong>' +
-    (src === null ? '<span>纯动作大片 · 0 口播设计</span>' : media('audio', src, name)) + '</div>';
+  const audio = (name, src) => '<div class="ssj-track-row wb-audio-row"><strong>' + escape(name) + '</strong>' +
+    (src === null ? '<span>纯动作大片 · 0 口播设计</span>' : url(src) ? media('audio', src, name) +
+      '<button type="button" class="ssj-badge" data-wb-solo aria-label="独听 ' + escape(name) + '" aria-pressed="false">Solo</button>' : '<span>音源待补</span>') + '</div>';
   const timestamp = value => {
     const d = new Date(value);
     return Number.isFinite(d.getTime()) ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai',
@@ -44,7 +45,7 @@ window.StudioWhitebox = (() => {
     const b = data.benchmark;
     if (!b) return '<p class="wb-empty">对标拆解待补录</p>';
     return '<div class="wb-meta">' + text(b.source) + ' ' + (link('对标作品', b.url) || '<span>缺对标作品直链</span>') + '</div>' +
-      image(b.contactSheet, '高清对标接触表') +
+      image(b.contactSheet, '1 fps 高清对标接触表') +
       (b.previewUrl ? media('video', b.previewUrl, '对标原片节选 · 静音') : '') +
       definition([['前三秒钩子', b.hook], ['景别与运镜', b.camera], ['爆因', b.drivers],
         ['差异化', b.differentiation], ['原片 BPM / Drop', b.bpm ? number(b.bpm.bpm) + ' / ' + number(b.bpm.dropSec, ' 秒') : null],
@@ -164,7 +165,24 @@ window.StudioWhitebox = (() => {
         entries.map(row => '<li>' + text(row.label) + ' <small>' + text(row.path) + '</small></li>').join('') + '</ul></details>' : '') + '</div>';
   }
 
-  function render(root, result) {
+  function publicStages(data, result, side) {
+    const stage = (index, body) => '<section class="wb-card lq-stage" id="wb-step-' + index + '" tabindex="-1"><h3>' +
+      index + ' · ' + escape(titles[index - 1]) + '</h3>' + body + '</section>';
+    const note = index => {
+      const row = rows(data.steps).find(step => step.step === index);
+      return row?.text ? '<p class="wb-original">' + text(row.text) + '</p>' : '';
+    };
+    const document = link('打开飞书白盒云文档', data.feishuWhiteboxDocUrl);
+    return '<div class="ssj-wb-stack lq-whitebox-stages">' + stage(1, benchmark(data) + note(1)) +
+      stage(2, note(2) + (data.visualBible ? definition([['统一色板', rows(data.visualBible.palette).join(' · ')]]) : '') +
+        '<div class="wb-frames">' + rows(data.visualBible?.characterSheets).map(src => image(src, '角色视觉圣经')).join('') +
+        rows(data.shots).flatMap(shot => rows(shot.keyframes)).map(frame => image(frame.url, frame.name || '关键帧')).join('') + '</div>') +
+      stage(3, note(3) + (rows(data.shots).length ? '<div class="wb-shots">' + data.shots.map(shotDetails).join('') + '</div>' : empty)) +
+      stage(4, '<div class="wb-audio">' + sound(result) + '</div>' + note(4)) +
+      stage(5, (document ? '<div class="ssj-feishu-card">' + document + '</div>' : '') + versionPlayer(data) + note(5) + side) + '</div>';
+  }
+
+  function render(root, result, publicView = false) {
     const data = result.dossier || {};
     const status = result.qaGateStatus || {};
     const side = panel(result.archived ? '历史验收签字' : '验收签字', signatures(result), 'wb-signoffs');
@@ -172,15 +190,15 @@ window.StudioWhitebox = (() => {
       text(result.businessLineLabel || result.businessLine || '归属待核验') + '</p><h2>' + text(result.title) + '</h2></div><div class="wb-title-actions">' +
       '<span class="wb-numbers">' + escape(durationLabel(result)) + '</span>' +
       link('飞书白盒文档', data.feishuWhiteboxDocUrl) + '</div></header>' + alert(result) +
-      (result.archived ? '<div class="wb-archive-detail">' + side + '</div>' : '<nav class="wb-stepper" aria-label="五关状态">' + titles.map((name, i) => '<a href="#wb-step-' + (i + 1) +
+      (result.archived ? '<div class="wb-archive-detail">' + side + '</div>' : '<nav class="ssj-stepper wb-stepper" aria-label="五关状态">' + titles.map((name, i) => '<a href="#wb-step-' + (i + 1) +
         '" data-wb-step="' + (i + 1) + '" class="wb-' + (status['step' + (i + 1)] || 'pending') + '">' +
         (i + 1) + ' ' + escape(name) + '<span>' + statusLabel(status['step' + (i + 1)]) + '</span></a>').join('') + '</nav>' +
-      '<p class="wb-scroll-note">向下查看分镜原文、素材与签字记录</p><div class="wb-layout"><aside class="wb-rail">' + panel('白盒产物', artifacts(data)) + '</aside><main class="wb-main">' +
+      (publicView ? publicStages(data, result, side) : '<p class="wb-scroll-note">向下查看分镜原文、素材与签字记录</p><div class="wb-layout"><aside class="wb-rail">' + panel('白盒产物', artifacts(data)) + '</aside><main class="wb-main">' +
       '<div class="wb-top">' + panel('对标拆解', benchmark(data)) + panel('版本审片', versionPlayer(data)) + '</div>' +
       panel('视觉与逐镜动态', (data.visualBible ? definition([['统一色板', rows(data.visualBible.palette).join(' · ')]]) : '') +
         '<div class="wb-frames">' + rows(data.visualBible?.characterSheets).map(src => image(src, '角色视觉圣经')).join('') + '</div>' +
         (rows(data.shots).length ? '<div class="wb-shots">' + data.shots.map(shotDetails).join('') + '</div>' : empty)) +
-      panel('独立五轨试听', sound(result), 'wb-audio') + '</main>' + side + '</div>') +
+      panel('独立五轨试听', sound(result), 'wb-audio') + '</main>' + side + '</div>')) +
       '<dialog class="wb-zoom" aria-label="高清接触表"><header><strong data-wb-zoom-label></strong><div>' +
       ['适配', '100%', '150%', '200%'].map((v, i) => '<button type="button" data-wb-scale="' + i + '">' + v + '</button>').join('') +
       '<button type="button" data-wb-close>关闭</button></div></header><div class="wb-zoom-body"><div class="wb-viewport"><img alt=""></div>' +
@@ -202,7 +220,11 @@ window.StudioWhitebox = (() => {
       document.querySelectorAll('.wb-workbench video, .wb-workbench audio, #review-lightbox-modal video').forEach(el => {
         if (el !== event.target) el.pause();
       });
+      event.target.closest('.wb-audio-row')?.querySelector('[data-wb-solo]')?.setAttribute('aria-pressed', 'true');
     }, true);
+    const resetSolo = event => event.target.closest?.('.wb-audio-row')?.querySelector('[data-wb-solo]')?.setAttribute('aria-pressed', 'false');
+    root.addEventListener('pause', resetSolo, true);
+    root.addEventListener('ended', resetSolo, true);
     if (result.archived) return;
     const dialog = root.querySelector('.wb-zoom');
     const frames = [...root.querySelectorAll('button[data-wb-image]')];
@@ -222,9 +244,19 @@ window.StudioWhitebox = (() => {
       if (step) {
         event.preventDefault();
         const details = root.querySelector('#wb-step-' + step.dataset.wbStep + ' details');
-        if (details) { details.open = true; details.scrollIntoView({ block: 'nearest' }); details.querySelector('summary').focus(); }
+        if (publicView) {
+          const section = root.querySelector('#wb-step-' + step.dataset.wbStep);
+          section?.scrollIntoView({ block: 'start' });
+          section?.focus({ preventScroll: true });
+        } else if (details) { details.open = true; details.scrollIntoView({ block: 'nearest' }); details.querySelector('summary').focus(); }
       }
       if (!button) return;
+      if (button.hasAttribute('data-wb-solo')) {
+        const track = button.closest('.wb-audio-row').querySelector('audio');
+        if (track.paused) {
+          try { await track.play(); } catch { button.setAttribute('aria-pressed', 'false'); }
+        } else track.pause();
+      }
       if (button.hasAttribute('data-wb-copy')) {
         const prompt = button.closest('.wb-prompt');
         const status = prompt.querySelector('[role="status"]');
@@ -268,23 +300,26 @@ window.StudioWhitebox = (() => {
     });
   }
 
-  async function mount(root, id, title) {
+  async function mount(root, id, title, endpoint = '/api/studio-v2/whitebox') {
     if (!root || root.dataset.project === id) return;
     root.dataset.project = id;
     root.innerHTML = '<p class="wb-empty" role="status">读取白盒资料…</p>';
     try {
-      const response = await fetch(scoped('/api/studio-v2/whitebox?project=' + encodeURIComponent(id)), { cache: 'no-store' });
+      const publicView = endpoint === '/api/lingqiao/v5/detail';
+      const response = await fetch(scoped(endpoint + '?project=' + encodeURIComponent(id)),
+        { cache: 'no-store', credentials: publicView ? 'omit' : 'same-origin' });
       if (response.status === 401) throw Error('请用获授权的工作台管理员会话查看制片原文。');
       if (!response.ok) throw Error('未找到当前业务线的白盒记录。');
       const result = await response.json();
-      if (root.isConnected && root.dataset.project === id) render(root, result);
+      if (root.isConnected && root.dataset.project === id) render(root, result, publicView);
+      return result;
     } catch (error) {
       if (root.isConnected && root.dataset.project === id) root.innerHTML = '<div class="wb-warning" role="alert"><strong>' +
         text(title) + '</strong><p>' + text(error.message) + '</p></div>';
     }
   }
 
-  function renderShelves(root, projects, search = '') {
+  function renderShelves(root, projects, search = '', tab = 'review') {
     if (!root) return;
     const filter = String(search || '').trim().toLowerCase();
     const sections = [
@@ -298,7 +333,7 @@ window.StudioWhitebox = (() => {
       const data = projects.filter(p => p.whiteboxPlayback === shelf && (p.title + ' ' + p.id).toLowerCase().includes(filter));
       return data.length ? '<details class="wb-shelf" data-shelf="' + shelf + '"' + (open.has(shelf) || shelf === 'draft' ? ' open' : '') +
         '><summary>' + escape(label) + '（' + data.length + ' 条）</summary><ul>' + data.map(p =>
-          '<li><a href="' + escape(scoped('/studio?tab=review&project=' + encodeURIComponent(p.id))) + '">' + text(p.title) + '</a>' +
+          '<li><a href="' + escape(scoped('/studio?tab=' + (tab === 'workflow' ? 'workflow' : 'review') + '&project=' + encodeURIComponent(p.id))) + '">' + text(p.title) + '</a>' +
           (p.workDate ? '<time>' + escape(p.workDate) + '</time>' : '') +
           (p.whiteboxArchiveReasons?.length ? '<div class="wb-archive-reasons">' +
             p.whiteboxArchiveReasons.map(reason => escape(reason.label)).join(' · ') + '</div>' : '') + '</li>').join('') + '</ul></details>' : '';

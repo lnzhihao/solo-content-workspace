@@ -8,12 +8,14 @@ export const origin = 'https://suishouji.wang';
 
 export async function makeWhiteboxWorker(file, { projects = [], assets = {}, media = {}, acceptance = {}, lines, historicalProjects = {},
   permissions = { read: ['personal_ip', 'lingqiao', 'aipi', 'hicreator'], write: ['personal_ip', 'lingqiao', 'aipi', 'hicreator'], historical: true },
+  publicIndex, db, privateMedia,
 } = {}) {
   const mod = await import(pathToFileURL(resolve(file)).href);
   const store = new Map([
     ['studio_v2_state_v1', { projects }],
     [WHITEBOX_SCOPE_KEY, { principals: { admin_gate: permissions }, historicalProjects }],
     [WHITEBOX_EVIDENCE_KEY, media], [WHITEBOX_ACCEPTANCE_KEY, acceptance], [WHITEBOX_ASSET_KEY, assets],
+    ['studio_v2_lingqiao_public_v5', publicIndex],
   ]);
   const secret = randomBytes(32).toString('hex');
   const payload = Buffer.from(JSON.stringify({ gate: 'admin', exp: Date.now() + 600000 })).toString('base64url');
@@ -21,6 +23,8 @@ export async function makeWhiteboxWorker(file, { projects = [], assets = {}, med
   const cookie = 'ssj_admin_gate=' + payload + '.' + signature;
   const env = {
     AUTH_SESSION_SECRET: secret,
+    DB: db,
+    WHITEBOX_PRIVATE_MEDIA: privateMedia,
     WHITEBOX_PRODUCT_LINES_JSON: lines ? JSON.stringify(lines) : undefined,
     STATE_KV: {
       get: async key => structuredClone(store.get(key) ?? null),
@@ -31,8 +35,7 @@ export async function makeWhiteboxWorker(file, { projects = [], assets = {}, med
     cookie, store,
     async fetch(path, { body, auth = true, method = body ? 'POST' : 'GET', headers = {} } = {}) {
       return mod.default.fetch(new Request(new URL(path, origin), {
-        method, headers: { ...(auth ? { cookie } : {}), ...headers,
-          ...(body ? { origin, 'content-type': 'application/json' } : {}) },
+        method, headers: { ...(auth ? { cookie } : {}), ...(body ? { origin, 'content-type': 'application/json' } : {}), ...headers },
         body: body ? JSON.stringify(body) : undefined,
       }), env, {});
     },

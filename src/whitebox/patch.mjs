@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { STUDIO_USAGE_ASSETS, readAssetRange, replaceUnique } from '../domain/usage-dashboard-four-groups-patch.mjs';
 import { patchHandoffAsset } from '../workflow/patch.mjs';
+import { patchLingqiaoPublic } from './lingqiao-patch.mjs';
 
 export const WHITEBOX_BASE_SHA = '70e5a22a844440967c18aaa93e27a6f61c715d31e7367bc373107e9e7adbe24c';
 const read = file => readFile(new URL(file, import.meta.url), 'utf8');
@@ -104,6 +105,7 @@ export function patchWhiteboxBackend(source) {
   out = add(out, "  if (route === '/whitebox' || route === '/whitebox-media') return serveStudioWhitebox(request, env, url, ctx);", `
   const scope = await studioWhiteboxScope(request, env, url);
   if (scope.invalid) return whiteboxScopeDenied();
+  if (!scope.auth && request.method !== 'GET' && request.method !== 'HEAD') return whiteboxScopeDenied();
   if (/^\\/rules(?:\\/|$)/.test(route) && !scope.historical) return whiteboxScopeDenied();
   if (route === '/whitebox-lines' && request.method === 'GET') return whiteboxPrivateResponse({ ok: true, preflightVersion: 1, lines: scope.lines });`);
   out = add(out, '    originSource,\n    feishuTopicId,\n    mergedClips,',
@@ -237,5 +239,5 @@ export function patchWhiteboxWorker(source, handoff) {
   for (const asset of STUDIO_USAGE_ASSETS.map(path => readAssetRange(out, path)).sort((a, b) => b.bodyStart - a.bodyStart)) {
     out = out.slice(0, asset.bodyStart) + JSON.stringify(patchWhiteboxStudioHtml(asset.html)) + out.slice(asset.bodyEnd);
   }
-  return patchHandoffAsset(out, handoff);
+  return patchLingqiaoPublic(patchHandoffAsset(out, handoff));
 }

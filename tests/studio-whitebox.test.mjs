@@ -182,3 +182,66 @@ test('正式基线候选 API 隔离、历史停播、草稿写入与成片门禁
   assert.equal(upload.status, 400);
   assert.ok((await upload.json()).missing.length);
 });
+
+test('灵桥公开投影的清单、资产、签字、业务线和访客写入彼此隔离', { skip: !candidate }, async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { randomUUID } = await import('node:crypto');
+  const sql = new DatabaseSync(':memory:');
+  sql.exec(await readFile(new URL('../src/whitebox/migrations/001-lingqiao-interactions.sql', import.meta.url), 'utf8'));
+  const db = { prepare: text => ({ bind: (...args) => ({
+    first: async () => sql.prepare(text).get(...args), run: async () => sql.prepare(text).run(...args),
+  }) }) };
+  const source = await whiteboxFixture({ id: 'published_draft', line: 'personal_ip', product: 'personal' });
+  const draft = { ...source.project, title: '内部标题不作为公开来源', status: 'draft_incomplete' };
+  const archive = { id: 'registered_archive', title: '内部归档名', finalVideoUrl: 'https://example.invalid/old-video' };
+  const hidden = { ...draft, id: 'hidden_draft' };
+  const sheet = '/__whitebox_media/stored-sheet.png';
+  draft.whitebox.benchmark.contactSheet = sheet;
+  draft.whitebox.steps[0].text = '真实拆解\nCookie=unauthorized-value';
+  const digest = await whiteboxDigest(draft.whitebox);
+  const inputs = { projects: [draft, archive, hidden], db, historicalProjects: { [archive.id]: { projectId: archive.id } },
+    assets: { assets: { sheet: { businessLine: 'personal_ip', product_code: 'personal', projectId: draft.id, url: sheet } } },
+    privateMedia: { getWithMetadata: async () => ({ value: new Uint8Array([1, 2, 3, 4]).buffer, metadata: { mime: 'image/png' } }) },
+    publicIndex: { lines: ['personal_ip', 'aipi'], archives: { [archive.id]: { projectId: archive.id, title: '可复核归档' } },
+      drafts: { [draft.id]: { projectId: draft.id, businessLine: 'personal_ip', product_code: 'personal', title: '可读草稿',
+        dossierDigest: digest, assets: { 'contact-sheet': sheet }, interactions: true } } },
+  };
+  const runner = await makeWhiteboxWorker(candidate, inputs);
+  const request = (path, options) => runner.fetch('/api/lingqiao/v5/' + path, { auth: false, ...options });
+  const root = await runner.fetch('/', { auth: false });
+  assert.match(await root.text(), /随手记 Studio/);
+  assert.equal(root.headers.get('x-robots-tag'), 'noindex, nofollow');
+  const work = await runner.fetch('https://work.suishouji.wang/studio?tab=workflow', { auth: false });
+  assert.equal(work.status, 200);
+  assert.equal(work.headers.has('location'), false);
+  assert.equal(work.headers.has('set-cookie'), false);
+  const projectList = await (await request('projects')).json();
+  assert.deepEqual(projectList.projects.map(row => row.title), ['可读草稿', '可复核归档']);
+  assert.deepEqual((await (await request('projects?businessLine=aipi')).json()).projects, []);
+  assert.equal((await request('detail?project=' + hidden.id)).status, 404);
+  const detail = await (await request('detail?project=' + draft.id)).json();
+  assert.ok(!JSON.stringify(detail).includes('unauthorized-value'));
+  assert.ok(!JSON.stringify(detail).includes('stored-sheet.png'));
+  assert.equal(detail.dossier.benchmark.contactSheet, '/api/lingqiao/v5/media?project=published_draft&asset=contact-sheet');
+  const range = await runner.fetch(detail.dossier.benchmark.contactSheet, { auth: false, headers: { Range: 'bytes=0-1' } });
+  assert.equal(range.status, 206);
+  assert.equal(range.headers.get('content-range'), 'bytes 0-1/4');
+  assert.equal((await request('media?project=' + archive.id + '&asset=contact-sheet')).status, 404);
+  assert.equal((await runner.fetch('/api/consumption/summary', { auth: false })).status, 404);
+  assert.equal((await runner.fetch('/api/studio-v2/sync', { auth: false, body: { project: draft } })).status, 404);
+
+  const id = randomUUID();
+  const body = { id, project: draft.id, action: 'decision', decision: 'pass', text: '访客测试' };
+  assert.equal((await request('interactions', { body, headers: { origin: 'https://example.invalid' } })).status, 403);
+  const submissions = await Promise.all([request('interactions', { body }), request('interactions', { body })]);
+  assert.ok(submissions.every(result => result.ok));
+  assert.equal(sql.prepare('SELECT COUNT(*) AS total FROM lingqiao_v5_interactions').get().total, 1);
+  assert.equal((await request('interactions', { body: { ...body, decision: 'return' } })).status, 409);
+  const receipt = await (await request('interactions?id=' + id + '&project=' + draft.id)).json();
+  assert.equal(receipt.actor, '未具名访客');
+  assert.equal(receipt.payload.decision, 'pass');
+  assert.equal((await request('interactions', { body: { action: 'note', id: randomUUID(), project: draft.id, timeSec: 15.01, text: '越界' } })).status, 422);
+  assert.equal((await request('interactions', { body: { action: 'publication-check', id: randomUUID(), project: draft.id } })).status, 422);
+  assert.equal(runner.store.get('studio_v2_state_v1').projects[0].status, 'draft_incomplete');
+  sql.close();
+});
