@@ -67,16 +67,16 @@ async function handleLingqiaoInteraction(request, env, url) {
   if (!found) return err('NOT_FOUND', '此项目没有开放访客提交。', 404);
   if (posting && input.action === 'publication-check') {
     if (!Object.keys(input).every(key => ['id', 'project', 'action'].includes(key))) return err('INVALID_ACTION', '入墙预检参数不正确。', 400);
-    const report = await whiteboxValidation(found.row, indexes);
-    return lingqiaoJson({ error: 'PUBLICATION_BLOCKED', message: '入墙需独立验收及具名发布授权。当前白盒草稿保持原状。',
-      status: WHITEBOX_DRAFT, missing: array(report.missing).map(item => lingqiaoFields(item, ['code', 'label'])) }, 422);
+    const report = found.report || await whiteboxValidation(found.row, indexes);
+    return lingqiaoJson({ error: 'PUBLICATION_BLOCKED', message: '入墙需独立验收及具名发布授权。当前项目状态未改变。',
+      status: found.verified ? report.status : WHITEBOX_DRAFT, missing: array(report.missing).map(item => lingqiaoFields(item, ['code', 'label'])) }, 422);
   }
   if (!env.DB?.prepare) return err('STORE_UNAVAILABLE', '操作记录服务暂时不可用，项目未修改。', 503);
   const digest = found.grant.dossierDigest;
   try {
     const lookup = () => env.DB.prepare(query).bind(id).first();
     const existing = await lookup();
-    if (existing && (existing.project_id !== projectId || existing.dossier_digest !== digest)) return err('NOT_FOUND', '未在当前草稿版本找到该记录。', 404);
+    if (existing && (existing.project_id !== projectId || existing.dossier_digest !== digest)) return err('NOT_FOUND', '未在当前项目版本找到该记录。', 404);
     if (!posting) return existing ? lingqiaoJson(lingqiaoExistingReceipt(existing)) : err('NOT_FOUND', '未找到操作记录。', 404);
     if (!lingqiaoActions.has(input.action) || !Object.keys(input).every(key => ['id', 'project', 'action',
       ...(input.action === 'decision' ? ['decision', 'text'] : input.action === 'note' ? ['timeSec', 'text'] : ['files', 'text'])].includes(key))) {

@@ -114,6 +114,13 @@ export function patchWhiteboxBackend(source) {
     product_code: studioV2TrimStr(raw.product_code ?? existing?.product_code, 20),
     whiteboxHistorical: raw.whiteboxHistorical === true || existing?.whiteboxHistorical === true,
     whitebox: whiteboxDossier(raw.whitebox ?? existing?.whitebox),`);
+  for (const field of ['final', 'preview']) {
+    const source = field === 'final' ? 'rawCs.finalStreamUrl || raw.finalStreamUrl || raw.finalVideoUrl'
+      : 'rawCs.previewStreamUrl || raw.previewStreamUrl || raw.previewVideoUrl';
+    out = replace(out, 'const ' + field + 'StreamUrl = studioV2SafeUrl(' + source + ')',
+      `const ${field}Source = ${source};
+  const ${field}StreamUrl = whiteboxStoredPath.test(${field}Source || '') ? ${field}Source : studioV2SafeUrl(${field}Source)`);
+  }
   out = replace(out, '      _lite: 1\n    };', '      whiteboxPlayback: p.whiteboxPlayback,\n      ...(p.whiteboxArchiveReasons ? { whiteboxArchiveReasons: p.whiteboxArchiveReasons } : {}),\n      ...(p.businessLine ? { businessLine: p.businessLine, product_code: p.product_code } : {}),\n      _lite: 1\n    };');
   out = replace(out, /return response\(\{ ok: true, project: found, updatedAt: state\.updatedAt \|\| '' \}\);(?=\n    \})/,
     "return response({ ok: true, project: await whiteboxPublicProject(scope.ownedProject(found), await readWhiteboxIndexes(env)), updatedAt: state.updatedAt || '' });");

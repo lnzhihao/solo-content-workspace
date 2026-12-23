@@ -243,11 +243,12 @@
       return;
     }
     main.replaceChildren(node('p', '正在读取白盒项目', 'lq-muted'));
-    const { projects: list, lines } = await api('projects');
+    const { projects: list, lines, counts } = await api('projects');
     const drafts = list.filter(project => project.whiteboxPlayback === 'draft');
+    const verified = list.filter(project => project.whiteboxPlayback === 'verified');
     if (tab === 'benchmarks') {
-      const grid = createDraftCards(drafts, 'workflow');
-      main.replaceChildren(node('p', '已公开的对标拆解随白盒草稿更新。', 'lq-muted'), grid);
+      const grid = createProjectCards([...verified, ...drafts], 'workflow');
+      main.replaceChildren(node('p', '已公开的项目对标拆解。', 'lq-muted'), grid);
       return;
     }
     const toolbar = node('div', null, 'ssj-toolbar lq-toolbar');
@@ -255,7 +256,8 @@
     const empty = node('section', null, 'ssj-empty-state lq-empty');
     const shelf = node('div', null, 'lq-archives');
     const grid = node('section', null, 'lq-drafts');
-    const counts = node('p', '待审 0 · 草稿 ' + drafts.length + ' · 归档 ' + (list.length - drafts.length), 'lq-muted lq-counts');
+    const reviewGrid = node('section', null, 'lq-reviews');
+    const countsLabel = node('p', '待审 ' + counts.verified + ' · 草稿 ' + counts.draft + ' · 归档 ' + counts.archive, 'lq-muted lq-counts');
     const line = node('select', null, 'lq-line-select');
     line.setAttribute('aria-label', '业务线');
     line.append(Object.assign(node('option', '全部业务线'), { value: '' }), ...lines.map(row =>
@@ -273,7 +275,7 @@
     const filters = node('div', null, 'ssj-seg lq-segment');
     let shelfFilter = 'all';
     if (tab === 'review') {
-      for (const [value, label] of [['all', '全部'], ['approved', '已过审'], ['pending', '待复审']]) {
+      for (const [value, label] of [['all', '全部'], ['pending', '待审'], ['draft', '草稿']]) {
         const filter = button(label);
         filter.value = value;
         filter.setAttribute('aria-pressed', String(shelfFilter === value));
@@ -286,37 +288,42 @@
       }
     }
     toolbar.append(input, line, filters);
-    if (tab === 'review') {
-      empty.append(node('strong', '暂无待审成片'), node('span', '验收通过的成片将在这里显示。'));
-    }
     function paint() {
       const query = input.value.trim().toLocaleLowerCase();
       const matches = row => (row.title + ' ' + row.id).toLocaleLowerCase().includes(query);
-      const cards = shelfFilter === 'approved' ? [] : drafts.filter(matches);
+      const cards = shelfFilter === 'pending' ? [] : drafts.filter(matches);
+      const reviewCards = shelfFilter === 'draft' ? [] : verified.filter(matches);
+      reviewGrid.replaceChildren(...(reviewCards.length ? [createProjectCards(reviewCards, tab)] : []));
       const wasOpen = grid.querySelector('details')?.open;
       const draftShelf = node('details', null, 'ssj-archive-details lq-draft-shelf');
-      draftShelf.open = wasOpen ?? (tab === 'workflow' || shelfFilter === 'pending');
-      draftShelf.append(node('summary', '待补白盒草稿（' + cards.length + ' 条）'), createDraftCards(cards, tab));
+      draftShelf.open = shelfFilter === 'draft' || (wasOpen ?? tab === 'workflow');
+      draftShelf.append(node('summary', '待补白盒草稿（' + cards.length + ' 条）'), createProjectCards(cards, tab));
       grid.replaceChildren(...(cards.length ? [draftShelf] : []));
       window.StudioWhitebox.renderShelves(shelf, shelfFilter === 'all' ? list.filter(row => row.whiteboxPlayback === 'archive') : [], query, tab);
-      empty.hidden = shelfFilter === 'pending' && cards.length > 0;
+      empty.replaceChildren(node('strong', shelfFilter === 'draft' ? '暂无匹配草稿' : query ? '暂无匹配的待审成片' : '暂无待审成片'));
+      if (!query && shelfFilter !== 'draft') empty.append(node('span', '验收通过的成片将在这里显示。'));
+      empty.hidden = shelfFilter === 'draft' ? cards.length > 0 : reviewCards.length > 0;
     }
-    main.replaceChildren(toolbar, counts);
+    main.replaceChildren(toolbar, countsLabel);
     if (tab === 'workflow') {
       const steps = node('div', null, 'lq-workflow-start');
       steps.innerHTML = window.StudioWhitebox.workflowOverview();
       main.append(steps);
     } else main.append(empty);
-    main.append(grid, shelf);
+    main.append(reviewGrid, grid, shelf);
     input.addEventListener('input', paint);
     paint();
   }
-  function createDraftCards(rows, target) {
+  function createProjectCards(rows, target) {
     const grid = node('div', null, 'ssj-review-grid lq-draft-grid');
     for (const project of rows) {
       const card = anchor(null, window.StudioWhitebox.scoped(links[target] + '&project=' + encodeURIComponent(project.id)), 'ssj-review-card lq-draft-card');
       const figure = node('div', null, 'ssj-poster-9x16 lq-draft-cover');
-      figure.append(node('span', '白盒草稿'), node('small', '待补成片'));
+      if (project.coverUrl) figure.append(Object.assign(node('img'), { src: project.coverUrl, alt: '', loading: 'lazy' }));
+      if (project.whiteboxPlayback === 'verified') {
+        figure.append(node('span', '待审成片', 'ssj-poster-pill'));
+        if (project.durationSec != null) figure.append(node('small', project.durationSec.toFixed(3) + ' 秒', 'lq-poster-duration'));
+      } else figure.append(node('span', '白盒草稿'), node('small', '待补成片'));
       card.append(figure, node('strong', project.title), node('small', project.businessLineLabel || '归属待核验', 'lq-muted'));
       grid.append(card);
     }

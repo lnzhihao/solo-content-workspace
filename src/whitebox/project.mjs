@@ -6,6 +6,10 @@ export const WHITEBOX_MISSING = '历史遗留未记录';
 export const WHITEBOX_EVIDENCE_KEY = 'studio_v2_whitebox_media_v1';
 export const WHITEBOX_ACCEPTANCE_KEY = 'studio_v2_whitebox_qa_v1';
 export const WHITEBOX_MAX_DURATION = 15;
+export const WHITEBOX_LOUDNESS_METER = 'EBU R128 Integrated';
+export const WHITEBOX_LOUDNESS_INTERVAL = 'full-programme';
+export const WHITEBOX_LUFS_MIN = -14.8;
+export const WHITEBOX_LUFS_MAX = -14.5;
 const sha = /^[a-f0-9]{64}$/;
 const isText = v => typeof v === 'string' && v.trim().length > 0;
 const finite = v => typeof v === 'number' && Number.isFinite(v);
@@ -115,6 +119,15 @@ export function whiteboxIndependentAudio(probes, url) {
     row.audioOrigin === 'independent-mix' && row.audioStreams === 1 && row.videoStreams === 0);
 }
 
+export function whiteboxLoudness(probe) {
+  const measured = probe?.loudness;
+  if (measured?.meter !== WHITEBOX_LOUDNESS_METER || measured.interval !== WHITEBOX_LOUDNESS_INTERVAL ||
+      !finite(probe.durationSec) || probe.durationSec <= 0 || !finite(measured.durationSec) ||
+      Math.abs(measured.durationSec - probe.durationSec) > 0.02 ||
+      !finite(measured.integratedLufs) || measured.integratedLufs <= -70 || !finite(measured.truePeakDbtp)) return null;
+  return measured;
+}
+
 export function whiteboxAcceptance(project, acceptance, digest) {
   if (acceptance?.projectId !== project.id || acceptance?.dossierDigest !== digest ||
       acceptance?.revision !== project.whitebox?.revision) return [];
@@ -210,10 +223,18 @@ export function validateWhiteboxProject(project = {}, { evidence, acceptance, di
     require(row, path, '成片的可信媒体与音轨探测', 'MEDIA_PROOF_REQUIRED');
     if (!row) return;
     require(row.durationSec <= WHITEBOX_MAX_DURATION, path, '实测成片须在 15.0 秒内', 'DURATION_LIMIT');
-    if (row.kind === 'final-mix') mixHashes.add(row.sha256);
+    if (row.kind === 'final-mix') {
+      mixHashes.add(row.sha256);
+      checkLoudness(row, path + '.loudness');
+    }
     const sources = array(row.shotSha256);
     const hasLineage = sources.length && sources.every(hash => shotHashes.has(hash));
     require(hasLineage, path, '成片所用源镜的零音轨谱系', 'MIX_LINEAGE_REQUIRED');
+  };
+  const checkLoudness = (row, path) => {
+    const measured = whiteboxLoudness(row);
+    require(measured && measured.integratedLufs >= WHITEBOX_LUFS_MIN && measured.integratedLufs <= WHITEBOX_LUFS_MAX,
+      path, '全段 EBU R128 Integrated 实测须为 −14.8 至 −14.5 LUFS，并附实测 True Peak', 'MASTER_PROOF_REQUIRED');
   };
   checkFinal(final, 'media.final');
   if (media.preview) checkFinal(preview, 'media.preview');
@@ -261,9 +282,9 @@ export function validateWhiteboxProject(project = {}, { evidence, acceptance, di
     number(cue?.db, path + '.db', 'SFX 电平', -Infinity);
     require(whiteboxIndependentAudio(probes, cue?.url), path + '.url', 'SFX 试听');
   });
-  require(final?.kind === 'final-mix' && finite(final.lufs) && final.lufs >= -14.8 && final.lufs <= -14.5,
-    'audio.master.lufs', '独立混音母带须实测 −14.8 至 −14.5 LUFS', 'MASTER_PROOF_REQUIRED');
-  require(final?.kind === 'final-mix' && finite(final.dbtp), 'audio.master.dbtp', '母带实测 dBTP', 'MASTER_PROOF_REQUIRED');
+  require(final?.kind === 'final-mix', 'audio.master', '独立混音母带须有可核验的成片音轨', 'MASTER_PROOF_REQUIRED');
+  const mixUrl = audio?.stems?.finalMixUrl;
+  if (whiteboxIndependentAudio(probes, mixUrl)) checkLoudness(probes.find(row => row?.url === mixUrl), 'audio.stems.finalMixUrl.loudness');
 
   require(!/bgm_bencky1\.wav/i.test([audio?.bgm?.title, audio?.bgm?.url, audio?.bgm?.file].join(' ')),
     'audio.bgm', '禁用曲目不得绑定', 'BANNED_BGM_TRACK');
@@ -273,7 +294,8 @@ export function validateWhiteboxProject(project = {}, { evidence, acceptance, di
     signatures, final, preview, clips, probes, mixHashes: [...mixHashes],
     historical, durationSec: productionDuration ?? null,
     googleAudioStripped: shotHashes.size > 0 && !missing.some(item => item.code === 'ZERO_AUDIO_PROOF_REQUIRED'),
-    measuredLufs: final?.kind === 'final-mix' ? final.lufs ?? null : null,
+    loudness: final?.kind === 'final-mix' ? whiteboxLoudness(final) : null,
+    measuredLufs: final?.kind === 'final-mix' ? whiteboxLoudness(final)?.integratedLufs ?? null : null,
     qaGateStatus: Object.fromEntries(WHITEBOX_STEPS.map((_, i) => ['step' + (i + 1),
       lastStatus.get(i + 1) === 'rejected' ? 'rejected' : lastStatus.has(i + 1) ? 'passed' : 'pending'])) };
 }

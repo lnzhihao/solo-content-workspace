@@ -2,15 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, mkdtemp, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { normalizeWhiteboxContract, whiteboxBindingIssues } from '../src/whitebox/contract.mjs';
 import { validateWhiteboxProject, whiteboxArchiveDuration, whiteboxArchiveReasons, whiteboxDigest } from '../src/whitebox/project.mjs';
-import { probeWhiteboxFile, stripWhiteboxShot, whiteboxCliProject } from '../scripts/whitebox-studio.mjs';
+import { parseWhiteboxR128, probeWhiteboxFile, probeWhiteboxMix, stripWhiteboxShot, whiteboxCliProject } from '../scripts/whitebox-studio.mjs';
 import { runStudioV2IngestOne } from '../scripts/upload-studio-v2.mjs';
-import { makeWhiteboxWorker, whiteboxFixture } from '../test-fixtures/whitebox/isolated.mjs';
+import { makeWhiteboxWorker, whiteboxFixture, whiteboxStoredFixture } from '../test-fixtures/whitebox/isolated.mjs';
 
 const exec = promisify(execFile);
 const builtIn = JSON.parse(await readFile(new URL('../src/whitebox/product-lines.json', import.meta.url)));
@@ -63,6 +64,38 @@ test('候选原声、客户端声称剥离和假签字均不提供可信证据',
   assert.ok(has(check(f, { evidence: null, acceptance: null }), 'ACCEPTANCE_REQUIRED'));
   f.acceptance.events.push({ ...f.acceptance.events[0], recordId: 'fixture-rejected', status: 'rejected' });
   assert.equal(check(f).qaGateStatus.step1, 'rejected');
+});
+
+test('EBU R128 全段摘要覆盖边界、两侧、静音、旧证据和多个摘要', async () => {
+  const f = await whiteboxFixture({ duration: 10 });
+  const master = f.evidence.media.find(row => row.url === f.project.finalVideoUrl);
+  for (const value of [-14.8, -14.5]) {
+    master.loudness.integratedLufs = value;
+    assert.ok(check(f).ok, String(value));
+  }
+  for (const value of [-14.81, -14.49, -70, null]) {
+    master.loudness.integratedLufs = value;
+    assert.ok(has(check(f), 'MASTER_PROOF_REQUIRED'), String(value));
+  }
+  master.loudness.integratedLufs = -14.6;
+  master.loudness.durationSec = 4;
+  assert.ok(has(check(f), 'MASTER_PROOF_REQUIRED'));
+  master.loudness = undefined;
+  master.lufs = -14.6;
+  master.dbtp = -1.4;
+  assert.ok(has(check(f), 'MASTER_PROOF_REQUIRED'));
+  const summary = (lufs, peak) => 'Summary:\n Integrated loudness:\n I: ' + lufs + ' LUFS\n True peak:\n Peak: ' + peak + ' dBFS\n';
+  assert.deepEqual(parseWhiteboxR128('frame I: -40 LUFS\n' + summary(-14.9, -1.9) + summary(-14.6, -1.4)),
+    { integratedLufs: -14.6, truePeakDbtp: -1.4 });
+  assert.equal(parseWhiteboxR128(summary(-70, '-inf')), null);
+  assert.equal(parseWhiteboxR128(summary(-14.6, -1.4) + 'Summary:\n truncation'), null);
+  assert.equal(parseWhiteboxR128('frame I: -14.6 LUFS'), null);
+  const dir = await mkdtemp(join(tmpdir(), 'whitebox-r128-'));
+  try {
+    const silent = join(dir, 'silence.wav');
+    await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anullsrc', '-t', '1', silent]);
+    assert.equal((await probeWhiteboxMix(silent)).loudness, null);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 test('配置业务线、旧字段映射、跨线和老板私有资产拒绝', async () => {
@@ -185,7 +218,6 @@ test('正式基线候选 API 隔离、历史停播、草稿写入与成片门禁
 
 test('灵桥公开投影的清单、资产、签字、业务线和访客写入彼此隔离', { skip: !candidate }, async () => {
   const { DatabaseSync } = await import('node:sqlite');
-  const { randomUUID } = await import('node:crypto');
   const sql = new DatabaseSync(':memory:');
   sql.exec(await readFile(new URL('../src/whitebox/migrations/001-lingqiao-interactions.sql', import.meta.url), 'utf8'));
   const db = { prepare: text => ({ bind: (...args) => ({
@@ -244,4 +276,92 @@ test('灵桥公开投影的清单、资产、签字、业务线和访客写入�
   assert.equal((await request('interactions', { body: { action: 'publication-check', id: randomUUID(), project: draft.id } })).status, 422);
   assert.equal(runner.store.get('studio_v2_state_v1').projects[0].status, 'draft_incomplete');
   sql.close();
+});
+
+test('公开待审依赖同线白名单、当前修订、成片摘要和五关服务端证据', { skip: !candidate }, async () => {
+  const fixture = await whiteboxStoredFixture({ id: 'isolated_verified', line: 'personal_ip', product: 'personal', duration: 10 });
+  const { project, evidence, acceptance, assets, grant } = fixture;
+  const mediaBytes = Uint8Array.of(0, 1, 2, 3, 4);
+  grant.finalSha256 = evidence.media.find(probe => probe.url === project.finalVideoUrl).sha256 =
+    createHash('sha256').update(mediaBytes).digest('hex');
+  const archives = Array.from({ length: 69 }, (_, i) => ({ id: 'archived-' + i, title: '历史留档', finalVideoUrl: 'https://example.invalid/raw.mp4' }));
+  const historicIndex = Object.fromEntries(archives.map(row => [row.id, { projectId: row.id, title: '历史归档' }]));
+  const config = { lines: ['personal_ip', 'lingqiao'], archives: historicIndex, reviews: { [project.id]: grant } };
+  const storage = new Map([
+    ['isolated_verified-final', { value: mediaBytes.buffer, metadata: { mime: 'video/mp4' } }],
+    ['isolated_verified-cover', { value: Uint8Array.of(5).buffer, metadata: { mime: 'image/png' } }],
+    ['isolated_verified-v1', { value: Uint8Array.of(5).buffer, metadata: { mime: 'video/mp4' } }],
+  ]);
+  const runner = await makeWhiteboxWorker(candidate, { projects: [project, ...archives], assets, media: { [project.id]: evidence },
+    acceptance: { [project.id]: acceptance }, publicIndex: config, historicalProjects: historicIndex,
+    privateMedia: { getWithMetadata: async key => storage.get(key) || {} } });
+  const read = (path, options) => runner.fetch(path.startsWith('/') ? path : '/api/lingqiao/v5/' + path, { auth: false, ...options });
+  const list = async () => (await read('projects')).json();
+  const detail = 'detail?project=' + project.id;
+  const { projects, counts } = await list();
+  assert.deepEqual(counts, { verified: 1, draft: 0, archive: 69 });
+  assert.equal(projects[0].whiteboxPlayback, 'verified');
+  assert.equal(projects[0].durationSec, 10);
+  const item = await (await read(detail)).json();
+  assert.equal(item.status, 'review_ready');
+  assert.equal(item.googleAudioStripped, true);
+  assert.equal(item.signatures.length, 5);
+  assert.equal(item.dossier.versions.at(-1).url, item.finalUrl);
+  assert.equal(item.dossier.audio.stems.voStemUrl, null);
+  assert.ok(item.dossier.audio.stems.finalMixUrl);
+  assert.ok(!JSON.stringify(item).includes('/__whitebox_media/'));
+  const range = await read(item.finalUrl, { headers: { Range: 'bytes=1-2' } });
+  assert.equal(range.status, 206);
+  assert.equal(range.headers.get('content-range'), 'bytes 1-2/5');
+  assert.equal(range.headers.get('x-robots-tag'), 'noindex, nofollow');
+  assert.deepEqual(new Uint8Array(await range.arrayBuffer()), Uint8Array.of(1, 2));
+  assert.equal((await read(item.coverUrl)).headers.get('content-type'), 'image/png');
+  assert.equal((await read(item.dossier.versions[0].url)).status, 404, '边缘存储中的版本字节必须与探测摘要一致');
+  const finalProbe = evidence.media.find(probe => probe.url === project.finalVideoUrl);
+  const pieces = [mediaBytes.slice(0, 2), mediaBytes.slice(2)];
+  const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+  const manifest = new TextEncoder().encode(JSON.stringify({ sha256: finalProbe.sha256,
+    parts: pieces.map(bytes => ({ size: bytes.length, sha256: hash(bytes) })) }));
+  finalProbe.manifestSha256 = hash(manifest);
+  storage.set('isolated_verified-final', { value: manifest.buffer, metadata: { mime: 'video/mp4', segmented: true } });
+  pieces.forEach((bytes, i) => storage.set('isolated_verified-final.part-' + i, { value: bytes.buffer }));
+  const across = await read(item.finalUrl, { headers: { Range: 'bytes=1-3' } });
+  assert.equal(across.status, 206);
+  assert.equal(across.headers.get('content-range'), 'bytes 1-3/5');
+  assert.deepEqual(new Uint8Array(await across.arrayBuffer()), Uint8Array.of(1, 2, 3));
+  storage.set('isolated_verified-final.part-0', { value: Uint8Array.of(7, 8).buffer });
+  assert.equal((await read(item.finalUrl, { headers: { Range: 'bytes=0-1' } })).status, 404);
+  assert.equal((await read(detail + '&businessLine=lingqiao')).status, 404);
+  assert.equal((await read(item.finalUrl + '&product_code=aipi')).status, 404);
+  assert.equal((await read('media?project=archived-0&asset=final')).status, 404);
+  assert.equal((await read('/api/studio-v2/sync', { body: { project } })).status, 404);
+  const visit = await read('interactions', { body: { id: randomUUID(), project: project.id, action: 'publication-check' } });
+  assert.equal(visit.status, 422);
+  assert.equal((await visit.json()).status, 'review_ready');
+  assert.deepEqual((await list()).counts, counts);
+
+  for (const [label, target, key, wrong] of [
+    ['白名单摘要不符', grant, 'dossierDigest', '9'.repeat(64)],
+    ['白名单修订不符', grant, 'revision', 'v1'],
+    ['白名单终片摘要不符', grant, 'finalSha256', '9'.repeat(64)],
+    ['签字撤销', acceptance, 'events', acceptance.events.slice(0, 4)],
+    ['终片跨线', assets.assets['public-final'], 'businessLine', 'lingqiao'],
+    ['证据与档案不符', evidence, 'dossierDigest', '9'.repeat(64)],
+    ['只存来件状态', project, 'status', 'queued'],
+  ]) {
+    const before = target[key];
+    target[key] = wrong;
+    assert.equal((await read(detail)).status, 404, label);
+    assert.equal((await read(item.finalUrl)).status, 404, label);
+    assert.deepEqual((await list()).counts, { verified: 0, draft: 0, archive: 69 }, label);
+    target[key] = before;
+  }
+  finalProbe.loudness.integratedLufs = -14.99;
+  project.status = 'draft_incomplete';
+  config.drafts = config.reviews;
+  const draft = await (await read(detail)).json();
+  assert.deepEqual((await list()).counts, { verified: 0, draft: 1, archive: 69 });
+  assert.equal(draft.status, 'draft_incomplete');
+  assert.ok(draft.missing.some(row => row.code === 'MASTER_PROOF_REQUIRED'));
+  assert.equal((await read(item.finalUrl)).status, 404);
 });

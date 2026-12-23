@@ -66,7 +66,7 @@ function lingqiaoDossier(safe, grant, media) {
     versions: array(safe.versions).map(row => ({ ...lingqiaoFields(row, ['id', 'notes']), url: media(row.url) })),
     audio: {
       stems: Object.fromEntries(Object.keys(WHITEBOX_STEM_LABELS).map(key => [key, audio.stems?.[key] === null ? null : media(audio.stems?.[key])])),
-      master: audio.master && lingqiaoFields(audio.master, [], ['lufs', 'dbtp']),
+      master: audio.master && lingqiaoFields(audio.master, ['meter', 'interval'], ['durationSec', 'lufs', 'dbtp']),
       vo: audio.vo && { ...lingqiaoFields(audio.vo, ['mode', 'method', 'voice', 'pacing', 'text']), url: media(audio.vo.url) },
       bgm: audio.bgm && { ...lingqiaoFields(audio.bgm, ['title', 'license', 'excerpt'], ['bpm', 'db']), url: media(audio.bgm.url) },
       sfx: array(audio.sfx).map(row => ({ ...lingqiaoFields(row, ['title', 'file', 'source'], ['at', 'db']), layers: array(row.layers).map(lingqiaoText).filter(Boolean), url: media(row.url) })),
@@ -113,21 +113,48 @@ async function lingqiaoAccess(env, url) {
       items.push({ row, archived: true, duration: whiteboxArchiveDuration(row, proof), reasons: whiteboxArchiveReasons(row, proof) });
       continue;
     }
-    const grant = whiteboxRecord(configuration.drafts || {}, row.id);
     const entry = whiteboxLine(indexes.registry, row.businessLine);
-    if (grant && typeof grant.title === 'string' && row.whitebox && row.status === WHITEBOX_DRAFT && entry?.product_code === row.product_code &&
-        grant.businessLine === row.businessLine && grant.product_code === row.product_code &&
-        grant.dossierDigest === await whiteboxDigest(row.whitebox)) items.push({ row: { ...row, title: grant.title, workDate: grant.workDate }, grant, archived: false });
+    if (!row.whitebox || !entry || entry.product_code !== row.product_code || whiteboxHistoricalProject(row) || publishedArchive) continue;
+    const draft = row.status === WHITEBOX_DRAFT;
+    const grant = whiteboxRecord((draft ? configuration.drafts : configuration.reviews) || {}, row.id);
+    if (typeof grant?.title !== 'string' || grant.businessLine !== row.businessLine ||
+        grant.product_code !== row.product_code || grant.dossierDigest !== await whiteboxDigest(row.whitebox)) continue;
+    const publicRow = { ...row, title: grant.title, workDate: grant.workDate };
+    if (draft) {
+      items.push({ row: publicRow, grant });
+      continue;
+    }
+    if (!['completed', 'review_ready'].includes(row.status) || grant.revision !== row.whitebox.revision) continue;
+    const report = await whiteboxValidation(row, indexes);
+    if (!report.ok || report.final?.sha256 !== grant.finalSha256) continue;
+    const assets = lingqiaoAssets(grant, row, indexes);
+    const finalUrl = lingqiaoAssetUrl(row.id, assets.find(([, location]) => location === report.final.url)?.[0]);
+    if (!finalUrl) continue;
+    const cover = assets.find(([alias, location]) => alias === grant.coverAsset && !report.probes.some(probe => probe?.url === location));
+    const coverUrl = lingqiaoAssetUrl(row.id, cover?.[0]);
+    items.push({ row: publicRow, grant, report, verified: true, duration: report.durationSec, finalUrl, coverUrl, cover });
   }
   return { items, indexes, lines: array(configuration.lines).filter(id => whiteboxLine(indexes.registry, id)).map(id => ({
     businessLine: id, ...lingqiaoFields(whiteboxLine(indexes.registry, id), ['label', 'product_code']),
   })) };
 }
 
-function lingqiaoCard({ row, archived, duration, reasons, grant }, registry) {
+function lingqiaoAssets(grant, row, indexes) {
+  return Object.entries(grant?.assets || {}).filter(([alias, location]) => lingqiaoId.test(alias) &&
+    whiteboxStoredPath.test(location || '') && Object.values(indexes.assets.assets || {}).some(asset => asset?.url === location &&
+      asset.projectId === row.id && asset.businessLine === row.businessLine && asset.product_code === row.product_code &&
+      asset.ownerAsset !== true && !asset.veoChineseLipSync && !asset.animeStaticLipSync));
+}
+
+function lingqiaoAssetUrl(project, asset) {
+  return asset ? LINGQIAO_PUBLIC_API + 'media?' + new URLSearchParams({ project, asset }) : '';
+}
+
+function lingqiaoCard({ row, archived, verified, duration, reasons, grant, coverUrl }, registry) {
   return { id: row.id, title: lingqiaoText(row.title), workDate: /^\d{4}-\d{2}-\d{2}$/.test(row.workDate) ? row.workDate : null,
-    whiteboxPlayback: archived ? 'archive' : 'draft', businessLineLabel: whiteboxLine(registry, row.businessLine)?.label || null,
+    whiteboxPlayback: archived ? 'archive' : verified ? 'verified' : 'draft', businessLineLabel: whiteboxLine(registry, row.businessLine)?.label || null,
     interactions: grant?.interactions === true, durationSec: lingqiaoNum(duration),
+    ...(coverUrl ? { coverUrl } : {}),
     whiteboxArchiveReasons: array(reasons).map(reason => lingqiaoFields(reason, ['code', 'label'])) };
 }
 
@@ -141,32 +168,42 @@ async function handleLingqiaoPublicApi(request, env, url, route) {
   }
   if (!['projects', 'detail', 'media'].includes(route)) return lingqiaoJson({ error: 'NOT_FOUND' }, 404);
   const { items, indexes, lines } = await lingqiaoAccess(env, url);
-  if (route === 'projects') return lingqiaoJson({ projects: items.map(item => lingqiaoCard(item, indexes.registry)), lines });
+  if (route === 'projects') {
+    const projects = items.map(item => lingqiaoCard(item, indexes.registry));
+    const counts = { verified: 0, draft: 0, archive: 0 };
+    for (const project of projects) counts[project.whiteboxPlayback]++;
+    return lingqiaoJson({ projects, counts, lines });
+  }
   const id = url.searchParams.get('project');
   const item = items.find(({ row }) => row.id === id);
   if (!item || (item.archived && route === 'media')) return lingqiaoJson({ error: 'NOT_FOUND' }, 404);
   const { row, grant } = item;
   const card = lingqiaoCard(item, indexes.registry);
-  const report = item.archived ? null : await whiteboxValidation(row, indexes);
-  const eligible = Object.entries(grant?.assets || {}).filter(([alias, location]) => lingqiaoId.test(alias) &&
-    whiteboxStoredPath.test(location || '') && Object.values(indexes.assets.assets || {}).some(asset => asset.url === location &&
-      asset.projectId === row.id && asset.businessLine === row.businessLine && asset.product_code === row.product_code && asset.ownerAsset !== true));
+  const report = item.archived ? null : item.report || await whiteboxValidation(row, indexes);
+  const eligible = lingqiaoAssets(grant, row, indexes);
   const published = new Map();
+  const publish = ([alias, location], imageOnly = false) => {
+    const probe = item.verified && report.probes.find(probe => probe?.url === location);
+    const mime = imageOnly ? ['image/jpeg', 'image/png'] : probe?.kind === 'independent-audio' ? ['audio/wav'] : probe ? ['video/mp4'] : null;
+    published.set(alias, { key: whiteboxStoredPath.exec(location)[1], sha256: probe?.sha256, manifestSha256: probe?.manifestSha256, mime });
+    return lingqiaoAssetUrl(row.id, alias);
+  };
   const media = location => {
+    if (!item.verified && report?.probes.some(probe => probe?.url === location && ['final-mix', 'silent-final'].includes(probe.kind))) return '';
     const asset = eligible.find(([, source]) => source === location);
-    if (!asset) return '';
-    published.set(asset[0], whiteboxStoredPath.exec(asset[1])[1]);
-    return LINGQIAO_PUBLIC_API + 'media?' + new URLSearchParams({ project: row.id, asset: asset[0] });
+    return asset ? publish(asset) : '';
   };
   const dossier = report ? lingqiaoDossier(whiteboxSafeDossier(row, report, indexes), grant, media) : null;
+  if (item.cover) publish(item.cover, true);
   if (route === 'media') {
-    const key = published.get(url.searchParams.get('asset'));
-    if (!key || !env.WHITEBOX_PRIVATE_MEDIA) return lingqiaoJson({ error: 'NOT_FOUND' }, 404);
-    const response = await whiteboxStoredMedia(request, env.WHITEBOX_PRIVATE_MEDIA, key);
+    const asset = published.get(url.searchParams.get('asset'));
+    if (!asset || !env.WHITEBOX_PRIVATE_MEDIA) return lingqiaoJson({ error: 'NOT_FOUND' }, 404);
+    const response = await whiteboxStoredMedia(request, env.WHITEBOX_PRIVATE_MEDIA, asset.key, asset);
     return new Response(response.body, { status: response.status, headers: lingqiaoHeaders(response.headers) });
   }
-  return lingqiaoJson({ ...card, ok: true, projectId: row.id, archived: item.archived, archiveReasons: card.whiteboxArchiveReasons,
-    status: WHITEBOX_DRAFT, interactions: grant?.interactions === true, durationSec: report ? lingqiaoNum(report.durationSec) : card.durationSec, maxDurationSec: WHITEBOX_MAX_DURATION,
+  return lingqiaoJson({ ...card, ok: true, projectId: row.id, archived: item.archived === true, archiveReasons: card.whiteboxArchiveReasons,
+    status: item.verified ? report.status : WHITEBOX_DRAFT, ...(item.verified ? { finalUrl: item.finalUrl } : {}),
+    durationSec: report ? lingqiaoNum(report.durationSec) : card.durationSec, maxDurationSec: WHITEBOX_MAX_DURATION,
     measuredLufs: lingqiaoNum(report?.measuredLufs), googleAudioStripped: report?.googleAudioStripped === true,
     qaGateStatus: report?.qaGateStatus || {}, signatures: array(report?.signatures).map(event => ({
       ...lingqiaoFields(event, ['status', 'comment'], ['step']), at: lingqiaoIso(event.at),

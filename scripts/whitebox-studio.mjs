@@ -10,7 +10,8 @@ import { promisify, parseArgs } from 'node:util';
 import {
   normalizeWhiteboxContract, whiteboxBindingIssues, whiteboxMergeRegistry, WHITEBOX_GOOGLE_LABEL, WHITEBOX_STEM_LABELS,
 } from '../src/whitebox/contract.mjs';
-import { validateWhiteboxProject, whiteboxDigest, WHITEBOX_DRAFT, WHITEBOX_STEPS } from '../src/whitebox/project.mjs';
+import { validateWhiteboxProject, whiteboxDigest, WHITEBOX_DRAFT, WHITEBOX_STEPS,
+  WHITEBOX_LOUDNESS_METER, WHITEBOX_LOUDNESS_INTERVAL, WHITEBOX_LUFS_MIN, WHITEBOX_LUFS_MAX } from '../src/whitebox/project.mjs';
 
 const exec = promisify(execFile);
 const scripts = join(homedir(), '.gemini/config/skills/video-1to1-iteration-engine/scripts');
@@ -73,13 +74,47 @@ export async function stripWhiteboxShot(file, output, { stripTool = join(scripts
   } finally { await rm(privateDir, { recursive: true, force: true }); }
 }
 
-export async function auditWhiteboxFinal(file, qaTool = join(scripts, 'qa_video_audit.py')) {
+export function parseWhiteboxR128(stderr) {
+  const summary = stderr.split(/\bSummary:\s*(?:\r?\n|$)/).at(-1);
+  if (summary === stderr) return null;
+  const integratedLufs = Number(summary.match(/Integrated loudness:\s+I:\s*(-?\d+(?:\.\d+)?)\s+LUFS\b/)?.[1]);
+  const truePeakDbtp = Number(summary.match(/True peak:\s+Peak:\s*(-?\d+(?:\.\d+)?)\s+(?:dBFS|dBTP)\b/)?.[1]);
+  return integratedLufs > -70 && Number.isFinite(truePeakDbtp) ? { integratedLufs, truePeakDbtp } : null;
+}
+
+async function measureWhiteboxLoudness(file, probe) {
+  if (probe.audioStreams !== 1) return null;
+  const { stdout } = await readOutput('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries',
+    'stream=start_time,duration', '-of', 'json', resolve(file)]);
+  const audio = JSON.parse(stdout).streams?.[0];
+  const durationSec = Number(audio?.duration);
+  if (!(durationSec > 0) || Math.abs(durationSec - probe.durationSec) > 0.02 || Math.abs(Number(audio?.start_time ?? 0)) > 0.02) return null;
+  const { stderr } = await readOutput('ffmpeg', ['-hide_banner', '-nostdin', '-i', resolve(file), '-map', '0:a:0',
+    '-af', 'ebur128=peak=true', '-f', 'null', '-']);
+  const measured = parseWhiteboxR128(stderr);
+  return measured && { meter: WHITEBOX_LOUDNESS_METER, interval: WHITEBOX_LOUDNESS_INTERVAL, durationSec, ...measured };
+}
+
+export async function probeWhiteboxMix(file) {
   const probe = await probeWhiteboxFile(file);
+  const loudness = await measureWhiteboxLoudness(file, probe);
+  if (await hashFile(file) !== probe.sha256) throw Error('源文件在响度探测期间发生变化');
+  return { ...probe, loudness };
+}
+
+export async function auditWhiteboxFinal(file, qaTool = join(scripts, 'qa_video_audit.py')) {
+  const probe = await probeWhiteboxMix(file);
   const { stdout } = await readOutput('python3', [qaTool, resolve(file), '--max-duration', '15.0']);
   const qa = JSON.parse(stdout).items?.[0];
   if (!qa) throw Error('质检脚本未返回单片报告');
-  return { ...probe, lufs: qa.audio_lufs ?? null, dbtp: qa.audio_true_peak_db ?? null,
-    diagnostics: qa.p0_flags || [], hardPass: probe.durationSec <= 15 && qa.pass_hard_gates === true };
+  if (!Array.isArray(qa.p0_flags)) throw Error('质检脚本未返回逐项硬门禁');
+  const diagnostics = qa.p0_flags.filter(flag => !/^(LOUDNESS_OUT_OF_RANGE|AUDIO_CLIPPING)\(/.test(flag));
+  const lufs = probe.loudness?.integratedLufs ?? null;
+  const dbtp = probe.loudness?.truePeakDbtp ?? null;
+  if (lufs === null || lufs < WHITEBOX_LUFS_MIN || lufs > WHITEBOX_LUFS_MAX) diagnostics.push('EBU_R128_LOUDNESS_REQUIRED');
+  if (dbtp !== null && dbtp > -0.3) diagnostics.push('AUDIO_CLIPPING(TP=' + dbtp + ' dBTP)');
+  if (await hashFile(file) !== probe.sha256) throw Error('源文件在质检期间发生变化');
+  return { ...probe, lufs, dbtp, diagnostics, hardPass: probe.durationSec <= 15 && diagnostics.length === 0 };
 }
 
 export async function whiteboxCliProject(raw, { registry = builtIn, evidence, acceptance, assets, auth } = {}) {
@@ -118,7 +153,8 @@ export function whiteboxFeishuMarkdown(project, gate) {
         [gate.googleAudioStripped ? WHITEBOX_GOOGLE_LABEL : 'Google 原生音轨隔离待验真', ...Object.entries(WHITEBOX_STEM_LABELS).map(([key, label]) =>
           label + ' · ' + (a.stems?.[key] === null ? '纯动作大片 · 0 口播设计' : cell(a.stems?.[key]))),
           '真实 BGM · ' + cell(a.bgm?.title) + ' · ' + cell(a.bgm?.license) + ' · ' + cell(a.bgm?.excerpt),
-          '实测响度 ' + cell(gate.measuredLufs), ...(a.sfx || []).map(cue => cell(cue.at) + ' 秒 · ' + cell(cue.title) + ' · ' + cell(cue.source))],
+          WHITEBOX_LOUDNESS_METER + ' · 全段实测 ' + cell(gate.measuredLufs) + ' LUFS · ' + cell(gate.loudness?.truePeakDbtp) + ' dBTP',
+          ...(a.sfx || []).map(cue => cell(cue.at) + ' 秒 · ' + cell(cue.title) + ' · ' + cell(cue.source))],
         [d.contactSheet12Url, d.feishuWhiteboxDocUrl, ...(d.pitfalls || [])],
       ][i];
       const approvals = gate.signatures.filter(row => row.step === i + 1).map(row =>
@@ -136,12 +172,13 @@ async function main() {
   } });
   const [command, file] = parsed.positionals;
   const opts = parsed.values;
-  if (!file || !['validate', 'draft-plan', 'feishu-template', 'probe', 'strip', 'audit-final'].includes(command)) {
-    throw Error('用法：whitebox-studio.mjs validate|draft-plan|feishu-template|probe|strip|audit-final <文件> [--out <私有产物路径>]');
+  if (!file || !['validate', 'draft-plan', 'feishu-template', 'probe', 'probe-mix', 'strip', 'audit-final'].includes(command)) {
+    throw Error('用法：whitebox-studio.mjs validate|draft-plan|feishu-template|probe|probe-mix|strip|audit-final <文件> [--out <私有产物路径>]');
   }
-  if (['probe', 'strip', 'audit-final'].includes(command)) {
+  if (['probe', 'probe-mix', 'strip', 'audit-final'].includes(command)) {
     const result = command === 'strip' ? await stripWhiteboxShot(file, opts.out, { stripTool: opts['strip-tool'] })
-      : command === 'audit-final' ? await auditWhiteboxFinal(file, opts['qa-tool']) : await probeWhiteboxFile(file);
+      : command === 'audit-final' ? await auditWhiteboxFinal(file, opts['qa-tool'])
+        : command === 'probe-mix' ? await probeWhiteboxMix(file) : await probeWhiteboxFile(file);
     console.log(JSON.stringify(result));
     if (command === 'audit-final' && !result.hardPass) process.exitCode = 2;
     return;

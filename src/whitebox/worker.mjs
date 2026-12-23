@@ -152,34 +152,72 @@ function whiteboxSafeDossier(project, report, indexes) {
     audio: { stems: Object.fromEntries(Object.keys(WHITEBOX_STEM_LABELS).map(key =>
       [key, audio.stems?.[key] === null ? null : trustedAudio(audio.stems?.[key])])),
       vo: safeAudio(audio.vo), bgm: safeAudio(audio.bgm), sfx: array(audio.sfx).map(safeAudio),
-      master: report.final?.kind === 'final-mix' ? { lufs: report.final.lufs, dbtp: report.final.dbtp } : null },
+      master: report.loudness ? { meter: report.loudness.meter, interval: report.loudness.interval,
+        durationSec: report.loudness.durationSec, lufs: report.loudness.integratedLufs, dbtp: report.loudness.truePeakDbtp } : null },
   };
 }
 
 const whiteboxDrivePath = /^\/api\/media\/(gdrive-stream|gdrive-thumb)\/([\w-]+)$/;
 const whiteboxStoredPath = /^\/__whitebox_media\/([\w.-]{1,140})$/;
 
-async function whiteboxStoredMedia(request, store, key) {
+async function whiteboxStoredMedia(request, store, key, { sha256, manifestSha256, mime } = {}) {
   const { value, metadata } = await store.getWithMetadata(key, { type: 'arrayBuffer' });
   if (!value?.byteLength || !['image/jpeg', 'image/png', 'video/mp4', 'audio/wav'].includes(metadata?.mime)) return whiteboxScopeDenied();
-  const size = value.byteLength;
+  if (mime && !mime.includes(metadata.mime)) return whiteboxScopeDenied();
+  const digest = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+    byte => byte.toString(16).padStart(2, '0')).join('');
+  let manifest;
+  if (metadata.segmented === true) {
+    try { manifest = JSON.parse(new TextDecoder().decode(value)); }
+    catch { return whiteboxScopeDenied(); }
+    if (!sha256 || !manifestSha256 || await digest(value) !== manifestSha256 ||
+        manifest?.sha256 !== sha256 || !Array.isArray(manifest.parts) ||
+        !manifest.parts.length || manifest.parts.length > 64 || !manifest.parts.every(part =>
+          /^[a-f0-9]{64}$/.test(part?.sha256) && Number.isInteger(part.size) && part.size > 0 && part.size <= 8 * 1024 * 1024)) {
+      return whiteboxScopeDenied();
+    }
+  } else if (sha256 && await digest(value) !== sha256) return whiteboxScopeDenied();
+  const size = manifest ? manifest.parts.reduce((sum, part) => sum + part.size, 0) : value.byteLength;
   const headers = new Headers({ 'content-type': metadata.mime, 'accept-ranges': 'bytes', 'cache-control': 'private, no-store',
     'x-content-type-options': 'nosniff' });
   const requested = request.headers.get('range');
-  if (!requested) {
-    headers.set('content-length', String(size));
-    return new Response(request.method === 'HEAD' ? null : value, { headers });
+  let start = 0;
+  let end = size - 1;
+  if (requested) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(requested);
+    start = match?.[1] ? Number(match[1]) : Math.max(0, size - Number(match?.[2] || 0));
+    end = match?.[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
+    if (!match || (!match[1] && !match[2]) || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end) {
+      headers.set('content-range', 'bytes */' + size);
+      return new Response(null, { status: 416, headers });
+    }
+    headers.set('content-range', 'bytes ' + start + '-' + end + '/' + size);
   }
-  const match = /^bytes=(\d*)-(\d*)$/.exec(requested);
-  const start = match?.[1] ? Number(match[1]) : Math.max(0, size - Number(match?.[2] || 0));
-  const end = match?.[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
-  if (!match || (!match[1] && !match[2]) || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end) {
-    headers.set('content-range', 'bytes */' + size);
-    return new Response(null, { status: 416, headers });
-  }
-  headers.set('content-range', 'bytes ' + start + '-' + end + '/' + size);
   headers.set('content-length', String(end - start + 1));
-  return new Response(request.method === 'HEAD' ? null : value.slice(start, end + 1), { status: 206, headers });
+  const init = { status: requested ? 206 : 200, headers };
+  if (request.method === 'HEAD') return new Response(null, init);
+  if (!manifest) return new Response(requested ? value.slice(start, end + 1) : value, init);
+  const segments = [];
+  let offset = 0;
+  manifest.parts.forEach((part, index) => {
+    if (offset <= end && offset + part.size > start) segments.push({ part, offset, index });
+    offset += part.size;
+  });
+  const readPart = async ({ part, offset, index }) => {
+    const { value: bytes } = await store.getWithMetadata(key + '.part-' + index, { type: 'arrayBuffer' });
+    if (bytes?.byteLength !== part.size || await digest(bytes) !== part.sha256) throw Error('媒体分片验真失败');
+    return new Uint8Array(bytes, Math.max(0, start - offset), Math.min(part.size, end + 1 - offset) - Math.max(0, start - offset));
+  };
+  let initial;
+  try { initial = await readPart(segments.shift()); }
+  catch { return whiteboxScopeDenied(); }
+  return new Response(new ReadableStream({
+    async pull(controller) {
+      if (!initial && !segments.length) { controller.close(); return; }
+      controller.enqueue(initial || await readPart(segments.shift()));
+      initial = null;
+    },
+  }), init);
 }
 
 function whiteboxGuardedMedia(dossier, projectId, allowed) {
@@ -232,7 +270,10 @@ async function serveStudioWhitebox(request, env, url, ctx) {
     const asset = url.searchParams.get('asset');
     if (!allowed.has(asset)) return whiteboxScopeDenied();
     const storedAsset = whiteboxStoredPath.exec(asset || '');
-    if (storedAsset && env.WHITEBOX_PRIVATE_MEDIA) return whiteboxStoredMedia(request, env.WHITEBOX_PRIVATE_MEDIA, storedAsset[1]);
+    if (storedAsset && env.WHITEBOX_PRIVATE_MEDIA) {
+      const proof = report.probes.find(probe => probe?.url === asset);
+      return whiteboxStoredMedia(request, env.WHITEBOX_PRIVATE_MEDIA, storedAsset[1], proof);
+    }
     const path = whiteboxDrivePath.exec(asset || '');
     if (!path) return whiteboxScopeDenied();
     const headers = new Headers(request.headers);

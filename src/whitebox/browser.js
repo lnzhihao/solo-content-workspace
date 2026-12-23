@@ -111,7 +111,8 @@ window.StudioWhitebox = (() => {
     const a = result.dossier?.audio || {};
     return '<p class="wb-isolation ' + (result.googleAudioStripped ? 'wb-good' : 'wb-bad') + '">' +
       (result.googleAudioStripped ? '✓ Google 原生音轨：已强制 -an 剥离' : '待验真 · Google 原生音轨隔离') + '</p>' +
-      '<div class="wb-numbers wb-master">' + number(a.master?.lufs, ' LUFS') + ' · ' + number(a.master?.dbtp, ' dBTP') + '</div>' +
+      '<div class="wb-numbers wb-master">' + (a.master?.meter ? text(a.master.meter) + ' · 全段 · ' : '') +
+      number(a.master?.lufs, ' LUFS') + ' · ' + number(a.master?.dbtp, ' dBTP') + '</div>' +
       Object.entries(stems).map(([key, label]) => audio(label, a.stems?.[key])).join('') +
       definition([...(a.vo?.mode === 'none' ? [] : [['配音方式', a.vo?.method], ['音色', a.vo?.voice],
         ['语速与气口', a.vo?.pacing], ['口播全文', a.vo?.text]]),
