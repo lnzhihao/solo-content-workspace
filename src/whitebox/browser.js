@@ -32,9 +32,22 @@ window.StudioWhitebox = (() => {
   const media = (kind, src, label, attrs = '') => url(src) ? '<' + kind + ' controls preload="none" ' + (kind === 'video' ? 'playsinline ' : '') +
     'aria-label="' + escape(label) + '" src="' + escape(url(src)) + '" ' + attrs + '></' + kind + '>'
     : '<p class="wb-empty">待核验，暂不可播放</p>';
-  const audio = (name, src) => '<div class="ssj-track-row wb-audio-row"><strong>' + escape(name) + '</strong>' +
-    (src === null ? '<span>纯动作大片 · 0 口播设计</span>' : url(src) ? media('audio', src, name) +
-      '<button type="button" class="ssj-badge" data-wb-solo aria-label="独听 ' + escape(name) + '" aria-pressed="false">Solo</button>' : '<span>音源待补</span>') + '</div>';
+  const audioSpecText = spec => {
+    if (!spec || typeof spec !== 'object') return '';
+    const parts = [];
+    if (Number.isInteger(spec.sampleRateHz) && spec.sampleRateHz > 0) {
+      parts.push((spec.sampleRateHz % 1000 === 0 ? spec.sampleRateHz / 1000 : +(spec.sampleRateHz / 1000).toFixed(1)) + ' kHz');
+    }
+    if (Number.isInteger(spec.bitDepth) && spec.bitDepth > 0) parts.push(spec.bitDepth + '-bit');
+    return parts.join(' / ');
+  };
+  const audio = (name, src, spec) => {
+    const specText = audioSpecText(spec);
+    return '<div class="ssj-track-row wb-audio-row"><div class="wb-audio-label"><strong>' + escape(name) + '</strong>' +
+      (specText ? '<small class="wb-audio-spec">' + escape(specText) + '</small>' : '') + '</div>' +
+      (src === null ? '<span>纯动作大片 · 0 口播设计</span>' : url(src) ? media('audio', src, name) +
+        '<button type="button" class="ssj-badge" data-wb-solo aria-label="独听 ' + escape(name) + '" aria-pressed="false">Solo</button>' : '<span>音源待补</span>') + '</div>';
+  };
   const timestamp = value => {
     const d = new Date(value);
     return Number.isFinite(d.getTime()) ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai',
@@ -109,11 +122,18 @@ window.StudioWhitebox = (() => {
 
   function sound(result) {
     const a = result.dossier?.audio || {};
+    const masterSpec = audioSpecText(a.master);
+    const stemLabel = (key, fallback) => {
+      if (key !== 'mmaudioBaseStemUrl') return fallback;
+      const spec = a.stemSpecs?.[key];
+      if (spec?.mode === 'physical_foley_bed_v1') return '实录物理拟音底轨';
+      return spec?.label || fallback;
+    };
     return '<p class="wb-isolation ' + (result.googleAudioStripped ? 'wb-good' : 'wb-bad') + '">' +
       (result.googleAudioStripped ? '✓ Google 原生音轨：已强制 -an 剥离' : '待验真 · Google 原生音轨隔离') + '</p>' +
       '<div class="wb-numbers wb-master">' + (a.master?.meter ? text(a.master.meter) + ' · 全段 · ' : '') +
-      number(a.master?.lufs, ' LUFS') + ' · ' + number(a.master?.dbtp, ' dBTP') + '</div>' +
-      Object.entries(stems).map(([key, label]) => audio(label, a.stems?.[key])).join('') +
+      number(a.master?.lufs, ' LUFS') + ' · ' + number(a.master?.dbtp, ' dBTP') + (masterSpec ? ' · ' + escape(masterSpec) : '') + '</div>' +
+      Object.entries(stems).map(([key, label]) => audio(stemLabel(key, label), a.stems?.[key], a.stemSpecs?.[key])).join('') +
       definition([...(a.vo?.mode === 'none' ? [] : [['配音方式', a.vo?.method], ['音色', a.vo?.voice],
         ['语速与气口', a.vo?.pacing], ['口播全文', a.vo?.text]]),
         ['BGM 曲名', a.bgm?.title], ['授权出处', a.bgm?.license], ['BPM', a.bgm?.bpm], ['截取段', a.bgm?.excerpt], ['混音电平', a.bgm?.db]]) +
@@ -121,7 +141,7 @@ window.StudioWhitebox = (() => {
       (a.bgm?.url && a.bgm.url !== a.stems?.bgmStemUrl ? audio('音乐试听', a.bgm.url) : '') +
       (rows(a.sfx).length ? '<h4>逐秒音效</h4><ol class="wb-beats">' + a.sfx.map(cue => '<li><time>' +
         number(cue.at, ' 秒') + '</time><div><b>' + text(cue.title) + '</b><p>' +
-        [cue.file, cue.source, typeof cue.db === 'number' ? cue.db + ' dB' : null, rows(cue.layers).join(' / ')].filter(Boolean).map(escape).join(' · ') +
+        [cue.file, cue.source, typeof cue.db === 'number' ? cue.db + ' dB' : null, audioSpecText(cue.spec) || null, rows(cue.layers).join(' / ')].filter(Boolean).map(escape).join(' · ') +
         '</p>' + (cue.url ? media('audio', cue.url, cue.title) : '<p class="wb-empty">采样待核验</p>') + '</div></li>').join('') + '</ol>' : '');
   }
 

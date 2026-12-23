@@ -123,10 +123,30 @@ function whiteboxSafeDossier(project, report, indexes) {
   const allow = (url, kinds) => whiteboxMediaProof(verified.get(url), url, kinds);
   const final = url => report.historical ? null : allow(url, ['final-mix', 'silent-final']);
   const trustedAudio = url => !report.historical && whiteboxIndependentAudio([...verified.values()], url) ? url : '';
+  const trustedAudioSpec = url => {
+    const safeUrl = trustedAudio(url);
+    const probe = safeUrl ? verified.get(safeUrl) : null;
+    if (!probe) return null;
+    const spec = {};
+    if (Number.isInteger(probe.sampleRateHz) && probe.sampleRateHz > 0) spec.sampleRateHz = probe.sampleRateHz;
+    if (Number.isInteger(probe.bitDepth) && probe.bitDepth > 0) spec.bitDepth = probe.bitDepth;
+    if (Number.isInteger(probe.channels) && probe.channels > 0) spec.channels = probe.channels;
+    if (typeof probe.audioCodec === 'string' && probe.audioCodec) spec.codec = probe.audioCodec;
+    if (probe.generationModel === 'physical_foley_bed_v1' || probe.track3Mode === 'physical_foley_bed_v1') {
+      spec.mode = 'physical_foley_bed_v1';
+    } else if (probe.generationModel === 'MMAudio V2' || probe.generationModel === 'mmaudio_v2') {
+      spec.mode = probe.generationModel;
+    }
+    return Object.keys(spec).length ? spec : null;
+  };
   const audio = dossier.audio || {};
-  const safeAudio = row => row && { ...row, url: trustedAudio(row.url) };
+  const safeAudio = row => row && { ...row, url: trustedAudio(row.url), ...(trustedAudioSpec(row.url) ? { spec: trustedAudioSpec(row.url) } : {}) };
   const playable = (url, kind) => kind === 'video' ? (final(url) || (!report.historical && allow(url, ['silent-shot'])))?.url || ''
     : kind === 'audio' ? trustedAudio(url) : '';
+  const stemSpecs = Object.fromEntries(Object.keys(WHITEBOX_STEM_LABELS)
+    .map(key => [key, audio.stems?.[key] === null ? null : trustedAudioSpec(audio.stems?.[key])])
+    .filter(([, spec]) => Boolean(spec)));
+  const masterSpec = trustedAudioSpec(audio.stems?.finalMixUrl);
   return {
     ...dossier,
     contactSheet12Url: assetForUrl.has(dossier.contactSheet12Url) ? dossier.contactSheet12Url : '',
@@ -151,9 +171,13 @@ function whiteboxSafeDossier(project, report, indexes) {
     }) })),
     audio: { stems: Object.fromEntries(Object.keys(WHITEBOX_STEM_LABELS).map(key =>
       [key, audio.stems?.[key] === null ? null : trustedAudio(audio.stems?.[key])])),
+      ...(Object.keys(stemSpecs).length ? { stemSpecs } : {}),
       vo: safeAudio(audio.vo), bgm: safeAudio(audio.bgm), sfx: array(audio.sfx).map(safeAudio),
       master: report.loudness ? { meter: report.loudness.meter, interval: report.loudness.interval,
-        durationSec: report.loudness.durationSec, lufs: report.loudness.integratedLufs, dbtp: report.loudness.truePeakDbtp } : null },
+        durationSec: report.loudness.durationSec, lufs: report.loudness.integratedLufs, dbtp: report.loudness.truePeakDbtp,
+        ...(masterSpec?.sampleRateHz ? { sampleRateHz: masterSpec.sampleRateHz } : {}),
+        ...(masterSpec?.bitDepth ? { bitDepth: masterSpec.bitDepth } : {}),
+        ...(masterSpec?.channels ? { channels: masterSpec.channels } : {}) } : null },
   };
 }
 

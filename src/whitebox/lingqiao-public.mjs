@@ -40,6 +40,44 @@ function lingqiaoReference(value, allowedHosts) {
   return url && allowedHosts.includes(url.hostname) ? url.href : '';
 }
 
+function lingqiaoBenchmarkUrl(value) {
+  if (typeof value !== 'string' || value.length > 2000) return '';
+  let url;
+  try { url = new URL(value); } catch { return ''; }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash) return '';
+  if (['www.sakugabooru.com', 'sakugabooru.com'].includes(url.hostname)) {
+    return !url.search && !url.pathname.includes('..') && /^\/(?:post\/show\/\d+|[\w./-]+)$/.test(url.pathname) ? url.href : '';
+  }
+  if (['www.youtube.com', 'youtube.com'].includes(url.hostname)) {
+    if (url.pathname !== '/watch') return '';
+    const keys = [...url.searchParams.keys()];
+    const videoId = url.searchParams.get('v');
+    return keys.length === 1 && keys[0] === 'v' && /^[A-Za-z0-9_-]{11}$/.test(videoId || '')
+      ? 'https://www.youtube.com/watch?v=' + videoId : '';
+  }
+  if (url.hostname === 'commons.wikimedia.org') {
+    return !url.search && !url.pathname.includes('..') &&
+      /^\/wiki\/[A-Za-z0-9_.:%()-]+(?:\/[A-Za-z0-9_.:%()-]+)*$/.test(url.pathname) ? url.href : '';
+  }
+  return '';
+}
+
+function lingqiaoAudioSpec(spec) {
+  if (!spec || typeof spec !== 'object') return null;
+  const out = {};
+  if (Number.isInteger(spec.sampleRateHz) && spec.sampleRateHz > 0) out.sampleRateHz = spec.sampleRateHz;
+  if (Number.isInteger(spec.bitDepth) && spec.bitDepth > 0) out.bitDepth = spec.bitDepth;
+  if (Number.isInteger(spec.channels) && spec.channels > 0) out.channels = spec.channels;
+  if (spec.mode === 'physical_foley_bed_v1') {
+    out.mode = 'physical_foley_bed_v1';
+    out.label = '实录物理拟音底轨';
+  } else if (spec.mode === 'MMAudio V2' || spec.mode === 'mmaudio_v2') {
+    out.mode = spec.mode;
+    out.label = 'MMAudio 拟音基底';
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 function lingqiaoDossier(safe, grant, media) {
   const frame = row => ({ name: lingqiaoText(row.name), url: media(row.url) });
   const frames = list => array(list).map(frame).filter(row => row.url);
@@ -57,7 +95,7 @@ function lingqiaoDossier(safe, grant, media) {
     revision: lingqiaoText(safe.revision), feishuWhiteboxDocUrl: document(safe.feishuWhiteboxDocUrl),
     contactSheet12Url: media(safe.contactSheet12Url), pitfalls: array(safe.pitfalls).map(lingqiaoText).filter(Boolean),
     benchmark: benchmark && { ...lingqiaoFields(benchmark, ['source', 'hook', 'camera', 'drivers', 'differentiation']),
-      url: lingqiaoReference(benchmark.url, ['www.sakugabooru.com', 'sakugabooru.com']), contactSheet: media(benchmark.contactSheet), previewUrl: media(benchmark.previewUrl),
+      url: lingqiaoBenchmarkUrl(benchmark.url), contactSheet: media(benchmark.contactSheet), previewUrl: media(benchmark.previewUrl),
       cuts: array(benchmark.cuts).filter(Number.isFinite), bpm: benchmark.bpm ? lingqiaoFields(benchmark.bpm, [], ['bpm', 'dropSec']) : null,
       beats: array(benchmark.beats).map(row => lingqiaoFields(row, ['note'], ['at'])),
     },
@@ -71,10 +109,25 @@ function lingqiaoDossier(safe, grant, media) {
     versions: array(safe.versions).map(row => ({ ...lingqiaoFields(row, ['id', 'notes']), url: media(row.url) })),
     audio: {
       stems: Object.fromEntries(Object.keys(WHITEBOX_STEM_LABELS).map(key => [key, audio.stems?.[key] === null ? null : media(audio.stems?.[key])])),
-      master: audio.master && lingqiaoFields(audio.master, ['meter', 'interval'], ['durationSec', 'lufs', 'dbtp']),
+      ...(audio.stemSpecs ? (() => {
+        const specs = Object.fromEntries(Object.keys(WHITEBOX_STEM_LABELS)
+          .map(key => [key, audio.stems?.[key] === null ? null : lingqiaoAudioSpec(audio.stemSpecs[key])])
+          .filter(([, spec]) => Boolean(spec)));
+        return Object.keys(specs).length ? { stemSpecs: specs } : {};
+      })() : {}),
+      master: audio.master && {
+        ...lingqiaoFields(audio.master, ['meter', 'interval'], ['durationSec', 'lufs', 'dbtp']),
+        ...(Number.isInteger(audio.master.sampleRateHz) && audio.master.sampleRateHz > 0 ? { sampleRateHz: audio.master.sampleRateHz } : {}),
+        ...(Number.isInteger(audio.master.bitDepth) && audio.master.bitDepth > 0 ? { bitDepth: audio.master.bitDepth } : {}),
+        ...(Number.isInteger(audio.master.channels) && audio.master.channels > 0 ? { channels: audio.master.channels } : {}),
+      },
       vo: audio.vo && { ...lingqiaoFields(audio.vo, ['mode', 'method', 'voice', 'pacing', 'text']), url: media(audio.vo.url) },
       bgm: audio.bgm && { ...lingqiaoFields(audio.bgm, ['title', 'license', 'excerpt'], ['bpm', 'db']), url: media(audio.bgm.url) },
-      sfx: array(audio.sfx).map(row => ({ ...lingqiaoFields(row, ['title', 'file', 'source'], ['at', 'db']), layers: array(row.layers).map(lingqiaoText).filter(Boolean), url: media(row.url) })),
+      sfx: array(audio.sfx).map(row => {
+        const spec = lingqiaoAudioSpec(row.spec);
+        return { ...lingqiaoFields(row, ['title', 'file', 'source'], ['at', 'db']), layers: array(row.layers).map(lingqiaoText).filter(Boolean),
+          url: media(row.url), ...(spec ? { spec } : {}) };
+      }),
     },
   };
 }

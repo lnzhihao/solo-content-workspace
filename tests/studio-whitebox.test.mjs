@@ -491,3 +491,146 @@ test('授权上传先预检，再按同一摘要入库并被公开待审即时�
   assert.equal((await compat.json()).status, 'draft_incomplete');
   assert.deepEqual(await state(), { verified: 1, draft: 0, archive: 0 });
 });
+
+test('probeWhiteboxFile 仅回填真实 ffprobe 采样与位深，不编造有损音频位深', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'whitebox-spec-'));
+  try {
+    const wav = join(dir, 'stem48k24.wav');
+    const aac = join(dir, 'lossy.m4a');
+    await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '0.5', '-ac', '2', '-c:a', 'pcm_s24le', wav]);
+    await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '0.5', '-ac', '2', '-c:a', 'aac', aac]);
+    const wavProbe = await probeWhiteboxFile(wav);
+    assert.equal(wavProbe.sampleRateHz, 48000);
+    assert.equal(wavProbe.bitDepth, 24);
+    assert.equal(wavProbe.channels, 2);
+    assert.equal(wavProbe.audioCodec, 'pcm_s24le');
+    const aacProbe = await probeWhiteboxFile(aac);
+    assert.equal(aacProbe.sampleRateHz, 48000);
+    assert.equal(aacProbe.bitDepth, undefined);
+    assert.equal(aacProbe.channels, 2);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('对标直链有限白名单、Track 3 可信模式、未知采样不编造与原摘要不变回归', { skip: !candidate }, async () => {
+  const mk = async ({ id, line, product, benchUrl, track3Mode, sampleRateHz, bitDepth }) => {
+    const f = await whiteboxStoredFixture({ id, line, product, duration: 10 });
+    const docUrl = `https://example.feishu.cn/docx/${id}`;
+    f.project.whitebox.benchmark.url = benchUrl;
+    f.project.whitebox.feishuUrl = docUrl;
+    f.project.whitebox.feishuWhiteboxDocUrl = docUrl;
+    f.grant.documents = [docUrl];
+    f.assets.documents = { [docUrl]: { projectId: id, businessLine: line, product_code: product, url: docUrl } };
+    for (const ev of f.acceptance.events) ev.recordUrl = docUrl;
+    const pfx = key => `${id}-${key}`;
+    f.assets.assets = Object.fromEntries(Object.entries(f.assets.assets).map(([k, v]) => [pfx(k), v]));
+    for (const s of f.project.whitebox.shots) {
+      for (const kf of s.keyframes) kf.assetId = pfx(kf.assetId);
+      for (const v of s.versions) {
+        v.assetId = pfx(v.assetId);
+        for (const c of v.candidates || []) c.assetId = pfx(c.assetId);
+      }
+    }
+    for (const [k, v] of Object.entries(f.project.whitebox.audio.stemAssetIds || {})) f.project.whitebox.audio.stemAssetIds[k] = pfx(v);
+    if (f.project.whitebox.audio.bgm?.assetId) f.project.whitebox.audio.bgm.assetId = pfx(f.project.whitebox.audio.bgm.assetId);
+    for (const cue of f.project.whitebox.audio.sfx || []) if (cue.assetId) cue.assetId = pfx(cue.assetId);
+    const digestBefore = await whiteboxDigest(f.project.whitebox);
+    f.dossierDigest = f.evidence.dossierDigest = f.acceptance.dossierDigest = f.grant.dossierDigest = digestBefore;
+    f.evidence.publicReview = { ...f.grant, dossierDigest: digestBefore, approved: true };
+    const track3Url = f.project.whitebox.audio.stems.mmaudioBaseStemUrl;
+    const finalMixUrl = f.project.whitebox.audio.stems.finalMixUrl;
+    for (const row of f.evidence.media) {
+      if (row.kind === 'independent-audio') {
+        if (sampleRateHz) row.sampleRateHz = sampleRateHz;
+        if (bitDepth) row.bitDepth = bitDepth;
+        if (row.url === track3Url && track3Mode) row.generationModel = track3Mode;
+      }
+    }
+    assert.equal(await whiteboxDigest(f.project.whitebox), digestBefore, '补充可信 media 规格不得改变白盒签字摘要');
+    assert.ok(f.evidence.media.some(r => r.url === finalMixUrl));
+    return { ...f, digestBefore };
+  };
+
+  const yt = await mk({
+    id: 'p1_yt_physical', line: 'hicreator', product: 'hicreator',
+    benchUrl: 'https://www.youtube.com/watch?v=UXqq0ZvbOnk',
+    track3Mode: 'physical_foley_bed_v1', sampleRateHz: 48000, bitDepth: 24,
+  });
+  const wiki = await mk({
+    id: 'p1_wiki_unknown_spec', line: 'personal_ip', product: 'personal',
+    benchUrl: 'https://commons.wikimedia.org/wiki/File:Charge_-_Blender_Open_Movie-full_movie.webm',
+  });
+  const bad = await mk({
+    id: 'p1_bad_url', line: 'hicreator', product: 'hicreator',
+    benchUrl: 'https://www.youtube.com/watch?v=UXqq0ZvbOnk&token=secret',
+    track3Mode: 'untrusted_spoof_mode',
+  });
+  const badHosts = [
+    'https://youtu.be/UXqq0ZvbOnk',
+    'https://www.youtube.com/redirect?q=https://evil.example',
+    'https://www.youtube.com/watch?v=short',
+    'https://commons.wikimedia.org/w/index.php?title=File:Test.webm',
+    'https://commons.wikimedia.org/wiki/../etc/passwd',
+    'https://evil.example.com/watch?v=UXqq0ZvbOnk',
+    'http://www.youtube.com/watch?v=UXqq0ZvbOnk',
+    'https://user:pass@www.youtube.com/watch?v=UXqq0ZvbOnk',
+    'https://www.youtube.com/watch?v=UXqq0ZvbOnk#frag',
+  ];
+
+  const mergeAssets = list => ({
+    tasks: Object.assign({}, ...list.map(x => x.assets.tasks)),
+    documents: Object.assign({}, ...list.map(x => x.assets.documents)),
+    assets: Object.assign({}, ...list.map(x => x.assets.assets)),
+  });
+
+  const runner = await makeWhiteboxWorker(candidate, {
+    projects: [yt.project, wiki.project, bad.project],
+    assets: mergeAssets([yt, wiki, bad]),
+    media: { [yt.project.id]: yt.evidence, [wiki.project.id]: wiki.evidence, [bad.project.id]: bad.evidence },
+    acceptance: { [yt.project.id]: yt.acceptance, [wiki.project.id]: wiki.acceptance, [bad.project.id]: bad.acceptance },
+    publicIndex: { lines: ['personal_ip', 'hicreator'] },
+  });
+
+  // 1. CSP must NOT expand img-src or media-src to YouTube/Wikimedia
+  const shell = await runner.fetch('/studio?tab=workflow', { auth: false });
+  const csp = shell.headers.get('content-security-policy') || '';
+  assert.ok(!/youtube\.com|wikimedia\.org/i.test(csp), 'CSP must not expand to benchmark hosts');
+
+  // 2. YouTube watch + physical_foley_bed_v1 + 48kHz/24-bit
+  const ytDetail = await (await runner.fetch('/api/lingqiao/v5/detail?project=p1_yt_physical&businessLine=hicreator&product_code=hicreator', { auth: false })).json();
+  assert.equal(ytDetail.status, 'review_ready');
+  assert.equal(ytDetail.dossier.benchmark.url, 'https://www.youtube.com/watch?v=UXqq0ZvbOnk');
+  assert.equal(ytDetail.dossier.audio.stemSpecs.mmaudioBaseStemUrl.mode, 'physical_foley_bed_v1');
+  assert.equal(ytDetail.dossier.audio.stemSpecs.mmaudioBaseStemUrl.label, '实录物理拟音底轨');
+  assert.equal(ytDetail.dossier.audio.stemSpecs.mmaudioBaseStemUrl.sampleRateHz, 48000);
+  assert.equal(ytDetail.dossier.audio.stemSpecs.mmaudioBaseStemUrl.bitDepth, 24);
+  assert.equal(ytDetail.dossier.audio.master.sampleRateHz, 48000);
+  assert.equal(ytDetail.dossier.audio.master.bitDepth, 24);
+  assert.ok(ytDetail.dossier.benchmark.hook && ytDetail.dossier.benchmark.drivers && ytDetail.dossier.benchmark.differentiation);
+
+  // 3. Wikimedia reference + unknown sample rate (must NOT fabricate 48kHz/24-bit or physical_foley_bed_v1)
+  const wikiDetail = await (await runner.fetch('/api/lingqiao/v5/detail?project=p1_wiki_unknown_spec&businessLine=personal_ip&product_code=personal', { auth: false })).json();
+  assert.equal(wikiDetail.status, 'review_ready');
+  assert.equal(wikiDetail.dossier.benchmark.url, 'https://commons.wikimedia.org/wiki/File:Charge_-_Blender_Open_Movie-full_movie.webm');
+  assert.equal(wikiDetail.dossier.audio.stemSpecs, undefined);
+  assert.equal(wikiDetail.dossier.audio.master.sampleRateHz, undefined);
+  assert.equal(wikiDetail.dossier.audio.master.bitDepth, undefined);
+
+  // 4. Reject extra query params & untrusted spoof mode
+  const badDetail = await (await runner.fetch('/api/lingqiao/v5/detail?project=p1_bad_url&businessLine=hicreator&product_code=hicreator', { auth: false })).json();
+  assert.equal(badDetail.dossier.benchmark.url, '');
+  assert.equal(badDetail.dossier.audio.stemSpecs, undefined);
+
+  // 5. Reject all disallowed hosts/paths/schemes/fragments
+  for (const rejected of badHosts) {
+    bad.project.whitebox.benchmark.url = rejected;
+    const d = await whiteboxDigest(bad.project.whitebox);
+    bad.evidence.dossierDigest = bad.acceptance.dossierDigest = bad.evidence.publicReview.dossierDigest = d;
+    const res = await runner.fetch('/api/lingqiao/v5/detail?project=p1_bad_url&businessLine=hicreator&product_code=hicreator', { auth: false });
+    if (res.status === 200) {
+      const json = await res.json();
+      assert.equal(json.dossier.benchmark.url, '', 'should reject ' + rejected);
+    }
+  }
+});

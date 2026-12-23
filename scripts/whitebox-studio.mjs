@@ -44,10 +44,20 @@ export async function probeWhiteboxFile(file) {
   const [num, den] = (videos[0]?.avg_frame_rate || '').split('/').map(Number);
   const durationSec = Math.max(0, ...[format.duration, ...streams.map(s => s.duration)].map(Number).filter(Number.isFinite));
   if (!durationSec || (!videos.length && !audios.length)) throw Error('媒体缺可核验时长或流');
+  const sampleRateHz = Number(audios[0]?.sample_rate);
+  const channels = Number(audios[0]?.channels);
+  const audioCodec = typeof audios[0]?.codec_name === 'string' && audios[0].codec_name ? audios[0].codec_name : null;
+  const rawBits = Number(audios[0]?.bits_per_sample) || Number(audios[0]?.bits_per_raw_sample) || 0;
+  const pcmBits = audioCodec && /^pcm_[su](8|16|24|32)(?:le|be)?$/.exec(audioCodec)?.[1];
+  const bitDepth = rawBits > 0 ? rawBits : pcmBits ? Number(pcmBits) : null;
   return {
     method: 'ffprobe', sha256: await hashFile(file), probedAt: new Date().toISOString(), durationSec,
     videoStreams: videos.length, audioStreams: audios.length,
     width: videos[0]?.width, height: videos[0]?.height, fps: den ? num / den : null,
+    ...(Number.isInteger(sampleRateHz) && sampleRateHz > 0 ? { sampleRateHz } : {}),
+    ...(Number.isInteger(bitDepth) && bitDepth > 0 ? { bitDepth } : {}),
+    ...(Number.isInteger(channels) && channels > 0 ? { channels } : {}),
+    ...(audioCodec ? { audioCodec } : {}),
     bytes: (await stat(file)).size,
   };
 }
