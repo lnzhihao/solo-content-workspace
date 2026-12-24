@@ -1,5 +1,5 @@
 /* === GLOBAL GROWTH WORKBENCH BACKEND (V224) === */
-const GW224_VERSION = 'v224';
+const GW224_VERSION = 'v225';
 const GW224_BUILD_DATE = '2026-12-24';
 const GW224_THREADS_CHAR_LIMIT = 500;
 const GW224_KV_POSTS_KEY = 'growth:v224:posts';
@@ -38,16 +38,17 @@ function gw224SeedPosts() {
     {
       id: 'gw-threads-001',
       platform: 'threads',
+      product: 'hicreator',
       priority: 'P0',
       pinned: true,
       lang: 'bilingual',
-      titleZh: 'AI 视频不鬼畜的 3 个铁律：剥离原声 + 分轨精混',
-      titleEn: '3 rules for non-robotic AI video: strip native audio + 5-stem mix',
-      bodyZh: '1/ 很多人用 Veo 3 直接出片，结果中文对嘴鬼畜、电音刺耳。\n我们直接上 ffmpeg -an 100% 剥离原生音轨，只留画面运镜。\n\n2/ 声音全部拆 5 轨 WAV：人声 / 环境底噪 / MMAudio 拟音 / 英雄音效 / 真实曲库 BGM，响度统一 -14.6 LUFS。',
-      bodyEn: '1/ Most Veo 3 clips fail because of garbled native speech.\nWe strip 100% native audio with ffmpeg -an and keep only the cinematic motion.\n\n2/ Audio is rebuilt in 5 WAV stems (VO, Room Tone, MMAudio, Hero Foley, real BGM) mastered to -14.6 LUFS.',
-      firstReplyZh: '完整模板与自动化工具放在这里：',
-      firstReplyEn: 'Full template & workflow tool:',
-      utmUrl: gw224BuildUtmLink('https://hicreator.ai', 'threads_p0_audio_redline', 'threads'),
+      titleZh: '为什么别人 10 分钟出一条爆款短片，你还在熬夜剪辑？',
+      titleEn: 'Why some teams ship scroll-stopping shorts in 10 min while others stay up editing',
+      bodyZh: '1/ 以前做一条多平台宣传片，要写脚本、找素材、剪画面、配音调音，一整天就没了。\n\n2/ 现在把选题丢进工作台，自动拆成 3 个黄金开场 + 高对比图文卡 + 双语文案，一条母稿直出 6 个平台。',
+      bodyEn: '1/ One short promo used to eat a whole day: scripting, sourcing clips, editing, and dubbing.\n\n2/ Now a single brief generates 3 hook variants, carousel cards, and bilingual copy ready for 6 platforms.',
+      firstReplyZh: '免费体验入口放在这里（不放主帖防限流）：',
+      firstReplyEn: 'Try the workflow here (link in first reply):',
+      utmUrl: gw224BuildUtmLink('https://hicreator.ai', 'threads_p0_hicreator_v225', 'threads'),
       status: 'ready',
       floorsCount: 3,
       updatedAt: '2026-12-24T22:00:00Z',

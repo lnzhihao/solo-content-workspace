@@ -52,7 +52,7 @@ test('v224 growth API: health, posts list/save, and Threads dry-run publish + 50
   assert.equal(hRes.status, 200);
   const h = await hRes.json();
   assert.equal(h.ok, true);
-  assert.equal(h.version, 'v224');
+  assert.equal(h.version, 'v225');
   assert.equal(h.threadsCharLimit, 500);
   assert.equal(h.mode, 'dry_run');
 

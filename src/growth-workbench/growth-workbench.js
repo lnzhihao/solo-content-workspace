@@ -3,7 +3,7 @@
   if (window.__SSJ_GROWTH_V224__) return;
   window.__SSJ_GROWTH_V224__ = true;
 
-  const VERSION = 'v224';
+  const VERSION = 'v225';
   const BUILD_DATE = '2026-12-24';
   const THREADS_LIMIT = 500;
   document.documentElement.dataset.growthVersion = VERSION;
@@ -36,33 +36,46 @@
     tiktok: 'TikTok',
   };
 
+  const PRODUCT_LINES = [
+    { id: 'lingqiao', label: '灵桥 Lingqiao', domain: 'https://lingqiao.dev', campaign: 'threads_lingqiao_v225' },
+    { id: 'ip', label: '个人 IP', domain: 'https://suishouji.wang', campaign: 'threads_personal_ip_v225' },
+    { id: 'aipi', label: 'AIPI', domain: 'https://aipi.so', campaign: 'threads_aipi_v225' },
+    { id: 'hicreator', label: 'hiCreator', domain: 'https://hicreator.ai', campaign: 'threads_hicreator_v225' },
+  ];
+
+  const cardThumb = (title, sub, accent) => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320"><rect width="320" height="320" rx="24" fill="#F9FAFB"/><rect x="20" y="20" width="280" height="280" rx="18" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="2"/><rect x="44" y="48" width="64" height="24" rx="12" fill="${accent}"/><text x="76" y="64" font-family="sans-serif" font-size="11" font-weight="700" fill="#FFFFFF" text-anchor="middle">THREAD</text><text x="44" y="132" font-family="sans-serif" font-size="24" font-weight="800" fill="#101115">${title}</text><text x="44" y="170" font-family="sans-serif" font-size="14" fill="#626773">${sub}</text><rect x="44" y="236" width="232" height="8" rx="4" fill="#ECEEF2"/><rect x="44" y="236" width="148" height="8" rx="4" fill="${accent}"/></svg>`;
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  };
+
   const state = {
     active: false,
     lang: 'zh', // 'zh' | 'en' | 'bi'
+    product: 'hicreator',
     wallPlatform: 'all',
     wallQuery: '',
-    campaign: 'threads_p0_audio_redline',
+    campaign: 'threads_hicreator_v225',
     targetUrl: 'https://hicreator.ai',
-    firstReplyZh: '完整模板与自动化工作台放这里（防主帖降权）：',
-    firstReplyEn: 'Full template & workflow (link kept in first reply):',
+    firstReplyZh: '免费体验入口放这里（主帖不放外链防限流）：',
+    firstReplyEn: 'Try the full workflow here (link in first reply):',
     floors: [
       {
         id: 'f1',
-        zh: '很多人用 Veo 3 直接出片，结果中文对嘴鬼畜、电音刺耳。\n我们直接上 ffmpeg -an 100% 剥离原生音轨，只留画面运镜。',
-        en: 'Most Veo 3 clips fail because of garbled native speech.\nWe strip 100% native audio with ffmpeg -an and keep only the cinematic motion.',
-        mediaUrl: '',
+        zh: '为什么别人 10 分钟就能出一条高转化短片，你还在熬夜改剪辑？\n差别不在剪辑软件，而在于把「选题 → 双语文案 → 配图 → 多端发布」跑成了流水线。',
+        en: 'Why do some teams ship high-converting shorts in 10 minutes while others stay up editing?\nThe edge is not the editor — it is turning hook, copy, cards, and publishing into one pipeline.',
+        mediaUrl: cardThumb('10 min / post', 'Hook · Copy · Multi-platform', '#101115'),
       },
       {
         id: 'f2',
-        zh: '声音全部拆成 5 轨 WAV：人声 / 环境底噪 / MMAudio 拟音 / 英雄音效 / 真实曲库 BGM，响度统一到 -14.6 LUFS。',
-        en: 'Audio is rebuilt in 5 independent WAV stems (VO, Room Tone, MMAudio, Hero Foley, real BGM) mastered to -14.6 LUFS.',
-        mediaUrl: '',
+        zh: '同一条母稿只写一次：自动拆成 Threads 串文、X Thread、小红书图文和抖音开场。\n不用来回复制粘贴，品牌调性和核心卖点始终一致。',
+        en: 'Write your master angle once and map it into Threads, X, Xiaohongshu, and short video hooks.\nZero copy-paste chaos. One consistent message across every channel.',
+        mediaUrl: cardThumb('1 Source -> 6', 'Threads · X · XHS · Shorts', '#16A34A'),
       },
       {
         id: 'f3',
-        zh: '而且每条视频锁定 10-15 秒极限快切，彻底砍掉 30 秒灌水片。你想先看哪一步的拆解？',
-        en: 'Every clip is locked to 10-15s fast cuts. Zero 30s filler. Which step do you want broken down next?',
-        mediaUrl: '',
+        zh: '外链统一放在首评并带 UTM 归因，主帖专注把痛点和案例讲透。\n你最想先跑通哪个平台的内容获客？评论区告诉我。',
+        en: 'Keep external links in the first reply with clean UTM tracking so the main thread keeps full reach.\nWhich platform are you growing first this month? Reply below.',
+        mediaUrl: cardThumb('UTM Reply', 'Keep reach · Track conversions', '#2563EB'),
       },
     ],
     posts: [],
@@ -203,12 +216,14 @@
       <div class="gw224-header">
         <div>
           <h1 class="gw224-title">
-            <span style="width:20px;height:20px;display:inline-flex;">${PLATFORM_SVGS.threads}</span>
-            海内外全模态增长工作台
+            <span class="gw224-title-text" style="display:inline-flex;align-items:center;gap:8px;">
+              <span style="width:20px;height:20px;display:inline-flex;flex-shrink:0;">${PLATFORM_SVGS.threads}</span>
+              海内外全模态增长工作台
+            </span>
             <span class="gw224-pill is-p0">Threads P0 置顶</span>
             <span class="gw224-version-badge"><span class="gw224-version-dot"></span>${VERSION} · ${BUILD_DATE}</span>
           </h1>
-          <p class="gw224-subtitle">多楼层串文（500 字实时计数 / 每楼图卡 / 首评 UTM 防降权）· 中英双语 · 一源多端映射 · 完整保留原有 69+ 条视频与消耗看板</p>
+          <p class="gw224-subtitle">四产品线隔离切换 · 多楼层串文（500 字实时计数 / 每楼图卡 / 首评 UTM 防降权）· 中英双语 · 一源多端映射</p>
         </div>
         <div class="gw224-header-actions">
           <div class="gw224-seg" role="tablist" aria-label="语言模式">
@@ -220,6 +235,11 @@
           <button type="button" class="gw224-btn" id="gw224-save-post">存入图文墙</button>
           <button type="button" class="gw224-btn is-primary" id="gw224-dryrun-api">API 预演连发</button>
         </div>
+      </div>
+
+      <div class="gw224-product-bar" role="group" aria-label="推广产品线切换">
+        <span style="font-size:12px;font-weight:700;color:#626773;margin-right:2px;">推广标的：</span>
+        ${PRODUCT_LINES.map((pl) => `<button type="button" class="gw224-prod-chip ${state.product === pl.id ? 'is-active' : ''}" data-product-line="${pl.id}">${esc(pl.label)}</button>`).join('')}
       </div>
 
       <div class="gw224-layout">
@@ -294,6 +314,17 @@
   function bindViewEvents(view) {
     view.querySelectorAll('[data-lang]').forEach((btn) => {
       btn.addEventListener('click', () => { state.lang = btn.dataset.lang; renderView(); });
+    });
+
+    view.querySelectorAll('[data-product-line]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pl = PRODUCT_LINES.find((x) => x.id === btn.dataset.productLine);
+        if (!pl) return;
+        state.product = pl.id;
+        state.targetUrl = pl.domain;
+        state.campaign = pl.campaign;
+        renderView();
+      });
     });
 
     view.querySelectorAll('[data-floor-zh]').forEach((ta) => {
@@ -484,6 +515,32 @@
     if (!view) return;
     view.classList.toggle('is-active', active);
 
+    // Fix sidebar double-active highlight (mutual exclusion)
+    document.querySelectorAll('.studio-sidebar .nav-pill, .studio-sidebar button').forEach((el) => {
+      if (el.id === 'gw224-nav-btn') return;
+      if (active) {
+        if (el.classList.contains('active')) {
+          el.dataset.gwPrevActive = '1';
+          el.classList.remove('active');
+        }
+      } else if (el.dataset.gwPrevActive === '1') {
+        el.classList.add('active');
+        delete el.dataset.gwPrevActive;
+      }
+    });
+
+    // Update mobile topbar title dynamically
+    const mobileTitle = document.querySelector('.mobile-topbar-title, .topbar-title, .studio-mobile-title');
+    if (mobileTitle) {
+      if (active) {
+        if (!mobileTitle.dataset.gwPrevTitle) mobileTitle.dataset.gwPrevTitle = mobileTitle.textContent;
+        mobileTitle.textContent = '全球增长 · Threads';
+      } else if (mobileTitle.dataset.gwPrevTitle) {
+        mobileTitle.textContent = mobileTitle.dataset.gwPrevTitle;
+        delete mobileTitle.dataset.gwPrevTitle;
+      }
+    }
+
     const siblingViews = document.querySelectorAll('.studio-view, #view-consumption, #view-review, #view-workflow, #view-benchmarks, #view-evolution');
     siblingViews.forEach((el) => {
       if (el.id === 'view-growth-v224') return;
@@ -505,6 +562,12 @@
   }
 
   function mount() {
+    // 0. Upgrade sidebar brand title from legacy AI 编导工坊 to 全渠道增长站
+    const brandTitle = document.querySelector('.brand-title');
+    if (brandTitle && brandTitle.textContent.includes('AI 编导工坊')) {
+      brandTitle.textContent = brandTitle.textContent.replace('AI 编导工坊', '全渠道增长站');
+    }
+
     // 1. Mount explicit auto version badge into header or top-right bar
     if (!document.getElementById('gw224-version-pill')) {
       const badge = document.createElement('span');
