@@ -2,23 +2,44 @@
 .gw224-version-badge {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 9px;
+  gap: 5px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: #F5F6F8;
   border: 1px solid rgba(16, 17, 21, 0.10);
   color: #101115;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
   white-space: nowrap;
+  flex-shrink: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+#gw224-version-pill {
+  font-size: 10px;
+  padding: 2px 7px;
+  margin-left: 2px;
+}
+.sidebar-brand-bar {
+  height: auto !important;
+  min-height: 52px;
+  padding-top: 8px !important;
+  padding-bottom: 8px !important;
+  flex-wrap: wrap;
+}
+.sidebar-brand-bar .brand {
+  flex-wrap: wrap;
+  overflow: visible !important;
+  row-gap: 4px;
 }
 .gw224-version-dot {
   width: 6px;
   height: 6px;
   border-radius: 999px;
   background: #16A34A;
+  flex-shrink: 0;
 }
 
 .gw224-nav-item {
