@@ -407,7 +407,7 @@
         floorsCount: state.floors.length,
         status: 'ready',
       };
-      const res = await fetch('/api/growth/posts', {
+      const res = await fetch('/api/studio-v2/growth/posts', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
@@ -426,7 +426,7 @@
         text: state.lang === 'en' ? (f.en || f.zh) : (f.zh || f.en),
         mediaUrl: f.mediaUrl || '',
       }));
-      const res = await fetch('/api/growth/threads/publish', {
+      const res = await fetch('/api/studio-v2/growth/threads/publish', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -460,8 +460,8 @@
   async function loadGrowthData() {
     try {
       const [hRes, pRes] = await Promise.all([
-        fetch('/api/growth/health', { cache: 'no-store' }),
-        fetch('/api/growth/posts', { cache: 'no-store' }),
+        fetch('/api/studio-v2/growth/health', { cache: 'no-store' }),
+        fetch('/api/studio-v2/growth/posts', { cache: 'no-store' }),
       ]);
       const h = await hRes.json().catch(() => null);
       const p = await pRes.json().catch(() => null);

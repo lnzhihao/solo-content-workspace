@@ -22,7 +22,7 @@ export function patchV224Worker(source) {
   }
   out = out.replace(
     routeAnchor,
-    `${routeAnchor}\n  if(url.pathname.startsWith('/api/growth/')) return handleGrowthWorkbenchApi(request, env, url);`
+    `${routeAnchor}\n  if(url.pathname.startsWith('/api/growth/') || url.pathname.startsWith('/api/studio-v2/growth/')) return handleGrowthWorkbenchApi(request, env, url);`
   );
 
   // 3. Inject Lingqiao v5 Global Growth Workbench CSS + JS right before v223 closing script/body

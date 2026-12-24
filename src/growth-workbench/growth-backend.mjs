@@ -12,6 +12,9 @@ function gw224Json(data, status = 200) {
       'cache-control': 'no-store',
       'x-robots-tag': 'noindex, nofollow',
       'x-growth-version': GW224_VERSION,
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'GET, POST, OPTIONS',
+      'access-control-allow-headers': 'content-type',
     },
   });
 }
@@ -175,7 +178,8 @@ async function gw224SavePosts(env, posts) {
 }
 
 async function handleGrowthWorkbenchApi(request, env, url) {
-  const path = url.pathname;
+  if (request.method === 'OPTIONS') return gw224Json({ ok: true }, 204);
+  const path = url.pathname.replace(/^\/api\/studio-v2\/growth\//, '/api/growth/');
 
   if (path === '/api/growth/health' && request.method === 'GET') {
     const tokenConfigured = Boolean(env?.META_THREADS_ACCESS_TOKEN && env?.META_THREADS_USER_ID);
