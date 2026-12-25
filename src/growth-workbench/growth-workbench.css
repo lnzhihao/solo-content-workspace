@@ -21,12 +21,12 @@
   --gb-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.03);
   --gb-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.025), 0 4px 14px -6px rgba(15, 23, 42, 0.04);
 
-  --gb-ok-bg: #ECFDF5;
-  --gb-ok-fg: #059669;
+  --gb-ok-bg: #EFF6FF;
+  --gb-ok-fg: #1D4ED8;
   --gb-warn-bg: #FFFBEB;
   --gb-warn-fg: #B45309;
-  --gb-neutral-bg: #F1F5F9;
-  --gb-neutral-fg: #475569;
+  --gb-neutral-bg: #F3F4F6;
+  --gb-neutral-fg: #374151;
 
   --gb-font: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Hiragino Sans GB", sans-serif;
   --gb-mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
@@ -412,8 +412,9 @@ body.gw-primary-active #studio-module-header {
   background: #FFFFFF;
   border: 1px solid var(--gb-border);
   border-radius: 12px;
-  padding: 13px 15px;
+  padding: 12px 13px;
   box-shadow: var(--gb-shadow-xs);
+  min-width: 0;
 }
 .gb-kpi-k {
   display: flex;
@@ -422,7 +423,14 @@ body.gw-primary-active #studio-module-header {
   gap: 6px;
   font-size: 11.5px;
   color: var(--gb-ink-2);
-  font-weight: 500;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.gb-kpi-k > span:first-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 .gb-kpi-v {
   margin: 6px 0 3px;
@@ -726,7 +734,7 @@ table.gb-table .is-num { text-align: right; font-variant-numeric: tabular-nums; 
   margin-bottom: 7px;
 }
 .gw224-floor-num { font-size: 12px; font-weight: 700; color: var(--gb-ink-1); }
-.gw224-counter { font-size: 11px; font-weight: 700; font-family: var(--gb-mono); color: #059669; }
+.gw224-counter { font-size: 11px; font-weight: 700; font-family: var(--gb-mono); color: #1D4ED8; }
 .gw224-counter.is-warn { color: #B45309; }
 .gw224-counter.is-over { color: #DC2626; }
 

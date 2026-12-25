@@ -78,21 +78,21 @@
     { id: 'evolution', label: 'AI 编导进化库', count: '18+规则' },
   ];
 
-  // 100% real audited KPIs directly from suishouji_growth_methodology_dataset.json
+  // 100% real audited KPIs directly from suishouji_growth_methodology_dataset.json (concise single-line titles at 1440px)
   const OVERSEAS_KPIS = [
-    { label: 'GEO 注册率（vs SEO）', value: '12.2%', tag: '4× SEO', tone: 'ok', sub: '11/24 实测：GEO 66/541（$79）vs SEO 2.9%（$20）' },
-    { label: '非品牌周注册爆发', value: '297 人', tag: '+123.3%', tone: 'ok', sub: '12/22 周报：曝光 45,325 · 点击 3,080 · 注册率 9.64%' },
-    { label: 'Ahrefs DR / 引荐域名', value: 'DR 25.0', tag: 'PH 滞后兑现', tone: 'ok', sub: 'DR 16→21→25.0 · 域名 56→222 · 头部工具页 8 升 0 降' },
-    { label: '跨站工具页导流占比', value: '36.8%', tag: 'Lessie→hiC', tone: 'dark', sub: '12/22 单周导流翻倍至 123 人 · Lessie 实付 $100' },
-    { label: '灵桥首批 GEO/SEO', value: '100 页', tag: '待实战验证', tone: 'neutral', sub: 'core 38 · platforms 42 · blog 20（中 50 / 英 50）' },
+    { label: 'GEO 注册率', value: '12.2%', tag: '4× SEO', tone: 'ok', sub: '11/24 实测：GEO 66/541（$79）vs SEO 2.9%（$20）' },
+    { label: '非品牌周注册', value: '297 人', tag: '+123.3%', tone: 'ok', sub: '12/22 周报：曝光 45,325 · 点击 3,080 · 注册率 9.64%' },
+    { label: 'Ahrefs DR', value: 'DR 25.0', tag: 'PH 滞后兑现', tone: 'ok', sub: 'DR 16→21→25.0 · 域名 56→222 · 头部工具页 8 升 0 降' },
+    { label: '跨站工具导流', value: '36.8%', tag: 'Lessie→hiC', tone: 'dark', sub: '12/22 单周导流翻倍至 123 人 · Lessie 实付 $100' },
+    { label: '灵桥首批就绪', value: '100 页', tag: '待实战验证', tone: 'neutral', sub: 'core 38 · platforms 42 · blog 20（中 50 / 英 50）' },
   ];
 
   const DOMESTIC_KPIS = [
-    { label: '视频号素人过百率', value: '92%', tag: '已获实战验证', tone: 'ok', sub: '1214–1220：总播 10.67 万 · 均播 4,446.5 · 中位数 396' },
-    { label: '小红书 / 抖音过百率', value: '63%', tag: '双端齐平', tone: 'ok', sub: 'XHS 中位数 124.5（¥11.01/篇）· 抖音中位数 217' },
-    { label: '高价垂直达人自然阅读', value: '3.31×', tag: '+5.3% 预算', tone: 'ok', sub: '12/23 实证：高单价垂直组自然阅读为低价组 3.31 倍' },
-    { label: 'AIPI Threads 首日转化', value: '50%', tag: '4 注册 2 付费', tone: 'dark', sub: '12/24–25 实证：实收 ¥38 · Agent 场景串文冷启动' },
-    { label: '反羊毛 / 聚光止损线', value: '0.8%', tag: '硬红线', tone: 'warn', sub: '注册双送仅 0.8% 付费→改实付返奖 · 线索 ROAS 0.096 停投' },
+    { label: '视频号过百率', value: '92%', tag: '已获实战验证', tone: 'ok', sub: '1214–1220：总播 10.67 万 · 均播 4,446.5 · 中位数 396' },
+    { label: '双端过百率', value: '63%', tag: '小红书/抖音', tone: 'ok', sub: 'XHS 中位数 124.5（¥11.01/篇）· 抖音中位数 217' },
+    { label: '高价达人效率', value: '3.31×', tag: '+5.3% 预算', tone: 'ok', sub: '12/23 实证：高单价垂直组自然阅读为低价组 3.31 倍' },
+    { label: 'AIPI Threads', value: '50%', tag: '4 注册 2 付费', tone: 'dark', sub: '12/24–25 实证：实收 ¥38 · Agent 场景串文冷启动' },
+    { label: '反羊毛红线', value: '0.8%', tag: '硬红线', tone: 'warn', sub: '注册双送仅 0.8% 付费→改实付返奖 · 线索 ROAS 0.096 停投' },
   ];
 
   const cardThumb = (title, sub, accent) => {
@@ -132,7 +132,7 @@
         id: 'f2',
         zh: '同一条母稿只写一次：自动拆成 Threads 串文、X Thread、小红书图文和抖音开场。\n不用来回复制粘贴，品牌调性和核心卖点始终一致。',
         en: 'Write your master angle once and map it into Threads, X, Xiaohongshu, and short video hooks.\nZero copy-paste chaos. One consistent message across every channel.',
-        mediaUrl: cardThumb('1 Source -> 6', 'Threads · X · XHS · Shorts', '#16A34A'),
+        mediaUrl: cardThumb('1 Source -> 6', 'Threads · X · XHS · Shorts', '#1D4ED8'),
       },
       {
         id: 'f3',
@@ -669,7 +669,7 @@
             <span>${esc(p.floorsCount || 1)} 楼</span>
             <span>·</span>
             <span>${p.status === 'ready' ? '待发' : '草稿'}</span>
-            ${p.utmUrl ? '<span>·</span><span style="color:#059669;font-weight:600;">UTM</span>' : ''}
+            ${p.utmUrl ? '<span>·</span><span style="color:#1D4ED8;font-weight:600;">UTM</span>' : ''}
           </div>
         </article>
       `;

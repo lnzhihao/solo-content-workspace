@@ -181,6 +181,72 @@ async function gw224SavePosts(env, posts) {
   return false;
 }
 
+async function handleGrowthCompatReadApi(request, env, url) {
+  if (request.method === 'OPTIONS') return gw224Json({ ok: true }, 204);
+  try {
+    const stateUrl = new URL('/api/studio-v2/state', url.origin);
+    const stateReq = new Request(stateUrl.toString(), { method: 'GET', headers: request.headers });
+    const stateRes = await handleStudioV2(stateReq, env, stateUrl);
+    const stateData = await stateRes.json().catch(() => null);
+    if (!stateRes.ok || !stateData) {
+      return gw224Json({ ok: false, error: 'state_unavailable', count: 0, items: [] }, 502);
+    }
+
+    if (url.pathname === '/api/local-videos') {
+      const projects = Array.isArray(stateData.projects) ? stateData.projects : [];
+      const videos = projects.map((p) => ({
+        id: p.id,
+        title: p.title || p.topic || p.id,
+        status: p.status || '',
+        workDate: p.workDate || '',
+        seriesTitle: p.seriesTitle || '',
+        businessLine: p.businessLine || '',
+        product_code: p.product_code || '',
+        hasWhitebox: Boolean(p.hasWhitebox || String(p.finalVideoUrl || '').includes('/api/media/whitebox/')),
+        durationSec: p.qa?.durationSec ?? null,
+        lufs: p.qa?.lufs ?? null,
+        width: p.qa?.width ?? null,
+        height: p.qa?.height ?? null,
+        coverUrl: p.coverUrl || '',
+        finalVideoUrl: p.finalVideoUrl || p.previewVideoUrl || p.originalVideoUrl || '',
+        previewStreamUrl: p.previewStreamUrl || '',
+        updatedAt: p.updatedAt || p.createdAt || '',
+      }));
+      return gw224Json({
+        ok: true,
+        version: GW224_VERSION,
+        gitSha: GW224_GIT_SHA,
+        count: videos.length,
+        total: videos.length,
+        videos,
+        items: videos,
+      });
+    }
+
+    if (url.pathname === '/api/studio-v2/rules') {
+      const rawPlaybook = stateData.playbook;
+      const rules = Array.isArray(rawPlaybook)
+        ? rawPlaybook
+        : (Array.isArray(rawPlaybook?.rules) ? rawPlaybook.rules : []);
+      const activeCount = rules.filter((r) => r && r.enabled !== false).length;
+      return gw224Json({
+        ok: true,
+        version: GW224_VERSION,
+        gitSha: GW224_GIT_SHA,
+        count: rules.length,
+        total: rules.length,
+        activeCount,
+        rules,
+        items: rules,
+        playbook: rules,
+      });
+    }
+  } catch (err) {
+    return gw224Json({ ok: false, error: String(err?.message || err), count: 0, items: [] }, 500);
+  }
+  return gw224Json({ ok: false, error: 'not_found' }, 404);
+}
+
 async function handleGrowthWorkbenchApi(request, env, url) {
   if (request.method === 'OPTIONS') return gw224Json({ ok: true }, 204);
   const path = url.pathname.replace(/^\/api\/studio-v2\/growth\//, '/api/growth/');

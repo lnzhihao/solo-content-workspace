@@ -39,6 +39,10 @@ test('v228 preserves all v223 views, removes legacy green primary theme, applies
     assert.ok(html.includes('id="view-phone"'), `${path} keeps phone control view`);
     assert.ok(html.includes('id="lingqiao-v5-skin-v223"'), `${path} keeps Lingqiao v5 light skin`);
 
+    // ZERO residual green hex codes anywhere in rendered HTML (P1-2)
+    const greenMatches = html.match(/#(22c55e|15803d|16a34a|059669|ecfdf5)/gi) || [];
+    assert.equal(greenMatches.length, 0, `${path} must contain 0 residual green hex codes, found: ${greenMatches.join(',')}`);
+
     // Legacy v226/v227 emerald page background & emerald primary removed; Lingqiao v5 desktop tokens present
     const cssMatch = html.match(/<style id="growth-workbench-v224-css"[^>]*>([\s\S]*?)<\/style>/);
     assert.ok(cssMatch, `${path} includes v228 CSS`);
@@ -46,6 +50,7 @@ test('v228 preserves all v223 views, removes legacy green primary theme, applies
     assert.ok(!cssMatch[1].includes('#10B981'), 'must remove legacy v226/v227 emerald #10B981');
     assert.ok(cssMatch[1].includes('#0A0A0A'), 'must use Lingqiao v5 obsidian #0A0A0A primary active state');
     assert.ok(cssMatch[1].includes('#F9FAFB'), 'must use Lingqiao v5 #F9FAFB 228px sidebar surface');
+    assert.ok(cssMatch[1].includes('#EFF6FF') && cssMatch[1].includes('#1D4ED8'), 'must use sapphire #EFF6FF/#1D4ED8 verified badges');
     assert.ok(cssMatch[1].includes('.gb-funnel-5') && cssMatch[1].includes('.gb-grid-7-5'), 'must include 5-col funnel and 7/5 split panels');
 
     // Full 80KB real methodology dataset & 4 primary tabs injected
@@ -110,4 +115,17 @@ test('v228 growth API: health, 80KB real 34-L3 methodology dataset, summary, Thr
   assert.equal(lqRes.status, 200);
   const lq = await lqRes.json();
   assert.equal(lq.ok, true);
+
+  // P1-1: GET /api/local-videos & GET /api/studio-v2/rules return ok:true JSON (no UNAUTHORIZED/NOT_FOUND)
+  const lvRes = await worker.fetch(new Request('https://suishouji-staging.duibiao-ads.workers.dev/api/local-videos'), env, { waitUntil() {} });
+  assert.equal(lvRes.status, 200);
+  const lv = await lvRes.json();
+  assert.equal(lv.ok, true);
+  assert.ok(typeof lv.count === 'number' && Array.isArray(lv.videos));
+
+  const rlRes = await worker.fetch(new Request('https://suishouji-staging.duibiao-ads.workers.dev/api/studio-v2/rules'), env, { waitUntil() {} });
+  assert.equal(rlRes.status, 200);
+  const rl = await rlRes.json();
+  assert.equal(rl.ok, true);
+  assert.ok(typeof rl.count === 'number' && Array.isArray(rl.rules));
 });

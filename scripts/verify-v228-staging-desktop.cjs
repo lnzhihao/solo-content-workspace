@@ -52,6 +52,8 @@ async function main() {
       const activeCount = document.querySelectorAll('.studio-sidebar .gw228-nav-btn.is-active').length;
       const versionPill = document.querySelector('#gw224-version-pill')?.textContent?.trim() || '';
       const kpiCount = document.querySelectorAll('.gb-funnel-5 .gb-kpi').length;
+      const kpiTitleHeights = Array.from(document.querySelectorAll('.gb-funnel-5 .gb-kpi-k > span:first-child')).map((el) => Math.round(el.getBoundingClientRect().height));
+      const anyKpiTitleWrapped = kpiTitleHeights.some((h) => h > 22);
       const has75Split = Boolean(document.querySelector('.gb-grid-7-5'));
       const primaryLabels = Array.from(document.querySelectorAll('.gw228-nav-btn')).map((b) => b.textContent.replace(/\s+/g, ' ').trim());
       const systemLabels = Array.from(document.querySelectorAll('.studio-sidebar .nav-pill:not(.gw-legacy-hidden)')).map((b) => b.textContent.replace(/\s+/g, ' ').trim());
@@ -64,6 +66,8 @@ async function main() {
         activeCount,
         versionPill,
         kpiCount,
+        kpiTitleHeights,
+        anyKpiTitleWrapped,
         has75Split,
         primaryLabels,
         systemLabels,
@@ -101,6 +105,9 @@ async function main() {
     await page.click('#gw-nav-domestic');
     await page.waitForSelector('#gw-nav-domestic.is-active', { timeout: 10000 });
     await page.waitForTimeout(250);
+    const domesticKpiHeights = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('.gb-funnel-5 .gb-kpi-k > span:first-child')).map((el) => Math.round(el.getBoundingClientRect().height))
+    );
     await page.screenshot({ path: path.join(OUT_DIR, 'desktop-03-domestic-ugc.png'), fullPage: false });
 
     const domesticVisited = [];
@@ -121,7 +128,7 @@ async function main() {
     const referralZeroOk = await page.evaluate(() => (document.body.textContent || '').includes('¥0.00'));
     await page.click('[data-domestic-bottom="matrix11"]');
     await page.waitForTimeout(100);
-    report.checks.domesticL2L3 = { l2Count: domesticL2Ids.length, l3Count: domesticVisited.length, anyOverflow: domesticVisited.some((x) => x.overflowX), referralZeroOk };
+    report.checks.domesticL2L3 = { l2Count: domesticL2Ids.length, l3Count: domesticVisited.length, anyOverflow: domesticVisited.some((x) => x.overflowX), referralZeroOk, domesticKpiHeights, anyDomesticKpiWrapped: domesticKpiHeights.some((h) => h > 22) };
 
     // 3. 素材产出 (L1) -> 视频审片墙 (72+ videos + playable check)
     await page.click('#gw-nav-assets-output');
