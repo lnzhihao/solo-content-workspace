@@ -52,7 +52,7 @@ test('v224 growth API: health, posts list/save, and Threads dry-run publish + 50
   assert.equal(hRes.status, 200);
   const h = await hRes.json();
   assert.equal(h.ok, true);
-  assert.equal(h.version, 'v226');
+  assert.equal(h.version, 'v227');
   assert.equal(h.threadsCharLimit, 500);
   assert.equal(h.mode, 'dry_run');
 
@@ -60,7 +60,7 @@ test('v224 growth API: health, posts list/save, and Threads dry-run publish + 50
   assert.equal(sRes.status, 200);
   const s = await sRes.json();
   assert.equal(s.ok, true);
-  assert.equal(s.version, 'v226');
+  assert.equal(s.version, 'v227');
   assert.equal(s.productCode, 'lingqiao');
   assert.ok(Array.isArray(s.supportedProducts) && s.supportedProducts.length >= 4);
   assert.equal(s.geoSeo.totalReady, 100);

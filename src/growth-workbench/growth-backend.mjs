@@ -1,5 +1,5 @@
 /* === GLOBAL GROWTH WORKBENCH BACKEND (V224) === */
-const GW224_VERSION = 'v226';
+const GW224_VERSION = 'v227';
 const GW224_BUILD_DATE = '2026-12-25';
 const GW224_THREADS_CHAR_LIMIT = 500;
 const GW224_KV_POSTS_KEY = 'growth:v224:posts';

@@ -3,7 +3,7 @@
   if (window.__SSJ_GROWTH_V224__) return;
   window.__SSJ_GROWTH_V224__ = true;
 
-  const VERSION = 'v226';
+  const VERSION = 'v227';
   const BUILD_DATE = '2026-12-25';
   const THREADS_LIMIT = 500;
   document.documentElement.dataset.growthVersion = VERSION;
@@ -243,7 +243,7 @@
           ${showZh ? `<textarea class="gw224-textarea" data-floor-zh="${idx}" placeholder="输入中文楼层内容（≤500 字）...">${esc(f.zh)}</textarea>` : ''}
           ${showEn ? `<textarea class="gw224-textarea" style="${showZh ? 'margin-top:6px;' : ''}" data-floor-en="${idx}" placeholder="Enter English thread post (≤500 chars)...">${esc(f.en)}</textarea>` : ''}
           <div class="gw224-media-row">
-            <input type="text" class="gw224-input" style="flex:1;min-width:180px;" data-floor-media="${idx}" value="${esc(f.mediaUrl || '')}" placeholder="本楼独立图卡 URL（可选）或点击右侧上传预览">
+            <input type="text" class="gw224-input" style="flex:1;min-width:180px;" data-floor-media="${idx}" value="${f.mediaUrl && String(f.mediaUrl).startsWith('data:') ? '' : esc(f.mediaUrl || '')}" placeholder="${f.mediaUrl && String(f.mediaUrl).startsWith('data:') ? '已绑定图卡（见右侧缩略图，可粘贴新 URL 替换）' : '本楼独立图卡 URL（可选）或点击右侧上传预览'}">
             <label class="gw224-btn" style="height:30px;padding:0 10px;font-size:11.5px;">
               传图卡<input type="file" accept="image/*" hidden data-floor-file="${idx}">
             </label>
@@ -749,8 +749,20 @@
     } catch {}
   }
 
+  function shortenAntigravitySublabel() {
+    document.querySelectorAll('span, div, p, small').forEach((el) => {
+      if (el.children.length > 0) return;
+      const txt = el.textContent || '';
+      if (txt.includes('周已用') && txt.includes('5h') && txt.length > 18 && /周已用\s*80%/.test(txt)) {
+        const next = txt.replace(/周已用\s*80%[^·•|]{0,20}[·•|]\s*5h[^,\n]{0,24}/, '周已用 80% · 5h 余 80%');
+        if (next !== txt) el.textContent = next;
+      }
+    });
+  }
+
   function setGrowthActive(active) {
     state.active = active;
+    document.body.classList.toggle('gw-growth-active', active);
     const view = document.getElementById('view-growth-v224');
     const navBtn = document.getElementById('gw224-nav-btn');
     if (navBtn) navBtn.classList.toggle('is-active', active);
@@ -758,12 +770,12 @@
     view.classList.toggle('is-active', active);
 
     // Fix sidebar double-active highlight (mutual exclusion)
-    document.querySelectorAll('.studio-sidebar .nav-pill, .studio-sidebar button').forEach((el) => {
+    document.querySelectorAll('.studio-sidebar .nav-pill, .studio-sidebar button, .studio-sidebar a').forEach((el) => {
       if (el.id === 'gw224-nav-btn') return;
       if (active) {
-        if (el.classList.contains('active')) {
+        if (el.classList.contains('active') || el.classList.contains('is-active')) {
           el.dataset.gwPrevActive = '1';
-          el.classList.remove('active');
+          el.classList.remove('active', 'is-active');
         }
       } else if (el.dataset.gwPrevActive === '1') {
         el.classList.add('active');
@@ -858,7 +870,13 @@
     // 4. Support direct URL ?tab=growth
     if (new URLSearchParams(location.search).get('tab') === 'growth') {
       setGrowthActive(true);
+      setTimeout(() => { if (state.active) setGrowthActive(true); }, 120);
     }
+
+    // 5. Compact Antigravity card sublabel so remaining quota stays on one line
+    shortenAntigravitySublabel();
+    setTimeout(shortenAntigravitySublabel, 400);
+    setTimeout(shortenAntigravitySublabel, 1200);
   }
 
   if (document.readyState === 'loading') {

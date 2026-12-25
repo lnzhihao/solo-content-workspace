@@ -28,6 +28,21 @@ body {
   color: #FFFFFF !important;
   border-color: var(--gw-primary) !important;
 }
+body.gw-growth-active .studio-sidebar button.active:not(#gw224-nav-btn),
+body.gw-growth-active .studio-sidebar a.active:not(#gw224-nav-btn),
+body.gw-growth-active .studio-sidebar .nav-pill.active:not(#gw224-nav-btn),
+body.gw-growth-active .studio-sidebar [aria-current="page"]:not(#gw224-nav-btn) {
+  background: transparent !important;
+  color: var(--gw-muted) !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+body.gw-growth-active #gw224-nav-btn,
+#gw224-nav-btn.is-active {
+  background: var(--gw-primary) !important;
+  color: #FFFFFF !important;
+  border-color: var(--gw-primary) !important;
+}
 
 .gw224-version-badge {
   display: inline-flex;
