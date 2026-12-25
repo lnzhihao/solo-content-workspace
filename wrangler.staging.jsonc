@@ -1,0 +1,35 @@
+{
+  // Independent Staging / Preview Worker ONLY.
+  // HARD RED LINE: NEVER bind production custom domains (suishouji.wang / work.suishouji.wang) here.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "suishouji-staging",
+  "main": "build/v228-staging/worker.js",
+  "compatibility_date": "2026-11-30",
+  "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "solo-content-workspace-db",
+      "database_id": "43821822-69ad-4ca2-819d-60b481ef9f11"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "STATE_KV",
+      "id": "aa90349dd2b24587866eca2ffc3e9016"
+    },
+    {
+      "binding": "WHITEBOX_PRIVATE_MEDIA",
+      "id": "4dd43d770c9147a9b21e46daade20426"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "TASK_DISPATCHER",
+        "class_name": "TaskDispatcherDO",
+        "script_name": "solo-content-workspace"
+      }
+    ]
+  }
+}

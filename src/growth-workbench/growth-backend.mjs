@@ -1,5 +1,7 @@
-/* === GLOBAL GROWTH WORKBENCH BACKEND (V224) === */
-const GW224_VERSION = 'v227';
+/* === GLOBAL GROWTH WORKBENCH BACKEND (V228) === */
+const GW224_VERSION = 'v228';
+const GW224_GIT_SHA = '__GW_GIT_SHA__';
+const GW224_VERSION_LABEL = `${GW224_VERSION} · ${GW224_GIT_SHA}`;
 const GW224_BUILD_DATE = '2026-12-25';
 const GW224_THREADS_CHAR_LIMIT = 500;
 const GW224_KV_POSTS_KEY = 'growth:v224:posts';
@@ -12,6 +14,7 @@ function gw224Json(data, status = 200) {
       'cache-control': 'no-store',
       'x-robots-tag': 'noindex, nofollow',
       'x-growth-version': GW224_VERSION,
+      'x-growth-commit': GW224_GIT_SHA,
       'access-control-allow-origin': '*',
       'access-control-allow-methods': 'GET, POST, OPTIONS',
       'access-control-allow-headers': 'content-type',
@@ -48,10 +51,10 @@ function gw224SeedPosts() {
       bodyEn: '1/ One short promo used to eat a whole day: scripting, sourcing clips, editing, and dubbing.\n\n2/ Now a single brief generates 3 hook variants, carousel cards, and bilingual copy ready for 6 platforms.',
       firstReplyZh: '免费体验入口放在这里（不放主帖防限流）：',
       firstReplyEn: 'Try the workflow here (link in first reply):',
-      utmUrl: gw224BuildUtmLink('https://hicreator.ai', 'threads_p0_hicreator_v225', 'threads'),
+      utmUrl: gw224BuildUtmLink('https://hicreator.ai', 'threads_p0_hicreator_v228', 'threads'),
       status: 'ready',
       floorsCount: 3,
-      updatedAt: '2026-12-24T22:00:00Z',
+      updatedAt: '2026-12-25T08:00:00Z',
     },
     {
       id: 'gw-x-001',
@@ -187,10 +190,25 @@ async function handleGrowthWorkbenchApi(request, env, url) {
     return gw224Json({
       ok: true,
       version: GW224_VERSION,
+      gitSha: GW224_GIT_SHA,
+      versionLabel: GW224_VERSION_LABEL,
       buildDate: GW224_BUILD_DATE,
+      theme: 'lingqiao-v5-light',
+      primaryTabs: ['overseas', 'domestic', 'assets-output', 'assets-studio'],
       threadsCharLimit: GW224_THREADS_CHAR_LIMIT,
       threadsApiConfigured: tokenConfigured,
       mode: tokenConfigured ? 'live' : 'dry_run',
+    });
+  }
+
+  if (path === '/api/growth/methodology' && request.method === 'GET') {
+    const data = globalThis.__SSJ_GROWTH_METHODOLOGY__ || null;
+    return gw224Json({
+      ok: Boolean(data),
+      version: GW224_VERSION,
+      gitSha: GW224_GIT_SHA,
+      versionLabel: GW224_VERSION_LABEL,
+      data,
     });
   }
 
@@ -285,9 +303,15 @@ async function handleGrowthWorkbenchApi(request, env, url) {
     };
     const requestedCode = (url.searchParams.get('product_code') || 'lingqiao').toLowerCase();
     const activeGeo = geoCatalog[requestedCode] || geoCatalog.lingqiao;
+    const meth = globalThis.__SSJ_GROWTH_METHODOLOGY__;
+    const overseasL3Count = (meth?.overseas?.l2Tabs || []).reduce((n, t) => n + (t.l3Tabs?.length || 0), 0);
+    const domesticL3Count = (meth?.domestic?.l2Tabs || []).reduce((n, t) => n + (t.l3Tabs?.length || 0), 0);
+
     return gw224Json({
       ok: true,
       version: GW224_VERSION,
+      gitSha: GW224_GIT_SHA,
+      versionLabel: GW224_VERSION_LABEL,
       buildDate: GW224_BUILD_DATE,
       productCode: activeGeo.productCode,
       supportedProducts: Object.values(geoCatalog).map((x) => ({
@@ -296,9 +320,17 @@ async function handleGrowthWorkbenchApi(request, env, url) {
         totalReady: x.totalReady,
         isTemplate: x.isTemplate,
       })),
+      methodologyStats: {
+        overseasL2: meth?.overseas?.l2Tabs?.length || 0,
+        overseasL3: overseasL3Count,
+        domesticL2: meth?.domestic?.l2Tabs?.length || 0,
+        domesticL3: domesticL3Count,
+        loadedSources: (meth?.sources || []).filter((s) => s.status === 'loaded').length,
+        pendingSources: (meth?.sources || []).filter((s) => s.status === 'pending').length,
+      },
       matrix: {
         totalCards: posts.length,
-        videoAssetsPreserved: '69+',
+        videoAssetsPreserved: '72+',
         byPlatform,
       },
       geoSeo: activeGeo,
@@ -325,7 +357,7 @@ async function handleGrowthWorkbenchApi(request, env, url) {
       }
       return true;
     });
-    return gw224Json({ ok: true, version: GW224_VERSION, total: filtered.length, items: filtered });
+    return gw224Json({ ok: true, version: GW224_VERSION, gitSha: GW224_GIT_SHA, total: filtered.length, items: filtered });
   }
 
   if (path === '/api/growth/posts' && request.method === 'POST') {
@@ -344,14 +376,14 @@ async function handleGrowthWorkbenchApi(request, env, url) {
       bodyEn: String(body.bodyEn || '').slice(0, 3000),
       firstReplyZh: String(body.firstReplyZh || '').slice(0, 500),
       firstReplyEn: String(body.firstReplyEn || '').slice(0, 500),
-      utmUrl: gw224BuildUtmLink(body.targetUrl || body.utmUrl || 'https://hicreator.ai', body.campaign || 'growth_v224', String(body.platform || 'threads').toLowerCase()),
+      utmUrl: gw224BuildUtmLink(body.targetUrl || body.utmUrl || 'https://hicreator.ai', body.campaign || 'growth_v228', String(body.platform || 'threads').toLowerCase()),
       status: body.status || 'draft',
       floorsCount: Number(body.floorsCount || 1),
       updatedAt: new Date().toISOString(),
     };
     const next = [item, ...posts.filter((p) => p.id !== item.id)];
     const persisted = await gw224SavePosts(env, next);
-    return gw224Json({ ok: true, persisted, item, version: GW224_VERSION });
+    return gw224Json({ ok: true, persisted, item, version: GW224_VERSION, gitSha: GW224_GIT_SHA });
   }
 
   if (path === '/api/growth/threads/publish' && request.method === 'POST') {
@@ -397,6 +429,7 @@ async function handleGrowthWorkbenchApi(request, env, url) {
         reason: 'missing_meta_threads_credentials',
         hint: '请配置 Worker Secret META_THREADS_ACCESS_TOKEN 与 META_THREADS_USER_ID 后即可直连 Meta Threads 官方 Graph API 连发',
         version: GW224_VERSION,
+        gitSha: GW224_GIT_SHA,
         utmUrl,
         steps: plan,
       });
@@ -407,6 +440,7 @@ async function handleGrowthWorkbenchApi(request, env, url) {
       dryRun: false,
       queued: true,
       version: GW224_VERSION,
+      gitSha: GW224_GIT_SHA,
       utmUrl,
       steps: plan,
     });
