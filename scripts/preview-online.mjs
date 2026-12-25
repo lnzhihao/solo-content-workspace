@@ -46,7 +46,17 @@ createServer(async (req, res) => {
     }
     const body = ['GET','HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks);
     const request = new Request(url,{method:req.method,headers:req.headers,body});
-    const response = await worker.fetch(request,{DB});
+    const env = {
+      DB,
+      ...(process.env.LINGQIAO_API_BASE_URL ? { LINGQIAO_API_BASE_URL: process.env.LINGQIAO_API_BASE_URL } : {}),
+      ...(process.env.LINGQIAO_INTEGRATION_TEST_KEY ? { LINGQIAO_INTEGRATION_TEST_KEY: process.env.LINGQIAO_INTEGRATION_TEST_KEY } : {}),
+      ...(process.env.LINGQIAO_API_TEST_PATH ? { LINGQIAO_API_TEST_PATH: process.env.LINGQIAO_API_TEST_PATH } : {}),
+      ...(process.env.LINGQIAO_API_AUTH_SCHEME ? { LINGQIAO_API_AUTH_SCHEME: process.env.LINGQIAO_API_AUTH_SCHEME } : {}),
+      ...(process.env.LINGQIAO_API_TIMEOUT_MS ? { LINGQIAO_API_TIMEOUT_MS: process.env.LINGQIAO_API_TIMEOUT_MS } : {}),
+      ...(process.env.LINGQIAO_API_ALLOWED_PATH_PREFIX ? { LINGQIAO_API_ALLOWED_PATH_PREFIX: process.env.LINGQIAO_API_ALLOWED_PATH_PREFIX } : {}),
+      ...(process.env.LINGQIAO_PROXY_ACCESS_TOKEN ? { LINGQIAO_PROXY_ACCESS_TOKEN: process.env.LINGQIAO_PROXY_ACCESS_TOKEN } : {}),
+    };
+    const response = await worker.fetch(request, env);
     res.writeHead(response.status,Object.fromEntries(response.headers));
     res.end(Buffer.from(await response.arrayBuffer()));
   } catch {
