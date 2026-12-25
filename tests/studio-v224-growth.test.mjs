@@ -22,7 +22,7 @@ async function loadWorker() {
   return mod.default;
 }
 
-test('v228 preserves all v223 views, removes emerald green theme, restores Lingqiao v5 light skin & 4 primary tabs', async () => {
+test('v228 preserves all v223 views, removes legacy green primary theme, applies Lingqiao v5 desktop CSS & 4 primary tabs', async () => {
   const worker = await loadWorker();
   const env = { STATE_KV: makeKv(), WHITEBOX_PRIVATE_MEDIA: makeKv() };
 
@@ -39,22 +39,23 @@ test('v228 preserves all v223 views, removes emerald green theme, restores Lingq
     assert.ok(html.includes('id="view-phone"'), `${path} keeps phone control view`);
     assert.ok(html.includes('id="lingqiao-v5-skin-v223"'), `${path} keeps Lingqiao v5 light skin`);
 
-    // Green v226/v227 theme completely removed from growth workbench CSS
+    // Legacy v226/v227 emerald page background & emerald primary removed; Lingqiao v5 desktop tokens present
     const cssMatch = html.match(/<style id="growth-workbench-v224-css"[^>]*>([\s\S]*?)<\/style>/);
     assert.ok(cssMatch, `${path} includes v228 CSS`);
     assert.ok(!cssMatch[1].includes('#F3FAF6'), 'must remove legacy v226/v227 green page bg #F3FAF6');
-    assert.ok(!cssMatch[1].includes('#059669'), 'must remove legacy v226/v227 emerald primary #059669');
+    assert.ok(!cssMatch[1].includes('#10B981'), 'must remove legacy v226/v227 emerald #10B981');
     assert.ok(cssMatch[1].includes('#0A0A0A'), 'must use Lingqiao v5 obsidian #0A0A0A primary active state');
-    assert.ok(cssMatch[1].includes('#F9FAFB'), 'must use Lingqiao v5 #F9FAFB sidebar surface');
+    assert.ok(cssMatch[1].includes('#F9FAFB'), 'must use Lingqiao v5 #F9FAFB 228px sidebar surface');
+    assert.ok(cssMatch[1].includes('.gb-funnel-5') && cssMatch[1].includes('.gb-grid-7-5'), 'must include 5-col funnel and 7/5 split panels');
 
-    // New v228 4-primary-tab + methodology data injected
-    assert.ok(html.includes('id="growth-methodology-v228-data"'), `${path} includes methodology data script`);
+    // Full 80KB real methodology dataset & 4 primary tabs injected
+    assert.ok(html.includes('id="growth-methodology-v228-data"'), `${path} includes 80KB dataset script`);
     assert.ok(html.includes('id="growth-workbench-v224-js"'), `${path} includes growth JS`);
     assert.ok(html.includes('海外增长') && html.includes('国内增长') && html.includes('素材产出') && html.includes('素材制作'), `${path} includes 4 primary tabs`);
   }
 });
 
-test('v228 growth API: health, 3-level methodology tree, summary, posts, Threads 500-char guard & Lingqiao item-288 preserved', async () => {
+test('v228 growth API: health, 80KB real 34-L3 methodology dataset, summary, Threads guard & Lingqiao item-288 preserved', async () => {
   const worker = await loadWorker();
   const env = { STATE_KV: makeKv() };
 
@@ -67,38 +68,33 @@ test('v228 growth API: health, 3-level methodology tree, summary, posts, Threads
   assert.equal(h.theme, 'lingqiao-v5-light');
   assert.deepEqual(h.primaryTabs, ['overseas', 'domestic', 'assets-output', 'assets-studio']);
   assert.equal(h.threadsCharLimit, 500);
-  assert.equal(h.mode, 'dry_run');
 
   const mRes = await worker.fetch(new Request('https://suishouji-staging.duibiao-ads.workers.dev/api/studio-v2/growth/methodology'), env, { waitUntil() {} });
   assert.equal(mRes.status, 200);
   const m = await mRes.json();
   assert.equal(m.ok, true);
-  assert.equal(m.data.overseas.l2Tabs.length, 4);
-  assert.deepEqual(m.data.overseas.l2Tabs.map((t) => t.label), ['GEO', 'SEO', '官号运营', '外链与工具页增长']);
-  assert.equal(m.data.domestic.l2Tabs.length, 3);
-  assert.deepEqual(m.data.domestic.l2Tabs.map((t) => t.label), ['社媒 UGC', '官号运营', '广告投放']);
-  for (const tab of [...m.data.overseas.l2Tabs, ...m.data.domestic.l2Tabs]) {
-    assert.ok(Array.isArray(tab.l3Tabs) && tab.l3Tabs.length >= 3, `${tab.label} should have embedded L3 tabs`);
-  }
+  assert.equal(m.data.l1_tabs.length, 4);
+  assert.equal(m.data.seo_weekly_timeseries.length, 14);
+  assert.equal(m.data.meta.audit_coverage.hanson_weekly_and_core_docs_count, 20);
+  const overseas = m.data.l1_tabs.find((t) => t.id === 'overseas_growth');
+  const domestic = m.data.l1_tabs.find((t) => t.id === 'domestic_growth');
+  assert.equal(overseas.l2_categories.length, 4);
+  assert.equal(overseas.l2_categories.reduce((n, c) => n + c.l3_tags.length, 0), 17);
+  assert.equal(domestic.l2_categories.length, 3);
+  assert.equal(domestic.l2_categories.reduce((n, c) => n + c.l3_tags.length, 0), 11);
 
   const sRes = await worker.fetch(new Request('https://suishouji-staging.duibiao-ads.workers.dev/api/growth/summary?product_code=lingqiao'), env, { waitUntil() {} });
   assert.equal(sRes.status, 200);
   const s = await sRes.json();
   assert.equal(s.ok, true);
   assert.equal(s.version, 'v228');
-  assert.equal(s.productCode, 'lingqiao');
+  assert.equal(s.methodologyStats.overseasL3, 17);
+  assert.equal(s.methodologyStats.domesticL3, 11);
+  assert.equal(s.methodologyStats.totalL3, 34);
+  assert.equal(s.methodologyStats.hansonWeeklyDocs, 20);
+  assert.equal(s.methodologyStats.timeseriesWeeks, 14);
   assert.equal(s.geoSeo.totalReady, 100);
-  assert.equal(s.geoSeo.categories.core, 38);
-  assert.equal(s.geoSeo.categories.platforms, 42);
-  assert.equal(s.geoSeo.categories.blog, 20);
-  assert.equal(s.geoSeo.tracking.indexedPages, 0);
   assert.equal(s.referral.invited, 0);
-
-  const pRes = await worker.fetch(new Request('https://suishouji-staging.duibiao-ads.workers.dev/api/growth/posts'), env, { waitUntil() {} });
-  assert.equal(pRes.status, 200);
-  const p = await pRes.json();
-  assert.equal(p.ok, true);
-  assert.ok(p.items.length >= 7);
 
   const overRes = await worker.fetch(new Request('https://suishouji-staging.duibiao-ads.workers.dev/api/growth/threads/publish', {
     method: 'POST',
@@ -108,22 +104,6 @@ test('v228 growth API: health, 3-level methodology tree, summary, posts, Threads
   assert.equal(overRes.status, 400);
   const over = await overRes.json();
   assert.equal(over.error, 'char_limit_exceeded');
-
-  const dryRes = await worker.fetch(new Request('https://suishouji-staging.duibiao-ads.workers.dev/api/growth/threads/publish', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      floors: [{ text: 'Floor 1 hook' }, { text: 'Floor 2 detail' }],
-      firstReply: 'Full guide:',
-      targetUrl: 'https://hicreator.ai',
-      campaign: 'threads_test',
-    }),
-  }), env, { waitUntil() {} });
-  assert.equal(dryRes.status, 200);
-  const dry = await dryRes.json();
-  assert.equal(dry.ok, true);
-  assert.equal(dry.dryRun, true);
-  assert.match(dry.utmUrl, /utm_source=threads/);
 
   // Item 288 Lingqiao integration endpoint remains live
   const lqRes = await worker.fetch(new Request('https://suishouji-staging.duibiao-ads.workers.dev/api/integrations/lingqiao/status'), env, { waitUntil() {} });

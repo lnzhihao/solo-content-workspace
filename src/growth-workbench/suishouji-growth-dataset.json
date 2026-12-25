@@ -1,0 +1,1335 @@
+{
+  "meta": {
+    "dataset_id": "suishouji-growth-methodology-v1",
+    "version": "1.0.0",
+    "generated_at": "2026-12-25T16:52:45+08:00",
+    "produced_by": "bot:学习分身",
+    "harvest_mode": "one_time_historical_readonly",
+    "continuous_polling_enabled": false,
+    "continuous_polling_note": "按老板 16:36 最新指示（msg_25f4113cd444）：一次性深读历史消息并沉淀工作流与数据包后即止，不对海外增长/国内社媒增长两群挂载持续监听。",
+    "web_gemini_synthesis_note": "Ego Lite Profile 46 (gemini.google.com/app) 当前未登录，未打扰老板、未绕过验证，已立即关闭临时空间 growth-methodology-1225（0 遗留标签）；本数据包 100% 基于飞书一手原稿与真实周报本地精读提炼，并已静默同步 bot:授权中心 备查。",
+    "boss_verbatim_instruction": "另外专门通知学习 bot： [Image #1] 我们的海外增长的对话；尤其是 hanson每周的工作内容；他的周报，深度的读取；给到我们的suishouji去优化他的给和seo应该怎么做，海外的内容应该怎么做；这些都是方法论；沉淀在搜随机上面；直接开始改suishouji的看板；两个一级标签，海外增长，国内增长；素材产出；就是三个标签；素材产出就是 我们现在的所有的内容；海外增长就是 geo，seo；官号运营和一些其他的东西；里面嵌入三级标签；国内就是社媒ugc；官号运营；广告投放；直接监听上国内的社媒看看是怎么做的；一整套方案直接打包成为我们产品增长的血液和方法论；直接按照这个模式更新 suishouji；当然素材也非常重要；所以要多一个素材制作的 tab；",
+    "semantic_notes": {
+      "优化他的给和seo": "优化 GEO 和 SEO",
+      "搜随机": "随手记看板（团队飞书群禁提该域名，仅内部文档与看板数据使用）"
+    },
+    "audit_coverage": {
+      "overseas_group": {
+        "name": "hiCreator海外增长",
+        "chat_id": "oc_6d48ab35b3c64b5bc4c934106c3e44ff",
+        "root_messages": 303,
+        "threads_fetched": 52,
+        "date_range": "2026-08-25 ~ 2026-12-22",
+        "hanson_messages_and_replies": 38,
+        "docs_fetched_ok": 45,
+        "docs_total_wiki_docx": 53,
+        "docs_unsupported_type": 8
+      },
+      "domestic_group": {
+        "name": "hiCreator国内社媒增长",
+        "chat_id": "oc_599d33fbf4e981ac0b67a697a631aea7",
+        "root_messages": 1929,
+        "threads_fetched": 150,
+        "threads_total_in_chat": 230,
+        "date_range": "2026-08-15 ~ 2026-12-25",
+        "by_month": {
+          "2026-08": 658,
+          "2026-09": 547,
+          "2026-10": 319,
+          "2026-11": 207,
+          "2026-12": 198
+        },
+        "hanson_messages_and_replies": 29,
+        "docs_fetched_ok": 35,
+        "docs_total_wiki_docx": 59
+      },
+      "aipi_group": {
+        "name": "AIPI增长群",
+        "chat_id": "oc_01e5dda68397acb4daa57768e8758ccd",
+        "root_messages": 48,
+        "date_range": "2026-12-24 ~ 2026-12-25"
+      },
+      "hanson_weekly_and_core_docs_count": 20,
+      "hanson_weekly_period_range": "2026-09-04 ~ 2026-12-19（15 周连续周报与复盘）",
+      "hanson_docs": [
+        {
+          "period": "2026-09-04 ~ 09-12",
+          "title": "0915 增长周会 - SEO",
+          "url": "https://superlinear.feishu.cn/wiki/Bo90wRJAbi2yYzkwfiecDFp9n1e",
+          "source_group": "hiCreator国内社媒增长"
+        },
+        {
+          "period": "2026-09-13 ~ 09-20",
+          "title": "0922 增长周会 - SEO",
+          "url": "https://superlinear.feishu.cn/wiki/MNDkwTdmJiZyPjk8T1hc1Me7nOe",
+          "source_group": "hiCreator海外增长"
+        },
+        {
+          "period": "2026-09-21 ~ 10-05",
+          "title": "1008 增长事项同步 - SEO",
+          "url": "https://superlinear.feishu.cn/wiki/RkGlwH0UditGL0kiR3ncx66inie",
+          "source_group": "hiCreator国内社媒增长"
+        },
+        {
+          "period": "2026-10-05 ~ 10-11",
+          "title": "1014 增长周会 - SEO",
+          "url": "https://superlinear.feishu.cn/wiki/LpyAwh1MriTeFOkhZqCchTvVnLg",
+          "source_group": "hiCreator海外增长"
+        },
+        {
+          "period": "2026-10-11 ~ 10-17",
+          "title": "1020 增长周会 - SEO",
+          "url": "https://superlinear.feishu.cn/wiki/CpVuw8nyAiMHrPkQmVWcbCL4n2d",
+          "source_group": "hiCreator海外增长"
+        },
+        {
+          "period": "2026-11 ~ 2027-01 规划",
+          "title": "下阶段 hiCreator SEO 规划（26.11 ~ 27.1）",
+          "url": "https://superlinear.feishu.cn/wiki/M51mw9d58i45TPkOE8bcCwX8nVb",
+          "source_group": "hiCreator海外增长"
+        },
+        {
+          "period": "2026-10-18 ~ 10-24",
+          "title": "1027 增长周会 - SEO",
+          "url": "https://superlinear.feishu.cn/wiki/N6FSw066hivD9UkmqLUcLGkynVb",
+          "source_group": "hiCreator海外增长"
+        },
+        {
+          "period": "2026-10-25 ~ 10-31",
+          "title": "1103 增长周会 - SEO",
+          "url": "https://superlinear.feishu.cn/wiki/HE4awtOzWir5L3kYme1cQXrtnHf",
+          "source_group": "hiCreator海外增长"
+        },
+        {
+          "period": "2026-11-01 ~ 11-07",
+          "title": "1110 增长周会 - SEO",
+          "url": "https://superlinear.feishu.cn/wiki/FT43waa1liRtMtk932Wcqo33nIh",
+          "source_group": "hiCreator海外增长"
+        },
+        {
+          "period": "2026-11-08 ~ 11-14",
+          "title": "1117 增长周会 - SEO",
+          "url": "https://superlinear.feishu.cn/wiki/Pm8SwlQqeid6rVkYhvCc96BDnAb",
+          "source_group": "hiCreator海外增长"
+        },
+        {
+          "period": "2026-11-16 ~ 11-21",
+          "title": "1116-21 GEO 周报",
+          "url": "https://superlinear.feishu.cn/wiki/W8Lew0MpAiyv2okd2lfc4xfCn0d",
+          "source_group": "hiCreator海外增长"
+        },
+        {
+          "period": "2026-11-15 ~ 11-21",
+          "title": "1124 增长周会 - SEO&GEO",
+          "url": "https://superlinear.feishu.cn/wiki/W5BPwo50oi05NKkoclXcJ9AQntc",
+          "source_group": "hiCreator海外增长"
+        },
+        {
+          "period": "2026-11-22 ~ 11-28",
+          "title": "1201 增长周会 - SEO&GEO",
+          "url": "https://superlinear.feishu.cn/wiki/FIZ3wzhFNi4qpDkAs2ZcOCEanug",
+          "source_group": "hiCreator海外增长"
+        },
+        {
+          "period": "2026-11-22 ~ 11-28",
+          "title": "1122-28 GEO 周报",
+          "url": "https://superlinear.feishu.cn/wiki/H6NvwuTsLi0yGMkFxbTccYdVnIe",
+          "source_group": "hiCreator海外增长"
+        },
+        {
+          "period": "2026-12-03 ~ 12-06",
+          "title": "hiCreator Product Hunt 打榜复盘",
+          "url": "https://superlinear.feishu.cn/wiki/KycLwb0Sti5sFakB4f7c7TSGn2f",
+          "source_group": "hiCreator海外增长"
+        },
+        {
+          "period": "2026-11-29 ~ 12-05",
+          "title": "1129-1205 GEO 周报",
+          "url": "https://superlinear.feishu.cn/wiki/FICAwdRncixKLhkJt67cOzvUnQb",
+          "source_group": "hiCreator海外增长"
+        },
+        {
+          "period": "2026-11-29 ~ 12-05",
+          "title": "1208 增长周会 - SEO&GEO",
+          "url": "https://superlinear.feishu.cn/wiki/WoZhw3Wczi8W5rkAbfPcqWznnWd",
+          "source_group": "hiCreator海外增长"
+        },
+        {
+          "period": "2026-12-06 ~ 12-12",
+          "title": "1214 增长周会 - SEO",
+          "url": "https://superlinear.feishu.cn/wiki/IWeGwdqJui32ZFk6WUhcYa2fnLd",
+          "source_group": "hiCreator海外增长"
+        },
+        {
+          "period": "2026-09-14 ~ 12-16 样本",
+          "title": "HiCreator 海外工作台用户分析2612",
+          "url": "https://superlinear.feishu.cn/wiki/FmpzwaJhNiPq1hkww0JcVJQnnoe",
+          "source_group": "hiCreator海外增长"
+        },
+        {
+          "period": "2026-12-13 ~ 12-19",
+          "title": "1222 增长周会 - SEO",
+          "url": "https://superlinear.feishu.cn/docx/CrzGdWrgmoO5tGxs0VXcSMzonCd",
+          "source_group": "hiCreator海外增长"
+        }
+      ]
+    },
+    "data_integrity_policy": "全量数字、比率与案例 100% 源自上述飞书原稿与群消息；跨产品迁移建议均显式标注 maturity='待实战验证 / 仅实验建议'，严禁虚构占位数据。"
+  },
+  "seo_weekly_timeseries": [
+    {
+      "period": "09.06~09.12",
+      "doc": "0915 增长周会 - SEO",
+      "highlight": "除羊毛外约 40% 注册（193/477）与 SEO 有关，71% 付费金额（¥1,011/¥1,424）与 SEO 有关；Lessie 10 个工具页 5 天付费 $90，但付费墙展示→选档位仅 3.0%（130/4271）。"
+    },
+    {
+      "period": "09.13~09.20",
+      "doc": "0922 增长周会 - SEO",
+      "highlight": "hiCreator 品牌词流量 +50%、非品牌词近 5 倍；Lessie 工具页付费 +75%（+$60），IG 达人工具付费意愿高；出现首批 GEO 注册。"
+    },
+    {
+      "period": "09.21~10.05",
+      "doc": "1008 增长事项同步 - SEO",
+      "highlight": "点击 +122%、曝光 +332%；上周点击 974 / 曝光 14,900；SEO+Lessie 共注册 227 人；因 9/16 误改所有新号送 150/100 积分导致工具页 0 付费（修复前 8 天曾成 $20）。"
+    },
+    {
+      "period": "10.05~10.11",
+      "doc": "1014 增长周会 - SEO",
+      "highlight": "修复工具页不送积分后 3 天成 $20（twitter-image-search）；两站工具页周合计 $80 / 8 人（日均 $11.4），全部 $10 档，twitter-profile-search 占 5 单 $50。"
+    },
+    {
+      "period": "10.11~10.17",
+      "doc": "1020 增长周会 - SEO",
+      "highlight": "注册 +178%，美元付费 0→$79；两站工具页合计 $180（hiC $70 + Lessie $110，环比 +260%），Twitter 类占一半（$90）。"
+    },
+    {
+      "period": "10.18~10.24",
+      "doc": "1027 增长周会 - SEO",
+      "highlight": "非品牌注册 98/241（41%），非品牌点击 1,718/2,237（77%，+52%）；总注册 241（海外 102 / 42%）；工具页付费 $150（日均 $21.4）。"
+    },
+    {
+      "period": "10.25~10.31",
+      "doc": "1103 增长周会 - SEO",
+      "highlight": "10/25 改首页+疑似 Google 算法波动致非品牌点击 -36.6%、注册 -1/3；工具页付费稳 $180；Lessie skill 页引流出现 $9 付费；新上 3 个 video downloader 5 天未收录。"
+    },
+    {
+      "period": "11.01~11.07",
+      "doc": "1110 增长周会 - SEO",
+      "highlight": "工具页付费 $170；近 5 周纯 hiCreator 付费中 ChatGPT 来源占 20%（4/19 笔）；3 个 video downloader 仍未收录。"
+    },
+    {
+      "period": "11.08~11.14",
+      "doc": "1117 增长周会 - SEO",
+      "highlight": "GEO 访客 643 / 注册 86（13.3%）/ 付费 5 人（5.8%，$40+¥358），首次验证中文 GEO 带来国内付费；DR 12 / 引荐域名 38；9 个此前未收录工具页获收录。"
+    },
+    {
+      "period": "11.15~11.21",
+      "doc": "1124 增长周会 - SEO&GEO",
+      "highlight": "核心对照：SEO 点击 1,115 → 注册 32（2.9%）→ 2 人 $20（6.25%）；GEO 访客 541 → 注册 66（12.2%，4×SEO）→ 3 人 $79（4.5%，金额 4×SEO）。TikTok 以图搜占 80% GEO 流量并出 $59 产品付费；DR +1、GP 7 篇上线（$917）。"
+    },
+    {
+      "period": "11.22~11.28",
+      "doc": "1201 增长周会 - SEO&GEO",
+      "highlight": "工具页 GSC 点击打破三周横盘（1,103→1,294，+19.3%），曝光 11,473→15,370（+34.0%）；FB viewer 成功率 11.3%→53.3%，跳 Stripe 率 1.8%→3.3%；工具页付费 $100。"
+    },
+    {
+      "period": "11.29~12.05",
+      "doc": "1208 增长周会 - SEO&GEO",
+      "highlight": "非品牌曝光 +36%、注册 44→76（+72.7%，注册率 3.42%→5.44%）；Blog 首出注册（vs-modash / micro-influencers）；PH 打榜花费 $2,187.50，DR 16→21（+5）、引荐域名 56→134（+78）。"
+    },
+    {
+      "period": "12.06~12.12",
+      "doc": "1214 增长周会 - SEO",
+      "highlight": "非品牌点击 +514（+35.4%）、注册 +45（+44.1%）；工具页付费 $160 / 14 笔 + ¥59；Blog 点击 +180%；DR 21、引荐域名 193（+84）。"
+    },
+    {
+      "period": "12.13~12.19",
+      "doc": "1222 增长周会 - SEO",
+      "highlight": "大盘爆发：非品牌曝光 45,325（+91.8%）、点击 3,080（+56.8%）、注册 297（+123.3%，海外 266 / 国内 31），点击→注册率 6.77%→9.64%；Lessie 实付 $100 / 9 笔且导流注册翻倍至 123 人；Blog 首破产品付费 ¥299（品牌词页），长尾注册 2→23 人；Ahrefs DR 21→25.0（+4）、引荐域名 193→222（+29），头部 10 工具页 8 升 0 降。"
+    }
+  ],
+  "l1_tabs": [
+    {
+      "id": "overseas_growth",
+      "name": "海外增长",
+      "goal": "把 Hanson 15 周 SEO/GEO/外链/PH/Reddit 实战规律转化为我方产品可执行的海外自然获客与付费闭环",
+      "l2_categories": [
+        {
+          "id": "geo",
+          "name": "GEO（AI 搜索引用增长）",
+          "summary": "用数据证实 GEO 注册率可达 SEO 4 倍、金额 4 倍，且中文 GEO 同样产生付费；核心靠蓝海强工具 + 高权开源清单 + 手机端登录止血。",
+          "l3_tags": [
+            {
+              "id": "geo_roi_baseline",
+              "name": "GEO vs SEO 真实转化对照基线",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "11/15–11/21：GEO 541 访客 / 66 注册（12.2%）/ $79（3 人） vs SEO 1,115 点击 / 32 注册（2.9%）/ $20（2 人）",
+                "11/08–11/14：GEO 643 访客 / 86 注册（13.3%）/ 付费 5 人（$40+¥358），中文 GEO 首出国内非品牌付费",
+                "11/01–11/07 近 5 周：ChatGPT 来源占纯 hiCreator 付费 20%（4/19 笔）",
+                "11/22–11/28 五模型 4,650 回答可见度：Perplexity 5.7% > Gemini 4.5–5.3% > ChatGPT 2.2% > Claude 0.4%"
+              ],
+              "methodology": "GEO 访客虽只有 SEO 一半，但注册率高 4 倍、且与 SEO 流量无必然正相关（tiktok-image-search 占 80% GEO 访客但 SEO 流量仅 33）。必须中英文双线监控，不能只盯英文。",
+              "actionable_sop": [
+                "建立固定 36–100 题核心题库（功能词/替代词/按量付费/中文场景），按周用接口跑 ChatGPT、Gemini、Perplexity、豆包、DeepSeek 记录「提及率 + 引用率」快照",
+                "按「真实 AI 进站访客与注册」而非单纯引用次数做 ROI 复盘（11/16–21 证明 blog 引用 2/69→9/69 未必直接带来访客）"
+              ],
+              "sources": [
+                {
+                  "title": "1124 增长周会 - SEO&GEO",
+                  "url": "https://superlinear.feishu.cn/wiki/W5BPwo50oi05NKkoclXcJ9AQntc",
+                  "date": "2026-11-25"
+                },
+                {
+                  "title": "1117 增长周会 - SEO",
+                  "url": "https://superlinear.feishu.cn/wiki/Pm8SwlQqeid6rVkYhvCc96BDnAb",
+                  "date": "2026-11-17"
+                },
+                {
+                  "title": "1122-28 GEO 周报",
+                  "url": "https://superlinear.feishu.cn/wiki/H6NvwuTsLi0yGMkFxbTccYdVnIe",
+                  "date": "2026-12-01"
+                },
+                {
+                  "title": "1110 增长周会 - SEO",
+                  "url": "https://superlinear.feishu.cn/wiki/FT43waa1liRtMtk932Wcqo33nIh",
+                  "date": "2026-11-10"
+                }
+              ]
+            },
+            {
+              "id": "geo_blue_ocean_vs_red",
+              "name": "蓝海强工具破冰 vs 红海止损",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "蓝海「TT 以图搜」上线 0–2 天即获 ChatGPT 自然导流（稳定日均 50–70+ 访客，4 周 1,830 访客 / 204 注册）",
+                "红海工具 11/29–12/05 实测：主页查看 0/90 引用、查假粉 0 引用、找邮箱仅 4/72",
+                "开发者泛目录/n8n/Make 教程上线初期 AI 访客几乎为 0（/skills 1 人、API 文档 1 人、其余 0）"
+              ],
+              "methodology": "传统红海词（查假粉/主页查看/泛找邮箱）被 HypeAuditor/Modash/peekx 牢牢占死，微调文案抢不赢；必须用蓝海/强视觉/稀缺跨平台工具实现 0→1 首引，同时在已被 AI 引用的盘点文中植入入口截流。",
+              "actionable_sop": [
+                "优先铺「竞品覆盖少 + 用户一句话就能描述需求」的蓝海小工具页（如灵桥的特定社媒/电商实时查询场景）",
+                "开发者 MCP/API 类内容按「API Key 创建数 / 插件安装量」考核而非纯网页访客，2 周零引用立即止损不加码",
+                "红海词不盲改，逐字对照 ChatGPT/Perplexity 前 5 引用竞品页补齐字段、参考数据、对比表和 FAQ"
+              ],
+              "sources": [
+                {
+                  "title": "1129-1205 GEO 周报",
+                  "url": "https://superlinear.feishu.cn/wiki/FICAwdRncixKLhkJt67cOzvUnQb",
+                  "date": "2026-12-08"
+                },
+                {
+                  "title": "1116-21 GEO 周报",
+                  "url": "https://superlinear.feishu.cn/wiki/W8Lew0MpAiyv2okd2lfc4xfCn0d",
+                  "date": "2026-11-24"
+                }
+              ]
+            },
+            {
+              "id": "geo_github_osint_llms",
+              "name": "GitHub / OSINT 清单与 llms.txt 投喂",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "站外导流实测：GitHub 带来 40 位精准访客、cipher387.github.io（OSINT 清单）带来 10 位访客；同期泛 MCP 目录/glama/Make/Clay/n8n 全为 0",
+                "llms.txt 完整稿（11/30 上线）：108,324 字节，含 58 段 blog 摘要，模仿头部 Kolect 结构",
+                "国内 AI 豆包测试：8 个品牌词回答 7 个认识品牌，但 8 个均未引用官网"
+              ],
+              "methodology": "高权重开源情报清单与 GitHub 仓库是已验证零成本拿 AI 精准访客的最高效信源；llms.txt 与结构化 JSON-LD 用于降低大模型理解与引用成本。",
+              "actionable_sop": [
+                "站点上线双域 /llms.txt 与 /llms-full.txt（含核心能力边界、按量计费 FAQ、工具页/对比页摘要）及完整 JSON-LD",
+                "将产品工具链接免费提交至核心 OSINT / Awesome GitHub 清单，同步维护产品官方 GitHub README 与 demo 仓库",
+                "拒绝付费泛导航/低质 AI 目录，仅对目标核心词下 AI 高频引用的 1–2 个头部目录评估小额测试"
+              ],
+              "sources": [
+                {
+                  "title": "1129-1205 GEO 周报",
+                  "url": "https://superlinear.feishu.cn/wiki/FICAwdRncixKLhkJt67cOzvUnQb",
+                  "date": "2026-12-08"
+                },
+                {
+                  "title": "1122-28 GEO 周报",
+                  "url": "https://superlinear.feishu.cn/wiki/H6NvwuTsLi0yGMkFxbTccYdVnIe",
+                  "date": "2026-12-01"
+                }
+              ]
+            },
+            {
+              "id": "geo_mobile_login_qa",
+              "name": "AI 浏览器内登录断点止血与归因防污",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "手机端 ChatGPT 内置浏览器点 Google 登录失败：12/2 隐藏官网弹窗 Google 按钮后安卓恢复至 16.5%（故障前 19%），iPhone 仍处 8.9%→5.0%",
+                "PH 打榜期 beehiiv newsletter 链接带 gpt 参数，误标 10 个首页访客为 AI 访客（剔除后实际 494）",
+                "AI 访客切换邮箱查验证码时页面刷新，易误判验证码失效"
+              ],
+              "methodology": "GEO 流量大量来自手机端 ChatGPT App 内置 WebView，OAuth/跳转登录极易折损一半注册率；同时须警惕外部 newsletter 参数误标污染 AI 归因。",
+              "actionable_sop": [
+                "GEO 核心工具页必须用 iOS/Android 真机模拟 ChatGPT 内置浏览器验收 OTP 验证码登录与页内回跳，切后台看邮件不丢表单状态",
+                "AI 来源归因同时校验 referrer 与 utm_source，定期排查带 gpt/ai 字样的第三方 newsletter 误标",
+                "站外落地若做「先用后登」，确保移动端不强制跳 /login 丢失上下文"
+              ],
+              "sources": [
+                {
+                  "title": "1129-1205 GEO 周报",
+                  "url": "https://superlinear.feishu.cn/wiki/FICAwdRncixKLhkJt67cOzvUnQb",
+                  "date": "2026-12-08"
+                },
+                {
+                  "title": "1122-28 GEO 周报",
+                  "url": "https://superlinear.feishu.cn/wiki/H6NvwuTsLi0yGMkFxbTccYdVnIe",
+                  "date": "2026-12-01"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "seo",
+          "name": "SEO（非品牌词漏斗与内容复利）",
+          "summary": "从 09-15 到 12-22 连续 15 周实证：老工具页小语种 + 新页放量 + 先用后登免费配额 + 垂类长尾 Blog 构成完整自然增长飞轮。",
+          "l3_tags": [
+            {
+              "id": "seo_nonbrand_funnel",
+              "name": "非品牌词周度大盘漏斗与爆发模型",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "12.13–12.19：非品牌曝光 45,325（+91.8%）、点击 3,080（+56.8%）、注册 297（+123.3%，海外 266 / 国内 31）",
+                "点击→注册率：6.77% → 9.64%（+2.87pp）；日点击峰冲至 943",
+                "对比 12.06–12.12：非品牌曝光 23,636 / 点击 1,964 / 注册 133；全量 CTR 因低 CTR 下载词（1.2%）拉低至 6.80%"
+              ],
+              "methodology": "拆解必须严格区分「品牌词（多为国内老认知）vs 非品牌词（真增量）」与「曝光/点击/注册/付费」四段；CTR 被泛下载词拉低不代表核心高意图页变差。",
+              "actionable_sop": [
+                "看板固定周度四段漏斗：非品牌曝光 → 点击 → 真实去羊毛注册（分海外/国内）→ 实付金额（CNY 与 USD 分列不相加）",
+                "重点盯排名 6–15 位且已有曝光的高意图工具页，优先投入内链、Meta 改写与定向外链推入前 5"
+              ],
+              "sources": [
+                {
+                  "title": "1222 增长周会 - SEO",
+                  "url": "https://superlinear.feishu.cn/docx/CrzGdWrgmoO5tGxs0VXcSMzonCd",
+                  "date": "2026-12-22"
+                },
+                {
+                  "title": "1214 增长周会 - SEO",
+                  "url": "https://superlinear.feishu.cn/wiki/IWeGwdqJui32ZFk6WUhcYa2fnLd",
+                  "date": "2026-12-15"
+                }
+              ]
+            },
+            {
+              "id": "seo_tool_gate_divergence",
+              "name": "工具页配额门禁与转化分化规律",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "9/16 误发 150/100 初始积分致工具页 0 付费；10/08 修复「工具页注册不送积分」后 3 天立出 $20",
+                "12/14–12/18 上线「3 次/日免费 + 1 积分墙 + 移除首屏登录提示、先提交后引导登录」：多页注册率抬升 2×–15×（FB viewer 1→42，TT 识图 12→46，X 识图注册率 15.7%，X 找邮箱 37.5%）",
+                "12/16–12/20 跳 Stripe 建单暴增（日均 4.7→15.7，61 笔 READY 0 完单）但 checkout_failed=0，主因 TT 识图成功率仅 1.8% 却硬弹付费墙",
+                "SERP 免费法则：discord-profile-viewer 因前十全免费而掉量，11/19 改免费后约需 2 周回暖"
+              ],
+              "methodology": "高流量工具页是否收费取决于「API 成本 + SERP 前十是否免费 + 查询成功率」。先用后登能拉爆注册，但若底层查询失败仍硬推结账墙，只会制造高跳单而非实付。",
+              "actionable_sop": [
+                "工具页严格实施「先提交出体验/部分结果 → 后引导登录」+「新号不误发大额通用积分盖掉付费墙」",
+                "查询成功率低（如 <20%）或空结果场景改为柔和兜底，严禁硬弹 Stripe 结账墙；定期查付费墙展示→选档位漏斗（Lessie 基线曾仅 3.0%）",
+                "上线前核查竞品 SERP 前十收费模式：前十全免费则做免登引流页，靠交叉导流与升级高阶字段变现"
+              ],
+              "sources": [
+                {
+                  "title": "1222 增长周会 - SEO",
+                  "url": "https://superlinear.feishu.cn/docx/CrzGdWrgmoO5tGxs0VXcSMzonCd",
+                  "date": "2026-12-22"
+                },
+                {
+                  "title": "1008 增长事项同步 - SEO",
+                  "url": "https://superlinear.feishu.cn/wiki/RkGlwH0UditGL0kiR3ncx66inie",
+                  "date": "2026-10-08"
+                },
+                {
+                  "title": "1124 增长周会 - SEO&GEO",
+                  "url": "https://superlinear.feishu.cn/wiki/W5BPwo50oi05NKkoclXcJ9AQntc",
+                  "date": "2026-11-25"
+                }
+              ]
+            },
+            {
+              "id": "seo_blog_inflection",
+              "name": "品牌认知 Blog vs 垂类长尾 Blog 拐点",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "12/13–12/19 首破 Blog 主产品订阅付费 ¥299（来源 /blog/what-is-hicreator 品牌认知页，270 PV / 47 次搜索）",
+                "长尾 Blog 注册 2 → 23 人（+1050%），CTA 点击率 0.0% → 4.8%（工具教程长尾 16 人，达人营销垂类长尾 7 人中 5 人直入工作台）",
+                "前期典型高转化样本：hicreator-vs-modash 深度阅读后注册并一次性消耗 100 积分；how-to-find-micro-influencers 日文版 1 点击 1 注册"
+              ],
+              "methodology": "Blog 的变现比工具页慢，但「品牌认知页（what-is）/ 竞品对比页（vs）/ 真测教程 + 首屏置顶 CTA」一旦起量会直接把高意图用户送进主工作台付费。",
+              "actionable_sop": [
+                "优先铺三类高意图 Blog：① What is 品牌认知与定价透明页；② X vs Y 竞品对比替代页；③ 真测截图 + 首屏置顶工具 CTA 的垂类操作指南",
+                "修复 CTA 统一跳 /login 的断层，改为深链直达对应工具/功能模块并支持 OAuth 回跳续跑",
+                "切忌频繁大改高权重首页文案（10/24 改首页疑似触发 10/25 全站点击 -36.6% 波动），改版走小步灰度和记录发布时间锚点"
+              ],
+              "sources": [
+                {
+                  "title": "1222 增长周会 - SEO",
+                  "url": "https://superlinear.feishu.cn/docx/CrzGdWrgmoO5tGxs0VXcSMzonCd",
+                  "date": "2026-12-22"
+                },
+                {
+                  "title": "1208 增长周会 - SEO&GEO",
+                  "url": "https://superlinear.feishu.cn/wiki/WoZhw3Wczi8W5rkAbfPcqWznnWd",
+                  "date": "2026-12-08"
+                },
+                {
+                  "title": "1103 增长周会 - SEO",
+                  "url": "https://superlinear.feishu.cn/wiki/HE4awtOzWir5L3kYme1cQXrtnHf",
+                  "date": "2026-11-03"
+                }
+              ]
+            },
+            {
+              "id": "seo_attribution_antifarm",
+              "name": "后端首触归因与 ±30min 反薅羊毛口径",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "2026-09-15~10-21 基准：后端 user_signed_up 2,745 账号（比前端 user_registered 多 18%），剔除羊毛 600 个（设备信号 537 / hc_attr 首触信号 366，重合 303），真实 2,145（国内 1,399 / 海外 666 / 未知 80）",
+                "145 台多账号设备中 75 台 2 号、9 台 ≥10 号，单台最高 51 号",
+                "海外工作台样本 368 人分析：美巴合计占 46.2% 注册和 6/9 付费；采纳结果用户 7 天回访 48.2% vs 未采纳 28.9%（+19pp）；53 人主动看价 44 人未下单（83%）"
+              ],
+              "methodology": "纯前端埋点受拦截插件、reset() 和页内登录漏记影响失真近 2 成；所有渠道 ROI 必须以「后端注册事件 + hc_attr cookie + ±30min 设备去重 + 按时区分国内/海外」为唯一底数。",
+              "actionable_sop": [
+                "统一底数口径：服务端注册事件按 distinct_id 去重；同设备 ±30min 或同 first_touch_at ≥2 账号全额剔除",
+                "严禁按代理 IP 分国内/海外，统一按时区（缺时区用该账号前端事件补，补不上单列 unknown）",
+                "CNY 与 USD 实付永不相加，分别列示；区分「有结果 → 采纳 → 看价 → 建单 → 支付」定位真正流失断点"
+              ],
+              "sources": [
+                {
+                  "title": "hicreator-first-touch-attribution 技能规范",
+                  "url": "/Users/mac/.gemini/config/skills/hicreator-first-touch-attribution/SKILL.md",
+                  "date": "2026-10-23"
+                },
+                {
+                  "title": "HiCreator 海外工作台用户分析2612",
+                  "url": "https://superlinear.feishu.cn/wiki/FmpzwaJhNiPq1hkww0JcVJQnnoe",
+                  "date": "2026-12-15"
+                }
+              ]
+            },
+            {
+              "id": "seo_multilang_and_index",
+              "name": "老工具页多语种放量与高潜词矩阵规划",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "11/29–12/05 非品牌曝光 +36% 由「老工具页小语种放量」+「新页起量」双引擎拉动（工具页占 67.1%、Blog 占 22.4%）",
+                "12/13–12/19 facebook-video-downloader 西/葡/英语曝光单周 +12,676；而 twitter-image-search 掉量集中在简中（-47）/ 日文（-19）",
+                "竞品天花板拆解：下载器千万~亿级月流量、匿名 Viewer 千万级、榜单&达人主页百万级（Social Blade / Modash / vidIQ）"
+              ],
+              "methodology": "单点英文页很快触顶，高流量结构是「统一底层数据 → 复用为多语种（英/西/葡/日/中）工具页 + 下载器/Viewer + 榜单/Profile 聚合页」。新站初期 Google 收录配额有限，需靠外链推收录。",
+              "actionable_sop": [
+                "对照目标赛道竞品流量前三类（高频小工具 / 匿名预览或在线检测 / 榜单聚合页）规划可复用数据模板",
+                "新页面 2 周未收录先查正文差异度并补少量高权 DoFollow 外链助推（11/10→11/17 验证 9 个未收录页由此获收录）",
+                "定期检查简中/日/西/葡各语种 Meta Title 与 CTR 波动，防现金牛语种悄然萎缩"
+              ],
+              "sources": [
+                {
+                  "title": "下阶段 hiCreator SEO 规划（26.11 ~ 27.1）",
+                  "url": "https://superlinear.feishu.cn/wiki/M51mw9d58i45TPkOE8bcCwX8nVb",
+                  "date": "2026-10-24"
+                },
+                {
+                  "title": "1208 增长周会 - SEO&GEO",
+                  "url": "https://superlinear.feishu.cn/wiki/WoZhw3Wczi8W5rkAbfPcqWznnWd",
+                  "date": "2026-12-08"
+                },
+                {
+                  "title": "1117 增长周会 - SEO",
+                  "url": "https://superlinear.feishu.cn/wiki/Pm8SwlQqeid6rVkYhvCc96BDnAb",
+                  "date": "2026-11-17"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "overseas_official",
+          "name": "官号运营（海外社媒与社区打法）",
+          "summary": "覆盖 Product Hunt 打榜、Reddit 养号埋词、LinkedIn/X/YouTube 官号、Threads 试水（AIPI 实测首日 50% 付费转化）及海外达人触达规范。",
+          "l3_tags": [
+            {
+              "id": "os_product_hunt_launch",
+              "name": "Product Hunt 打榜获客与 SEO 滞后红利",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "成绩：日榜第一、周榜第一、AI 大类周榜第一；直接成本 $2,187.50（Maria €1,800/$1,948.86 + 红包 $238.64）",
+                "前三天严口径（12/3 16:00–12/6 16:00）：1,228 访客 / 69 注册（海外 51，单注册成本 $31.70）/ 工具活动 78.3% / 搜索成功 31.9% / D1 回访 7.2% / 当期付费 0",
+                "SEO 外链滞后兑现：PH 前 DR 16（56 域名）→ 12/7 DR 21（134 域名）→ 12/21 DR 25.0（222 域名），两周后头部 10 工具页 8 升 0 降（均升 +6.92 位）"
+              ],
+              "methodology": "PH 打榜短期直接付费 ROI 弱（新客偏围观试用，D1 仅 7.2%），但同等 ~$2,100 预算下，PH 带来的高权重自然外链与 DR 跃升效率远高于纯买 Guest Post，且滞后约 2 周集中反映到自然排名。",
+              "actionable_sop": [
+                "独立站具备稳定核心成功链路后再冲 PH；提前准备 1-2 分钟演示视频、清晰定价与首批精准种子用户",
+                "打榜后不要只看前 3 天付费，拉 3 周窗口追踪 Ahrefs DR、引荐域名与 6–15 名目标页排名变化"
+              ],
+              "sources": [
+                {
+                  "title": "hiCreator Product Hunt 打榜复盘",
+                  "url": "https://superlinear.feishu.cn/wiki/KycLwb0Sti5sFakB4f7c7TSGn2f",
+                  "date": "2026-12-08"
+                },
+                {
+                  "title": "1222 增长周会 - SEO",
+                  "url": "https://superlinear.feishu.cn/docx/CrzGdWrgmoO5tGxs0VXcSMzonCd",
+                  "date": "2026-12-22"
+                }
+              ]
+            },
+            {
+              "id": "os_threads_social_breakout",
+              "name": "Threads 串文与场景化小空间冷启动（AIPI 最新实证）",
+              "maturity": "已获AIPI首日实战验证_待跨产品扩量",
+              "key_metrics": [
+                "2026-12-24 AIPI 增长群实测：Alexia 用 Muse 抓热点小空间发 Threads（utm_source=ai-trend-space&utm_medium=threads），首日 4 注册 / 2 付费（¥38，转化率 50%），12-25 再增 2 单",
+                "AIPI 12-24 日报大盘：总注册 33（↑50%）/ 总付费 15（新客转化 36.4%）/ 实收 ¥345（ChatGPT 9 注册 3 付费 ¥57，直接访问 14 注册 6 付费 ¥114）"
+              ],
+              "methodology": "Threads 本质更像早期小红书（文字串文为主、带窥视感/好奇心、推荐算法对停留兴趣极敏感、违规风控较轻），配合低门槛定价（¥19）与「具体 Agent 场景体验入口」可极快跑出首单正反馈。",
+              "actionable_sop": [
+                "在随手记与灵桥海外线复用「多楼层文字串文 + 3:4/4:5 实测图卡 + 独立 UTM 追踪链接」双语试水",
+                "重点监测 Threads 账号健康度与自然曝光波动（缺点是帖容易零飘出，须用多号/多方向小步测）"
+              ],
+              "sources": [
+                {
+                  "title": "AIPI增长群 12-24~12-25 实测与日报",
+                  "url": "oc_01e5dda68397acb4daa57768e8758ccd",
+                  "date": "2026-12-25"
+                }
+              ]
+            },
+            {
+              "id": "os_reddit_warmup_and_seed",
+              "name": "Reddit 养号防封与集中筛选埋词工作流",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "养号节奏：每日 20 分钟/号，1–3 天纯浏览+第 3 天点赞、4–7 天关注目标社群互动（零埋词）、7–10 天发帖（标题零埋词、正文/评论区轻埋）",
+                "团队工作流：集中每日筛 20 条有实质回复价值的帖并写好回复，分发多人认领",
+                "社区淘汰规则：完整拉取最新 100 条有效帖若主题相关为 0 则暂停采集（读取不足 100 不触发淘汰）"
+              ],
+              "methodology": "Reddit 强反广告，账号名严禁含品牌词、发帖 Karma 与评论 Karma 必须协同增长、单设备扎根不乱切；shadowban（仅 1 浏览、第三视角不可见）立刻停评恢复刷帖 20 分钟/天。",
+              "actionable_sop": [
+                "海外邮箱/Apple ID + 固定设备/住宅 IP 注册，随机账号名，先养 7–10 天再进目标 Subreddit",
+                "只用 3 问筛选可回复帖：对方解决什么问题 / 我们能补充什么具体信息 / 建关系 vs 验需求 vs 轻提产品"
+              ],
+              "sources": [
+                {
+                  "title": "Reddit养号手册",
+                  "url": "https://superlinear.feishu.cn/docx/P15ndtxSEoflHCx4LUbcs5wwnKd",
+                  "date": "2026-08-27"
+                },
+                {
+                  "title": "hiCreator Reddit增长策略",
+                  "url": "https://superlinear.feishu.cn/wiki/KcrtwbkwNiKpOlk0ykVcgjL7nuf",
+                  "date": "2026-11-03"
+                }
+              ]
+            },
+            {
+              "id": "os_linkedin_x_yt_official",
+              "name": "LinkedIn / X / YouTube 官号三段漏斗与独立追踪",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "11/10–11/16 LinkedIn 1 篇 Skill 图文获 33 展示 / 3 互动 / 1 转发，带来 2 名访客 0 注册（样本小待扩量）",
+                "11/09 X 上 6.2 万粉 OSINT 博主（cyb_detective）自发推荐工具页（零合作付费）",
+                "11/15–11/21 首次跑出 X 海外社媒来源的工具页付费"
+              ],
+              "methodology": "海外官号分三阶段：Awareness（通用知识/痛点/热点看 Views）→ Trust（Use Case/功能演示/Employee-Generated Content 看主页与点击）→ Consideration（结果型案例贴 DM 送积分看注册），每篇必带独立追踪链接。",
+              "actionable_sop": [
+                "每次重大功能上线同步产出「New Features 专栏页 + X/LinkedIn/YouTube 演示短片」（10/24 Hanson 明确要求）",
+                "鼓励面向 OSINT/出海效率/AI Agent 创作者做「无硬广可体验免费小工具」，博取大 V 自发转发与天然 DoFollow 外链"
+              ],
+              "sources": [
+                {
+                  "title": "hiCreator 社媒周报",
+                  "url": "https://superlinear.feishu.cn/docx/MpQqduibqoIo1Bx2nMKcrgzrnhW",
+                  "date": "2026-11-03"
+                },
+                {
+                  "title": "Hanson 11-09 X 博主自发推荐",
+                  "url": "om_x100b602fcc4450a8df4a997fa3f44ac",
+                  "date": "2026-11-09"
+                }
+              ]
+            },
+            {
+              "id": "os_creator_outreach_guardrails",
+              "name": "海外达人/私信/预热邮件建联与防封边界",
+              "maturity": "已获hiCreator功能上线公告验证_效果待实测",
+              "key_metrics": [
+                "hiCreator 12/25 上线任意 IG 号站内私信 Tab：官方回复建议每天 ≤100 个防封号",
+                "12/22 上线新邮箱/久置邮箱约 20 天自动预热养信誉 + 多邮箱 Campaign 分散发送 + 30s 撤回",
+                "10-23 基线：utm_source=collab 带来海外 44 注册（国内 1）"
+              ],
+              "methodology": "海外 BD 建联仅靠邮件易进垃圾箱且老外不一定看邮箱；「20 天邮箱预热 + 分散多邮箱 + IG 站内私信（日≤100）」双通道并举，显著提升回复率与沉淀效率。",
+              "actionable_sop": [
+                "新域名发信邮箱上线前至少完成 ~20 天预热，严禁单号冷启动猛发开发信",
+                "IG 私信建联严守日 ≤100 上限，全部走独立 UTM（collab）回收注册与付费"
+              ],
+              "sources": [
+                {
+                  "title": "hiCreator 功能调整/更新/上线",
+                  "url": "https://superlinear.feishu.cn/docx/HmIodN8vMotkKQxEejxchDHKnPe",
+                  "date": "2026-12-25"
+                },
+                {
+                  "title": "hicreator-first-touch-attribution 基线",
+                  "url": "/Users/mac/.gemini/config/skills/hicreator-first-touch-attribution/SKILL.md",
+                  "date": "2026-10-23"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "backlinks_and_tools",
+          "name": "外链与工具页增长（及其他海外增长）",
+          "summary": "高权外链滞后兑现、跨站工具页矩阵导流（Lessie → hiCreator 单周 123 注册）及按渠道控价护城河。",
+          "l3_tags": [
+            {
+              "id": "ext_dr_and_dofollow",
+              "name": "Ahrefs DR / 引荐域名与 Guest Post 节奏",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "DR 演变：12（11/17，38 域名）→ 16（12/02，56 域名）→ 21（12/07–12/14，134→193 域名）→ 25.0（12/21，222 域名，现存外链 2,147 条）",
+                "GP 投入对照：11/24 期 7 篇上线花 $917；历史 GP 总耗约 $2,100（8 live / 4 Ahrefs 抓到），vs PH 打榜 $2,187.50 一次性带来 +78~+166 域名",
+                "高权 DoFollow 入库实例：hatena.ne.jp (DR 93)、fazier.com (DR 86)、xiaoyuzhoufm.com (DR 77)、online-tech-tips.com (DR 73)、productwatch.io (DR 64)"
+              ],
+              "methodology": "DR 与外链效果具有 4–14 天滞后性；先打榜/上高权目录批量抬升基盘 DR，再用可控 Guest Post 精准推「6–15 名且有高转化潜力的核心页」冲进第一页前 5。",
+              "actionable_sop": [
+                "建立外链台账记录 live 状态、目标落地页、Ahrefs 抓取状态与 T+14 天排名变化，避免盲目加购未收录的链插广告",
+                "新页面两周未收录优先补少量高权链助推收录，成熟高潜页集中外链抢 Top 5"
+              ],
+              "sources": [
+                {
+                  "title": "1222 增长周会 - SEO",
+                  "url": "https://superlinear.feishu.cn/docx/CrzGdWrgmoO5tGxs0VXcSMzonCd",
+                  "date": "2026-12-22"
+                },
+                {
+                  "title": "1124 增长周会 - SEO&GEO",
+                  "url": "https://superlinear.feishu.cn/wiki/W5BPwo50oi05NKkoclXcJ9AQntc",
+                  "date": "2026-11-25"
+                }
+              ]
+            },
+            {
+              "id": "ext_cross_site_tool_funnel",
+              "name": "跨站免费工具页交叉引流飞轮（Lessie → hiC）",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "10-23 基线：utm_source=lessie 导流占海外注册 245/666（36.8%，海外第一大注册渠道！）",
+                "12.13–12.19：Lessie 自身工具页实付 $100/9 笔，导流 hiCreator 注册翻倍 63→123 人（+95.2%），并贡献 hiC 本期 2/3 工具页付费",
+                "1222 周报最新实验项 P0：尝试将 Lessie 与 hiCreator 工具页流量继续引流至 AIPI 测试付费转化"
+              ],
+              "methodology": "rel=noreferrer 会抹掉 Referer，跨站引流必须用显式 URL UTM 参数（如 utm_source=lessie）；将高频免费小工具池做成「流量蓄水池」，向核心高客单 SaaS / API 独立站持续输血。",
+              "actionable_sop": [
+                "所有跨站互导按钮（工具页底部/结果卡下方/Blog CTA）一律携带清晰 utm_source + utm_medium + utm_campaign",
+                "在灵桥 / AIPI / 随手记内容矩阵之间规划「高频轻工具 → 核心付费工作台」的交叉引流入口（待实战验证）"
+              ],
+              "sources": [
+                {
+                  "title": "1222 增长周会 - SEO",
+                  "url": "https://superlinear.feishu.cn/docx/CrzGdWrgmoO5tGxs0VXcSMzonCd",
+                  "date": "2026-12-22"
+                },
+                {
+                  "title": "hicreator-first-touch-attribution 基线",
+                  "url": "/Users/mac/.gemini/config/skills/hicreator-first-touch-attribution/SKILL.md",
+                  "date": "2026-10-23"
+                }
+              ]
+            },
+            {
+              "id": "ext_utm_pricing_gate",
+              "name": "海外分层定价与高 CPC 渠道控门槛",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "海外下线 $9 Light 低意向档，上线 $19 = 800 积分档（功能更新群 2026-11~12 公告）",
+                "Google CPC 获客成本约 $38/注册，因此对 utm_source=google&utm_medium=cpc 隐藏国内低价 ¥59 档，自然/小红书流量保留",
+                "10-30 累计数据：团队人民币 ¥94,571（含公对公 8 笔 ¥45,996）占人民币总额 70.13%；美元 28 笔 $488.80"
+              ],
+              "methodology": "不同渠道用户成本与付费意愿天差地别；切忌用统一超低入门价接高成本 CPC 流量，否则必然亏本；同时须防用户被赠送积分喂饱永不走结账。",
+              "actionable_sop": [
+                "在定价页与收银台配置「按来源 UTM 动态展示首充门槛」，高成本投放严禁透出亏本体验包",
+                "定价页同步提供常用功能/API 用量换算表，降低主动看价后 83% 不下单的决策犹豫"
+              ],
+              "sources": [
+                {
+                  "title": "hiCreator 数据报告（2026-10-30）",
+                  "url": "https://superlinear.feishu.cn/docx/BYeJd2nQ7otSquxB634c2omAnjb",
+                  "date": "2026-10-30"
+                },
+                {
+                  "title": "hiCreator 全量功能更新盘点",
+                  "url": "https://superlinear.feishu.cn/docx/HmIodN8vMotkKQxEejxchDHKnPe",
+                  "date": "2026-12-25"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domestic_growth",
+      "name": "国内增长",
+      "goal": "沉淀 hiCreator 国内社媒 1,929 条实战消息与 35 份周报/SOP 的真实打法，指导我方素人 UGC 矩阵、官号运营、分销与投放放量。",
+      "l2_categories": [
+        {
+          "id": "social_ugc",
+          "name": "社媒 UGC（素人矩阵/评论承接/分销）",
+          "summary": "小红书搜索场占领 + 大学生兼职代发矩阵 + 视频号/抖音短视频扩量 + 「主文零品牌/评论区软承接」+ 实付返佣防羊毛。",
+          "l3_tags": [
+            {
+              "id": "dom_search_reach_model",
+              "name": "小红书搜索触达概率模型与三渠道权重",
+              "maturity": "已获hiCreator实战规划验证_稳定期指标持续复核",
+              "key_metrics": [
+                "总目标：用户在小红书连续 4 次搜高频词（4 核心词 + 20 长尾词），平均遇到产品 2.5 次（单次综合触达率 55%–70%，冷启动 ≥40%）",
+                "渠道权重：B 精准笔记评论区截留 45%（最高杠杆） / A 自然搜索 SEO 内容池 30% / C 聚光搜索竞价兜底 25%",
+                "触达概率公式：P = 1 - (1-Pa)(1-Pb)(1-Pc)(1-Pd)"
+              ],
+              "methodology": "把品牌声量从感性口号拆成可计算的搜索覆盖率；用低成本素人/评论截留垫底，自然排名稳定前 5 后立刻下调聚光出价。",
+              "actionable_sop": [
+                "固化核心词表与竞品词表（小红书+抖音+视频号），每周更新排名周报、评论存活率表（目标 >75%）与曝光转化表",
+                "4 个月预算分配参考：垂直 KOC 66%（1k–1w 粉，约 ¥950/篇） / 聚光搜索兜底 24.5%（前重后轻） / 兼职评论铺量 9.5%"
+              ],
+              "sources": [
+                {
+                  "title": "HiCreator国内社媒增长规划",
+                  "url": "https://superlinear.feishu.cn/wiki/Jdv1wTcdsifPpxk5T18cIzGrnme",
+                  "date": "2026-08-20"
+                },
+                {
+                  "title": "小红书运营情况汇总",
+                  "url": "https://superlinear.feishu.cn/wiki/NmBvwvZ4yignhPkb1JZcCOGTnCc",
+                  "date": "2026-08-21"
+                }
+              ]
+            },
+            {
+              "id": "dom_amateur_matrix_metrics",
+              "name": "素人兼职矩阵产能、过百率与跨平台效率",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "代发阶梯价：<100粉 ¥5/篇、100–500粉 ¥8/篇、500–1000粉 ¥10/篇、无粉限评论 ¥0.5/条、满 ¥10 提现、转介绍首篇奖 ¥5（保留 1 个月）",
+                "小红书 1214–1220 周报：总阅读 21,465、篇均 223.6、中位数 124.5、过百率 63%、13 篇过 500、2 篇过千；总耗 ¥1,079（¥11.01/篇、¥50.27/千次阅读）",
+                "视频号/抖音 1214–1220 周报：44 条总播放 136,221、总耗 ¥462.5！视频号播放 106,715（篇均 4,446.5、中位数 396、过百率 92%、5 条破千）；抖音播放 29,506（篇均 1,552.9、中位数 217、过百率 63%、4 条破千）",
+                "质量演进：小红书 10 月中位数曾低至 41（1018-1025）→ 1026-1101 升至 92 → 1214-1220 稳定 124.5；人工改写自主表达比例要求 ≥90%"
+              ],
+              "methodology": "不能只看「均值」被单篇爆款掩盖，必须用「中位数 + 过百率 + 千次阅读单价」评估矩阵真实健康度；视频号在低成本素人分发上显著跑赢抖音和小红书（待结合问卷验证实际注册转化）。",
+              "actionable_sop": [
+                "每周强制追踪 4 指标：总播放/阅读、篇均、中位数、过百率（目标：视频号 ≥90%、抖音 ≥60%、小红书 ≥60%）",
+                "视频类将「玩梗情绪向」与「行业痛点价值向」拆成两条曲线分别看转化，切忌只看播放高就全量复制娱乐梗",
+                "内容每周批量上传前按「视觉系列 × 题材维度」双维打乱防聚集，去重/改写率 ≥90%"
+              ],
+              "sources": [
+                {
+                  "title": "1214-1220 小红书周报与待办",
+                  "url": "om_x100b7d9094ab9104dc3fb141b9d0d13",
+                  "date": "2026-12-22"
+                },
+                {
+                  "title": "1214-1220 视频号/抖音周报与待办",
+                  "url": "om_x100b7d90af6b3ca8c0da609facfc5b0",
+                  "date": "2026-12-22"
+                },
+                {
+                  "title": "1207-1213 视频号/抖音周报与待办",
+                  "url": "om_x100b7d26465114bcce9438ec34a72ed",
+                  "date": "2026-12-15"
+                },
+                {
+                  "title": "Hi creator私域规则和节奏",
+                  "url": "https://superlinear.feishu.cn/wiki/YzauwRWaminWMKkFK3ncW7F2n2d",
+                  "date": "2026-08-25"
+                }
+              ]
+            },
+            {
+              "id": "dom_comment_soft_conversion",
+              "name": "主文零品牌 + 评论区首评软广承接与去 AI 味",
+              "maturity": "已获hiCreator实战规范固化_转化率待持续验证",
+              "key_metrics": [
+                "人设号比例参考：每 5 篇才提 1 次产品；生活/吐槽/玩梗占比 ≥30%",
+                "冷启动前 4 周三信号参考线：互动率 ≥5% 有苗头 / ≥10% 重点复制；收藏赞比 >0.5 值得系列化；评论密度 >0.1 强化评论运营",
+                "评论区存活率红线 >75%；单篇热门帖仅预埋 1 条高赞软话术，严禁同帖多条自吹风控"
+              ],
+              "methodology": "小红书硬广极易限流封号，采用「头图/配图/标题/正文/标签全零品牌 + 首评自然穿插 1 次产品名与真实场景锚点」；配合去 AI 味 6 问自查清单，消灭「赋能/闭环/抓手/总而言之」。",
+              "actionable_sop": [
+                "每篇发布前强制过「去 AI 味 6 问」（有没有编不出的真实细节？删第一段是否更好？有无套话/三排比？像不像平时说话？敢不敢曝缺点？）",
+                "48h 后回填小眼睛/赞/藏/评，每周五按「内容分类 × 表达方式」砍掉连续两周垫底组合，高互动模板沉淀入爆文库"
+              ],
+              "sources": [
+                {
+                  "title": "日更内容制作 SOP（复刻+原创）",
+                  "url": "https://superlinear.feishu.cn/docx/VozodQHSOokKKdxB6XSczSVonKc",
+                  "date": "2026-08-17"
+                },
+                {
+                  "title": "HiCreator国内社媒增长规划",
+                  "url": "https://superlinear.feishu.cn/wiki/Jdv1wTcdsifPpxk5T18cIzGrnme",
+                  "date": "2026-08-20"
+                }
+              ]
+            },
+            {
+              "id": "dom_views_signup_correlation",
+              "name": "播放-注册相关性拟合与归因局限防误判",
+              "maturity": "已获hiCreator实战复盘验证",
+              "key_metrics": [
+                "W38（9.14–9.20）实证：总阅读 36,685（-5% 持平），国内注册却 241→342（+42%），付费金额 ¥4,339→¥15,520（+258%）；注册后 D0 付费 0.9%、D3 3.3%、D7 9.3%",
+                "9/12–9/18 归因探索：尝试用各渠道阅读增量与注册增量做正相关拟合，但 Tina 9/18 指出 3 大缺陷（数据非严格按日更新 / 高质量小阅读贴可能带来高注册 / 多渠道并行窗口短）",
+                "12/22 结论：视频号播放大涨后不能只靠拟合猜测，需补「注册弹窗问卷 + 专属口令/推广码」双归因"
+              ],
+              "methodology": "阅读量与注册量经常出现短期背离（延迟心智转化 + 内容精准度差异），绝不能机械用「阅读量 × 固定系数」拍脑袋算单渠道功劳，必须叠加硬归因（专属码/UTM/弹窗问卷）。",
+              "actionable_sop": [
+                "在产品注册弹窗加 1 道轻量「从哪知道我们？」选项并赠小额体验分，弥补国内社媒无外链追踪盲区",
+                "对外部达人与分销商一律发放独立推广码，支持小红书场景在「设置→邀请码」手填绑定",
+                "周度同时看「按注册周归属的 LTV 付费」与「按支付周现金流」，防止被滞后波动误导"
+              ],
+              "sources": [
+                {
+                  "title": "hiC 小红书周报 W38",
+                  "url": "https://superlinear.feishu.cn/wiki/ZUnywCK8riKh5ikF6hFcekv9n6c",
+                  "date": "2026-09-22"
+                },
+                {
+                  "title": "Colin/Tina 09-12~09-18 相关性讨论",
+                  "url": "om_x100b65fb9a3460b8b4c9ef7fbc921fc",
+                  "date": "2026-09-18"
+                },
+                {
+                  "title": "12-22 视频号转化假设复盘",
+                  "url": "om_x100b7d92846484acb3dd2a2a0ea2b56",
+                  "date": "2026-12-22"
+                }
+              ]
+            },
+            {
+              "id": "dom_affiliate_and_antifarm",
+              "name": "30% 分销计划与「实付才返奖」反薅羊毛铁律",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "羊毛惨痛实证（12-21 公告）：原「邀请好友双方送积分」被薅羊毛，被邀请用户付费率仅 0.8% → 改为仅被邀请人实际充值后邀请人才得返奖",
+                "5 周分销数据（11-17~12-21）：KEVIN9（出海增长顾问）累计 28 注册 / 1 付费团队（Freebeat AI）绑后 2 笔复购 ¥1,998（历史累计 ¥4,296，佣金 ¥599.40）；CXQ665（分销商）累计 5 注册 / 2 付费人（¥999 + ¥299，佣金 ¥389.40）",
+                "泛小红书/公众号达人码同期多为 0–2 注册 0 付费；12-11 后台升级支持按年阶梯分佣（第 1 年 30% / 第 2 年 20% / 第 3 年 10%）"
+              ],
+              "methodology": "任何「注册即双送免费额度」都会立刻招致黑产/学生羊毛党把付费率拉穿至 <1%；高客单 B2B 分销真正出钱的是手握精准客户池的顾问/服务商，而非泛流量达人，且必须区分「主动复购」与「自动续费」。",
+              "actionable_sop": [
+                "我方所有独立站裂变严禁注册双送，一律采用「被邀请人实付后返佣/返额 + 一级推广码手填 + 按年阶梯分佣」",
+                "分销拓展优先对接 B2B 出海顾问、Agency 与垂直服务商，按周单独核对复购率与客单价"
+              ],
+              "sources": [
+                {
+                  "title": "30% 分销计划推广效果（11-17~12-21 五期汇总）",
+                  "url": "https://superlinear.feishu.cn/docx/Tl0id5yCmoXz0ixnoxrcMn0Wn9c",
+                  "date": "2026-12-22"
+                },
+                {
+                  "title": "邀请好友规则更新（0.8% 实证）",
+                  "url": "https://superlinear.feishu.cn/docx/HmIodN8vMotkKQxEejxchDHKnPe",
+                  "date": "2026-12-25"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "domestic_official",
+          "name": "官号运营（内容定位、选题与人设）",
+          "summary": "区分工具线（重口碑/搜索）与 AI 线（重品牌心智/老板场景），聚焦高转化 4 大选题结构与真实工作流对比。",
+          "l3_tags": [
+            {
+              "id": "off_dual_line_positioning",
+              "name": "工具线 vs AI 线双轨定位与官号角色",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "工具线（运营/小企业，重小红书）：软广/搜索承接/KOC 优先，官号单篇曝光基准仅 750（弱于达人 7,500 与搜索帖 2,000）",
+                "AI 线（老板/营销负责人，跨抖音/小红书/公众号）：重外部背书与企业场景痛点心智",
+                "10-30 付费结构支撑：个人 ¥40,271（29.87%） vs 团队 ¥94,571（70.13%，含公对公 ¥45,996）"
+              ],
+              "methodology": "C 端化轻工具靠「路人视角口碑氛围 + 单点打透 1–2 个功能」；高客单团队版靠「老板痛点 + 完整工作流 + 真实背书」，两套叙事不能混在一个帖子里大而全。",
+              "actionable_sop": [
+                "按受众拆清产品官号目标：灵桥/API 开发者线重实测效率与账单透明，企业/老板线重真实 ROI 与团队替代人工",
+                "官号重点承接搜索信任背书、功能上新公告与私信咨询答疑，不盲目追求单篇泛流量爆款"
+              ],
+              "sources": [
+                {
+                  "title": "HiCreator国内社媒增长策略及目标",
+                  "url": "https://superlinear.feishu.cn/wiki/KbjdwPoHQibRlOkB8LlcghJ1n1f",
+                  "date": "2026-08-22"
+                },
+                {
+                  "title": "hiCreator 数据报告（2026-10-30）",
+                  "url": "https://superlinear.feishu.cn/docx/BYeJd2nQ7otSquxB634c2omAnjb",
+                  "date": "2026-10-30"
+                }
+              ]
+            },
+            {
+              "id": "off_top50_topic_matrix",
+              "name": "Top 50 爆款四类选题与四种标题公式",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "换赛道与工作方式：Dora 销售转海外营销（阅读 6,928 / 藏 168）",
+                "零经验入行与面试：桃桃子 0 经验转海外 Mkt（阅读 6,763 / 藏 326）",
+                "工作减负与能力反超：舒der 新实习生两小时干完我几天活（阅读 24,722 / 藏 102）",
+                "业务增长与投放判断：AMZ何 亚马逊创作者计划订单增量（阅读 9,710 / 藏 959，收藏率近 10%！）"
+              ],
+              "methodology": "爆款标题遵循 4 种高反差关系：① 熟悉的旧选择 + 另一条路；② 起点障碍 + 目标 + 入门办法；③ 弱角色 + 强结果 + 差距；④ 具体业务决策 + 推翻惯常标准。",
+              "actionable_sop": [
+                "先选读者原本要解决的事，再将工具自然嵌入「没有它卡在哪 → 用它拿到什么交付物」的关键一步",
+                "求职/新手向吸粉快、收藏高，但买单少；B2B 业务痛点与减负反超向更适合导流高客单付费"
+              ],
+              "sources": [
+                {
+                  "title": "hiCreator小红书内容分析",
+                  "url": "https://superlinear.feishu.cn/wiki/IKmMwqfmhi7j9lk6z95cOA5GnXe",
+                  "date": "2026-11-18"
+                }
+              ]
+            },
+            {
+              "id": "off_dm_and_comment_ops",
+              "name": "官号评论区预设答疑与企微私域承接",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "12.7 广告复盘暴露：自有官号素材评论区互动偏弱，导致进线信任度折损",
+                "11/24 留资率下滑 7pp（40%→33%）需同步核查「内容精准度 vs BD 回复速度」两端",
+                "12-17 产品上线「学生与毕业 1 年内职场新人首充 8 折」（轻享 ¥47.2 / 畅用 ¥239.2）承接求职新人"
+              ],
+              "methodology": "官号发帖不是结束，必须在发布后 5 分钟内自发首评（抛清单/反问/常见功能答疑）并区分「求职新人低门槛券」与「老板企业版 BD 跟进」。",
+              "actionable_sop": [
+                "每篇官号笔记配套 1 条首评引导 + 高频问题回复脚本，避免用户看完不知道怎么开始",
+                "将高意图私信在 5 分钟内分流进企微/客服群并打标渠道来源，防止漏接拉高获客成本"
+              ],
+              "sources": [
+                {
+                  "title": "12.7广告周报",
+                  "url": "https://superlinear.feishu.cn/wiki/TCZfwZvMaiXI1rkvfKucyzL9nGg",
+                  "date": "2026-12-07"
+                },
+                {
+                  "title": "11.24广告周报",
+                  "url": "https://superlinear.feishu.cn/wiki/J7mOwFK39i6m2Ckly42cvdCCntb",
+                  "date": "2026-11-24"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "paid_ads",
+          "name": "广告投放（聚光/搜索/达人赛马与止损）",
+          "summary": "11–12 月四期广告周报硬数据证明：CTR 与线索质量严重背离，只认「开口→留资→BD 有效→付费 ROAS」，低效线索广告果断暂停。",
+          "l3_tags": [
+            {
+              "id": "ads_channel_roi_reality",
+              "name": "小红书聚光全站 vs 独立搜索 vs 达人素材对比",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "11 月全月汇总：耗 ¥10,455.02 → 102 进线 / 75 开口 / 29 留资（¥360.52/人）→ BD 21 人 / 6 有效 / 1 付费 ¥999（ROAS = 0.096）",
+                "场域差异（11 月）：搜索留资成本 ¥278.10（比信息流 ¥403.90 低 31%），点击贵（¥3.04 vs ¥1.44），但进线率 3.17% vs 1.37%、留资率 55.56% vs 33.33%",
+                "12.7–12.13 三组累计：官号全站留资成本 ¥294.76（开口→留资 46.3%，7 有效）；搜索 ¥330.66（50.0%，1 有效）；达人全站虽进线成本仅 ¥34.33，但开口→留资暴跌至 6.7%、留资成本 ¥1,544.74、0 有效（已暂停）",
+                "12.14–12.20 最终决断：耗 ¥1,967.45 / 5 留资（¥393.49），停投线索广告，转测曝光效率（对标薯条）"
+              ],
+              "methodology": "切忌被「高 CTR / 低进线成本」欺骗！达人素材吸引大量泛围观进线但 0 有效留资；线索广告在 ROAS <0.15 时必须果断停投复盘，转为自然赛马 + 曝光/注册单价测试。",
+              "actionable_sop": [
+                "投流周报强制一路拉到底：曝光 → CTR → 进线 → 开口 → 留资 → BD 有效 → 实付金额 → ROAS，绝不止步于前端进线价",
+                "谷歌/Meta 等海外付费广告在低转化期保持暂停（11.24 已停 Google/Meta/微信/百度），聚焦自然 SEO/GEO/Threads 验证 PMF"
+              ],
+              "sources": [
+                {
+                  "title": "12.7广告周报",
+                  "url": "https://superlinear.feishu.cn/wiki/TCZfwZvMaiXI1rkvfKucyzL9nGg",
+                  "date": "2026-12-07"
+                },
+                {
+                  "title": "12.7-12.13广告周报",
+                  "url": "https://superlinear.feishu.cn/wiki/Ft8HwoDW4iiv5yklwCocxKBFnnd",
+                  "date": "2026-12-15"
+                },
+                {
+                  "title": "12.14–12.20 小红书广告周报",
+                  "url": "https://superlinear.feishu.cn/wiki/XTbCwetJiiWAhhk8cw2ci6ffnre",
+                  "date": "2026-12-21"
+                }
+              ]
+            },
+            {
+              "id": "ads_winning_vs_losing_creatives",
+              "name": "高转化素材规律：真实工作流 vs 单一技巧雷区",
+              "maturity": "已获hiCreator实战验证",
+              "key_metrics": [
+                "赢家样本 1：《把 KOL 营销交给 WorkBuddy》（UGC 真实工作流）耗 ¥1,425.45，贡献周曝光 79%、22 进线 / 11 开口 / 4 留资（80% 留资，成本 ¥356.36），带出真实企业试用",
+                "赢家样本 2：《达人库的价值》（官号，耗 ¥984.55，CTR 8.98%，留资 ¥328.18，≥2 有效）与《别让时差拖延了项目》（11 月 5 留资 / 3 有效 / 1 付费 ¥999）",
+                "输家雷区：《如何找竞品合作过的达人》耗 ¥140.10，CTR 高达 16.12%（138 点击），但进线 0、留资 0！入门教程与抽象 SOP 同样低留资"
+              ],
+              "methodology": "高 CTR 技巧帖吸引的是「想白嫖小方法的学习者」，不是「掏钱买工具解决业务瓶颈的老板/操盘手」。投流素材必须切入「已经发生的具体业务痛点 + 完整任务交付 + 新旧做法对比」。",
+              "actionable_sop": [
+                "增加投入：存量资产复用管理、具体痛点工作流（如时差/表格地狱/Agent 代干）、第一人称真场景交付",
+                "坚决砍掉：从零入门泛教程、单一查找技巧炫技帖、空洞抽象方法论/SOP"
+              ],
+              "sources": [
+                {
+                  "title": "12.14–12.20 小红书广告周报",
+                  "url": "https://superlinear.feishu.cn/wiki/XTbCwetJiiWAhhk8cw2ci6ffnre",
+                  "date": "2026-12-21"
+                },
+                {
+                  "title": "12.7-12.13广告周报",
+                  "url": "https://superlinear.feishu.cn/wiki/Ft8HwoDW4iiv5yklwCocxKBFnnd",
+                  "date": "2026-12-15"
+                }
+              ]
+            },
+            {
+              "id": "ads_kol_budget_concentration",
+              "name": "达人投放「少量高价 vs 大量低价」集中度实证",
+              "maturity": "已获hiCreator实战观察_样本待扩充复核",
+              "key_metrics": [
+                "12-23 国内达人周复盘：高单价组与低单价组预算仅差 5.3%，但高价组获 3.31 倍自然阅读且爆款率显著更高",
+                "12.14–12.20 国内达人周发 22 条（蒲公英 16 + 水下 3 + 抖音 3），含薯条合计支出 ¥16,548",
+                "W38 警告：薯条加热 ¥3,350 全打在达人老帖贡献 10,856 阅读，复盘必须剥离自然量与加热量"
+              ],
+              "methodology": "用有限预算砸少量高质垂直达人更能保证下限和自然爆率；且跨圈层（职场求职）虽有流量，但需单独核验产品付费价值是否偏离。",
+              "actionable_sop": [
+                "达人预算向近 30 天自然阅读中位数稳健、粉丝画像高度重合的中腰部精准达人集中",
+                "所有薯条/投流二次加热务必与自然阅读拆列考核，不把买量虚胖当成内容爆款"
+              ],
+              "sources": [
+                {
+                  "title": "12-23 国内达人高低单价对比",
+                  "url": "om_x100b7d830c81e8bcb2adbb8db2cfcfd",
+                  "date": "2026-12-23"
+                },
+                {
+                  "title": "12.14-12.20 国内达人周报",
+                  "url": "om_x100b7d916975f0b4c21c787724e6ff1",
+                  "date": "2026-12-22"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "asset_outputs",
+      "name": "素材产出",
+      "goal": "100% 保留随手记现有全部内容成品资产与监控面板，与海外/国内增长标签同屏联动。",
+      "l2_categories": [
+        {
+          "id": "existing_video_wall",
+          "name": "视频审片墙与 5 轨音频库",
+          "summary": "保留原有 69+ 视频审片墙、免登分享与 5 轨音频独听能力。",
+          "l3_tags": [
+            {
+              "id": "out_video_masters",
+              "name": "已过审母版与待审样片墙",
+              "maturity": "现有资产持续复用",
+              "key_metrics": [
+                "现有 69+ 视频资产、CF 流播放、≤15s 时长锁与 0 Google 原声校验"
+              ],
+              "methodology": "对接现有个人 IP 视频审片墙（母版《一人成军·破局冲刺》10.000s / -14.6 LUFS 已过五关）。",
+              "actionable_sop": [
+                "直接保留原看板路由与历史数据，不删减任何已有视频审片记录"
+              ],
+              "sources": [
+                {
+                  "title": "现有随手记审片墙底座",
+                  "url": "internal:existing_video_wall",
+                  "date": "2026-12-25"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "existing_threads_and_cards",
+          "name": "海外 Threads 串文与图文成品",
+          "summary": "保留已有 Meta Threads 多楼层串文与 3:4 / 4:5 图文卡片成品库。",
+          "l3_tags": [
+            {
+              "id": "out_threads_cards",
+              "name": "Threads 串文与排期归因",
+              "maturity": "现有资产持续复用",
+              "key_metrics": [
+                "直接承接「海外增长 → 官号运营 → Threads」UTM 追踪与付费转化复盘"
+              ],
+              "methodology": "每篇串文绑定独立 utm_source/utm_campaign，直接回流海外增长漏斗。",
+              "actionable_sop": [
+                "保留原有成品卡片墙，新增串文表现与注册/付费对照列"
+              ],
+              "sources": [
+                {
+                  "title": "现有 Threads 图文库",
+                  "url": "internal:existing_threads",
+                  "date": "2026-12-25"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "existing_xhs_and_cost",
+          "name": "小红书预制笔记与消耗看板",
+          "summary": "保留每周 30 条单图预制笔记库与紧凑自适应 API 接口消耗看板。",
+          "l3_tags": [
+            {
+              "id": "out_xhs_notes",
+              "name": "小红书 16 系列单图预制库",
+              "maturity": "现有资产持续复用",
+              "key_metrics": [
+                "按视觉系列×题材双维打乱，主文零品牌、首评自然承接"
+              ],
+              "methodology": "直连「国内增长 → 社媒 UGC」过百率与中位数追踪。",
+              "actionable_sop": [
+                "保留现有周归档结构与接口消耗摘要卡"
+              ],
+              "sources": [
+                {
+                  "title": "现有小红书预制与消耗模块",
+                  "url": "internal:existing_xhs_cost",
+                  "date": "2026-12-25"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "asset_production",
+      "name": "素材制作",
+      "goal": "将已固化的视频、数字人、图文、封面与质检工厂作为独立「素材制作」一级 Tab 沉淀，实现选题→制作→白盒验收→入库的完整闭环。",
+      "l2_categories": [
+        {
+          "id": "video_factory",
+          "name": "个人 IP 视频全能力工厂",
+          "summary": "统一调用 personal-ip-video-workflow：4 类画面形态 + 5 轨专业音频 + ≤15s 强门禁。",
+          "l3_tags": [
+            {
+              "id": "prod_personal_ip_6mod",
+              "name": "6 大模块统一视频工作流（U1/数字人/实测/复刻）",
+              "maturity": "本地预检47/47通过_融合新法待实战验证",
+              "key_metrics": [
+                "时长 ≤15.0s；Google 原声 100% ffmpeg -an 剥离；EBU R128 -14.8~-14.5 LUFS；HeyGen 仅 15%–20% 高光全屏控本"
+              ],
+              "methodology": "覆盖定位选题、4 类画面、爆款封面、5 轨音频、5 步白盒双沉淀与安全外发适配器（前置测试验收五关签字）。",
+              "actionable_sop": [
+                "复用技能 personal-ip-video-workflow 与 heygen-hyperframes-avatar-studio；严守形象隔离与 Flow 16:30–20:00 窗口"
+              ],
+              "sources": [
+                {
+                  "title": "personal-ip-video-workflow",
+                  "url": "/Users/mac/.gemini/config/skills/personal-ip-video-workflow/SKILL.md",
+                  "date": "2026-12-24"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "graphic_and_cover_factory",
+          "name": "爆款图文、封面与评论区工厂",
+          "summary": "覆盖 skill-1 单图批量裂变、xhs-viral-cover-lab 双画幅封面与 xhs-comment-conversion 软广转化。",
+          "l3_tags": [
+            {
+              "id": "prod_xhs_batch_and_comment",
+              "name": "图文 16 系列裂变 + 评论区事实库",
+              "maturity": "事实库已同步12-25最新公告_转化待实战验证",
+              "key_metrics": [
+                "精准 3:4 像素；9:16 内嵌 3:4 爆款封面；评论区 18–32 字且主文零品牌；已补齐 IG 私信/20 天邮箱预热/短链/字幕翻译/小黄车 10 项最新能力"
+              ],
+              "methodology": "对接日更 SOP 的「去 AI 味 6 问」与真实业务场景 Anchors，避免空洞模板味。",
+              "actionable_sop": [
+                "批量上传前必跑 weekly_shuffle_upload.py 双维打乱；引用 hiCreator 新卖点必查 tool-facts-and-boundaries.md"
+              ],
+              "sources": [
+                {
+                  "title": "xhs-comment-conversion",
+                  "url": "/Users/mac/.gemini/config/skills/xhs-comment-conversion/SKILL.md",
+                  "date": "2026-12-25"
+                },
+                {
+                  "title": "hiCreator 最近更新实际页面图册",
+                  "url": "https://superlinear.feishu.cn/docx/EVgEdlb19oAhv1x6uxhcasFYnAc",
+                  "date": "2026-12-25"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "whitebox_qa_gate",
+          "name": "5 步白盒质检与 D12 真用户验收",
+          "summary": "对齐单一真源 company-delivery-standards.md，零黑盒放行。",
+          "l3_tags": [
+            {
+              "id": "prod_whitebox_gate",
+              "name": "白盒五步审片 + 线上真点验收门禁",
+              "maturity": "已固化执行",
+              "key_metrics": [
+                "Step 1 拆解 → Step 2 提示词 → Step 3 关键帧/无声动态 → Step 4 独立音轨 → Step 5 成片与踩坑沉淀"
+              ],
+              "methodology": "任何视频/图文/网页上线前必须经独立验收签字，严禁制作方自评过关。",
+              "actionable_sop": [
+                "对齐 /Users/mac/.orca/bots/bot-4/memory/company-delivery-standards.md 与 indie-site-playbook D12 清单"
+              ],
+              "sources": [
+                {
+                  "title": "company-delivery-standards.md",
+                  "url": "/Users/mac/.orca/bots/bot-4/memory/company-delivery-standards.md",
+                  "date": "2026-12-25"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "our_products_30d_action_plan": {
+    "target_products": [
+      "灵桥（lingqiao.dev / 跨境 API 独立站）",
+      "随手记增长看板（内容与方法论中枢）",
+      "hiCreator（协同卖点复用）"
+    ],
+    "maturity": "待实战验证 / 仅实验建议",
+    "priorities": [
+      {
+        "priority": "P0",
+        "area": "GEO + 登录止血",
+        "action": "确保双域 /llms.txt 与 /llms-full.txt 完整上线并附清晰按量计费与 API 用量表；用 iOS/Android 真机验收 ChatGPT 内置浏览器 OTP 登录不刷新丢码。"
+      },
+      {
+        "priority": "P0",
+        "area": "SEO 漏斗与反羊毛",
+        "action": "上线后端统一首触归因（hc_attr cookie + ±30min 设备去重 + 时区分国内/海外），工具页实行「先提交体验→后登录」且严防误发大额免费积分盖掉付费墙；裂变严禁注册双送，锁死「实付返奖」。"
+      },
+      {
+        "priority": "P0",
+        "area": "海外冷启动破冰",
+        "action": "复用 AIPI 已跑通的「Threads 文字串文 + 3:4 实测卡 + 独立 UTM + 低门槛体验包」打法，同时向 GitHub/OSINT 高权重免费清单提交我方稀缺小工具页。"
+      },
+      {
+        "priority": "P1",
+        "area": "高意图 Blog 与跨站导流",
+        "action": "优先发布 3 类高意图页（What is 品牌/定价透明页、竞品对比页 vs、真测截图 + 首屏置顶直达工具模块 CTA），并在跨站工具页底部挂显式 UTM 交叉导流。"
+      },
+      {
+        "priority": "P1",
+        "area": "国内 UGC 与问卷归因",
+        "action": "国内素人分发同时追踪视频号/抖音/小红书的「中位数 + 过百率 + 千次阅读成本」，将玩梗向与痛点价值向拆开评估，并在注册弹窗补 1 道来源问卷题弥补国内无外链追踪盲区。"
+      },
+      {
+        "priority": "P2",
+        "area": "PH 打榜与 B2B 分销",
+        "action": "核心成功链路与 D12 稳定后再筹备 PH 打榜赚 DR 21→25 级自然外链红利；分销码优先定向对接 B2B 出海顾问与 Agency（而非泛流量达人），支持按年阶梯分佣。"
+      }
+    ]
+  }
+}

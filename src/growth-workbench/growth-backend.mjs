@@ -202,7 +202,7 @@ async function handleGrowthWorkbenchApi(request, env, url) {
   }
 
   if (path === '/api/growth/methodology' && request.method === 'GET') {
-    const data = globalThis.__SSJ_GROWTH_METHODOLOGY__ || null;
+    const data = globalThis.__SSJ_GROWTH_DATASET__ || null;
     return gw224Json({
       ok: Boolean(data),
       version: GW224_VERSION,
@@ -303,9 +303,11 @@ async function handleGrowthWorkbenchApi(request, env, url) {
     };
     const requestedCode = (url.searchParams.get('product_code') || 'lingqiao').toLowerCase();
     const activeGeo = geoCatalog[requestedCode] || geoCatalog.lingqiao;
-    const meth = globalThis.__SSJ_GROWTH_METHODOLOGY__;
-    const overseasL3Count = (meth?.overseas?.l2Tabs || []).reduce((n, t) => n + (t.l3Tabs?.length || 0), 0);
-    const domesticL3Count = (meth?.domestic?.l2Tabs || []).reduce((n, t) => n + (t.l3Tabs?.length || 0), 0);
+    const ds = globalThis.__SSJ_GROWTH_DATASET__;
+    const overseasL1 = (ds?.l1_tabs || []).find((t) => t.id === 'overseas_growth');
+    const domesticL1 = (ds?.l1_tabs || []).find((t) => t.id === 'domestic_growth');
+    const countL3 = (l1) => (l1?.l2_categories || []).reduce((n, c) => n + (c.l3_tags?.length || 0), 0);
+    const totalL3 = (ds?.l1_tabs || []).reduce((n, l1) => n + countL3(l1), 0);
 
     return gw224Json({
       ok: true,
@@ -321,12 +323,14 @@ async function handleGrowthWorkbenchApi(request, env, url) {
         isTemplate: x.isTemplate,
       })),
       methodologyStats: {
-        overseasL2: meth?.overseas?.l2Tabs?.length || 0,
-        overseasL3: overseasL3Count,
-        domesticL2: meth?.domestic?.l2Tabs?.length || 0,
-        domesticL3: domesticL3Count,
-        loadedSources: (meth?.sources || []).filter((s) => s.status === 'loaded').length,
-        pendingSources: (meth?.sources || []).filter((s) => s.status === 'pending').length,
+        datasetId: ds?.meta?.dataset_id || '',
+        overseasL2: overseasL1?.l2_categories?.length || 0,
+        overseasL3: countL3(overseasL1),
+        domesticL2: domesticL1?.l2_categories?.length || 0,
+        domesticL3: countL3(domesticL1),
+        totalL3,
+        hansonWeeklyDocs: ds?.meta?.audit_coverage?.hanson_weekly_and_core_docs_count || 0,
+        timeseriesWeeks: ds?.seo_weekly_timeseries?.length || 0,
       },
       matrix: {
         totalCards: posts.length,

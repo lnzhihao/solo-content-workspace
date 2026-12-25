@@ -1,4 +1,4 @@
-/* === GLOBAL GROWTH WORKBENCH FRONTEND (V228 · 4 PRIMARY TABS + 3-LEVEL METHODOLOGY) === */
+/* === GLOBAL GROWTH WORKBENCH FRONTEND (V228 · LINGQIAO V5 DESKTOP + 80KB REAL DATASET) === */
 (function () {
   if (window.__SSJ_GROWTH_V224__) return;
   window.__SSJ_GROWTH_V224__ = true;
@@ -6,7 +6,6 @@
   const VERSION = 'v228';
   const GIT_SHA = '__GW_GIT_SHA__';
   const VERSION_LABEL = `${VERSION} · ${GIT_SHA}`;
-  const BUILD_DATE = '2026-12-25';
   const THREADS_LIMIT = 500;
   document.documentElement.dataset.growthVersion = VERSION;
   document.documentElement.dataset.studioVersion = VERSION;
@@ -45,7 +44,8 @@
     tiktok: 'TikTok',
   };
 
-  const PRODUCT_LINES = [
+  const PRODUCT_FILTER = [
+    { id: 'all', label: '全部产品' },
     { id: 'lingqiao', label: '灵桥 Lingqiao', domain: 'https://lingqiao.dev', campaign: 'threads_lingqiao_v228' },
     { id: 'hicreator', label: 'hiCreator', domain: 'https://hicreator.ai', campaign: 'threads_hicreator_v228' },
     { id: 'aipi', label: 'AIPI', domain: 'https://aipi.so', campaign: 'threads_aipi_v228' },
@@ -54,21 +54,16 @@
 
   const GEO_PROFILES = {
     lingqiao: { label: '灵桥 Lingqiao（样板）', total: 100, core: 38, platforms: 42, blog: 20, zh: 50, en: 50, badge: '第 1 号样板 · 首批 100 页就绪', ready: true },
-    hicreator: { label: 'hiCreator（待接入）', total: 0, core: 0, platforms: 0, blog: 0, zh: 0, en: 0, badge: '待接入 · 复用 product_code', ready: false },
+    hicreator: { label: 'hiCreator（实战母本）', total: 0, core: 0, platforms: 0, blog: 0, zh: 0, en: 0, badge: '15 周周报实证 · 待接入直连', ready: false },
     aipi: { label: 'AIPI（待接入）', total: 0, core: 0, platforms: 0, blog: 0, zh: 0, en: 0, badge: '待接入 · 复用 product_code', ready: false },
     ip: { label: '个人 IP（待接入）', total: 0, core: 0, platforms: 0, blog: 0, zh: 0, en: 0, badge: '待接入 · 复用 product_code', ready: false },
   };
 
-  const cardThumb = (title, sub, accent) => {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320"><rect width="320" height="320" rx="24" fill="#F9FAFB"/><rect x="20" y="20" width="280" height="280" rx="18" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="2"/><rect x="44" y="48" width="64" height="24" rx="12" fill="${accent}"/><text x="76" y="64" font-family="sans-serif" font-size="11" font-weight="700" fill="#FFFFFF" text-anchor="middle">THREAD</text><text x="44" y="132" font-family="sans-serif" font-size="24" font-weight="800" fill="#0A0A0A">${title}</text><text x="44" y="170" font-family="sans-serif" font-size="14" fill="#626773">${sub}</text><rect x="44" y="236" width="232" height="8" rx="4" fill="#ECEEF2"/><rect x="44" y="236" width="148" height="8" rx="4" fill="${accent}"/></svg>`;
-    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-  };
-
   const PRIMARY_TABS = [
-    { id: 'overseas', label: '海外增长', badge: 'GEO·SEO' },
-    { id: 'domestic', label: '国内增长', badge: 'UGC·投放' },
-    { id: 'assets-output', label: '素材产出', badge: '72+片' },
-    { id: 'assets-studio', label: '素材制作', badge: '工作台' },
+    { id: 'overseas', label: '海外增长', count: '17' },
+    { id: 'domestic', label: '国内增长', count: '11' },
+    { id: 'assets-output', label: '素材产出', count: '72+' },
+    { id: 'assets-studio', label: '素材制作', count: '18+' },
   ];
 
   const ASSETS_OUTPUT_SUBS = [
@@ -83,13 +78,38 @@
     { id: 'evolution', label: 'AI 编导进化库', count: '18+规则' },
   ];
 
+  // 100% real audited KPIs directly from suishouji_growth_methodology_dataset.json
+  const OVERSEAS_KPIS = [
+    { label: 'GEO 注册率（vs SEO）', value: '12.2%', tag: '4× SEO', tone: 'ok', sub: '11/24 实测：GEO 66/541（$79）vs SEO 2.9%（$20）' },
+    { label: '非品牌周注册爆发', value: '297 人', tag: '+123.3%', tone: 'ok', sub: '12/22 周报：曝光 45,325 · 点击 3,080 · 注册率 9.64%' },
+    { label: 'Ahrefs DR / 引荐域名', value: 'DR 25.0', tag: 'PH 滞后兑现', tone: 'ok', sub: 'DR 16→21→25.0 · 域名 56→222 · 头部工具页 8 升 0 降' },
+    { label: '跨站工具页导流占比', value: '36.8%', tag: 'Lessie→hiC', tone: 'dark', sub: '12/22 单周导流翻倍至 123 人 · Lessie 实付 $100' },
+    { label: '灵桥首批 GEO/SEO', value: '100 页', tag: '待实战验证', tone: 'neutral', sub: 'core 38 · platforms 42 · blog 20（中 50 / 英 50）' },
+  ];
+
+  const DOMESTIC_KPIS = [
+    { label: '视频号素人过百率', value: '92%', tag: '已获实战验证', tone: 'ok', sub: '1214–1220：总播 10.67 万 · 均播 4,446.5 · 中位数 396' },
+    { label: '小红书 / 抖音过百率', value: '63%', tag: '双端齐平', tone: 'ok', sub: 'XHS 中位数 124.5（¥11.01/篇）· 抖音中位数 217' },
+    { label: '高价垂直达人自然阅读', value: '3.31×', tag: '+5.3% 预算', tone: 'ok', sub: '12/23 实证：高单价垂直组自然阅读为低价组 3.31 倍' },
+    { label: 'AIPI Threads 首日转化', value: '50%', tag: '4 注册 2 付费', tone: 'dark', sub: '12/24–25 实证：实收 ¥38 · Agent 场景串文冷启动' },
+    { label: '反羊毛 / 聚光止损线', value: '0.8%', tag: '硬红线', tone: 'warn', sub: '注册双送仅 0.8% 付费→改实付返奖 · 线索 ROAS 0.096 停投' },
+  ];
+
+  const cardThumb = (title, sub, accent) => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320"><rect width="320" height="320" rx="24" fill="#F9FAFB"/><rect x="20" y="20" width="280" height="280" rx="18" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="2"/><rect x="44" y="48" width="64" height="24" rx="12" fill="${accent}"/><text x="76" y="64" font-family="sans-serif" font-size="11" font-weight="700" fill="#FFFFFF" text-anchor="middle">THREAD</text><text x="44" y="132" font-family="sans-serif" font-size="24" font-weight="800" fill="#0A0A0A">${title}</text><text x="44" y="170" font-family="sans-serif" font-size="14" fill="#64748B">${sub}</text><rect x="44" y="236" width="232" height="8" rx="4" fill="#ECEEF2"/><rect x="44" y="236" width="148" height="8" rx="4" fill="${accent}"/></svg>`;
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  };
+
   const state = {
     mode: 'overseas', // 'overseas' | 'domestic' | 'assets-output' | 'assets-studio' | 'native'
     nativeTab: 'consumption',
+    productFilter: 'all',
     overseasL2: 'geo',
-    overseasL3: 'llms-ai-citation',
-    domesticL2: 'social-ugc',
-    domesticL3: 'ugc-matrix-tiers',
+    overseasL3: 'geo_roi_baseline',
+    overseasBottomTab: 'timeseries', // 'timeseries' | 'plan30d' | 'geo_ledger' | 'docs20'
+    domesticL2: 'social_ugc',
+    domesticL3: 'dom_search_reach_model',
+    domesticBottomTab: 'matrix11', // 'matrix11' | 'referral'
     outputSub: 'review',
     studioSub: 'composer',
     lang: 'zh',
@@ -129,8 +149,26 @@
 
   let internalNativeSwitch = false;
 
-  function getMethodology() {
-    return window.__SSJ_GROWTH_METHODOLOGY__ || null;
+  function getDataset() {
+    return window.__SSJ_GROWTH_DATASET__ || null;
+  }
+
+  function getL1FromDataset(domainKey) {
+    const ds = getDataset();
+    if (!ds || !Array.isArray(ds.l1_tabs)) return null;
+    const id = domainKey === 'overseas' ? 'overseas_growth' : 'domestic_growth';
+    return ds.l1_tabs.find((t) => t.id === id) || null;
+  }
+
+  function shortL2Label(name) {
+    return String(name || '').replace(/（.*?）/g, '').trim();
+  }
+
+  function maturityBadgeClass(maturity) {
+    const m = String(maturity || '');
+    if (m.includes('已获') && !m.includes('待')) return 'ok';
+    if (m.includes('待实战') || m.includes('实验') || m.includes('待')) return 'warn';
+    return '';
   }
 
   function buildUtmUrl(src = 'threads') {
@@ -149,217 +187,416 @@
     return 'gw224-counter';
   }
 
-  function toneClass(tone) {
-    if (tone === 'ok') return 'is-ok';
-    if (tone === 'warn') return 'is-warn';
-    if (tone === 'pending') return 'is-pending';
-    return '';
+  function renderChrome() {
+    const chrome = document.getElementById('gw228-chrome');
+    if (!chrome) return;
+    if (state.mode === 'native') {
+      chrome.classList.remove('is-visible');
+      chrome.innerHTML = '';
+      return;
+    }
+
+    chrome.classList.add('is-visible');
+    let title = '';
+    let sub = '';
+    let ctaLabel = '';
+    let ctaAction = '';
+    let l2Html = '';
+
+    if (state.mode === 'overseas' || state.mode === 'domestic') {
+      const l1 = getL1FromDataset(state.mode);
+      const l2Key = state.mode === 'overseas' ? 'overseasL2' : 'domesticL2';
+      const cats = l1?.l2_categories || [];
+      const activeL2 = cats.find((c) => c.id === state[l2Key]) || cats[0];
+      if (activeL2) state[l2Key] = activeL2.id;
+
+      title = state.mode === 'overseas' ? '海外增长' : '国内增长';
+      sub = state.mode === 'overseas'
+        ? 'GEO / SEO / 官号运营 / 外链与工具页增长 · Hanson 15 周实战方法论沉淀'
+        : '社媒 UGC / 官号运营 / 广告投放 · 1,929 条社媒记录与 35 份周报实证';
+      ctaLabel = '转入素材制作 →';
+      ctaAction = 'jump-studio';
+
+      l2Html = cats.map((c) => `
+        <button type="button" class="gb-l2-tab ${c.id === activeL2?.id ? 'is-active' : ''}" role="tab" aria-selected="${c.id === activeL2?.id}" data-domain-l2="${esc(state.mode)}:${esc(c.id)}">
+          <span>${esc(shortL2Label(c.name))}</span>
+          <small>${(c.l3_tags || []).length}项</small>
+        </button>
+      `).join('');
+    } else if (state.mode === 'assets-output') {
+      title = '素材产出';
+      sub = '完整保留 72+ 条可播视频审片墙、五步白盒置顶、Threads 串文与 44,020+ 爆款素材榜';
+      ctaLabel = '+ 去制作新素材';
+      ctaAction = 'jump-studio';
+      l2Html = ASSETS_OUTPUT_SUBS.map((it) => `
+        <button type="button" class="gb-l2-tab ${it.id === state.outputSub ? 'is-active' : ''}" role="tab" aria-selected="${it.id === state.outputSub}" data-subbar-switch="assets-output:${esc(it.id)}">
+          <span>${esc(it.label)}</span>
+          <small>${esc(it.count)}</small>
+        </button>
+      `).join('');
+    } else if (state.mode === 'assets-studio') {
+      title = '素材制作';
+      sub = '一源多端串文图文制作台 · 五步白盒模具（5 轨 WAV 独听）· 18+ AI 编导进化库';
+      ctaLabel = '查看素材产出 →';
+      ctaAction = 'jump-output';
+      l2Html = ASSETS_STUDIO_SUBS.map((it) => `
+        <button type="button" class="gb-l2-tab ${it.id === state.studioSub ? 'is-active' : ''}" role="tab" aria-selected="${it.id === state.studioSub}" data-subbar-switch="assets-studio:${esc(it.id)}">
+          <span>${esc(it.label)}</span>
+          <small>${esc(it.count)}</small>
+        </button>
+      `).join('');
+    }
+
+    chrome.innerHTML = `
+      <div class="gb-topbar">
+        <div class="gb-topbar-l">
+          <h1>${esc(title)}</h1>
+          <span>${esc(sub)}</span>
+        </div>
+        <div class="gb-topbar-r">
+          <div class="gb-seg" role="group" aria-label="产品线切换">
+            ${PRODUCT_FILTER.map((pf) => `<button type="button" class="${state.productFilter === pf.id ? 'is-active' : ''}" data-global-prod="${esc(pf.id)}">${esc(pf.label)}</button>`).join('')}
+          </div>
+          <span class="gw228-version-badge"><span class="gw228-version-dot"></span>${esc(VERSION_LABEL)}</span>
+          <button type="button" class="gb-cta" data-chrome-cta="${esc(ctaAction)}">${esc(ctaLabel)}</button>
+        </div>
+      </div>
+      <div class="gb-l2-bar" role="tablist" aria-label="${esc(title)}二级导航">
+        ${l2Html}
+      </div>
+    `;
+
+    chrome.querySelectorAll('[data-global-prod]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.globalProd;
+        state.productFilter = id;
+        if (id !== 'all') {
+          state.geoProductCode = id;
+          const pf = PRODUCT_FILTER.find((x) => x.id === id);
+          if (pf?.domain) {
+            state.product = id;
+            state.targetUrl = pf.domain;
+            state.campaign = pf.campaign;
+          }
+        }
+        renderChrome();
+        renderView();
+      });
+    });
+
+    chrome.querySelectorAll('[data-domain-l2]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [dom, l2] = String(btn.dataset.domainL2 || '').split(':');
+        const l1 = getL1FromDataset(dom);
+        const cat = (l1?.l2_categories || []).find((c) => c.id === l2);
+        if (!cat) return;
+        if (dom === 'overseas') {
+          state.overseasL2 = l2;
+          state.overseasL3 = cat.l3_tags?.[0]?.id || '';
+        } else {
+          state.domesticL2 = l2;
+          state.domesticL3 = cat.l3_tags?.[0]?.id || '';
+        }
+        syncUrl();
+        renderChrome();
+        renderView();
+      });
+    });
+
+    chrome.querySelectorAll('[data-subbar-switch]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [m, sub] = String(btn.dataset.subbarSwitch || '').split(':');
+        activatePrimary(m, { sub });
+      });
+    });
+
+    const ctaBtn = chrome.querySelector('[data-chrome-cta]');
+    if (ctaBtn) {
+      ctaBtn.addEventListener('click', () => {
+        if (ctaBtn.dataset.chromeCta === 'jump-studio') activatePrimary('assets-studio', { sub: 'composer' });
+        else activatePrimary('assets-output', { sub: 'review' });
+      });
+    }
   }
 
-  function renderInteractiveGeoLedger() {
+  function renderOverseasBottomPanel(ds) {
+    const tab = state.overseasBottomTab;
+    const series = ds?.seo_weekly_timeseries || [];
+    const plan = ds?.our_products_30d_action_plan || {};
+    const docs = ds?.meta?.audit_coverage?.hanson_docs || [];
     const gp = GEO_PROFILES[state.geoProductCode] || GEO_PROFILES.lingqiao;
     const pct = (n) => (gp.total > 0 ? Math.round((n / gp.total) * 100) : 0);
-    const stPill = gp.ready ? '<span class="gw224-pill is-ok">就绪</span>' : '<span class="gw224-pill is-pending">待接入</span>';
-    return `
-      <section class="gw224-card">
-        <div class="gw224-product-bar" role="group" aria-label="GEO/SEO product_code 切换">
-          <span style="font-size:12px;font-weight:700;color:#626773;margin-right:2px;">product_code：</span>
-          ${Object.keys(GEO_PROFILES).map((code) => `<button type="button" class="gw224-prod-chip ${state.geoProductCode === code ? 'is-active' : ''}" data-geo-code="${code}">${esc(GEO_PROFILES[code].label)}</button>`).join('')}
-        </div>
-        <div class="gw224-card-head">
-          <h2 class="gw224-card-title">首批优选就绪清单统计（product_code: ${esc(state.geoProductCode)}）</h2>
-          <span class="gw224-pill ${gp.ready ? 'is-ok' : 'is-pending'}">总计 ${gp.total} 页（中 ${gp.zh} / 英 ${gp.en}）</span>
-        </div>
-        <div class="gw226-grid-3">
-          <div class="gw226-stat-box">
-            <div class="gw226-stat-box-num">${gp.core}</div>
-            <div class="gw226-stat-box-label">core 核心产品 / 功能页（${pct(gp.core)}%）</div>
-            <div class="gw226-bar-track"><div class="gw226-bar-fill" style="width:${pct(gp.core)}%;"></div></div>
-          </div>
-          <div class="gw226-stat-box">
-            <div class="gw226-stat-box-num">${gp.platforms}</div>
-            <div class="gw226-stat-box-label">platforms 平台落地页（${pct(gp.platforms)}%）</div>
-            <div class="gw226-bar-track"><div class="gw226-bar-fill" style="width:${pct(gp.platforms)}%;"></div></div>
-          </div>
-          <div class="gw226-stat-box">
-            <div class="gw226-stat-box-num">${gp.blog}</div>
-            <div class="gw226-stat-box-label">blog 深度指南博客页（${pct(gp.blog)}%）</div>
-            <div class="gw226-bar-track"><div class="gw226-bar-fill" style="width:${pct(gp.blog)}%;"></div></div>
-          </div>
-        </div>
-        <div class="gw224-card-head" style="margin-top:14px;">
-          <h2 class="gw224-card-title">核心技术举措与追踪（无真实流量时诚实标 0 / 待接入）</h2>
-          <span class="gw224-pill is-pending">待接入 GSC / Bing / AI 引用监控</span>
-        </div>
-        <div class="gw228-table-wrap">
-          <table class="gw226-table">
-            <thead><tr><th>核心举措</th><th>说明 / 覆盖范围</th><th>状态</th></tr></thead>
+
+    let bodyHtml = '';
+    if (tab === 'timeseries') {
+      bodyHtml = `
+        <div class="gb-table-wrap">
+          <table class="gb-table">
+            <thead><tr><th style="width:120px;">统计周期</th><th style="width:190px;">Hanson 周报 / 复盘</th><th>核心量化发现与拐点（100% 一手实盘数据）</th></tr></thead>
             <tbody>
-              <tr><td><strong>GSC 收录提交</strong></td><td>${gp.ready ? '双域 sitemap.xml 已就绪，待接自动提交回执' : '待接入 Google Search Console'}</td><td>${stPill}</td></tr>
-              <tr><td><strong>IndexNow 鉴权秒推端点</strong></td><td>${gp.ready ? '鉴权 Key 与秒推端点就绪' : '待配置鉴权 Key'}</td><td>${stPill}</td></tr>
-              <tr><td><strong>内链矩阵</strong></td><td>${gp.ready ? 'core ↔ platforms ↔ blog 互链结构已规划' : '待规划产品内链结构'}</td><td>${stPill}</td></tr>
-              <tr><td><strong>llms.txt / llms-full.txt / JSON-LD</strong></td><td>${gp.ready ? '双语 AI 可读清单与结构化数据就绪（覆盖率待线上巡检回填）' : '待生成双语清单与 Schema'}</td><td>${stPill}</td></tr>
+              ${series.map((row) => `
+                <tr>
+                  <td><strong style="font-family:var(--gb-mono);font-size:11.5px;">${esc(row.period)}</strong></td>
+                  <td><span class="gb-tag">${esc(row.doc)}</span></td>
+                  <td>${esc(row.highlight)}</td>
+                </tr>
+              `).join('')}
             </tbody>
           </table>
         </div>
-        <div class="gw226-grid-4" style="margin-top:12px;">
-          <div class="gw226-stat-box"><div class="gw226-stat-box-num">0</div><div class="gw226-stat-box-label">收录数（待接入）</div></div>
-          <div class="gw226-stat-box"><div class="gw226-stat-box-num">0</div><div class="gw226-stat-box-label">展现（待接入）</div></div>
-          <div class="gw226-stat-box"><div class="gw226-stat-box-num">0</div><div class="gw226-stat-box-label">点击（待接入）</div></div>
-          <div class="gw226-stat-box"><div class="gw226-stat-box-num">0</div><div class="gw226-stat-box-label">AI 引用追踪（待接入）</div></div>
+      `;
+    } else if (tab === 'plan30d') {
+      bodyHtml = `
+        <div class="gb-table-wrap">
+          <table class="gb-table">
+            <thead><tr><th style="width:68px;">优先级</th><th style="width:160px;">落地模块</th><th>我方产品（灵桥 / 随手记 / hiCreator）30 天可执行动作</th><th style="width:150px;">成熟度标注</th></tr></thead>
+            <tbody>
+              ${(plan.priorities || []).map((p) => `
+                <tr>
+                  <td><span class="gb-tag ${p.priority === 'P0' ? 'dark' : ''}">${esc(p.priority)}</span></td>
+                  <td><strong>${esc(p.area)}</strong></td>
+                  <td>${esc(p.action)}</td>
+                  <td><span class="gb-tag warn">${esc(plan.maturity || '待实战验证 / 仅实验建议')}</span></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
         </div>
+      `;
+    } else if (tab === 'geo_ledger') {
+      bodyHtml = `
+        <div class="gb-card-body">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+            <div class="gb-l3-pills">
+              ${Object.keys(GEO_PROFILES).map((code) => `<button type="button" class="gb-pill ${state.geoProductCode === code ? 'is-active' : ''}" data-geo-code="${esc(code)}">${esc(GEO_PROFILES[code].label)}</button>`).join('')}
+            </div>
+            <span class="gb-tag ${gp.ready ? 'ok' : ''}">${esc(gp.badge)} · 总计 ${gp.total} 页（中 ${gp.zh} / 英 ${gp.en}）</span>
+          </div>
+          <div class="gb-grid-3" style="margin-bottom:12px;">
+            <div class="gw226-stat-box">
+              <div class="gw226-stat-box-num">${gp.core}</div>
+              <div class="gw226-stat-box-label">core 核心产品 / 功能页（${pct(gp.core)}%）</div>
+            </div>
+            <div class="gw226-stat-box">
+              <div class="gw226-stat-box-num">${gp.platforms}</div>
+              <div class="gw226-stat-box-label">platforms 平台落地页（${pct(gp.platforms)}%）</div>
+            </div>
+            <div class="gw226-stat-box">
+              <div class="gw226-stat-box-num">${gp.blog}</div>
+              <div class="gw226-stat-box-label">blog 深度指南博客页（${pct(gp.blog)}%）</div>
+            </div>
+          </div>
+          <div class="gb-grid-4">
+            <div class="gw226-stat-box"><div class="gw226-stat-box-num">0</div><div class="gw226-stat-box-label">GSC 收录数（待接入）</div></div>
+            <div class="gw226-stat-box"><div class="gw226-stat-box-num">0</div><div class="gw226-stat-box-label">搜索展现（待接入）</div></div>
+            <div class="gw226-stat-box"><div class="gw226-stat-box-num">0</div><div class="gw226-stat-box-label">自然点击（待接入）</div></div>
+            <div class="gw226-stat-box"><div class="gw226-stat-box-num">0</div><div class="gw226-stat-box-label">AI 引用追踪（待接入）</div></div>
+          </div>
+          <div class="gw226-empty-box">暂无灵桥线上真实收录/点击回流；接入 GSC / Bing Webmaster 后按 product_code 自动回填，严禁造假。</div>
+        </div>
+      `;
+    } else {
+      bodyHtml = `
+        <div class="gb-table-wrap">
+          <table class="gb-table">
+            <thead><tr><th style="width:150px;">周期</th><th>Hanson 核心文档标题（20 篇一手真源）</th><th style="width:150px;">来源群</th><th style="width:90px;">飞书原稿</th></tr></thead>
+            <tbody>
+              ${docs.map((d) => `
+                <tr>
+                  <td style="font-family:var(--gb-mono);font-size:11.5px;">${esc(d.period)}</td>
+                  <td><strong>${esc(d.title)}</strong></td>
+                  <td><span class="gb-tag">${esc(d.source_group)}</span></td>
+                  <td><a class="gb-source-link" href="${esc(d.url)}" target="_blank" rel="noopener">查看 ↗</a></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    return `
+      <section class="gb-card">
+        <div class="gb-card-hd">
+          <h2>海外增长实盘演进与多产品落地执行表</h2>
+          <div class="gb-card-tabs" role="tablist">
+            <button type="button" class="gb-card-tab ${tab === 'timeseries' ? 'is-active' : ''}" data-overseas-bottom="timeseries">Hanson 15 周时间轴 (${series.length})</button>
+            <button type="button" class="gb-card-tab ${tab === 'plan30d' ? 'is-active' : ''}" data-overseas-bottom="plan30d">我方产品 30 天落地表 (${(plan.priorities || []).length})</button>
+            <button type="button" class="gb-card-tab ${tab === 'geo_ledger' ? 'is-active' : ''}" data-overseas-bottom="geo_ledger">多产品 100 页就绪台账</button>
+            <button type="button" class="gb-card-tab ${tab === 'docs20' ? 'is-active' : ''}" data-overseas-bottom="docs20">Hanson 20 篇真源索引</button>
+          </div>
+        </div>
+        ${bodyHtml}
       </section>
     `;
   }
 
-  function renderInteractiveReferralPanel() {
+  function renderDomesticBottomPanel(l1) {
+    const tab = state.domesticBottomTab;
+    const allRows = [];
+    for (const cat of (l1?.l2_categories || [])) {
+      for (const l3 of (cat.l3_tags || [])) {
+        allRows.push({ l2Id: cat.id, l2Name: shortL2Label(cat.name), l3 });
+      }
+    }
+
+    const bodyHtml = tab === 'matrix11'
+      ? `
+        <div class="gb-table-wrap">
+          <table class="gb-table">
+            <thead><tr><th style="width:96px;">二级模块</th><th style="width:220px;">三级方法论模块</th><th>核心实证结论摘要</th><th style="width:160px;">成熟度</th><th style="width:110px;">动作</th></tr></thead>
+            <tbody>
+              ${allRows.map(({ l2Id, l2Name, l3 }) => `
+                <tr>
+                  <td><span class="gb-tag dark">${esc(l2Name)}</span></td>
+                  <td><strong>${esc(l3.name)}</strong></td>
+                  <td>${esc((l3.key_metrics?.[0] || l3.methodology || '').slice(0, 96))}</td>
+                  <td><span class="gb-tag ${maturityBadgeClass(l3.maturity)}">${esc(l3.maturity)}</span></td>
+                  <td><button type="button" class="gb-inline-action" data-send-to-studio="${esc(l3.name)}|${esc(l3.methodology || '')}">转入素材制作 →</button></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `
+      : `
+        <div class="gb-card-body">
+          <div class="gb-grid-4" style="margin-bottom:10px;">
+            <div class="gw226-stat-box"><div class="gw226-stat-box-num">0</div><div class="gw226-stat-box-label">邀请人数（真实空态）</div></div>
+            <div class="gw226-stat-box"><div class="gw226-stat-box-num">0</div><div class="gw226-stat-box-label">激活人数（真实空态）</div></div>
+            <div class="gw226-stat-box"><div class="gw226-stat-box-num">0</div><div class="gw226-stat-box-label">付费转化（真实空态）</div></div>
+            <div class="gw226-stat-box"><div class="gw226-stat-box-num">¥0.00</div><div class="gw226-stat-box-label">累计奖励（实付才返奖）</div></div>
+          </div>
+          <div class="gw226-empty-box">防薅羊毛铁律：hiCreator 实证「注册双送积分」付费率仅 0.8%，已强制锁死「被邀请人实付后返奖 + B2B 分销按年阶梯分佣（KEVIN9 ¥1,998 / CXQ665 ¥1,298）」。当前本看板为真实空态 / 0，接入回调后自动展示。</div>
+        </div>
+      `;
+
     return `
-      <section class="gw224-card">
-        <div class="gw224-card-head">
-          <h2 class="gw224-card-title">转介绍防薅羊毛红线（hiCreator 实盘教训固化）</h2>
-          <span class="gw224-pill is-warn">严禁注册即送免费积分</span>
+      <section class="gb-card">
+        <div class="gb-card-hd">
+          <h2>国内社媒方法论全景库与「转入素材制作」联动</h2>
+          <div class="gb-card-tabs" role="tablist">
+            <button type="button" class="gb-card-tab ${tab === 'matrix11' ? 'is-active' : ''}" data-domestic-bottom="matrix11">全部 11 项三级方法论</button>
+            <button type="button" class="gb-card-tab ${tab === 'referral' ? 'is-active' : ''}" data-domestic-bottom="referral">转介绍空态看板（0 / 防羊毛）</button>
+          </div>
         </div>
-        <ul class="gw228-bullet-list">
-          <li><strong>血泪实证</strong>：“注册即送积分”被薅羊毛导致付费转化率跌至 0.8%；已改为「被邀请用户实付充值后，邀请人才得奖励」。</li>
-          <li><strong>分级分佣与手填码</strong>：支持一级推广码按年阶梯分佣（首年 20% / 次年 10%），同步兼容小红书无外链场景的「设置 → 邀请码」手填归因。</li>
-        </ul>
-      </section>
-      <section class="gw224-card">
-        <div class="gw224-card-head">
-          <h2 class="gw224-card-title">用户转介绍实时漏斗（真实空态 / 0 看板）</h2>
-          <span class="gw224-pill is-pending">待接入邀请归因回调</span>
-        </div>
-        <div class="gw226-grid-4">
-          <div class="gw226-stat-box"><div class="gw226-stat-box-num">0</div><div class="gw226-stat-box-label">邀请人数</div></div>
-          <div class="gw226-stat-box"><div class="gw226-stat-box-num">0</div><div class="gw226-stat-box-label">激活人数</div></div>
-          <div class="gw226-stat-box"><div class="gw226-stat-box-num">0</div><div class="gw226-stat-box-label">付费转化</div></div>
-          <div class="gw226-stat-box"><div class="gw226-stat-box-num">¥0.00</div><div class="gw226-stat-box-label">累计奖励</div></div>
-        </div>
-        <div class="gw226-empty-box">暂无真实转介绍明细记录（当前为真实空态 / 0，接入邀请码与结算回调后自动展示，严禁造假）。</div>
+        ${bodyHtml}
       </section>
     `;
   }
 
   function renderMethodologyDomain(domainKey) {
-    const meth = getMethodology();
-    const domain = meth?.[domainKey];
-    if (!domain) return '<div class="gw224-card">方法论数据模块未加载。</div>';
+    const ds = getDataset();
+    const l1 = getL1FromDataset(domainKey);
+    if (!ds || !l1) return '<section class="gb-card"><div class="gb-card-body">方法论数据集未加载。</div></section>';
 
     const l2Key = domainKey === 'overseas' ? 'overseasL2' : 'domesticL2';
     const l3Key = domainKey === 'overseas' ? 'overseasL3' : 'domesticL3';
-    const activeL2 = domain.l2Tabs.find((t) => t.id === state[l2Key]) || domain.l2Tabs[0];
+    const cats = l1.l2_categories || [];
+    const activeL2 = cats.find((c) => c.id === state[l2Key]) || cats[0];
     state[l2Key] = activeL2.id;
-    const activeL3 = activeL2.l3Tabs.find((t) => t.id === state[l3Key]) || activeL2.l3Tabs[0];
+    const l3List = activeL2.l3_tags || [];
+    const activeL3 = l3List.find((t) => t.id === state[l3Key]) || l3List[0];
     state[l3Key] = activeL3.id;
 
-    const loadedSources = (meth.sources || []).filter((s) => s.status === 'loaded').length;
-    const pendingSources = (meth.sources || []).filter((s) => s.status === 'pending').length;
-
-    const cardsHtml = Array.isArray(activeL3.cards) && activeL3.cards.length
-      ? `<div class="${activeL3.cards.length >= 2 ? 'gw228-cards-2col' : ''}">
-          ${activeL3.cards.map((c) => `
-            <section class="gw224-card">
-              <div class="gw224-card-head">
-                <h2 class="gw224-card-title">${esc(c.title)}</h2>
-                ${c.badge ? `<span class="gw224-pill ${toneClass(c.tone)}">${esc(c.badge)}</span>` : ''}
-              </div>
-              <ul class="gw228-bullet-list">
-                ${(c.items || []).map((it) => `<li>${esc(it)}</li>`).join('')}
-              </ul>
-            </section>
-          `).join('')}
-        </div>`
-      : '';
-
-    const tableHtml = activeL3.table
-      ? `<section class="gw224-card">
-          <div class="gw224-card-head">
-            <h2 class="gw224-card-title">${esc(activeL3.table.title)}</h2>
-            <span class="gw224-pill ${activeL3.status === 'loaded' ? 'is-ok' : 'is-pending'}">${activeL3.status === 'loaded' ? '已核实数据' : '含待灌入槽位'}</span>
-          </div>
-          <div class="gw228-table-wrap">
-            <table class="gw226-table">
-              <thead><tr>${(activeL3.table.headers || []).map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>
-              <tbody>
-                ${(activeL3.table.rows || []).map((row) => `<tr>${row.map((cell, ci) => `<td>${ci === 0 ? `<strong>${esc(cell)}</strong>` : esc(cell)}</td>`).join('')}</tr>`).join('')}
-              </tbody>
-            </table>
-          </div>
-        </section>`
-      : '';
-
-    const specialHtml = activeL3.renderInteractiveGeo
-      ? renderInteractiveGeoLedger()
-      : activeL3.renderInteractiveReferral
-        ? renderInteractiveReferralPanel()
-        : '';
+    const kpis = domainKey === 'overseas' ? OVERSEAS_KPIS : DOMESTIC_KPIS;
+    const metrics = activeL3.key_metrics || [];
+    const sops = activeL3.actionable_sop || [];
+    const sources = activeL3.sources || [];
+    const mClass = maturityBadgeClass(activeL3.maturity);
+    const windowNote = domainKey === 'overseas'
+      ? `实证源：Hanson 15 周 20 篇核心周报 · ${ds.meta?.audit_coverage?.overseas_group?.date_range || '08-25 ~ 12-22'}`
+      : `实证源：国内社媒 1,929 帖 + 35 篇文档 + AIPI Threads · ${ds.meta?.audit_coverage?.domestic_group?.date_range || '08-15 ~ 12-25'}`;
 
     return `
-      <div class="gw224-header">
-        <div>
-          <h1 class="gw224-title">
-            <span style="display:inline-flex;align-items:center;gap:8px;">
-              <span class="gw228-nav-ico" style="width:20px;height:20px;">${NAV_SVGS[domainKey]}</span>
-              ${esc(domain.title)}
-            </span>
-            <span class="gw228-version-badge"><span class="gw228-version-dot"></span>${esc(VERSION_LABEL)}</span>
-          </h1>
-          <p class="gw224-subtitle">${esc(domain.subtitle)}</p>
-        </div>
-        <div class="gw224-header-actions">
-          <span class="gw224-pill is-ok">已核实源 ${loadedSources} 份</span>
-          <span class="gw224-pill is-pending">待灌入包 ${pendingSources} 份</span>
-        </div>
-      </div>
-
-      <div class="gw228-kpi-grid" aria-label="${esc(domain.title)}关键总览">
-        ${(domain.kpis || []).map((k) => `
-          <div class="gw228-kpi-card">
-            <div class="gw228-kpi-label">
-              <span>${esc(k.label)}</span>
-              <span class="gw224-pill ${toneClass(k.tagTone)}">${esc(k.tag)}</span>
-            </div>
-            <div class="gw228-kpi-value">${esc(k.value)}</div>
-            <div class="gw228-kpi-sub">${esc(k.sub)}</div>
-          </div>
-        `).join('')}
-      </div>
-
-      <div class="gw228-l2-bar" role="tablist" aria-label="${esc(domain.title)}二级模块">
-        <div class="gw228-l2-tabs">
-          ${domain.l2Tabs.map((t) => `
-            <button type="button" class="gw228-l2-tab ${t.id === activeL2.id ? 'is-active' : ''}" role="tab" aria-selected="${t.id === activeL2.id}" data-domain-l2="${esc(domainKey)}:${esc(t.id)}">
-              <span>${esc(t.label)}</span>
-              <span class="gw228-l2-tag">${esc(t.badge)}</span>
+      <div class="gb-l3-row">
+        <div class="gb-l3-pills" role="tablist" aria-label="${esc(activeL2.name)}三级方法论胶囊">
+          ${l3List.map((t) => `
+            <button type="button" class="gb-pill ${t.id === activeL3.id ? 'is-active' : ''}" role="tab" aria-selected="${t.id === activeL3.id}" data-domain-l3="${esc(domainKey)}:${esc(t.id)}">
+              <span>${esc(t.name)}</span>
             </button>
           `).join('')}
         </div>
-        <span style="font-size:11.5px;color:#626773;">二级模块 ${domain.l2Tabs.length} 个 · 内嵌三级方法论 ${activeL2.l3Tabs.length} 项</span>
+        <span class="gb-source-tag">${esc(windowNote)}</span>
       </div>
 
-      <div class="gw228-l3-bar" role="tablist" aria-label="${esc(activeL2.label)}三级标签">
-        <span class="gw228-l3-label">三级方法论：</span>
-        ${activeL2.l3Tabs.map((t) => `
-          <button type="button" class="gw228-l3-pill ${t.id === activeL3.id ? 'is-active' : ''}" role="tab" aria-selected="${t.id === activeL3.id}" data-domain-l3="${esc(domainKey)}:${esc(t.id)}">
-            <span class="gw228-l3-dot ${t.status === 'partial' ? 'is-partial' : t.status === 'pending' ? 'is-pending' : ''}"></span>
-            <span>${esc(t.label)}</span>
-          </button>
+      <div class="gb-funnel-5" aria-label="${esc(l1.name)}五列核心指标漏斗">
+        ${kpis.map((k) => `
+          <div class="gb-kpi">
+            <div class="gb-kpi-k">
+              <span>${esc(k.label)}</span>
+              <span class="gb-tag ${esc(k.tone)}">${esc(k.tag)}</span>
+            </div>
+            <div class="gb-kpi-v">${esc(k.value)}</div>
+            <div class="gb-kpi-sub">${esc(k.sub)}</div>
+          </div>
         `).join('')}
       </div>
 
-      <div class="gw228-summary-banner">
-        <p class="gw228-summary-text"><strong>${esc(activeL2.label)} · ${esc(activeL3.label)}：</strong>${esc(activeL3.summary)}</p>
-        <span class="gw228-source-tag">来源：${esc(activeL3.sourceRef || '知识库实录')}</span>
+      <div class="gb-grid-7-5">
+        <section class="gb-card">
+          <div class="gb-card-hd">
+            <h2>${esc(shortL2Label(activeL2.name))} · ${esc(activeL3.name)}</h2>
+            <span class="gb-tag ${mClass}">${esc(activeL3.maturity || '已核实')}</span>
+          </div>
+          <p class="gb-method-quote"><strong>核心方法论：</strong>${esc(activeL3.methodology || activeL2.summary || '')}</p>
+          <div class="gb-table-wrap">
+            <table class="gb-table">
+              <thead><tr><th style="width:52px;">#</th><th>一手实证数据与量化证据（零编造）</th></tr></thead>
+              <tbody>
+                ${metrics.map((m, idx) => `
+                  <tr>
+                    <td style="font-family:var(--gb-mono);color:var(--gb-ink-3);">0${idx + 1}</td>
+                    <td><strong>${esc(m)}</strong></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+          ${sources.length ? `
+            <div class="gb-sources-bar">
+              <span style="font-size:11px;color:var(--gb-ink-3);font-weight:600;">飞书真源：</span>
+              ${sources.map((s) => s.url
+                ? `<a class="gb-source-link" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)} · ${esc(s.date || '')} ↗</a>`
+                : `<span class="gb-source-link">${esc(s.title)} · ${esc(s.date || '')}</span>`
+              ).join('')}
+            </div>
+          ` : ''}
+        </section>
+
+        <section class="gb-card">
+          <div class="gb-card-hd">
+            <h2>可执行 SOP 清单</h2>
+            <span>${esc(domainKey === 'overseas' ? '可复用于灵桥 / hiCreator / AIPI' : '可直接下发兼职与内容产线')}</span>
+          </div>
+          <div class="gb-sop-list">
+            ${sops.map((step, i) => `
+              <div class="gb-sop-item">
+                <div class="gb-sop-l">
+                  <span class="gb-step-num">${i + 1}</span>
+                  <div>
+                    <b>${esc(step)}</b>
+                    <span>模块：${esc(activeL3.name)}</span>
+                  </div>
+                </div>
+                <span class="gb-tag ${i === 0 ? 'dark' : ''}">${i === 0 ? '优先执行' : 'SOP'}</span>
+              </div>
+            `).join('')}
+            <div class="gb-sop-item" style="background:#FFFFFF;">
+              <div class="gb-sop-l">
+                <span class="gb-step-num" style="background:#F1F5F9;color:#0A0A0A;">→</span>
+                <div>
+                  <b>一键带入「素材制作」生成多端内容</b>
+                  <span>自动填充本条方法论切入角度到 Threads / X / 小红书母稿</span>
+                </div>
+              </div>
+              <button type="button" class="gb-inline-action" data-send-to-studio="${esc(activeL3.name)}|${esc(activeL3.methodology || '')}">转入制作 →</button>
+            </div>
+          </div>
+        </section>
       </div>
 
-      ${cardsHtml}
-      ${tableHtml}
-      ${specialHtml}
-
-      <div class="gw228-sources-footer">
-        <span><strong>真实数据口径：</strong>${esc(meth.dataPolicy)}</span>
-        <span>更新基线：${esc(meth.updatedAt)} · ${esc(VERSION_LABEL)}</span>
-      </div>
+      ${domainKey === 'overseas' ? renderOverseasBottomPanel(ds) : renderDomesticBottomPanel(l1)}
     `;
   }
 
@@ -374,29 +611,29 @@
           <div style="display:flex;align-items:center;gap:6px;font-weight:700;margin-bottom:5px;">
             <span style="width:14px;height:14px;display:inline-flex;">${PLATFORM_SVGS.x}</span> X Thread (${state.floors.length} 楼)
           </div>
-          <div style="color:#3E434F;">${esc((f1.en || f1.zh).slice(0, 120))}…</div>
-          <div style="margin-top:4px;font-size:11px;color:#626773;">首评 UTM: ${esc(utmX.slice(0, 48))}…</div>
+          <div style="color:#475569;">${esc((f1.en || f1.zh).slice(0, 120))}…</div>
+          <div style="margin-top:4px;font-size:11px;color:#64748B;">首评 UTM: ${esc(utmX.slice(0, 48))}…</div>
         </div>
         <div class="gw224-map-card">
           <div style="display:flex;align-items:center;gap:6px;font-weight:700;margin-bottom:5px;">
-            <span style="width:14px;height:14px;display:inline-flex;">${PLATFORM_SVGS.xiaohongshu}</span> 小红书图文
+            <span style="width:14px;height:14px;display:inline-flex;">${PLATFORM_SVGS.xiaohongshu}</span> 小红书图文（主文零品牌）
           </div>
-          <div style="color:#3E434F;">${esc((f1.zh || f1.en).slice(0, 88))}</div>
-          <div style="margin-top:4px;font-size:11px;color:#626773;">置顶评论承接: ${esc(utmXhs.slice(0, 42))}…</div>
+          <div style="color:#475569;">${esc((f1.zh || f1.en).slice(0, 88))}</div>
+          <div style="margin-top:4px;font-size:11px;color:#64748B;">首评软承接: ${esc(utmXhs.slice(0, 42))}…</div>
         </div>
         <div class="gw224-map-card">
           <div style="display:flex;align-items:center;gap:6px;font-weight:700;margin-bottom:5px;">
             <span style="width:14px;height:14px;display:inline-flex;">${PLATFORM_SVGS.douyin}</span> 抖音 12s 口播 Hook
           </div>
-          <div style="color:#3E434F;">【开场】${esc((f1.zh || '').split('\n')[0] || '直接给结论')}</div>
-          <div style="margin-top:4px;font-size:11px;color:#626773;">中段: ${esc(rest.slice(0, 56))}…</div>
+          <div style="color:#475569;">【开场】${esc((f1.zh || '').split('\n')[0] || '直接给结论')}</div>
+          <div style="margin-top:4px;font-size:11px;color:#64748B;">中段: ${esc(rest.slice(0, 56))}…</div>
         </div>
         <div class="gw224-map-card">
           <div style="display:flex;align-items:center;gap:6px;font-weight:700;margin-bottom:5px;">
             <span style="width:14px;height:14px;display:inline-flex;">${PLATFORM_SVGS.youtube}</span> Shorts / TikTok 英文版
           </div>
-          <div style="color:#3E434F;">${esc((f1.en || f1.zh).slice(0, 96))}…</div>
-          <div style="margin-top:4px;font-size:11px;color:#626773;">建议节奏: ≤15s 快切</div>
+          <div style="color:#475569;">${esc((f1.en || f1.zh).slice(0, 96))}…</div>
+          <div style="margin-top:4px;font-size:11px;color:#64748B;">建议节奏: ≤15s 快切</div>
         </div>
       </div>
     `;
@@ -412,11 +649,9 @@
       }
       return true;
     });
-
     if (!list.length) {
-      return '<div class="gw224-card" style="text-align:center;color:#626773;font-size:13px;">当前筛选下暂无内容卡，可在「素材制作 → 串文 / 图文制作台」保存一条新串文。</div>';
+      return '<div class="gw226-empty-box">当前筛选下暂无内容卡，可在「素材制作 → 串文 / 图文制作台」保存一条新串文。</div>';
     }
-
     return `<div class="gw224-wall-grid">${list.map((p) => {
       const icon = PLATFORM_SVGS[p.platform] || PLATFORM_SVGS.all;
       const pname = PLATFORM_NAMES[p.platform] || p.platform;
@@ -426,15 +661,15 @@
         <article class="gw224-post-card">
           <div class="gw224-post-head">
             <span class="gw224-post-plat">${icon} ${esc(pname)}</span>
-            <span class="gw224-pill ${p.priority === 'P0' ? 'is-p0' : ''}">${p.pinned ? '置顶 ' : ''}${esc(p.priority || 'P1')}</span>
+            <span class="gb-tag ${p.priority === 'P0' ? 'dark' : ''}">${p.pinned ? '置顶 ' : ''}${esc(p.priority || 'P1')}</span>
           </div>
-          <div style="font-size:13.5px;font-weight:750;line-height:1.38;">${esc(title)}</div>
+          <div style="font-size:13px;font-weight:700;line-height:1.38;">${esc(title)}</div>
           <div class="gw224-post-body">${esc(body)}</div>
           <div class="gw224-post-meta">
             <span>${esc(p.floorsCount || 1)} 楼</span>
             <span>·</span>
             <span>${p.status === 'ready' ? '待发' : '草稿'}</span>
-            ${p.utmUrl ? '<span>·</span><span style="color:#15803D;font-weight:600;">UTM</span>' : ''}
+            ${p.utmUrl ? '<span>·</span><span style="color:#059669;font-weight:600;">UTM</span>' : ''}
           </div>
         </article>
       `;
@@ -473,41 +708,31 @@
 
   function renderCardsOutputView() {
     return `
-      <div class="gw224-header">
-        <div>
-          <h1 class="gw224-title">
-            <span style="display:inline-flex;align-items:center;gap:8px;">
-              <span style="width:18px;height:18px;display:inline-flex;">${PLATFORM_SVGS.threads}</span>
-              Threads 多楼层串文与 3:4/4:5 图文卡片墙
-            </span>
-            <span class="gw224-pill is-p0">Threads P0 置顶</span>
-            <span class="gw228-version-badge"><span class="gw228-version-dot"></span>${esc(VERSION_LABEL)}</span>
-          </h1>
-          <p class="gw224-subtitle">集中检视已产出图文与多平台串文成果；72+ 可播视频与 44,020+ 爆款素材榜可在上方二级页签一键直达。</p>
-        </div>
-        <div class="gw224-header-actions">
-          <div class="gw224-seg" role="tablist" aria-label="语言模式">
-            <button type="button" data-lang="zh" class="${state.lang === 'zh' ? 'is-active' : ''}">中文</button>
-            <button type="button" data-lang="en" class="${state.lang === 'en' ? 'is-active' : ''}">EN</button>
-            <button type="button" data-lang="bi" class="${state.lang === 'bi' ? 'is-active' : ''}">双语</button>
+      <section class="gb-card">
+        <div class="gb-card-hd">
+          <h2>
+            <span style="width:15px;height:15px;display:inline-flex;">${PLATFORM_SVGS.threads}</span>
+            Threads 多楼层串文与 3:4/4:5 图文成果墙（共 ${state.posts.length || 7} 张 · 官方矢量 SVG）
+          </h2>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <div class="gb-seg" role="tablist" aria-label="语言模式">
+              <button type="button" data-lang="zh" class="${state.lang === 'zh' ? 'is-active' : ''}">中文</button>
+              <button type="button" data-lang="en" class="${state.lang === 'en' ? 'is-active' : ''}">EN</button>
+              <button type="button" data-lang="bi" class="${state.lang === 'bi' ? 'is-active' : ''}">双语</button>
+            </div>
+            <input type="text" class="gw224-input" id="gw224-wall-search" style="width:220px;" value="${esc(state.wallQuery)}" placeholder="搜索标题 / 正文…">
           </div>
-          <button type="button" class="gw224-btn is-primary" id="gw228-jump-composer">去制作新串文 →</button>
         </div>
-      </div>
-
-      <section class="gw224-card">
-        <div class="gw224-card-head">
-          <h2 class="gw224-card-title">多平台内容成果墙（共 ${state.posts.length || 7} 张 · 官方矢量 SVG 图标）</h2>
-          <input type="text" class="gw224-input" id="gw224-wall-search" style="max-width:260px;" value="${esc(state.wallQuery)}" placeholder="搜索标题 / 正文…">
+        <div class="gb-card-body">
+          <div class="gw224-wall-filters">
+            ${Object.keys(PLATFORM_NAMES).map((key) => `
+              <button type="button" class="gw224-plat-chip ${state.wallPlatform === key ? 'is-active' : ''}" data-wall-plat="${key}">
+                ${PLATFORM_SVGS[key]} ${esc(PLATFORM_NAMES[key])}
+              </button>
+            `).join('')}
+          </div>
+          <div id="gw224-wall-container">${renderWallHtml()}</div>
         </div>
-        <div class="gw224-wall-filters">
-          ${Object.keys(PLATFORM_NAMES).map((key) => `
-            <button type="button" class="gw224-plat-chip ${state.wallPlatform === key ? 'is-active' : ''}" data-wall-plat="${key}">
-              ${PLATFORM_SVGS[key]} ${esc(PLATFORM_NAMES[key])}
-            </button>
-          `).join('')}
-        </div>
-        <div id="gw224-wall-container">${renderWallHtml()}</div>
       </section>
     `;
   }
@@ -516,20 +741,12 @@
     const utmUrl = buildUtmUrl('threads');
     const firstReplyText = state.lang === 'en' ? state.firstReplyEn : state.firstReplyZh;
     return `
-      <div class="gw224-header">
-        <div>
-          <h1 class="gw224-title">
-            <span style="display:inline-flex;align-items:center;gap:8px;">
-              <span style="width:18px;height:18px;display:inline-flex;">${PLATFORM_SVGS.threads}</span>
-              素材制作 · 串文 / 图文制作台与一源多端映射
-            </span>
-            <span class="gw224-pill is-p0">Threads ≤500 字门禁</span>
-            <span class="gw228-version-badge"><span class="gw228-version-dot"></span>${esc(VERSION_LABEL)}</span>
-          </h1>
-          <p class="gw224-subtitle">一次编写双语母稿，自动映射 Threads / X / 小红书 / 抖音 / Shorts，并生成首评防限流 UTM 短链；五步白盒与 18+ AI 编导进化库见上方二级页签。</p>
+      <div class="gb-l3-row">
+        <div class="gb-l3-pills" role="group" aria-label="推广标的">
+          ${PRODUCT_FILTER.filter((p) => p.id !== 'all').map((pl) => `<button type="button" class="gb-pill ${state.product === pl.id ? 'is-active' : ''}" data-product-line="${esc(pl.id)}">${esc(pl.label)}</button>`).join('')}
         </div>
-        <div class="gw224-header-actions">
-          <div class="gw224-seg" role="tablist" aria-label="语言模式">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <div class="gb-seg" role="tablist" aria-label="语言模式">
             <button type="button" data-lang="zh" class="${state.lang === 'zh' ? 'is-active' : ''}">中文</button>
             <button type="button" data-lang="en" class="${state.lang === 'en' ? 'is-active' : ''}">EN</button>
             <button type="button" data-lang="bi" class="${state.lang === 'bi' ? 'is-active' : ''}">双语</button>
@@ -540,100 +757,60 @@
         </div>
       </div>
 
-      <div class="gw224-product-bar" role="group" aria-label="推广产品线切换">
-        <span style="font-size:12px;font-weight:700;color:#626773;margin-right:2px;">推广标的：</span>
-        ${PRODUCT_LINES.map((pl) => `<button type="button" class="gw224-prod-chip ${state.product === pl.id ? 'is-active' : ''}" data-product-line="${pl.id}">${esc(pl.label)}</button>`).join('')}
-      </div>
-
-      <div class="gw224-layout">
-        <div>
-          <section class="gw224-card">
-            <div class="gw224-card-head">
-              <h2 class="gw224-card-title">
-                <span style="width:16px;height:16px;display:inline-flex;">${PLATFORM_SVGS.threads}</span>
+      <div class="gb-grid-7-5">
+        <div style="display:flex;flex-direction:column;gap:14px;">
+          <section class="gb-card">
+            <div class="gb-card-hd">
+              <h2>
+                <span style="width:15px;height:15px;display:inline-flex;">${PLATFORM_SVGS.threads}</span>
                 Threads 多楼层串文编排（${state.floors.length} 楼）
               </h2>
-              <span class="gw224-pill is-ok">主帖禁外链 · 每楼 ≤500 字</span>
+              <span class="gb-tag ok">主帖禁外链 · 每楼 ≤500 字</span>
             </div>
-            <div id="gw224-floors-container">${renderFloorsHtml()}</div>
+            <div class="gb-card-body" id="gw224-floors-container">${renderFloorsHtml()}</div>
           </section>
 
-          <section class="gw224-card">
-            <div class="gw224-card-head">
-              <h2 class="gw224-card-title">一源多端自动映射</h2>
-              <span class="gw224-pill">Threads → X / 小红书 / 抖音 / Shorts</span>
+          <section class="gb-card">
+            <div class="gb-card-hd">
+              <h2>一源多端自动映射</h2>
+              <span>Threads → X / 小红书 / 抖音 / Shorts</span>
             </div>
-            ${renderMultiPlatformPreview()}
+            <div class="gb-card-body">${renderMultiPlatformPreview()}</div>
           </section>
         </div>
 
-        <aside>
-          <section class="gw224-card">
-            <div class="gw224-card-head">
-              <h2 class="gw224-card-title">首评防降权 UTM 短链</h2>
-              <span class="gw224-pill is-ok">utm_source=threads</span>
+        <aside style="display:flex;flex-direction:column;gap:14px;">
+          <section class="gb-card">
+            <div class="gb-card-hd">
+              <h2>首评防降权 UTM 短链</h2>
+              <span class="gb-tag ok">utm_source=threads</span>
             </div>
-            <div style="display:grid;gap:8px;margin-bottom:10px;">
-              <input type="text" class="gw224-input" id="gw224-target-url" value="${esc(state.targetUrl)}" placeholder="目标落地页 URL">
-              <input type="text" class="gw224-input" id="gw224-campaign" value="${esc(state.campaign)}" placeholder="utm_campaign 标识">
-              <textarea class="gw224-textarea" style="min-height:54px;" id="gw224-first-reply" placeholder="首评引导文案...">${esc(firstReplyText)}</textarea>
-            </div>
-            <div class="gw224-utm-box" id="gw224-utm-preview">${esc(firstReplyText)} ${esc(utmUrl)}</div>
-            <div style="display:flex;gap:8px;margin-top:10px;">
-              <button type="button" class="gw224-btn is-primary" id="gw224-copy-reply" style="flex:1;">复制首评 + UTM</button>
-              <button type="button" class="gw224-btn" id="gw224-copy-thread" style="flex:1;">复制全楼串文</button>
+            <div class="gb-card-body">
+              <div style="display:grid;gap:8px;margin-bottom:10px;">
+                <input type="text" class="gw224-input" id="gw224-target-url" value="${esc(state.targetUrl)}" placeholder="目标落地页 URL">
+                <input type="text" class="gw224-input" id="gw224-campaign" value="${esc(state.campaign)}" placeholder="utm_campaign 标识">
+                <textarea class="gw224-textarea" style="min-height:52px;" id="gw224-first-reply" placeholder="首评引导文案...">${esc(firstReplyText)}</textarea>
+              </div>
+              <div class="gw224-utm-box" id="gw224-utm-preview">${esc(firstReplyText)} ${esc(utmUrl)}</div>
+              <div style="display:flex;gap:8px;margin-top:10px;">
+                <button type="button" class="gw224-btn is-primary" id="gw224-copy-reply" style="flex:1;">复制首评 + UTM</button>
+                <button type="button" class="gw224-btn" id="gw224-copy-thread" style="flex:1;">复制全楼串文</button>
+              </div>
             </div>
           </section>
 
-          <section class="gw224-card">
-            <div class="gw224-card-head">
-              <h2 class="gw224-card-title">官方 Threads API 连发底座</h2>
-              <span class="gw224-pill ${state.apiMode === 'live' ? 'is-ok' : 'is-warn'}" id="gw224-api-mode">${state.apiMode === 'live' ? '已接通官方 API' : '预演模式 (Dry-Run)'}</span>
+          <section class="gb-card">
+            <div class="gb-card-hd">
+              <h2>官方 Threads API 连发底座</h2>
+              <span class="gb-tag ${state.apiMode === 'live' ? 'ok' : 'warn'}" id="gw224-api-mode">${state.apiMode === 'live' ? '已接通官方 API' : '预演模式 (Dry-Run)'}</span>
             </div>
-            <div class="gw224-log" id="gw224-api-log">${esc(state.apiLog)}</div>
+            <div class="gb-card-body">
+              <div class="gw224-log" id="gw224-api-log">${esc(state.apiLog)}</div>
+            </div>
           </section>
         </aside>
       </div>
     `;
-  }
-
-  function renderSubbar() {
-    const bar = document.getElementById('gw228-subbar');
-    if (!bar) return;
-    const isOutput = state.mode === 'assets-output';
-    const isStudio = state.mode === 'assets-studio';
-    if (!isOutput && !isStudio) {
-      bar.classList.remove('is-visible');
-      bar.innerHTML = '';
-      return;
-    }
-    const items = isOutput ? ASSETS_OUTPUT_SUBS : ASSETS_STUDIO_SUBS;
-    const activeId = isOutput ? state.outputSub : state.studioSub;
-    const title = isOutput ? '素材产出' : '素材制作';
-    bar.classList.add('is-visible');
-    bar.innerHTML = `
-      <div class="gw228-subbar-inner">
-        <div class="gw228-subbar-left">
-          <h2 class="gw228-subbar-title">${esc(title)}</h2>
-          <div class="gw228-subbar-tabs" role="tablist" aria-label="${esc(title)}二级切换">
-            ${items.map((it) => `
-              <button type="button" class="gw228-subtab-btn ${it.id === activeId ? 'is-active' : ''}" role="tab" aria-selected="${it.id === activeId}" data-subbar-switch="${esc(state.mode)}:${esc(it.id)}">
-                <span>${esc(it.label)}</span>
-                <span class="gw228-subtab-count">${esc(it.count)}</span>
-              </button>
-            `).join('')}
-          </div>
-        </div>
-        <span class="gw228-version-badge"><span class="gw228-version-dot"></span>${esc(VERSION_LABEL)}</span>
-      </div>
-    `;
-    bar.querySelectorAll('[data-subbar-switch]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const [m, sub] = String(btn.dataset.subbarSwitch || '').split(':');
-        if (m === 'assets-output') activatePrimary('assets-output', { sub });
-        else if (m === 'assets-studio') activatePrimary('assets-studio', { sub });
-      });
-    });
   }
 
   function renderView() {
@@ -654,30 +831,26 @@
   }
 
   function bindViewEvents(view) {
-    view.querySelectorAll('[data-domain-l2]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const [dom, l2] = String(btn.dataset.domainL2 || '').split(':');
-        const meth = getMethodology();
-        const tabObj = meth?.[dom]?.l2Tabs?.find((t) => t.id === l2);
-        if (!tabObj) return;
-        if (dom === 'overseas') {
-          state.overseasL2 = l2;
-          state.overseasL3 = tabObj.l3Tabs[0]?.id || '';
-        } else {
-          state.domesticL2 = l2;
-          state.domesticL3 = tabObj.l3Tabs[0]?.id || '';
-        }
-        syncUrl();
-        renderView();
-      });
-    });
-
     view.querySelectorAll('[data-domain-l3]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const [dom, l3] = String(btn.dataset.domainL3 || '').split(':');
         if (dom === 'overseas') state.overseasL3 = l3;
         else state.domesticL3 = l3;
         syncUrl();
+        renderView();
+      });
+    });
+
+    view.querySelectorAll('[data-overseas-bottom]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.overseasBottomTab = btn.dataset.overseasBottom;
+        renderView();
+      });
+    });
+
+    view.querySelectorAll('[data-domestic-bottom]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.domesticBottomTab = btn.dataset.domesticBottom;
         renderView();
       });
     });
@@ -689,13 +862,23 @@
       });
     });
 
+    view.querySelectorAll('[data-send-to-studio]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [topic, angle] = String(btn.dataset.sendToStudio || '').split('|');
+        if (topic) {
+          state.floors[0].zh = `【实测方法论】${topic}\n${(angle || '').slice(0, 220)}`;
+        }
+        activatePrimary('assets-studio', { sub: 'composer' });
+      });
+    });
+
     view.querySelectorAll('[data-lang]').forEach((btn) => {
       btn.addEventListener('click', () => { state.lang = btn.dataset.lang; renderView(); });
     });
 
     view.querySelectorAll('[data-product-line]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const pl = PRODUCT_LINES.find((x) => x.id === btn.dataset.productLine);
+        const pl = PRODUCT_FILTER.find((x) => x.id === btn.dataset.productLine);
         if (!pl) return;
         state.product = pl.id;
         state.targetUrl = pl.domain;
@@ -703,11 +886,6 @@
         renderView();
       });
     });
-
-    const jumpComposer = view.querySelector('#gw228-jump-composer');
-    if (jumpComposer) {
-      jumpComposer.addEventListener('click', () => activatePrimary('assets-studio', { sub: 'composer' }));
-    }
 
     view.querySelectorAll('[data-floor-zh]').forEach((ta) => {
       ta.addEventListener('input', () => {
@@ -728,10 +906,7 @@
     });
 
     view.querySelectorAll('[data-floor-media]').forEach((inp) => {
-      inp.addEventListener('change', () => {
-        state.floors[Number(inp.dataset.floorMedia)].mediaUrl = inp.value.trim();
-        renderView();
-      });
+      inp.addEventListener('change', () => { state.floors[Number(inp.dataset.floorMedia)].mediaUrl = inp.value.trim(); renderView(); });
     });
 
     view.querySelectorAll('[data-floor-file]').forEach((inp) => {
@@ -796,25 +971,18 @@
     const saveBtn = view.querySelector('#gw224-save-post');
     if (saveBtn) saveBtn.addEventListener('click', async () => {
       const payload = {
-        platform: 'threads',
-        priority: 'P0',
-        pinned: true,
+        platform: 'threads', priority: 'P0', pinned: true,
         lang: state.lang === 'bi' ? 'bilingual' : state.lang,
         titleZh: (state.floors[0]?.zh || 'Threads 串文草稿').split('\n')[0].slice(0, 60),
         titleEn: (state.floors[0]?.en || 'Threads Draft').split('\n')[0].slice(0, 70),
         bodyZh: state.floors.map((f) => f.zh).filter(Boolean).join('\n\n'),
         bodyEn: state.floors.map((f) => f.en).filter(Boolean).join('\n\n'),
-        firstReplyZh: state.firstReplyZh,
-        firstReplyEn: state.firstReplyEn,
-        targetUrl: state.targetUrl,
-        campaign: state.campaign,
-        floorsCount: state.floors.length,
-        status: 'ready',
+        firstReplyZh: state.firstReplyZh, firstReplyEn: state.firstReplyEn,
+        targetUrl: state.targetUrl, campaign: state.campaign,
+        floorsCount: state.floors.length, status: 'ready',
       };
       const res = await fetch('/api/studio-v2/growth/posts', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(payload),
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
       }).catch(() => null);
       const data = await res?.json().catch(() => null);
       if (data?.ok && data.item) {
@@ -832,13 +1000,11 @@
         mediaUrl: f.mediaUrl || '',
       }));
       const res = await fetch('/api/studio-v2/growth/threads/publish', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           floors,
           firstReply: state.lang === 'en' ? state.firstReplyEn : state.firstReplyZh,
-          targetUrl: state.targetUrl,
-          campaign: state.campaign,
+          targetUrl: state.targetUrl, campaign: state.campaign,
         }),
       }).catch(() => null);
       const data = await res?.json().catch(() => null);
@@ -867,15 +1033,12 @@
       ]);
       const h = await hRes.json().catch(() => null);
       const p = await pRes.json().catch(() => null);
-      if (Array.isArray(p?.items)) {
-        state.posts = p.items;
-        state.postsLoaded = true;
-      }
+      if (Array.isArray(p?.items)) { state.posts = p.items; state.postsLoaded = true; }
       if (h?.ok) state.apiMode = h.mode === 'live' ? 'live' : 'dry_run';
       const modeEl = document.getElementById('gw224-api-mode');
       if (modeEl && h?.ok) {
         modeEl.textContent = h.mode === 'live' ? '已接通官方 API' : '预演模式 (Dry-Run)';
-        modeEl.className = h.mode === 'live' ? 'gw224-pill is-ok' : 'gw224-pill is-warn';
+        modeEl.className = h.mode === 'live' ? 'gb-tag ok' : 'gb-tag warn';
       }
       const wallBox = document.getElementById('gw224-wall-container');
       if (wallBox) wallBox.innerHTML = renderWallHtml();
@@ -888,9 +1051,7 @@
       internalNativeSwitch = true;
       try { nativeBtn.click(); } finally { internalNativeSwitch = false; }
     }
-    document.querySelectorAll('.view-pane').forEach((el) => {
-      el.hidden = el.dataset.view !== tabName;
-    });
+    document.querySelectorAll('.view-pane').forEach((el) => { el.hidden = el.dataset.view !== tabName; });
     const sideFilters = document.getElementById('sidebar-review-filters');
     if (sideFilters) sideFilters.hidden = tabName !== 'review';
   }
@@ -950,7 +1111,7 @@
 
     const view = document.getElementById('view-growth-v224');
     updateSidebarHighlights();
-    renderSubbar();
+    renderChrome();
 
     if (mode === 'overseas' || mode === 'domestic') {
       hideAllNativeViews();
@@ -986,7 +1147,7 @@
     state.nativeTab = tabName;
     const view = document.getElementById('view-growth-v224');
     if (view) view.classList.remove('is-active');
-    renderSubbar();
+    renderChrome();
     updateSidebarHighlights();
     if (!opts.alreadyTriggered) triggerNativeTab(tabName);
     if (!opts.skipUrl) syncUrl();
@@ -1030,17 +1191,13 @@
     } else if (rawTab === 'assets-studio') {
       activatePrimary('assets-studio', { sub: ['composer', 'workflow', 'evolution'].includes(sub) ? sub : 'composer' });
     } else {
-      // Default landing & ?tab=overseas / ?tab=growth
       activatePrimary('overseas', { l2, l3, skipUrl: !rawTab });
     }
   }
 
   function mount() {
-    // 0. Brand title & explicit automatic version badge (v228 · <git短hash>)
     const brandTitle = document.querySelector('.brand-title');
-    if (brandTitle) {
-      brandTitle.textContent = '随手记 · 增长工作台';
-    }
+    if (brandTitle) brandTitle.textContent = '增长看板';
     if (!document.getElementById('gw224-version-pill')) {
       const badge = document.createElement('span');
       badge.id = 'gw224-version-pill';
@@ -1050,10 +1207,8 @@
       if (brand) brand.appendChild(badge);
     }
 
-    // 1. Reorganize sidebar nav cleanly into 4 Primary Tabs + preserved System Tabs (接口消耗看板 / 手机操控)
     const nav = document.querySelector('.studio-sidebar .nav-pills, .studio-sidebar nav');
     if (nav && !document.getElementById('gw228-primary-group')) {
-      // Visually hide redundant legacy group labels & 4 embedded legacy buttons (kept in DOM so native JS bindings remain 100% live)
       nav.querySelectorAll('.nav-group-label').forEach((el) => el.classList.add('gw-legacy-hidden'));
       ['review', 'workflow', 'benchmarks', 'evolution'].forEach((t) => {
         const el = nav.querySelector(`.nav-pill[data-tab="${t}"]`);
@@ -1063,15 +1218,18 @@
       const primaryWrap = document.createElement('div');
       primaryWrap.id = 'gw228-primary-group';
       primaryWrap.innerHTML = `
-        <div class="gw228-nav-group-label" aria-hidden="true">增长与素材主线</div>
+        <div class="gw228-nav-group-label" aria-hidden="true">核心增长与素材</div>
         ${PRIMARY_TABS.map((t) => `
           <button type="button" class="gw228-nav-btn" id="gw-nav-${esc(t.id)}" data-gw-primary="${esc(t.id)}" role="tab" aria-selected="false">
-            <span class="gw228-nav-ico" aria-hidden="true">${NAV_SVGS[t.id]}</span>
-            <span>${esc(t.label)}</span>
-            <span class="gw228-nav-badge">${esc(t.badge)}</span>
+            <span class="gw228-nav-l">
+              <span class="gw228-nav-ico" aria-hidden="true">${NAV_SVGS[t.id]}</span>
+              <span>${esc(t.label)}</span>
+            </span>
+            <span class="gw228-nav-count">${esc(t.count)}</span>
           </button>
         `).join('')}
-        <div class="gw228-nav-group-label" aria-hidden="true" style="margin-top:8px;">系统与终端</div>
+        <div class="gw228-rail-div" aria-hidden="true"></div>
+        <div class="gw228-nav-group-label" aria-hidden="true">底座与终端</div>
       `;
       nav.insertBefore(primaryWrap, nav.firstChild);
 
@@ -1079,7 +1237,6 @@
         btn.addEventListener('click', () => activatePrimary(btn.dataset.gwPrimary));
       });
 
-      // Clicking preserved system pills (接口消耗看板 / 手机操控) cleanly switches to native view
       nav.querySelectorAll('.nav-pill[data-tab="consumption"], .nav-pill[data-tab="phone"]').forEach((pill) => {
         pill.addEventListener('click', () => {
           if (internalNativeSwitch) return;
@@ -1088,37 +1245,34 @@
       });
     }
 
-    // Keep 素材产出 subbar synced when clicking in-page jump card (#kpi-bench-card)
     const benchJumpCard = document.getElementById('kpi-bench-card');
     if (benchJumpCard) {
       benchJumpCard.addEventListener('click', () => {
         if (state.mode === 'assets-output') {
           state.outputSub = 'benchmarks';
-          renderSubbar();
+          renderChrome();
           syncUrl();
         }
       });
     }
 
-    // 2. Mount sticky L2 subbar + main growth view container inside studio main content
     const host = document.querySelector('.studio-content, .studio-main, main') || document.body;
-    if (!document.getElementById('gw228-subbar')) {
-      const bar = document.createElement('div');
-      bar.id = 'gw228-subbar';
-      bar.className = 'gw228-subbar';
-      host.insertBefore(bar, host.firstChild);
+    if (!document.getElementById('gw228-chrome')) {
+      const chrome = document.createElement('div');
+      chrome.id = 'gw228-chrome';
+      chrome.className = 'gw228-chrome';
+      host.insertBefore(chrome, host.firstChild);
     }
     if (!document.getElementById('view-growth-v224')) {
       const section = document.createElement('section');
       section.id = 'view-growth-v224';
       section.className = 'gw224-view';
       section.setAttribute('aria-label', '海内外增长方法论与素材工作台');
-      const bar = document.getElementById('gw228-subbar');
-      if (bar && bar.nextSibling) host.insertBefore(section, bar.nextSibling);
+      const chrome = document.getElementById('gw228-chrome');
+      if (chrome && chrome.nextSibling) host.insertBefore(section, chrome.nextSibling);
       else host.appendChild(section);
     }
 
-    // 3. Apply initial route after native studio listeners finish attaching
     setTimeout(applyInitialRoute, 0);
     loadGrowthData();
     shortenAntigravitySublabel();
