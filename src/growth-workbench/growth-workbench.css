@@ -219,19 +219,23 @@ body.gw-primary-active #studio-module-header {
 
 .gb-topbar {
   height: 56px;
-  padding: 0 28px;
+  padding: 0 24px;
   background: #FFFFFF;
   border-bottom: 1px solid var(--gb-border);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
+  max-width: 100%;
+  overflow: hidden;
 }
 .gb-topbar-l {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
   display: flex;
   align-items: baseline;
-  gap: 12px;
-  min-width: 0;
+  gap: 10px;
 }
 .gb-topbar-l h1 {
   margin: 0;
@@ -240,8 +244,11 @@ body.gw-primary-active #studio-module-header {
   letter-spacing: -0.02em;
   color: var(--gb-ink-1);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 .gb-topbar-l span {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 12px;
   color: var(--gb-ink-3);
   white-space: nowrap;
@@ -805,6 +812,33 @@ table.gb-table .is-num { text-align: right; font-variant-numeric: tabular-nums; 
 .gw226-stat-box-num { font-size: 20px; font-weight: 750; color: var(--gb-ink-1); font-variant-numeric: tabular-nums; }
 .gw226-stat-box-label { font-size: 11.5px; color: var(--gb-ink-3); margin-top: 2px; }
 .gw226-empty-box { margin-top: 10px; padding: 13px; border: 1px dashed var(--gb-border-strong); border-radius: 10px; background: #FAFBFD; text-align: center; font-size: 12px; color: var(--gb-ink-3); }
+
+.gb-tag-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+/* Native subpage polish: purge residual green timeline/borders/dots + round search input (P1) */
+.timeline-day-group::before {
+  background: linear-gradient(180deg, #0A0A0A 0%, #E2E8F0 100%) !important;
+}
+.timeline-day-dot,
+.studio-module-pill-dot {
+  background: #0A0A0A !important;
+  box-shadow: none !important;
+}
+.series-chip.active,
+.filter-pill.active,
+.status-chip.active,
+.review-lightbox-nav:hover:not(:disabled) {
+  border-color: #0A0A0A !important;
+}
+#cs-quick-search,
+.cs-search-input {
+  border-radius: 10px !important;
+}
 
 /* Ensure review wall cover images render cleanly */
 .review-card img,

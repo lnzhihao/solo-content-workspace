@@ -51,6 +51,9 @@ async function main() {
       const activeBg = activeNav ? getComputedStyle(activeNav).backgroundColor : '';
       const activeCount = document.querySelectorAll('.studio-sidebar .gw228-nav-btn.is-active').length;
       const versionPill = document.querySelector('#gw224-version-pill')?.textContent?.trim() || '';
+      const topbarVersionPills = document.querySelectorAll('.gb-topbar .gw228-version-badge').length;
+      const docTitle = document.title;
+      const faviconHref = document.querySelector('link[rel="icon"]')?.getAttribute('href') || '';
       const kpiCount = document.querySelectorAll('.gb-funnel-5 .gb-kpi').length;
       const kpiTitleHeights = Array.from(document.querySelectorAll('.gb-funnel-5 .gb-kpi-k > span:first-child')).map((el) => Math.round(el.getBoundingClientRect().height));
       const anyKpiTitleWrapped = kpiTitleHeights.some((h) => h > 22);
@@ -65,13 +68,17 @@ async function main() {
         activeBg,
         activeCount,
         versionPill,
+        topbarVersionPills,
+        docTitle,
+        faviconObsidian: faviconHref.includes('%230A0A0A'),
         kpiCount,
         kpiTitleHeights,
         anyKpiTitleWrapped,
         has75Split,
         primaryLabels,
         systemLabels,
-        overflowX: document.documentElement.scrollWidth > window.innerWidth + 2,
+        scrollWidth: document.documentElement.scrollWidth,
+        overflowX: document.documentElement.scrollWidth > window.innerWidth,
       };
     });
     await page.screenshot({ path: path.join(OUT_DIR, 'desktop-01-overseas-geo.png'), fullPage: false });
@@ -128,7 +135,10 @@ async function main() {
     const referralZeroOk = await page.evaluate(() => (document.body.textContent || '').includes('¥0.00'));
     await page.click('[data-domestic-bottom="matrix11"]');
     await page.waitForTimeout(100);
-    report.checks.domesticL2L3 = { l2Count: domesticL2Ids.length, l3Count: domesticVisited.length, anyOverflow: domesticVisited.some((x) => x.overflowX), referralZeroOk, domesticKpiHeights, anyDomesticKpiWrapped: domesticKpiHeights.some((h) => h > 22) };
+    const domesticBadgeUnderscores = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('.gb-tag')).filter((el) => (el.textContent || '').includes('_')).map((el) => el.textContent.trim())
+    );
+    report.checks.domesticL2L3 = { l2Count: domesticL2Ids.length, l3Count: domesticVisited.length, anyOverflow: domesticVisited.some((x) => x.overflowX), referralZeroOk, domesticKpiHeights, anyDomesticKpiWrapped: domesticKpiHeights.some((h) => h > 22), domesticBadgeUnderscores };
 
     // 3. 素材产出 (L1) -> 视频审片墙 (72+ videos + playable check)
     await page.click('#gw-nav-assets-output');
@@ -142,7 +152,8 @@ async function main() {
         cardCount: cards.length,
         loadedCovers,
         kpiTotal,
-        overflowX: document.documentElement.scrollWidth > window.innerWidth + 2,
+        scrollWidth: document.documentElement.scrollWidth,
+        overflowX: document.documentElement.scrollWidth > window.innerWidth,
       };
     });
     await page.screenshot({ path: path.join(OUT_DIR, 'desktop-04-assets-output-review.png'), fullPage: false });

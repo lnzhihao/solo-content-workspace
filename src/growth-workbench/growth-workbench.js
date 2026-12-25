@@ -164,11 +164,40 @@
     return String(name || '').replace(/（.*?）/g, '').trim();
   }
 
-  function maturityBadgeClass(maturity) {
-    const m = String(maturity || '');
-    if (m.includes('已获') && !m.includes('待')) return 'ok';
-    if (m.includes('待实战') || m.includes('实验') || m.includes('待')) return 'warn';
-    return '';
+  function formatMaturity(maturity) {
+    const raw = String(maturity || '已核实').trim();
+    const parts = raw.split('_').map((s) => s.trim()).filter(Boolean);
+    const head = parts[0] || raw;
+    const tail = parts.slice(1).join(' · ');
+
+    const primaryMap = {
+      '已获hiCreator实战验证': { label: '已获实战验证', tone: 'ok' },
+      '已获hiCreator实战复盘验证': { label: '已获复盘验证', tone: 'ok' },
+      '已获AIPI首日实战验证': { label: '已获首日实证', tone: 'ok' },
+      '已获hiCreator功能上线公告验证': { label: '已获公告验证', tone: 'ok' },
+      '已获hiCreator实战规划验证': { label: '已获规划验证', tone: 'ok' },
+      '已获hiCreator实战规范固化': { label: '已获规范固化', tone: 'ok' },
+      '已获hiCreator实战观察': { label: '已获实战观察', tone: 'ok' },
+      '本地预检47/47通过': { label: '预检 47/47', tone: 'ok' },
+      '事实库已同步12-25最新公告': { label: '事实库已同步', tone: 'ok' },
+      '现有资产持续复用': { label: '现有资产复用', tone: 'neutral' },
+      '已固化执行': { label: '已固化执行', tone: 'ok' },
+    };
+
+    const mapped = primaryMap[head] || {
+      label: head.replace(/hiCreator/gi, '').slice(0, 12) || '已核实',
+      tone: head.includes('待') ? 'warn' : (head.includes('已获') || head.includes('已固化') ? 'ok' : 'neutral'),
+    };
+    const tailTone = tail.includes('待') ? 'warn' : 'neutral';
+    return { primary: mapped.label, tone: mapped.tone, note: tail, noteTone: tailTone };
+  }
+
+  function renderMaturityBadges(maturity, compact = false) {
+    const m = formatMaturity(maturity);
+    if (compact || !m.note) {
+      return `<span class="gb-tag ${esc(m.tone)}"${m.note ? ` title="${esc(m.note)}"` : ''}>${esc(m.primary)}</span>`;
+    }
+    return `<span class="gb-tag-pair"><span class="gb-tag ${esc(m.tone)}">${esc(m.primary)}</span><span class="gb-tag ${esc(m.noteTone)}">${esc(m.note)}</span></span>`;
   }
 
   function buildUtmUrl(src = 'threads') {
@@ -257,7 +286,6 @@
           <div class="gb-seg" role="group" aria-label="产品线切换">
             ${PRODUCT_FILTER.map((pf) => `<button type="button" class="${state.productFilter === pf.id ? 'is-active' : ''}" data-global-prod="${esc(pf.id)}">${esc(pf.label)}</button>`).join('')}
           </div>
-          <span class="gw228-version-badge"><span class="gw228-version-dot"></span>${esc(VERSION_LABEL)}</span>
           <button type="button" class="gb-cta" data-chrome-cta="${esc(ctaAction)}">${esc(ctaLabel)}</button>
         </div>
       </div>
@@ -451,7 +479,7 @@
                   <td><span class="gb-tag dark">${esc(l2Name)}</span></td>
                   <td><strong>${esc(l3.name)}</strong></td>
                   <td>${esc((l3.key_metrics?.[0] || l3.methodology || '').slice(0, 96))}</td>
-                  <td><span class="gb-tag ${maturityBadgeClass(l3.maturity)}">${esc(l3.maturity)}</span></td>
+                  <td>${renderMaturityBadges(l3.maturity)}</td>
                   <td><button type="button" class="gb-inline-action" data-send-to-studio="${esc(l3.name)}|${esc(l3.methodology || '')}">转入素材制作 →</button></td>
                 </tr>
               `).join('')}
@@ -503,7 +531,6 @@
     const metrics = activeL3.key_metrics || [];
     const sops = activeL3.actionable_sop || [];
     const sources = activeL3.sources || [];
-    const mClass = maturityBadgeClass(activeL3.maturity);
     const windowNote = domainKey === 'overseas'
       ? `实证源：Hanson 15 周 20 篇核心周报 · ${ds.meta?.audit_coverage?.overseas_group?.date_range || '08-25 ~ 12-22'}`
       : `实证源：国内社媒 1,929 帖 + 35 篇文档 + AIPI Threads · ${ds.meta?.audit_coverage?.domestic_group?.date_range || '08-15 ~ 12-25'}`;
@@ -537,7 +564,7 @@
         <section class="gb-card">
           <div class="gb-card-hd">
             <h2>${esc(shortL2Label(activeL2.name))} · ${esc(activeL3.name)}</h2>
-            <span class="gb-tag ${mClass}">${esc(activeL3.maturity || '已核实')}</span>
+            ${renderMaturityBadges(activeL3.maturity)}
           </div>
           <p class="gb-method-quote"><strong>核心方法论：</strong>${esc(activeL3.methodology || activeL2.summary || '')}</p>
           <div class="gb-table-wrap">
@@ -1196,6 +1223,7 @@
   }
 
   function mount() {
+    document.title = '增长看板';
     const brandTitle = document.querySelector('.brand-title');
     if (brandTitle) brandTitle.textContent = '增长看板';
     if (!document.getElementById('gw224-version-pill')) {

@@ -39,9 +39,11 @@ test('v228 preserves all v223 views, removes legacy green primary theme, applies
     assert.ok(html.includes('id="view-phone"'), `${path} keeps phone control view`);
     assert.ok(html.includes('id="lingqiao-v5-skin-v223"'), `${path} keeps Lingqiao v5 light skin`);
 
-    // ZERO residual green hex codes anywhere in rendered HTML (P1-2)
-    const greenMatches = html.match(/#(22c55e|15803d|16a34a|059669|ecfdf5)/gi) || [];
+    // ZERO residual green hex codes anywhere in rendered HTML (P1-2 + P1)
+    const greenMatches = html.match(/#(22c55e|15803d|16a34a|059669|ecfdf5|7ac493|5ed07a|1f9a45)/gi) || [];
     assert.equal(greenMatches.length, 0, `${path} must contain 0 residual green hex codes, found: ${greenMatches.join(',')}`);
+    assert.ok(html.includes('<title>增长看板</title>'), `${path} sets <title>增长看板</title>`);
+    assert.ok(html.includes("fill='%230A0A0A'"), `${path} uses obsidian geometric favicon`);
 
     // Legacy v226/v227 emerald page background & emerald primary removed; Lingqiao v5 desktop tokens present
     const cssMatch = html.match(/<style id="growth-workbench-v224-css"[^>]*>([\s\S]*?)<\/style>/);
