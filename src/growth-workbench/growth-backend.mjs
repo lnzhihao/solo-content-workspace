@@ -1,6 +1,6 @@
 /* === GLOBAL GROWTH WORKBENCH BACKEND (V224) === */
-const GW224_VERSION = 'v225';
-const GW224_BUILD_DATE = '2026-12-24';
+const GW224_VERSION = 'v226';
+const GW224_BUILD_DATE = '2026-12-25';
 const GW224_THREADS_CHAR_LIMIT = 500;
 const GW224_KV_POSTS_KEY = 'growth:v224:posts';
 
@@ -191,6 +191,125 @@ async function handleGrowthWorkbenchApi(request, env, url) {
       threadsCharLimit: GW224_THREADS_CHAR_LIMIT,
       threadsApiConfigured: tokenConfigured,
       mode: tokenConfigured ? 'live' : 'dry_run',
+    });
+  }
+
+  if (path === '/api/growth/summary' && request.method === 'GET') {
+    const posts = await gw224LoadPosts(env);
+    const byPlatform = {};
+    for (const p of posts) {
+      const k = String(p.platform || 'other').toLowerCase();
+      byPlatform[k] = (byPlatform[k] || 0) + 1;
+    }
+    const geoCatalog = {
+      lingqiao: {
+        productCode: 'lingqiao',
+        productName: '灵桥 Lingqiao',
+        isTemplate: true,
+        batchName: '灵桥首批 100 页优选就绪清单（第 1 号样板）',
+        totalReady: 100,
+        categories: { core: 38, platforms: 42, blog: 20 },
+        languages: { zh: 50, en: 50 },
+        dualDomainInfra: {
+          sitemap: 'ready',
+          llmsTxt: 'ready',
+          llmsFullTxt: 'ready',
+          jsonLdSchema: 'ready',
+          indexNow: 'ready',
+        },
+        initiatives: [
+          { key: 'gsc_submit', label: 'GSC 收录提交', status: 'ready', detail: '双域 Sitemap 已就绪，待接自动提交回执' },
+          { key: 'indexnow_push', label: 'IndexNow 鉴权秒推端点', status: 'ready', detail: '鉴权 Key 与秒推端点就绪' },
+          { key: 'internal_links', label: '内链矩阵', status: 'ready', detail: 'core ↔ platforms ↔ blog 互链结构已规划' },
+          { key: 'llm_schema', label: 'llms.txt / llms-full.txt / JSON-LD Schema', status: 'ready', detail: '双语 AI 可读清单与结构化数据就绪（覆盖率待线上巡检回填）' },
+        ],
+        tracking: {
+          indexedPages: 0,
+          impressions: 0,
+          organicClicks: 0,
+          aiCitations: 0,
+          status: 'awaiting_gsc_bing',
+        },
+      },
+      hicreator: {
+        productCode: 'hicreator',
+        productName: 'hiCreator',
+        isTemplate: false,
+        batchName: 'hiCreator GEO/SEO 待接入（复用 product_code 模板）',
+        totalReady: 0,
+        categories: { core: 0, platforms: 0, blog: 0 },
+        languages: { zh: 0, en: 0 },
+        dualDomainInfra: { sitemap: 'pending', llmsTxt: 'pending', llmsFullTxt: 'pending', jsonLdSchema: 'pending', indexNow: 'pending' },
+        initiatives: [
+          { key: 'gsc_submit', label: 'GSC 收录提交', status: 'pending', detail: '待接入' },
+          { key: 'indexnow_push', label: 'IndexNow 鉴权秒推端点', status: 'pending', detail: '待接入' },
+          { key: 'internal_links', label: '内链矩阵', status: 'pending', detail: '待接入' },
+          { key: 'llm_schema', label: 'llms.txt / llms-full.txt / JSON-LD Schema', status: 'pending', detail: '待接入' },
+        ],
+        tracking: { indexedPages: 0, impressions: 0, organicClicks: 0, aiCitations: 0, status: 'pending' },
+      },
+      aipi: {
+        productCode: 'aipi',
+        productName: 'AIPI',
+        isTemplate: false,
+        batchName: 'AIPI GEO/SEO 待接入（复用 product_code 模板）',
+        totalReady: 0,
+        categories: { core: 0, platforms: 0, blog: 0 },
+        languages: { zh: 0, en: 0 },
+        dualDomainInfra: { sitemap: 'pending', llmsTxt: 'pending', llmsFullTxt: 'pending', jsonLdSchema: 'pending', indexNow: 'pending' },
+        initiatives: [
+          { key: 'gsc_submit', label: 'GSC 收录提交', status: 'pending', detail: '待接入' },
+          { key: 'indexnow_push', label: 'IndexNow 鉴权秒推端点', status: 'pending', detail: '待接入' },
+          { key: 'internal_links', label: '内链矩阵', status: 'pending', detail: '待接入' },
+          { key: 'llm_schema', label: 'llms.txt / llms-full.txt / JSON-LD Schema', status: 'pending', detail: '待接入' },
+        ],
+        tracking: { indexedPages: 0, impressions: 0, organicClicks: 0, aiCitations: 0, status: 'pending' },
+      },
+      ip: {
+        productCode: 'ip',
+        productName: '个人 IP',
+        isTemplate: false,
+        batchName: '个人 IP GEO/SEO 待接入（复用 product_code 模板）',
+        totalReady: 0,
+        categories: { core: 0, platforms: 0, blog: 0 },
+        languages: { zh: 0, en: 0 },
+        dualDomainInfra: { sitemap: 'pending', llmsTxt: 'pending', llmsFullTxt: 'pending', jsonLdSchema: 'pending', indexNow: 'pending' },
+        initiatives: [
+          { key: 'gsc_submit', label: 'GSC 收录提交', status: 'pending', detail: '待接入' },
+          { key: 'indexnow_push', label: 'IndexNow 鉴权秒推端点', status: 'pending', detail: '待接入' },
+          { key: 'internal_links', label: '内链矩阵', status: 'pending', detail: '待接入' },
+          { key: 'llm_schema', label: 'llms.txt / llms-full.txt / JSON-LD Schema', status: 'pending', detail: '待接入' },
+        ],
+        tracking: { indexedPages: 0, impressions: 0, organicClicks: 0, aiCitations: 0, status: 'pending' },
+      },
+    };
+    const requestedCode = (url.searchParams.get('product_code') || 'lingqiao').toLowerCase();
+    const activeGeo = geoCatalog[requestedCode] || geoCatalog.lingqiao;
+    return gw224Json({
+      ok: true,
+      version: GW224_VERSION,
+      buildDate: GW224_BUILD_DATE,
+      productCode: activeGeo.productCode,
+      supportedProducts: Object.values(geoCatalog).map((x) => ({
+        productCode: x.productCode,
+        productName: x.productName,
+        totalReady: x.totalReady,
+        isTemplate: x.isTemplate,
+      })),
+      matrix: {
+        totalCards: posts.length,
+        videoAssetsPreserved: '69+',
+        byPlatform,
+      },
+      geoSeo: activeGeo,
+      referral: {
+        invited: 0,
+        activated: 0,
+        converted: 0,
+        rewardAmountCny: 0,
+        records: [],
+        status: 'empty',
+      },
     });
   }
 

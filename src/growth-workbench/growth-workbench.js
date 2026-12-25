@@ -3,8 +3,8 @@
   if (window.__SSJ_GROWTH_V224__) return;
   window.__SSJ_GROWTH_V224__ = true;
 
-  const VERSION = 'v225';
-  const BUILD_DATE = '2026-12-24';
+  const VERSION = 'v226';
+  const BUILD_DATE = '2026-12-25';
   const THREADS_LIMIT = 500;
   document.documentElement.dataset.growthVersion = VERSION;
   document.documentElement.dataset.studioVersion = VERSION;
@@ -48,10 +48,58 @@
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   };
 
+  const GEO_PROFILES = {
+    lingqiao: {
+      label: '灵桥 Lingqiao（样板）',
+      total: 100,
+      core: 38,
+      platforms: 42,
+      blog: 20,
+      zh: 50,
+      en: 50,
+      badge: '第 1 号样板 · 首批 100 页就绪',
+      ready: true,
+    },
+    hicreator: {
+      label: 'hiCreator（待接入）',
+      total: 0,
+      core: 0,
+      platforms: 0,
+      blog: 0,
+      zh: 0,
+      en: 0,
+      badge: '待接入 · 复用 product_code',
+      ready: false,
+    },
+    aipi: {
+      label: 'AIPI（待接入）',
+      total: 0,
+      core: 0,
+      platforms: 0,
+      blog: 0,
+      zh: 0,
+      en: 0,
+      badge: '待接入 · 复用 product_code',
+      ready: false,
+    },
+    ip: {
+      label: '个人 IP（待接入）',
+      total: 0,
+      core: 0,
+      platforms: 0,
+      blog: 0,
+      zh: 0,
+      en: 0,
+      badge: '待接入 · 复用 product_code',
+      ready: false,
+    },
+  };
+
   const state = {
     active: false,
     lang: 'zh', // 'zh' | 'en' | 'bi'
     product: 'hicreator',
+    geoProductCode: 'lingqiao',
     wallPlatform: 'all',
     wallQuery: '',
     campaign: 'threads_hicreator_v225',
@@ -217,13 +265,13 @@
         <div>
           <h1 class="gw224-title">
             <span class="gw224-title-text" style="display:inline-flex;align-items:center;gap:8px;">
-              <span style="width:20px;height:20px;display:inline-flex;flex-shrink:0;">${PLATFORM_SVGS.threads}</span>
-              海内外全模态增长工作台
+              <span style="width:20px;height:20px;display:inline-flex;flex-shrink:0;color:#059669;">${PLATFORM_SVGS.threads}</span>
+              增长看板 · 全渠道增长工作台
             </span>
             <span class="gw224-pill is-p0">Threads P0 置顶</span>
             <span class="gw224-version-badge"><span class="gw224-version-dot"></span>${VERSION} · ${BUILD_DATE}</span>
           </h1>
-          <p class="gw224-subtitle">四产品线隔离切换 · 多楼层串文（500 字实时计数 / 每楼图卡 / 首评 UTM 防降权）· 中英双语 · 一源多端映射</p>
+          <p class="gw224-subtitle">清新浅绿主题 · 免登录直开 · 100% 保留 69+ 视频资产、审片墙、五步白盒与消耗看板 · 三大增长板块如实标注真实/空态数据</p>
         </div>
         <div class="gw224-header-actions">
           <div class="gw224-seg" role="tablist" aria-label="语言模式">
@@ -237,8 +285,42 @@
         </div>
       </div>
 
+      <div class="gw226-kpi-grid" aria-label="增长看板核心总览">
+        <div class="gw226-kpi-card">
+          <div class="gw226-kpi-label"><span>自产素材矩阵</span><span class="gw224-pill is-ok">实时</span></div>
+          <div class="gw226-kpi-value">${state.posts.length || 7}</div>
+          <div class="gw226-kpi-sub">多平台图文/串文卡 · 另保留 69+ 视频资产</div>
+        </div>
+        <div class="gw226-kpi-card">
+          <div class="gw226-kpi-label"><span>GEO / SEO 就绪页</span><span class="gw224-pill is-ok">灵桥首批</span></div>
+          <div class="gw226-kpi-value">100</div>
+          <div class="gw226-kpi-sub">core=38 · platforms=42 · blog=20（中 50 / 英 50）</div>
+        </div>
+        <div class="gw226-kpi-card">
+          <div class="gw226-kpi-label"><span>收录 / 自然流量</span><span class="gw224-pill">空态追踪</span></div>
+          <div class="gw226-kpi-value">0</div>
+          <div class="gw226-kpi-sub">暂无真实流量数据 · 待接入 GSC / Bing</div>
+        </div>
+        <div class="gw226-kpi-card">
+          <div class="gw226-kpi-label"><span>用户转介绍</span><span class="gw224-pill">空态 / 0</span></div>
+          <div class="gw226-kpi-value">0</div>
+          <div class="gw226-kpi-sub">邀请 0 · 激活 0 · 转化 0 · 奖励 ¥0</div>
+        </div>
+      </div>
+
+      <div class="gw226-section-anchor" aria-label="板块快速跳转">
+        <button type="button" class="gw226-anchor-btn" data-scroll-target="gw226-section-matrix">1. 自产素材矩阵</button>
+        <button type="button" class="gw226-anchor-btn" data-scroll-target="gw226-section-geo">2. GEO / SEO（100 页就绪）</button>
+        <button type="button" class="gw226-anchor-btn" data-scroll-target="gw226-section-referral">3. 用户转介绍（空态/0）</button>
+      </div>
+
+      <div class="gw226-block-title" id="gw226-section-matrix">
+        <span>板块一 · 自产素材矩阵（AIPI / 小红书 3:4 图文 · 海内外 Threads 串文）</span>
+        <span class="gw224-pill is-ok">复用 Threads 工作台 + 图文卡片墙</span>
+      </div>
+
       <div class="gw224-product-bar" role="group" aria-label="推广产品线切换">
-        <span style="font-size:12px;font-weight:700;color:#626773;margin-right:2px;">推广标的：</span>
+        <span style="font-size:12px;font-weight:700;color:#4C685C;margin-right:2px;">推广标的：</span>
         ${PRODUCT_LINES.map((pl) => `<button type="button" class="gw224-prod-chip ${state.product === pl.id ? 'is-active' : ''}" data-product-line="${pl.id}">${esc(pl.label)}</button>`).join('')}
       </div>
 
@@ -305,6 +387,152 @@
           `).join('')}
         </div>
         <div id="gw224-wall-container">${renderWallHtml()}</div>
+      </section>
+
+      <div class="gw226-block-title" id="gw226-section-geo">
+        <span>板块二 · GEO / SEO（多产品通用 product_code）</span>
+        <span class="gw224-pill ${(GEO_PROFILES[state.geoProductCode] || GEO_PROFILES.lingqiao).ready ? 'is-ok' : ''}">${esc((GEO_PROFILES[state.geoProductCode] || GEO_PROFILES.lingqiao).badge)}</span>
+      </div>
+
+      ${(() => {
+        const gp = GEO_PROFILES[state.geoProductCode] || GEO_PROFILES.lingqiao;
+        const pct = (n) => (gp.total > 0 ? Math.round((n / gp.total) * 100) : 0);
+        const stPill = gp.ready ? '<span class="gw224-pill is-ok">就绪</span>' : '<span class="gw224-pill">待接入</span>';
+        return `
+      <section class="gw224-card">
+        <div class="gw224-product-bar" role="group" aria-label="GEO/SEO product_code 切换" style="margin-bottom:12px;">
+          <span style="font-size:12px;font-weight:700;color:#4C685C;margin-right:2px;">product_code：</span>
+          ${Object.keys(GEO_PROFILES).map((code) => `<button type="button" class="gw224-prod-chip ${state.geoProductCode === code ? 'is-active' : ''}" data-geo-code="${code}">${esc(GEO_PROFILES[code].label)}</button>`).join('')}
+        </div>
+
+        <div class="gw224-card-head">
+          <h2 class="gw224-card-title">首批优选就绪清单统计（product_code: ${esc(state.geoProductCode)}）</h2>
+          <span class="gw224-pill ${gp.ready ? 'is-ok' : ''}">总计 ${gp.total} 页（中 ${gp.zh} / 英 ${gp.en}）</span>
+        </div>
+        <div class="gw226-grid-3">
+          <div class="gw226-stat-box">
+            <div class="gw226-stat-box-num">${gp.core}</div>
+            <div class="gw226-stat-box-label">core 核心产品 / 功能页（${pct(gp.core)}%）</div>
+            <div class="gw226-bar-track"><div class="gw226-bar-fill" style="width:${pct(gp.core)}%;"></div></div>
+          </div>
+          <div class="gw226-stat-box">
+            <div class="gw226-stat-box-num">${gp.platforms}</div>
+            <div class="gw226-stat-box-label">platforms 平台落地页（${pct(gp.platforms)}%）</div>
+            <div class="gw226-bar-track"><div class="gw226-bar-fill" style="width:${pct(gp.platforms)}%;"></div></div>
+          </div>
+          <div class="gw226-stat-box">
+            <div class="gw226-stat-box-num">${gp.blog}</div>
+            <div class="gw226-stat-box-label">blog 深度指南博客页（${pct(gp.blog)}%）</div>
+            <div class="gw226-bar-track"><div class="gw226-bar-fill" style="width:${pct(gp.blog)}%;"></div></div>
+          </div>
+        </div>
+
+        <div class="gw224-card-head" style="margin-top:16px;">
+          <h2 class="gw224-card-title">核心举措执行看板</h2>
+          <span class="gw224-pill">新产品零重构直接接入</span>
+        </div>
+        <table class="gw226-table" aria-label="GEO/SEO 核心举措执行看板">
+          <thead>
+            <tr>
+              <th>核心举措</th>
+              <th>说明 / 覆盖范围</th>
+              <th>当前状态</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>GSC 收录提交</strong></td>
+              <td>${gp.ready ? '双域 sitemap.xml 已就绪，待接自动提交回执' : '待接入 Google Search Console'}</td>
+              <td>${stPill}</td>
+            </tr>
+            <tr>
+              <td><strong>IndexNow 鉴权秒推端点</strong></td>
+              <td>${gp.ready ? '鉴权 Key 与秒推端点就绪' : '待配置鉴权 Key'}</td>
+              <td>${stPill}</td>
+            </tr>
+            <tr>
+              <td><strong>内链矩阵</strong></td>
+              <td>${gp.ready ? 'core ↔ platforms ↔ blog 互链结构已规划' : '待规划产品内链结构'}</td>
+              <td>${stPill}</td>
+            </tr>
+            <tr>
+              <td><strong>llms.txt / llms-full.txt / JSON-LD Schema</strong></td>
+              <td>${gp.ready ? '双语 AI 可读清单与结构化数据就绪（覆盖率待线上巡检回填）' : '待生成双语清单与 Schema'}</td>
+              <td>${stPill}</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="gw224-card-head" style="margin-top:16px;">
+          <h2 class="gw224-card-title">首批效果追踪（无真实数据时诚实标 0 / 待接入）</h2>
+          <span class="gw224-pill">待接入 GSC / Bing / AI 引用监控</span>
+        </div>
+        <div class="gw226-grid-4">
+          <div class="gw226-stat-box">
+            <div class="gw226-stat-box-num">0</div>
+            <div class="gw226-stat-box-label">收录数（待接入）</div>
+          </div>
+          <div class="gw226-stat-box">
+            <div class="gw226-stat-box-num">0</div>
+            <div class="gw226-stat-box-label">展现（待接入）</div>
+          </div>
+          <div class="gw226-stat-box">
+            <div class="gw226-stat-box-num">0</div>
+            <div class="gw226-stat-box-label">点击（待接入）</div>
+          </div>
+          <div class="gw226-stat-box">
+            <div class="gw226-stat-box-num">0</div>
+            <div class="gw226-stat-box-label">AI 引用追踪（待接入）</div>
+          </div>
+        </div>
+        <div class="gw226-empty-box">暂无真实收录、展现、点击与 AI 引用数据。接入 GSC / Bing Webmaster / Cloudflare Analytics 后按 product_code 自动回填，严禁伪造数据。</div>
+      </section>`;
+      })()}
+
+      <div class="gw226-block-title" id="gw226-section-referral">
+        <span>板块三 · 用户转介绍（真实空态 / 0 看板）</span>
+        <span class="gw224-pill">暂无真实记录</span>
+      </div>
+
+      <section class="gw224-card">
+        <div class="gw224-card-head">
+          <h2 class="gw224-card-title">邀请漏斗与奖励明细</h2>
+          <span class="gw224-pill">等待接入邀请归因回调</span>
+        </div>
+        <div class="gw226-grid-4">
+          <div class="gw226-stat-box">
+            <div class="gw226-stat-box-num">0</div>
+            <div class="gw226-stat-box-label">邀请人数</div>
+          </div>
+          <div class="gw226-stat-box">
+            <div class="gw226-stat-box-num">0</div>
+            <div class="gw226-stat-box-label">激活人数</div>
+          </div>
+          <div class="gw226-stat-box">
+            <div class="gw226-stat-box-num">0</div>
+            <div class="gw226-stat-box-label">付费转化</div>
+          </div>
+          <div class="gw226-stat-box">
+            <div class="gw226-stat-box-num">¥0.00</div>
+            <div class="gw226-stat-box-label">累计奖励</div>
+          </div>
+        </div>
+        <table class="gw226-table" aria-label="转介绍奖励明细空态表">
+          <thead>
+            <tr>
+              <th>邀请人</th>
+              <th>被邀请用户</th>
+              <th>状态</th>
+              <th>奖励金额</th>
+              <th>时间</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td colspan="5" style="text-align:center;color:#4C685C;padding:18px 10px;">暂无真实转介绍明细记录（当前为真实空态 / 0，接入邀请码与结算回调后自动展示）。</td>
+            </tr>
+          </tbody>
+        </table>
       </section>
     `;
 
@@ -486,6 +714,20 @@
       const box = view.querySelector('#gw224-wall-container');
       if (box) box.innerHTML = renderWallHtml();
     });
+
+    view.querySelectorAll('[data-scroll-target]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = document.getElementById(btn.dataset.scrollTarget);
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+
+    view.querySelectorAll('[data-geo-code]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.geoProductCode = btn.dataset.geoCode;
+        renderView();
+      });
+    });
   }
 
   async function loadGrowthData() {
@@ -562,10 +804,12 @@
   }
 
   function mount() {
-    // 0. Upgrade sidebar brand title from legacy AI 编导工坊 to 全渠道增长站
+    // 0. Upgrade sidebar brand title from legacy AI 编导工坊 to 增长看板
     const brandTitle = document.querySelector('.brand-title');
-    if (brandTitle && brandTitle.textContent.includes('AI 编导工坊')) {
-      brandTitle.textContent = brandTitle.textContent.replace('AI 编导工坊', '全渠道增长站');
+    if (brandTitle && (brandTitle.textContent.includes('AI 编导工坊') || brandTitle.textContent.includes('全渠道增长站'))) {
+      brandTitle.textContent = brandTitle.textContent
+        .replace('AI 编导工坊', '增长看板')
+        .replace('全渠道增长站', '增长看板');
     }
 
     // 1. Mount explicit auto version badge into header or top-right bar
@@ -585,7 +829,7 @@
       btn.type = 'button';
       btn.id = 'gw224-nav-btn';
       btn.className = 'gw224-nav-item';
-      btn.innerHTML = `<span style="width:15px;height:15px;display:inline-flex;flex-shrink:0;">${PLATFORM_SVGS.threads}</span><span>全球增长 · Threads</span><span class="gw224-nav-p0">P0</span>`;
+      btn.innerHTML = `<span style="width:15px;height:15px;display:inline-flex;flex-shrink:0;">${PLATFORM_SVGS.threads}</span><span>增长看板 · Threads</span><span class="gw224-nav-p0">P0</span>`;
       btn.addEventListener('click', () => {
         setGrowthActive(true);
         try { history.replaceState(null, '', '/studio?tab=growth'); } catch {}

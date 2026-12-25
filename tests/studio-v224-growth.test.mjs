@@ -52,9 +52,37 @@ test('v224 growth API: health, posts list/save, and Threads dry-run publish + 50
   assert.equal(hRes.status, 200);
   const h = await hRes.json();
   assert.equal(h.ok, true);
-  assert.equal(h.version, 'v225');
+  assert.equal(h.version, 'v226');
   assert.equal(h.threadsCharLimit, 500);
   assert.equal(h.mode, 'dry_run');
+
+  const sRes = await worker.fetch(new Request('https://suishouji.wang/api/growth/summary?product_code=lingqiao'), env, { waitUntil() {} });
+  assert.equal(sRes.status, 200);
+  const s = await sRes.json();
+  assert.equal(s.ok, true);
+  assert.equal(s.version, 'v226');
+  assert.equal(s.productCode, 'lingqiao');
+  assert.ok(Array.isArray(s.supportedProducts) && s.supportedProducts.length >= 4);
+  assert.equal(s.geoSeo.totalReady, 100);
+  assert.equal(s.geoSeo.categories.core, 38);
+  assert.equal(s.geoSeo.categories.platforms, 42);
+  assert.equal(s.geoSeo.categories.blog, 20);
+  assert.equal(s.geoSeo.languages.zh, 50);
+  assert.equal(s.geoSeo.languages.en, 50);
+  assert.ok(Array.isArray(s.geoSeo.initiatives) && s.geoSeo.initiatives.length === 4);
+  assert.equal(s.geoSeo.tracking.indexedPages, 0);
+  assert.equal(s.geoSeo.tracking.impressions, 0);
+  assert.equal(s.geoSeo.tracking.organicClicks, 0);
+  assert.equal(s.geoSeo.tracking.aiCitations, 0);
+  assert.equal(s.referral.invited, 0);
+  assert.equal(s.referral.activated, 0);
+  assert.equal(s.referral.converted, 0);
+  assert.equal(s.referral.rewardAmountCny, 0);
+
+  const hcRes = await worker.fetch(new Request('https://suishouji.wang/api/growth/summary?product_code=hicreator'), env, { waitUntil() {} });
+  const hc = await hcRes.json();
+  assert.equal(hc.productCode, 'hicreator');
+  assert.equal(hc.geoSeo.totalReady, 0);
 
   const pRes = await worker.fetch(new Request('https://suishouji.wang/api/growth/posts'), env, { waitUntil() {} });
   assert.equal(pRes.status, 200);
