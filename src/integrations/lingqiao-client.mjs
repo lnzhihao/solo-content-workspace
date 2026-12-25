@@ -1,25 +1,39 @@
 // Lingqiao API integration proxy & client module for suishouji (solo-content-workspace).
+// Aligned with official Lingqiao × Suishouji integration contract:
+//   - GET/HEAD /api/v1/integrations/suishouji/health[?trace_id=...]
+//   - POST     /api/v1/integrations/suishouji/probe  (JSON body { trace_id, payload }, <=16KB)
+//   - Auth:    Authorization: Bearer <KEY>  OR  X-Suishouji-Test-Key: <KEY>
 // Zero external dependencies; usable both as an ES module in Node.js and bundled ahead of
 // worker-template.mjs (with `export ` stripped) for Cloudflare Workers runtime.
 
-const LINGQIAO_DEFAULT_TEST_PATH = '/api/integrations/suishouji/test';
+const LINGQIAO_HEALTH_PATH = '/api/v1/integrations/suishouji/health';
+const LINGQIAO_PROBE_PATH = '/api/v1/integrations/suishouji/probe';
+const LINGQIAO_DEFAULT_TEST_PATH = LINGQIAO_PROBE_PATH;
 const LINGQIAO_DEFAULT_TIMEOUT_MS = 8000;
-const LINGQIAO_MIN_TIMEOUT_MS = 500;
+const LINGQIAO_MIN_TIMEOUT_MS = 1;
 const LINGQIAO_MAX_TIMEOUT_MS = 30000;
-const LINGQIAO_MAX_REQUEST_BODY_BYTES = 65536;
+const LINGQIAO_MAX_REQUEST_BODY_BYTES = 16384;
 const LINGQIAO_MAX_SUMMARY_STRING = 500;
 const LINGQIAO_MAX_SUMMARY_DEPTH = 4;
 const LINGQIAO_MAX_SUMMARY_KEYS = 32;
 const LINGQIAO_MAX_SUMMARY_ARRAY = 20;
 
 const LINGQIAO_SENSITIVE_KEY_RE = /(?:token|secret|password|passwd|authorization|api[_-]?key|access[_-]?key|private[_-]?key|cookie|session|credential|signature)/i;
-const LINGQIAO_TRACE_ID_RE = /^[A-Za-z0-9._:-]{4,80}$/;
+const LINGQIAO_TRACE_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 
 export function lingqiaoMaskKey(rawKey) {
   const key = typeof rawKey === 'string' ? rawKey.trim() : '';
   if (!key) return 'missing';
-  if (key.length <= 8) return '****';
-  return `${key.slice(0, 2)}****${key.slice(-4)}`;
+  if (key.length <= 8) return '***';
+  return `***${key.slice(-4)}`;
+}
+
+export function lingqiaoFormatMaskedAuth(scheme, rawKey) {
+  const masked = lingqiaoMaskKey(rawKey);
+  if (scheme === 'x-suishouji-test-key') return `X-Suishouji-Test-Key: ${masked}`;
+  if (scheme === 'x-api-key') return `X-API-Key: ${masked}`;
+  if (scheme === 'both') return `Bearer ${masked} + X-Suishouji-Test-Key: ${masked}`;
+  return `Bearer ${masked}`;
 }
 
 export function lingqiaoGenerateTraceId(prefix = 'ssj_trace') {
@@ -40,13 +54,30 @@ export function lingqiaoGenerateTraceId(prefix = 'ssj_trace') {
   return `${prefix}_${ts}_${rand}`;
 }
 
+export function lingqiaoValidateTraceId(candidate) {
+  if (candidate === undefined || candidate === null || candidate === '') {
+    return { ok: true, traceId: lingqiaoGenerateTraceId(), generated: true };
+  }
+  if (typeof candidate !== 'string') {
+    return { ok: false, error: 'invalid_trace_id', message: 'trace_id 必须为字符串（1-128 位 [a-zA-Z0-9._:-]）' };
+  }
+  const text = candidate.trim();
+  if (!text) {
+    return { ok: true, traceId: lingqiaoGenerateTraceId(), generated: true };
+  }
+  if (!LINGQIAO_TRACE_ID_RE.test(text)) {
+    return { ok: false, error: 'invalid_trace_id', message: 'trace_id 包含非法字符或超过 128 字符（仅允许 [a-zA-Z0-9._:-]）' };
+  }
+  return { ok: true, traceId: text, generated: false };
+}
+
 export function lingqiaoResolveTraceId(candidate) {
-  const text = typeof candidate === 'string' ? candidate.trim() : '';
-  if (text && LINGQIAO_TRACE_ID_RE.test(text)) return text;
-  return lingqiaoGenerateTraceId();
+  const checked = lingqiaoValidateTraceId(candidate);
+  return checked.ok ? checked.traceId : lingqiaoGenerateTraceId();
 }
 
 export function lingqiaoClampTimeout(value, fallback = LINGQIAO_DEFAULT_TIMEOUT_MS) {
+  if (value === undefined || value === null || value === '') return fallback;
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) return fallback;
   return Math.max(LINGQIAO_MIN_TIMEOUT_MS, Math.min(LINGQIAO_MAX_TIMEOUT_MS, Math.round(n)));
@@ -102,34 +133,47 @@ export function lingqiaoValidateRelativePath(rawPath, allowedPrefix = '/') {
 
 export function lingqiaoResolveAuthScheme(rawScheme) {
   const s = typeof rawScheme === 'string' ? rawScheme.trim().toLowerCase() : '';
+  if (s === 'x-suishouji-test-key' || s === 'suishouji-key' || s === 'suishouji') {
+    return { scheme: 'x-suishouji-test-key', headerName: 'X-Suishouji-Test-Key' };
+  }
   if (s === 'x-api-key' || s === 'apikey' || s === 'api-key') {
     return { scheme: 'x-api-key', headerName: 'X-API-Key' };
   }
   if (s === 'both') {
-    return { scheme: 'both', headerName: 'Authorization + X-API-Key' };
+    return { scheme: 'both', headerName: 'Authorization + X-Suishouji-Test-Key' };
   }
   return { scheme: 'bearer', headerName: 'Authorization' };
 }
 
 export function lingqiaoReadConfig(env = {}) {
   const rawBaseUrl = typeof env?.LINGQIAO_API_BASE_URL === 'string' ? env.LINGQIAO_API_BASE_URL.trim() : '';
-  const apiKey = typeof env?.LINGQIAO_INTEGRATION_TEST_KEY === 'string' ? env.LINGQIAO_INTEGRATION_TEST_KEY.trim() : '';
-  const rawTestPath = typeof env?.LINGQIAO_API_TEST_PATH === 'string' && env.LINGQIAO_API_TEST_PATH.trim()
+  const apiKey = typeof env?.LINGQIAO_INTEGRATION_TEST_KEY === 'string' && env.LINGQIAO_INTEGRATION_TEST_KEY.trim()
+    ? env.LINGQIAO_INTEGRATION_TEST_KEY.trim()
+    : (typeof env?.LINGQIAO_TEST_API_KEY === 'string' ? env.LINGQIAO_TEST_API_KEY.trim() : '');
+  const rawHealthPath = typeof env?.LINGQIAO_API_HEALTH_PATH === 'string' && env.LINGQIAO_API_HEALTH_PATH.trim()
+    ? env.LINGQIAO_API_HEALTH_PATH.trim()
+    : LINGQIAO_HEALTH_PATH;
+  const rawProbePath = typeof env?.LINGQIAO_API_PROBE_PATH === 'string' && env.LINGQIAO_API_PROBE_PATH.trim()
+    ? env.LINGQIAO_API_PROBE_PATH.trim()
+    : LINGQIAO_PROBE_PATH;
+  const explicitTestPath = typeof env?.LINGQIAO_API_TEST_PATH === 'string' && env.LINGQIAO_API_TEST_PATH.trim()
     ? env.LINGQIAO_API_TEST_PATH.trim()
-    : LINGQIAO_DEFAULT_TEST_PATH;
+    : '';
   const allowedPrefix = typeof env?.LINGQIAO_API_ALLOWED_PATH_PREFIX === 'string' && env.LINGQIAO_API_ALLOWED_PATH_PREFIX.trim()
     ? env.LINGQIAO_API_ALLOWED_PATH_PREFIX.trim()
     : '/';
   const auth = lingqiaoResolveAuthScheme(env?.LINGQIAO_API_AUTH_SCHEME);
   const timeoutMs = lingqiaoClampTimeout(env?.LINGQIAO_API_TIMEOUT_MS, LINGQIAO_DEFAULT_TIMEOUT_MS);
   const baseCheck = lingqiaoNormalizeBaseUrl(rawBaseUrl);
-  const pathCheck = lingqiaoValidateRelativePath(rawTestPath, '/');
+  const healthCheck = lingqiaoValidateRelativePath(rawHealthPath, '/');
+  const probeCheck = lingqiaoValidateRelativePath(rawProbePath, '/');
+  const explicitPathCheck = explicitTestPath ? lingqiaoValidateRelativePath(explicitTestPath, '/') : { ok: true, path: '' };
   const missing = [];
   if (!rawBaseUrl) missing.push('LINGQIAO_API_BASE_URL');
   if (!apiKey) missing.push('LINGQIAO_INTEGRATION_TEST_KEY');
 
   return {
-    configured: Boolean(baseCheck.ok && apiKey && pathCheck.ok),
+    configured: Boolean(baseCheck.ok && apiKey && healthCheck.ok && probeCheck.ok && explicitPathCheck.ok),
     hasBaseUrl: Boolean(rawBaseUrl),
     baseUrlValid: Boolean(baseCheck.ok),
     baseUrlError: baseCheck.ok ? null : baseCheck.message,
@@ -138,7 +182,11 @@ export function lingqiaoReadConfig(env = {}) {
     hasApiKey: Boolean(apiKey),
     apiKey,
     maskedKey: lingqiaoMaskKey(apiKey),
-    defaultPath: pathCheck.ok ? pathCheck.path : LINGQIAO_DEFAULT_TEST_PATH,
+    authMaskedDisplay: lingqiaoFormatMaskedAuth(auth.scheme, apiKey),
+    healthPath: healthCheck.ok ? healthCheck.path : LINGQIAO_HEALTH_PATH,
+    probePath: probeCheck.ok ? probeCheck.path : LINGQIAO_PROBE_PATH,
+    defaultPath: explicitPathCheck.path || (probeCheck.ok ? probeCheck.path : LINGQIAO_DEFAULT_TEST_PATH),
+    explicitTestPath: explicitPathCheck.path || '',
     allowedPathPrefix: allowedPrefix,
     authScheme: auth.scheme,
     authHeader: auth.headerName,
@@ -212,7 +260,7 @@ function lingqiaoClassifyUpstreamError(status) {
       code: 'UPSTREAM_UNAUTHORIZED',
       category: 'auth_error',
       proxyStatus: 502,
-      message: '灵桥上游鉴权失败（HTTP 401），请核对 LINGQIAO_INTEGRATION_TEST_KEY 与鉴权头配置'
+      message: '灵桥上游鉴权缺失或未通过（HTTP 401），请核对 LINGQIAO_INTEGRATION_TEST_KEY 与鉴权头配置'
     };
   }
   if (status === 403) {
@@ -220,7 +268,7 @@ function lingqiaoClassifyUpstreamError(status) {
       code: 'UPSTREAM_FORBIDDEN',
       category: 'permission_error',
       proxyStatus: 502,
-      message: '灵桥上游拒绝访问（HTTP 403），请核对密钥权限或来源白名单'
+      message: '灵桥上游拒绝访问（HTTP 403），请核对密钥是否正确或权限配置'
     };
   }
   if (status >= 400 && status < 500) {
@@ -246,11 +294,59 @@ function lingqiaoNowMs() {
   return Date.now();
 }
 
+function lingqiaoVerifyIsolation(summary, upstreamHeaders) {
+  const iso = summary && typeof summary === 'object' ? summary.isolation : null;
+  if (!iso || typeof iso !== 'object') return null;
+  return {
+    is_test_ok: iso.is_test === 1,
+    zero_charge_ok: iso.charged_micros === 0 && iso.billing_mode === 'zero_charge_sandbox',
+    no_real_balance_touch: iso.touches_real_balance === false,
+    audit_logged: iso.audit_logged === true,
+    channel: iso.channel || null,
+    billing_mode_header: upstreamHeaders?.get?.('x-lingqiao-billing-mode') || null,
+    channel_header: upstreamHeaders?.get?.('x-lingqiao-integration-channel') || null
+  };
+}
+
+function lingqiaoAppendTraceIdQuery(relPath, traceId) {
+  const qIdx = relPath.indexOf('?');
+  const pathPart = qIdx === -1 ? relPath : relPath.slice(0, qIdx);
+  const queryPart = qIdx === -1 ? '' : relPath.slice(qIdx + 1);
+  const params = new URLSearchParams(queryPart);
+  if (!params.has('trace_id') && traceId) {
+    params.set('trace_id', traceId);
+  }
+  const qs = params.toString();
+  return qs ? `${pathPart}?${qs}` : pathPart;
+}
+
 export async function probeLingqiaoApi(env = {}, options = {}) {
   const cfg = lingqiaoReadConfig(env);
-  const traceId = lingqiaoResolveTraceId(options.traceId);
+  const traceCheck = lingqiaoValidateTraceId(options.traceId);
   const checkedAt = new Date().toISOString();
   const fetchImpl = typeof options.fetchImpl === 'function' ? options.fetchImpl : fetch;
+
+  if (!traceCheck.ok) {
+    return {
+      httpStatus: 400,
+      body: {
+        ok: false,
+        status: 'invalid_request',
+        degraded: false,
+        error: traceCheck.error,
+        message: traceCheck.message,
+        trace_id: null,
+        checked_at: checkedAt,
+        latency_ms: 0,
+        upstream_status: null
+      }
+    };
+  }
+  const traceId = traceCheck.traceId;
+
+  const reqMethod = String(options.method || 'GET').toUpperCase();
+  const effectiveAuth = options.authScheme ? lingqiaoResolveAuthScheme(options.authScheme) : { scheme: cfg.authScheme, headerName: cfg.authHeader };
+  const authMaskedDisplay = lingqiaoFormatMaskedAuth(effectiveAuth.scheme, cfg.apiKey);
 
   if (!cfg.configured) {
     return {
@@ -269,12 +365,12 @@ export async function probeLingqiaoApi(env = {}, options = {}) {
         latency_ms: 0,
         upstream_status: null,
         request: {
-          method: String(options.method || 'GET').toUpperCase(),
+          method: reqMethod,
           target_origin: cfg.baseUrlOrigin || null,
-          path: cfg.defaultPath,
-          auth_scheme: cfg.authScheme,
-          auth_header: cfg.authHeader,
-          auth_masked: cfg.maskedKey,
+          path: reqMethod === 'GET' ? cfg.healthPath : cfg.probePath,
+          auth_scheme: effectiveAuth.scheme,
+          auth_header: effectiveAuth.headerName,
+          auth_masked: authMaskedDisplay,
           timeout_ms: cfg.timeoutMs
         },
         upstream: null
@@ -282,8 +378,7 @@ export async function probeLingqiaoApi(env = {}, options = {}) {
     };
   }
 
-  const reqMethod = String(options.method || 'GET').toUpperCase();
-  if (reqMethod !== 'GET' && reqMethod !== 'POST') {
+  if (reqMethod !== 'GET' && reqMethod !== 'POST' && reqMethod !== 'HEAD') {
     return {
       httpStatus: 400,
       body: {
@@ -291,7 +386,7 @@ export async function probeLingqiaoApi(env = {}, options = {}) {
         status: 'invalid_request',
         degraded: false,
         error: 'INVALID_METHOD',
-        message: '仅支持向灵桥发起 GET 或 POST 探测请求',
+        message: '仅支持向灵桥发起 GET、HEAD 或 POST 探测请求',
         trace_id: traceId,
         checked_at: checkedAt,
         latency_ms: 0,
@@ -300,9 +395,12 @@ export async function probeLingqiaoApi(env = {}, options = {}) {
     };
   }
 
+  const defaultForMethod = cfg.explicitTestPath
+    ? cfg.explicitTestPath
+    : (reqMethod === 'POST' ? cfg.probePath : cfg.healthPath);
   const requestedPath = typeof options.path === 'string' && options.path.trim()
     ? options.path.trim()
-    : cfg.defaultPath;
+    : defaultForMethod;
   const pathCheck = lingqiaoValidateRelativePath(requestedPath, cfg.allowedPathPrefix);
   if (!pathCheck.ok) {
     return {
@@ -322,7 +420,10 @@ export async function probeLingqiaoApi(env = {}, options = {}) {
   }
 
   const timeoutMs = lingqiaoClampTimeout(options.timeoutMs, cfg.timeoutMs);
-  const targetUrl = `${cfg.baseUrl}${pathCheck.path}`;
+  const finalPath = (reqMethod === 'GET' || reqMethod === 'HEAD')
+    ? lingqiaoAppendTraceIdQuery(pathCheck.path, traceId)
+    : pathCheck.path;
+  const targetUrl = `${cfg.baseUrl}${finalPath}`;
 
   const headers = new Headers({
     'Accept': 'application/json, text/plain;q=0.9, */*;q=0.5',
@@ -330,11 +431,13 @@ export async function probeLingqiaoApi(env = {}, options = {}) {
     'X-Trace-Id': traceId,
     'X-Source-System': 'suishouji-workspace'
   });
-  if (cfg.authScheme === 'x-api-key') {
+  if (effectiveAuth.scheme === 'x-suishouji-test-key') {
+    headers.set('X-Suishouji-Test-Key', cfg.apiKey);
+  } else if (effectiveAuth.scheme === 'x-api-key') {
     headers.set('X-API-Key', cfg.apiKey);
-  } else if (cfg.authScheme === 'both') {
+  } else if (effectiveAuth.scheme === 'both') {
     headers.set('Authorization', `Bearer ${cfg.apiKey}`);
-    headers.set('X-API-Key', cfg.apiKey);
+    headers.set('X-Suishouji-Test-Key', cfg.apiKey);
   } else {
     headers.set('Authorization', `Bearer ${cfg.apiKey}`);
   }
@@ -342,21 +445,38 @@ export async function probeLingqiaoApi(env = {}, options = {}) {
   let bodyText;
   if (reqMethod === 'POST') {
     headers.set('Content-Type', 'application/json; charset=utf-8');
-    const payloadObj = options.payload && typeof options.payload === 'object' && !Array.isArray(options.payload)
-      ? { ...options.payload }
-      : (options.payload !== undefined ? { data: options.payload } : {});
-    if (!payloadObj.trace_id) payloadObj.trace_id = traceId;
-    if (!payloadObj.source) payloadObj.source = 'suishouji-workspace';
-    bodyText = JSON.stringify(payloadObj);
+    const requestPayload = options.payload !== undefined
+      ? options.payload
+      : { source: 'suishouji.wang', scenario: 'cross_site_probe' };
+    bodyText = JSON.stringify({
+      trace_id: traceId,
+      payload: requestPayload
+    });
+    if (new TextEncoder().encode(bodyText).byteLength > LINGQIAO_MAX_REQUEST_BODY_BYTES) {
+      return {
+        httpStatus: 400,
+        body: {
+          ok: false,
+          status: 'invalid_request',
+          degraded: false,
+          error: 'payload_too_large',
+          message: `探测请求体超过灵桥契约上限（${LINGQIAO_MAX_REQUEST_BODY_BYTES} 字节）`,
+          trace_id: traceId,
+          checked_at: checkedAt,
+          latency_ms: 0,
+          upstream_status: null
+        }
+      };
+    }
   }
 
   const requestMeta = {
     method: reqMethod,
     target_origin: cfg.baseUrlOrigin,
-    path: pathCheck.path,
-    auth_scheme: cfg.authScheme,
-    auth_header: cfg.authHeader,
-    auth_masked: cfg.maskedKey,
+    path: finalPath,
+    auth_scheme: effectiveAuth.scheme,
+    auth_header: effectiveAuth.headerName,
+    auth_masked: authMaskedDisplay,
     timeout_ms: timeoutMs
   };
 
@@ -429,13 +549,15 @@ export async function probeLingqiaoApi(env = {}, options = {}) {
 
   let rawText = '';
   try {
-    rawText = await upstreamRes.text();
+    rawText = reqMethod === 'HEAD' ? '' : await upstreamRes.text();
   } catch {
     rawText = '';
   }
   const latencyMs = Math.max(0, Math.round(lingqiaoNowMs() - startedAt));
   const contentType = upstreamRes.headers?.get?.('content-type') || '';
   const upstreamTraceId = upstreamRes.headers?.get?.('x-trace-id') || upstreamRes.headers?.get?.('x-request-id') || null;
+  const billingModeHeader = upstreamRes.headers?.get?.('x-lingqiao-billing-mode') || null;
+  const channelHeader = upstreamRes.headers?.get?.('x-lingqiao-integration-channel') || null;
 
   let summary = null;
   let parsedAsJson = false;
@@ -454,13 +576,17 @@ export async function probeLingqiaoApi(env = {}, options = {}) {
     }
   }
 
+  const isolationVerified = parsedAsJson ? lingqiaoVerifyIsolation(summary, upstreamRes.headers) : null;
   const upstreamMeta = {
     status: upstreamRes.status,
     ok: upstreamRes.ok,
     content_type: contentType || 'unknown',
     json: parsedAsJson,
-    trace_id: upstreamTraceId ? lingqiaoSanitizeString(upstreamTraceId, cfg.apiKey) : null,
+    trace_id: upstreamTraceId ? lingqiaoSanitizeString(upstreamTraceId, cfg.apiKey) : (summary?.echo?.trace_id || null),
+    billing_mode_header: billingModeHeader,
+    channel_header: channelHeader,
     body_bytes: rawText.length,
+    isolation_verified: isolationVerified,
     summary
   };
 
@@ -555,7 +681,7 @@ export async function handleLingqiaoIntegrationApi(request, env = {}, urlInput =
     return new Response(null, {
       status: 204,
       headers: {
-        'access-control-allow-methods': 'GET, POST, OPTIONS',
+        'access-control-allow-methods': 'GET, POST, HEAD, OPTIONS',
         'access-control-allow-headers': 'content-type, x-trace-id, x-suishouji-probe-token, authorization',
         'cache-control': 'no-store'
       }
@@ -580,20 +706,53 @@ export async function handleLingqiaoIntegrationApi(request, env = {}, urlInput =
       hasApiKey: cfg.hasApiKey,
       authScheme: cfg.authScheme,
       authHeader: cfg.authHeader,
-      authMasked: cfg.maskedKey,
+      authMasked: cfg.authMaskedDisplay,
+      healthPath: cfg.healthPath,
+      probePath: cfg.probePath,
       defaultPath: cfg.defaultPath,
       timeoutMs: cfg.timeoutMs,
       missing: cfg.missing,
       endpoints: {
         primary: '/api/integrations/lingqiao/test',
+        health: '/api/integrations/lingqiao/health',
+        probe: '/api/integrations/lingqiao/probe',
+        status: '/api/integrations/lingqiao/status',
         apexAlias: '/api/studio-v2/integrations/lingqiao/test',
-        status: '/api/integrations/lingqiao/status'
+        apexStatusAlias: '/api/studio-v2/integrations/lingqiao/status'
       },
       checked_at: new Date().toISOString()
     }, 200);
   }
 
-  if (subpath === '/test') {
+  if (subpath === '/health') {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return lingqiaoJsonResponse({ ok: false, error: 'METHOD_NOT_ALLOWED', message: '健康检查仅支持 GET 或 HEAD' }, 405);
+    }
+    const cfg = lingqiaoReadConfig(env);
+    const rawTrace = url.searchParams.get('trace_id') ?? request.headers.get('x-trace-id') ?? undefined;
+    const result = await probeLingqiaoApi(env, {
+      method: request.method,
+      path: cfg.healthPath,
+      traceId: rawTrace,
+      authScheme: url.searchParams.get('auth_scheme') || undefined,
+      timeoutMs: url.searchParams.get('timeout_ms') ?? undefined,
+      fetchImpl: options.fetchImpl
+    });
+    const extraHeaders = {};
+    if (result.body.trace_id) extraHeaders['x-trace-id'] = result.body.trace_id;
+    if (result.body.upstream_status !== null && result.body.upstream_status !== undefined) {
+      extraHeaders['x-upstream-status'] = String(result.body.upstream_status);
+    }
+    if (request.method === 'HEAD') {
+      return new Response(null, { status: result.httpStatus, headers: { 'cache-control': 'no-store', ...extraHeaders } });
+    }
+    return lingqiaoJsonResponse(result.body, result.httpStatus, extraHeaders);
+  }
+
+  if (subpath === '/test' || subpath === '/probe') {
+    if (subpath === '/probe' && request.method !== 'POST') {
+      return lingqiaoJsonResponse({ ok: false, error: 'METHOD_NOT_ALLOWED', message: 'probe 端点仅支持 POST' }, 405);
+    }
     if (request.method !== 'GET' && request.method !== 'POST') {
       return lingqiaoJsonResponse({ ok: false, error: 'METHOD_NOT_ALLOWED', message: '联调探测仅支持 GET 或 POST' }, 405);
     }
@@ -602,47 +761,71 @@ export async function handleLingqiaoIntegrationApi(request, env = {}, urlInput =
     if (request.method === 'POST') {
       const contentLength = Number(request.headers.get('content-length') || 0);
       if (Number.isFinite(contentLength) && contentLength > LINGQIAO_MAX_REQUEST_BODY_BYTES) {
-        return lingqiaoJsonResponse({ ok: false, error: 'PAYLOAD_TOO_LARGE', message: '请求体过大（上限 64KB）' }, 413);
+        return lingqiaoJsonResponse({ ok: false, error: 'payload_too_large', message: '请求体过大（上限 16KB）' }, 400);
       }
       const rawText = await request.text();
-      if (rawText.length > LINGQIAO_MAX_REQUEST_BODY_BYTES) {
-        return lingqiaoJsonResponse({ ok: false, error: 'PAYLOAD_TOO_LARGE', message: '请求体过大（上限 64KB）' }, 413);
+      if (new TextEncoder().encode(rawText).byteLength > LINGQIAO_MAX_REQUEST_BODY_BYTES) {
+        return lingqiaoJsonResponse({ ok: false, error: 'payload_too_large', message: '请求体过大（上限 16KB）' }, 400);
       }
       if (rawText.trim()) {
         try {
           const parsed = JSON.parse(rawText);
           if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-            return lingqiaoJsonResponse({ ok: false, error: 'INVALID_JSON', message: '请求体必须为 JSON 对象' }, 400);
+            return lingqiaoJsonResponse({ ok: false, error: 'invalid_json', message: '请求体必须为 JSON 对象' }, 400);
           }
           body = parsed;
         } catch {
-          return lingqiaoJsonResponse({ ok: false, error: 'INVALID_JSON', message: '请求体 JSON 解析失败' }, 400);
+          return lingqiaoJsonResponse({ ok: false, error: 'invalid_json', message: '请求体 JSON 解析失败' }, 400);
         }
       }
     }
 
-    const traceId = lingqiaoResolveTraceId(
-      body.trace_id || body.traceId || url.searchParams.get('trace_id') || request.headers.get('x-trace-id')
-    );
-    const upstreamMethod = request.method === 'POST'
-      ? String(body.method || 'POST').toUpperCase()
-      : String(url.searchParams.get('method') || 'GET').toUpperCase();
-    const targetPath = body.path || url.searchParams.get('path') || undefined;
+    const rawTrace = body.trace_id !== undefined
+      ? body.trace_id
+      : (body.traceId !== undefined
+        ? body.traceId
+        : (url.searchParams.has('trace_id')
+          ? url.searchParams.get('trace_id')
+          : (request.headers.get('x-trace-id') ?? undefined)));
+
+    const action = String(body.action || url.searchParams.get('action') || '').trim().toLowerCase();
+    const upstreamMethod = subpath === '/probe'
+      ? 'POST'
+      : (request.method === 'POST'
+        ? String(body.method || (action === 'health' ? 'GET' : 'POST')).toUpperCase()
+        : String(url.searchParams.get('method') || (action === 'probe' ? 'POST' : 'GET')).toUpperCase());
+
+    const cfg = lingqiaoReadConfig(env);
+    let targetPath = body.path || url.searchParams.get('path') || undefined;
+    if (!targetPath) {
+      if (subpath === '/probe' || action === 'probe') targetPath = cfg.probePath;
+      else if (action === 'health') targetPath = cfg.healthPath;
+    }
+
+    const authScheme = body.auth_scheme || body.authScheme || url.searchParams.get('auth_scheme') || undefined;
     const timeoutMs = body.timeout_ms ?? body.timeoutMs ?? url.searchParams.get('timeout_ms') ?? undefined;
-    const payload = body.payload !== undefined ? body.payload : (
-      request.method === 'POST' ? { ping: true, echo: typeof body.echo === 'string' ? body.echo.slice(0, 200) : 'suishouji-probe' } : undefined
-    );
+    const payload = body.payload !== undefined
+      ? body.payload
+      : (upstreamMethod === 'POST'
+        ? {
+            source: 'suishouji.wang',
+            scenario: 'cross_site_probe',
+            ...(typeof body.echo === 'string' ? { echo: body.echo.slice(0, 200) } : {})
+          }
+        : undefined);
 
     const result = await probeLingqiaoApi(env, {
       method: upstreamMethod,
       path: targetPath,
-      traceId,
+      traceId: rawTrace,
+      authScheme,
       timeoutMs,
       payload,
       fetchImpl: options.fetchImpl
     });
 
-    const extraHeaders = { 'x-trace-id': result.body.trace_id };
+    const extraHeaders = {};
+    if (result.body.trace_id) extraHeaders['x-trace-id'] = result.body.trace_id;
     if (result.body.upstream_status !== null && result.body.upstream_status !== undefined) {
       extraHeaders['x-upstream-status'] = String(result.body.upstream_status);
     }

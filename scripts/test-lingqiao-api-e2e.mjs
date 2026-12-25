@@ -1,38 +1,42 @@
 #!/usr/bin/env node
 /**
- * 随手记（solo-content-workspace）侧接入灵桥 API 一键端到端验证与脱敏实证报告脚本
+ * 随手记（solo-content-workspace）侧接入灵桥新 API 一键端到端验证与脱敏实证报告脚本
+ * 对齐契约：
+ *   - GET/HEAD /api/v1/integrations/suishouji/health[?trace_id=...]
+ *   - POST     /api/v1/integrations/suishouji/probe (JSON { trace_id, payload }, <=16KB)
+ *   - Auth:    Authorization: Bearer <KEY> 或 X-Suishouji-Test-Key: <KEY>
  *
  * 用法示例：
- *   1) 本地内置 Mock 全场景自测（零外网依赖，验证 200/401/403/404/500/timeout/校验）：
+ *   1) 本地内置 Mock 全场景自测（零外网依赖）：
  *      node scripts/test-lingqiao-api-e2e.mjs --mock
  *
- *   2) 真实跨站代理端到端实测（经由随手记 Worker 代理调用灵桥 API）：
- *      SUISHOUJI_BASE_URL=https://work.suishouji.wang \
- *        node scripts/test-lingqiao-api-e2e.mjs --method POST --path /api/integrations/suishouji/test
- *
- *      # 若通过根域名 suishouji.wang 调用，可使用零 404 别名端点：
+ *   2) 真实跨站代理端到端实测（经由随手记预览/Worker 代理路由调用灵桥 Staging/生产）：
  *      node scripts/test-lingqiao-api-e2e.mjs \
- *        --suishouji-base https://suishouji.wang \
- *        --endpoint /api/studio-v2/integrations/lingqiao/test
+ *        --suishouji-base http://127.0.0.1:8768 \
+ *        --lingqiao-base https://lingqiao-staging.duibiao-ads.workers.dev \
+ *        --key-file /Users/mac/.config/lingqiao/suishouji-staging-test.key \
+ *        --md-out docs/lingqiao-api-e2e-evidence-288.md
  *
- *   3) 使用随手记客户端封装直连灵桥 Staging/生产 API（含负向鉴权/错误场景校验）：
- *      LINGQIAO_API_BASE_URL=https://staging-api.lingqiao.example \
- *      LINGQIAO_INTEGRATION_TEST_KEY=xxx \
- *        node scripts/test-lingqiao-api-e2e.mjs --direct --path /api/integrations/suishouji/test
+ *   3) 使用随手记客户端封装直连灵桥 API：
+ *      LINGQIAO_API_BASE_URL=https://lingqiao-staging.duibiao-ads.workers.dev \
+ *        node scripts/test-lingqiao-api-e2e.mjs --direct \
+ *        --key-file /Users/mac/.config/lingqiao/suishouji-staging-test.key
  */
 
 import { createServer } from 'node:http';
-import { writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
   handleLingqiaoIntegrationApi,
   probeLingqiaoApi,
   lingqiaoGenerateTraceId,
-  lingqiaoMaskKey,
-  lingqiaoResolveAuthScheme,
+  lingqiaoFormatMaskedAuth,
   lingqiaoSanitizeString,
   lingqiaoSanitizeValue
 } from '../src/integrations/lingqiao-client.mjs';
+
+const OFFICIAL_HEALTH_PATH = '/api/v1/integrations/suishouji/health';
+const OFFICIAL_PROBE_PATH = '/api/v1/integrations/suishouji/probe';
 
 function parseCliArgs(argv) {
   const opts = {
@@ -42,16 +46,16 @@ function parseCliArgs(argv) {
     help: false,
     suishoujiBase: process.env.SUISHOUJI_BASE_URL || '',
     endpoint: process.env.LINGQIAO_PROXY_ENDPOINT || '/api/integrations/lingqiao/test',
+    apexEndpoint: '/api/studio-v2/integrations/lingqiao/test',
     probeToken: process.env.LINGQIAO_PROXY_ACCESS_TOKEN || '',
     lingqiaoBase: process.env.LINGQIAO_API_BASE_URL || '',
-    lingqiaoKey: process.env.LINGQIAO_INTEGRATION_TEST_KEY || '',
+    lingqiaoKey: process.env.LINGQIAO_INTEGRATION_TEST_KEY || process.env.LINGQIAO_TEST_API_KEY || '',
+    keyFile: process.env.LINGQIAO_KEY_FILE || '',
     authScheme: process.env.LINGQIAO_API_AUTH_SCHEME || 'bearer',
-    method: 'POST',
-    path: process.env.LINGQIAO_API_TEST_PATH || '',
-    payload: '',
     timeoutMs: process.env.LINGQIAO_API_TIMEOUT_MS ? Number(process.env.LINGQIAO_API_TIMEOUT_MS) : 8000,
     traceId: '',
-    reportOut: ''
+    reportOut: '',
+    mdOut: ''
   };
 
   for (let i = 0; i < argv.length; i++) {
@@ -66,40 +70,40 @@ function parseCliArgs(argv) {
     else if (arg === '--json') opts.json = true;
     else if (arg === '--suishouji-base') opts.suishoujiBase = next();
     else if (arg === '--endpoint') opts.endpoint = next();
+    else if (arg === '--apex-endpoint') opts.apexEndpoint = next();
     else if (arg === '--probe-token') opts.probeToken = next();
     else if (arg === '--lingqiao-base') opts.lingqiaoBase = next();
     else if (arg === '--lingqiao-key') opts.lingqiaoKey = next();
+    else if (arg === '--key-file') opts.keyFile = next();
     else if (arg === '--auth-scheme') opts.authScheme = next();
-    else if (arg === '--method') opts.method = next().toUpperCase();
-    else if (arg === '--path') opts.path = next();
-    else if (arg === '--payload') opts.payload = next();
     else if (arg === '--timeout-ms') opts.timeoutMs = Number(next());
     else if (arg === '--trace-id') opts.traceId = next();
     else if (arg === '--report-out') opts.reportOut = next();
+    else if (arg === '--md-out') opts.mdOut = next();
     else throw new Error(`未知参数: ${arg}`);
   }
   return opts;
 }
 
 function printHelp() {
-  console.log(`随手记 ↔ 灵桥 API 一键端到端验证工具
+  console.log(`随手记 ↔ 灵桥 API 一键端到端验证与脱敏实证工具
 
 选项：
-  --mock                      本地 Mock 全场景自测（验证 200/401/403/404/500/timeout/防越权）
-  --suishouji-base <url>      随手记 Worker 基址（如 https://work.suishouji.wang 或 https://suishouji.wang）
-  --endpoint <path>           随手记侧代理路径（默认 /api/integrations/lingqiao/test，根域可用 /api/studio-v2/integrations/lingqiao/test）
-  --probe-token <token>       若随手记侧启用了 LINGQIAO_PROXY_ACCESS_TOKEN，通过此参数或环境变量传入
+  --mock                      本地 Mock 全场景自测（对齐灵桥正式契约）
+  --suishouji-base <url>      随手记 Worker 基址（如 http://127.0.0.1:8768 或 https://work.suishouji.wang）
+  --endpoint <path>           随手记主代理路径（默认 /api/integrations/lingqiao/test）
+  --apex-endpoint <path>      随手记根域别名路径（默认 /api/studio-v2/integrations/lingqiao/test）
+  --probe-token <token>       若启用 LINGQIAO_PROXY_ACCESS_TOKEN，通过此参数或环境变量传入
   --direct                    直连模式：使用随手记客户端封装直连灵桥上游并跑错误场景校验
-  --lingqiao-base <url>       灵桥 API 基址（或环境变量 LINGQIAO_API_BASE_URL）
-  --lingqiao-key <key>        灵桥联调密钥（建议用环境变量 LINGQIAO_INTEGRATION_TEST_KEY 传入）
-  --auth-scheme <scheme>      鉴权方式：bearer（默认）| x-api-key | both
-  --method <GET|POST>         探测方法（默认 POST）
-  --path <relative-path>      灵桥目标相对路径（默认使用服务端配置或 /api/integrations/suishouji/test）
-  --payload <json>            POST 附加 JSON 对象
-  --timeout-ms <ms>           超时毫秒数（默认 8000）
-  --trace-id <id>             自定义 trace_id
+  --lingqiao-base <url>       灵桥 API 基址（用于直连或补充上游负向 401/403/400 校验）
+  --lingqiao-key <key>        灵桥联调密钥（建议优先用环境变量或 --key-file，勿落盘）
+  --key-file <path>           运行时安全读取密钥文件（绝不回显或写入报告）
+  --auth-scheme <scheme>      鉴权方式：bearer（默认）| x-suishouji-test-key | both
+  --timeout-ms <ms>           默认超时毫秒数（默认 8000）
+  --trace-id <id>             自定义主追踪号前缀
   --report-out <file>         将脱敏 JSON 实证报告落盘到指定路径
-  --json                      仅输出 JSON 格式报告
+  --md-out <file>             将脱敏 Markdown 实证报告落盘到指定路径
+  --json                      仅在 stdout 输出 JSON 报告
   -h, --help                  显示帮助
 `);
 }
@@ -110,57 +114,81 @@ function deriveStatusEndpoint(testEndpoint) {
     : '/api/integrations/lingqiao/status';
 }
 
+function deepEqualJson(a, b) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
 function formatMarkdownReport(report) {
   const lines = [
-    '# 随手记 ↔ 灵桥 API 端到端联调脱敏实证报告',
+    '# 随手记 ↔ 灵桥专属联调 API 跨站端到端脱敏实证报告（Item 288）',
     '',
     `- **执行模式**: \`${report.mode}\``,
     `- **执行时间**: \`${report.executed_at}\``,
-    `- **追踪号 (trace_id)**: \`${report.trace_id}\``,
-    `- **总判定**: ${report.passed ? 'PASS（全部校验通过）' : 'FAIL（存在未通过项）'}`,
+    `- **随手记侧入口**: \`${report.suishouji_base || 'in-process'}\``,
+    `- **灵桥目标基址**: \`${report.lingqiao_base || 'n/a'}\``,
+    `- **主追踪号前缀**: \`${report.trace_id}\``,
+    `- **脱敏校验**: ${report.secret_leak_free ? 'PASS（全文零明文 Key 泄露）' : 'FAIL（检测到敏感泄露）'}`,
+    `- **总判定**: ${report.passed ? 'PASS（全部用例通过）' : 'FAIL（存在未通过项）'}`,
     '',
-    '## 1. 主探测请求与响应摘要',
+    '## 一、端到端实测结果汇总表',
     '',
-    '| 字段 | 实测值 |',
-    '| --- | --- |',
-    `| 请求方法 | \`${report.primary.method}\` |`,
-    `| 目标路径 | \`${report.primary.path}\` |`,
-    `| 目标来源 | \`${report.primary.target_origin || 'n/a'}\` |`,
-    `| 脱敏鉴权方式 | \`${report.primary.auth_masked}\` |`,
-    `| 随手记代理 HTTP 状态码 | \`${report.primary.proxy_http_status ?? 'direct'}\` |`,
-    `| 灵桥上游 HTTP 状态码 | \`${report.primary.upstream_http_status ?? 'none'}\` |`,
-    `| 端到端耗时 | \`${report.primary.latency_ms} ms\` |`,
-    `| 主探测结论 | \`${report.primary.ok ? 'OK' : (report.primary.error || 'FAILED')}\` |`,
-    '',
-    '### 脱敏响应体摘要',
-    '```json',
-    JSON.stringify(report.primary.response_summary ?? null, null, 2),
-    '```',
-    '',
-    '## 2. 错误与边界场景校验明细',
-    '',
-    '| 场景 | 预期 | 实测 | 耗时 | 结果 |',
-    '| --- | --- | --- | --- | --- |'
+    '| # | 用例名称 | 请求方法与路径 | 脱敏鉴权方式 | 随手记/上游状态码 | 耗时 | 关键响应摘要 | 结论 |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- |'
   ];
 
-  for (const s of report.scenarios) {
+  report.cases.forEach((c, idx) => {
+    const statusText = c.proxy_http_status !== null && c.proxy_http_status !== undefined
+      ? `proxy=${c.proxy_http_status} / upstream=${c.upstream_http_status ?? 'none'}`
+      : `upstream=${c.upstream_http_status ?? 'none'}`;
+    const summaryText = String(c.summary_note || '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
     lines.push(
-      `| ${s.name} | ${s.expected} | ${s.actual} | ${s.latency_ms} ms | ${s.passed ? 'PASS' : 'FAIL'} |`
+      `| ${idx + 1} | ${c.name} | \`${c.method} ${c.path}\` | \`${c.auth_masked}\` | \`${statusText}\` | \`${c.latency_ms} ms\` | ${summaryText} | **${c.passed ? 'PASS' : 'FAIL'}** |`
+    );
+  });
+
+  lines.push('', '## 二、核心正向用例脱敏响应摘要', '');
+
+  for (const key of ['health_bearer', 'health_header', 'probe_post', 'status_check']) {
+    const item = report.highlights?.[key];
+    if (!item) continue;
+    lines.push(
+      `### ${item.title}`,
+      `- 请求：\`${item.method} ${item.path}\`（鉴权：\`${item.auth_masked}\`，耗时：\`${item.latency_ms} ms\`）`,
+      `- 状态码：代理 \`${item.proxy_http_status ?? 'direct'}\` / 上游 \`${item.upstream_http_status ?? 'none'}\``,
+      '```json',
+      JSON.stringify(item.response_summary, null, 2),
+      '```',
+      ''
     );
   }
-  lines.push('');
+
+  lines.push(
+    '## 三、财务与流水隔离核验',
+    '',
+    `- \`isolation.is_test === 1\`：${report.isolation_audit?.is_test_ok ? 'PASS' : 'FAIL'}`,
+    `- \`isolation.charged_micros === 0\` & \`billing_mode === "zero_charge_sandbox"\`：${report.isolation_audit?.zero_charge_ok ? 'PASS' : 'FAIL'}`,
+    `- \`isolation.touches_real_balance === false\`：${report.isolation_audit?.no_real_balance_touch ? 'PASS' : 'FAIL'}`,
+    `- \`isolation.audit_logged === true\`（POST probe）：${report.isolation_audit?.probe_audit_logged ? 'PASS' : 'FAIL'}`,
+    `- \`catalog_stats\`：\`ready_platforms=${report.isolation_audit?.ready_platforms ?? 'n/a'}\`，\`ready_capabilities=${report.isolation_audit?.ready_capabilities ?? 'n/a'}\``,
+    ''
+  );
   return lines.join('\n');
 }
 
+function assertZeroSecretLeak(report, rawSecret) {
+  if (!rawSecret || rawSecret.length < 4) return true;
+  const serialized = JSON.stringify(report);
+  return !serialized.includes(rawSecret);
+}
+
 async function runMockE2E(opts) {
-  const MOCK_SECRET = 'lq_mock_test_secret_9876543210';
-  const traceId = opts.traceId || lingqiaoGenerateTraceId('ssj_e2e_mock');
+  const MOCK_SECRET = 'lq_mock_staging_secret_9876543210';
+  const tracePrefix = opts.traceId || lingqiaoGenerateTraceId('ssj_e2e_mock');
 
   const mockUpstream = createServer(async (req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1');
     const auth = req.headers.authorization || '';
-    const reqTrace = req.headers['x-trace-id'] || '';
-
+    const customKey = req.headers['x-suishouji-test-key'] || '';
     const chunks = [];
     for await (const c of req) chunks.push(c);
     const rawBody = Buffer.concat(chunks).toString('utf8');
@@ -168,430 +196,584 @@ async function runMockE2E(opts) {
     const sendJson = (status, data) => {
       res.writeHead(status, {
         'content-type': 'application/json; charset=utf-8',
-        'x-trace-id': String(reqTrace || 'mock-trace')
+        'cache-control': 'no-store',
+        'x-robots-tag': 'noindex, nofollow',
+        'x-lingqiao-billing-mode': 'zero_charge_sandbox',
+        'x-lingqiao-integration-channel': 'suishouji_test'
       });
       res.end(JSON.stringify(data));
     };
 
-    if (u.pathname === '/api/integrations/suishouji/timeout') {
-      await new Promise(r => setTimeout(r, 1400));
-      return sendJson(200, { ok: true, late: true });
+    const providedKey = auth.startsWith('Bearer ') ? auth.slice(7).trim() : String(customKey || '').trim();
+    if (!providedKey) {
+      return sendJson(401, { ok: false, error: 'missing_api_key', message: 'missing auth header' });
     }
-    if (u.pathname === '/api/integrations/suishouji/err-401') {
-      return sendJson(401, { ok: false, error: 'INVALID_API_KEY', token: MOCK_SECRET });
+    if (providedKey !== MOCK_SECRET) {
+      return sendJson(403, { ok: false, error: 'invalid_api_key', message: 'invalid test key' });
     }
-    if (u.pathname === '/api/integrations/suishouji/err-403') {
-      return sendJson(403, { ok: false, error: 'SCOPE_FORBIDDEN', message: 'insufficient permission' });
-    }
-    if (u.pathname === '/api/integrations/suishouji/err-404') {
-      return sendJson(404, { ok: false, error: 'ROUTE_NOT_FOUND' });
-    }
-    if (u.pathname === '/api/integrations/suishouji/err-500') {
-      return sendJson(500, { ok: false, error: 'INTERNAL_SERVER_ERROR', detail: 'simulated db glitch' });
-    }
-    if (auth !== `Bearer ${MOCK_SECRET}`) {
-      return sendJson(401, { ok: false, error: 'UNAUTHORIZED' });
-    }
-    let parsedBody = null;
-    try { parsedBody = rawBody ? JSON.parse(rawBody) : null; } catch { parsedBody = null; }
-    return sendJson(200, {
+
+    const basePayload = (traceId, payloadVal, auditLogged) => ({
       ok: true,
-      service: 'lingqiao-mock-api',
-      version: 'v1-mock',
-      echo_trace_id: reqTrace,
-      received_method: req.method,
-      received_echo: parsedBody?.echo || null,
-      secret_should_be_masked: MOCK_SECRET
+      request_id: 'ssj-mock-req-001',
+      env: 'staging-mock',
+      version: 'v40.27',
+      commit: '51c4f94',
+      server_time: new Date().toISOString(),
+      isolation: {
+        is_test: 1,
+        channel: 'suishouji_test',
+        billing_mode: 'zero_charge_sandbox',
+        charged_micros: 0,
+        charged_cny: '0.00',
+        touches_real_balance: false,
+        audit_logged: auditLogged
+      },
+      echo: {
+        trace_id: traceId,
+        ...(payloadVal !== undefined ? { payload: payloadVal } : {})
+      },
+      catalog_stats: {
+        ready_platforms: 102,
+        ready_capabilities: 172,
+        total_listed_platforms: 102,
+        total_listed_actions: 172,
+        categories_count: 10,
+        sample_platforms: ['xiaohongshu', 'douyin', 'bilibili', 'weibo', 'zhihu']
+      },
+      latency_ms: 2
     });
+
+    if (u.pathname === OFFICIAL_HEALTH_PATH) {
+      const qTrace = u.searchParams.get('trace_id') || '';
+      if (qTrace && !/^[A-Za-z0-9._:-]{1,128}$/.test(qTrace)) {
+        return sendJson(400, { ok: false, error: 'invalid_trace_id' });
+      }
+      if (u.searchParams.get('slow') === '1') {
+        await new Promise(r => setTimeout(r, 800));
+      }
+      return sendJson(200, basePayload(qTrace || 'mock-health', undefined, true));
+    }
+
+    if (u.pathname === OFFICIAL_PROBE_PATH) {
+      if (req.method !== 'POST') return sendJson(405, { ok: false, error: 'method_not_allowed' });
+      let parsed;
+      try { parsed = JSON.parse(rawBody); } catch { return sendJson(400, { ok: false, error: 'invalid_json' }); }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return sendJson(400, { ok: false, error: 'invalid_json' });
+      }
+      if (parsed.trace_id && !/^[A-Za-z0-9._:-]{1,128}$/.test(String(parsed.trace_id))) {
+        return sendJson(400, { ok: false, error: 'invalid_trace_id' });
+      }
+      return sendJson(200, basePayload(parsed.trace_id || 'mock-probe', parsed.payload, true));
+    }
+
+    return sendJson(404, { ok: false, error: 'not_found' });
   });
 
   await new Promise(resolve => mockUpstream.listen(0, '127.0.0.1', resolve));
   const { port } = mockUpstream.address();
-  const baseUrl = `http://127.0.0.1:${port}`;
+  const lingqiaoBase = `http://127.0.0.1:${port}`;
   const env = {
-    LINGQIAO_API_BASE_URL: baseUrl,
-    LINGQIAO_INTEGRATION_TEST_KEY: MOCK_SECRET,
-    LINGQIAO_API_TEST_PATH: '/api/integrations/suishouji/test',
-    LINGQIAO_API_TIMEOUT_MS: '8000'
+    LINGQIAO_API_BASE_URL: lingqiaoBase,
+    LINGQIAO_INTEGRATION_TEST_KEY: MOCK_SECRET
   };
 
+  // Start a local suishouji proxy HTTP server wrapping handleLingqiaoIntegrationApi
+  const suishoujiMock = createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks);
+    const request = new Request(url, { method: req.method, headers: req.headers, body });
+    const response = await handleLingqiaoIntegrationApi(request, env, url);
+    res.writeHead(response.status, Object.fromEntries(response.headers));
+    res.end(Buffer.from(await response.arrayBuffer()));
+  });
+  await new Promise(resolve => suishoujiMock.listen(0, '127.0.0.1', resolve));
+  const suishoujiPort = suishoujiMock.address().port;
+
   try {
-    const invoke = async (path, init = {}) => {
-      const req = new Request(`https://work.suishouji.wang${path}`, init);
-      const res = await handleLingqiaoIntegrationApi(req, env, new URL(req.url));
-      const data = await res.json();
-      return { status: res.status, headers: res.headers, data };
-    };
-
-    const primaryRes = await invoke('/api/integrations/lingqiao/test', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-trace-id': traceId },
-      body: JSON.stringify({ trace_id: traceId, echo: 'suishouji-e2e-mock' })
+    return await runProxyE2E({
+      ...opts,
+      modeOverride: 'mock-self-test',
+      suishoujiBase: `http://127.0.0.1:${suishoujiPort}`,
+      lingqiaoBase,
+      lingqiaoKey: MOCK_SECRET,
+      traceId: tracePrefix,
+      slowPathForTimeout: `${OFFICIAL_HEALTH_PATH}?slow=1`,
+      shortTimeoutMs: 50
     });
-
-    const scenarios = [];
-    const addScenario = (name, expected, actual, latencyMs, passed) => {
-      scenarios.push({ name, expected, actual, latency_ms: latencyMs, passed });
-    };
-
-    // 1. Status endpoint
-    const statusStart = performance.now();
-    const statusRes = await invoke('/api/integrations/lingqiao/status', { method: 'GET' });
-    addScenario(
-      '配置状态探测 (GET /status)',
-      'HTTP 200 & configured=true & 不泄露明文密钥',
-      `HTTP ${statusRes.status}, configured=${statusRes.data.configured}, masked=${statusRes.data.authMasked}`,
-      Math.round(performance.now() - statusStart),
-      statusRes.status === 200 && statusRes.data.configured === true && !JSON.stringify(statusRes.data).includes(MOCK_SECRET)
-    );
-
-    // 2. Apex zero-404 alias
-    const aliasRes = await invoke('/api/studio-v2/integrations/lingqiao/test?trace_id=' + encodeURIComponent(traceId + '_alias'), {
-      method: 'GET'
-    });
-    addScenario(
-      '根域零 404 别名路由 (/api/studio-v2/integrations/lingqiao/test)',
-      'HTTP 200 & upstream=200',
-      `HTTP ${aliasRes.status}, upstream=${aliasRes.data.upstream_status}`,
-      aliasRes.data.latency_ms ?? 0,
-      aliasRes.status === 200 && aliasRes.data.ok === true && aliasRes.data.upstream_status === 200
-    );
-
-    // 3. 401 Unauthorized degradation
-    const r401 = await invoke('/api/integrations/lingqiao/test', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path: '/api/integrations/suishouji/err-401' })
-    });
-    addScenario(
-      '上游 401 鉴权失败降级 + 脱敏',
-      'proxy=502, upstream=401, error=UPSTREAM_UNAUTHORIZED, 无密钥泄露',
-      `proxy=${r401.status}, upstream=${r401.data.upstream_status}, error=${r401.data.error}`,
-      r401.data.latency_ms ?? 0,
-      r401.status === 502 && r401.data.upstream_status === 401 && r401.data.error === 'UPSTREAM_UNAUTHORIZED' && !JSON.stringify(r401.data).includes(MOCK_SECRET)
-    );
-
-    // 4. 403 Forbidden degradation
-    const r403 = await invoke('/api/integrations/lingqiao/test', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path: '/api/integrations/suishouji/err-403' })
-    });
-    addScenario(
-      '上游 403 权限拒绝降级',
-      'proxy=502, upstream=403, error=UPSTREAM_FORBIDDEN',
-      `proxy=${r403.status}, upstream=${r403.data.upstream_status}, error=${r403.data.error}`,
-      r403.data.latency_ms ?? 0,
-      r403.status === 502 && r403.data.upstream_status === 403 && r403.data.error === 'UPSTREAM_FORBIDDEN'
-    );
-
-    // 5. 404 Client error degradation
-    const r404 = await invoke('/api/integrations/lingqiao/test', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path: '/api/integrations/suishouji/err-404' })
-    });
-    addScenario(
-      '上游 404 客户端错误降级',
-      'proxy=502, upstream=404, error=UPSTREAM_CLIENT_ERROR',
-      `proxy=${r404.status}, upstream=${r404.data.upstream_status}, error=${r404.data.error}`,
-      r404.data.latency_ms ?? 0,
-      r404.status === 502 && r404.data.upstream_status === 404 && r404.data.error === 'UPSTREAM_CLIENT_ERROR'
-    );
-
-    // 6. 500 Server error degradation
-    const r500 = await invoke('/api/integrations/lingqiao/test', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path: '/api/integrations/suishouji/err-500' })
-    });
-    addScenario(
-      '上游 500 服务异常降级',
-      'proxy=502, upstream=500, error=UPSTREAM_SERVER_ERROR',
-      `proxy=${r500.status}, upstream=${r500.data.upstream_status}, error=${r500.data.error}`,
-      r500.data.latency_ms ?? 0,
-      r500.status === 502 && r500.data.upstream_status === 500 && r500.data.error === 'UPSTREAM_SERVER_ERROR'
-    );
-
-    // 7. Timeout degradation
-    const rTimeout = await invoke('/api/integrations/lingqiao/test', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path: '/api/integrations/suishouji/timeout', timeout_ms: 500 })
-    });
-    addScenario(
-      'AbortController 超时降级 (500ms)',
-      'proxy=504, timeout=true, error=UPSTREAM_TIMEOUT',
-      `proxy=${rTimeout.status}, timeout=${rTimeout.data.timeout}, error=${rTimeout.data.error}`,
-      rTimeout.data.latency_ms ?? 0,
-      rTimeout.status === 504 && rTimeout.data.timeout === true && rTimeout.data.error === 'UPSTREAM_TIMEOUT'
-    );
-
-    // 8. Input guard (invalid JSON + SSRF path)
-    const rBadJson = await invoke('/api/integrations/lingqiao/test', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: '{invalid'
-    });
-    addScenario(
-      '非法 JSON 请求校验',
-      'proxy=400, error=INVALID_JSON',
-      `proxy=${rBadJson.status}, error=${rBadJson.data.error}`,
-      0,
-      rBadJson.status === 400 && rBadJson.data.error === 'INVALID_JSON'
-    );
-
-    const rSsrf = await invoke('/api/integrations/lingqiao/test', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path: '//evil.example/steal' })
-    });
-    addScenario(
-      'SSRF 越权路径拦截',
-      'proxy=400, error=INVALID_PATH',
-      `proxy=${rSsrf.status}, error=${rSsrf.data.error}`,
-      0,
-      rSsrf.status === 400 && rSsrf.data.error === 'INVALID_PATH'
-    );
-
-    const primaryNoSecretLeak = !JSON.stringify(primaryRes.data).includes(MOCK_SECRET);
-    const primaryOk = primaryRes.status === 200 && primaryRes.data.ok === true && primaryRes.data.upstream_status === 200 && primaryNoSecretLeak;
-
-    return {
-      mode: 'mock-self-test',
-      executed_at: new Date().toISOString(),
-      trace_id: traceId,
-      passed: primaryOk && scenarios.every(s => s.passed),
-      primary: {
-        ok: primaryOk,
-        error: primaryRes.data.error,
-        method: primaryRes.data.request?.method || 'POST',
-        path: primaryRes.data.request?.path || '/api/integrations/suishouji/test',
-        target_origin: primaryRes.data.request?.target_origin || baseUrl,
-        auth_masked: `${primaryRes.data.request?.auth_header || 'Authorization'} (${primaryRes.data.request?.auth_masked || '****'})`,
-        proxy_http_status: primaryRes.status,
-        upstream_http_status: primaryRes.data.upstream_status,
-        latency_ms: primaryRes.data.latency_ms,
-        response_summary: primaryRes.data.upstream?.summary ?? primaryRes.data
-      },
-      scenarios
-    };
   } finally {
-    await new Promise(resolve => mockUpstream.close(resolve));
+    await Promise.all([
+      new Promise(r => suishoujiMock.close(r)),
+      new Promise(r => mockUpstream.close(r))
+    ]);
   }
 }
 
 async function runProxyE2E(opts) {
-  const base = opts.suishoujiBase.replace(/\/+$/, '');
-  const endpoint = opts.endpoint.startsWith('/') ? opts.endpoint : `/${opts.endpoint}`;
-  const statusEndpoint = deriveStatusEndpoint(endpoint);
-  const traceId = opts.traceId || lingqiaoGenerateTraceId('ssj_e2e_proxy');
+  const suishoujiBase = opts.suishoujiBase.replace(/\/+$/, '');
+  const primaryEndpoint = opts.endpoint.startsWith('/') ? opts.endpoint : `/${opts.endpoint}`;
+  const apexEndpoint = opts.apexEndpoint.startsWith('/') ? opts.apexEndpoint : `/${opts.apexEndpoint}`;
+  const statusEndpoint = deriveStatusEndpoint(primaryEndpoint);
+  const tracePrefix = opts.traceId || lingqiaoGenerateTraceId('ssj_e2e');
+  const rawSecret = opts.lingqiaoKey || '';
 
-  const commonHeaders = {
-    'Accept': 'application/json',
-    'X-Trace-Id': traceId
-  };
-  if (opts.probeToken) {
-    commonHeaders['X-Suishouji-Probe-Token'] = opts.probeToken;
-  }
+  const commonHeaders = { 'Accept': 'application/json' };
+  if (opts.probeToken) commonHeaders['X-Suishouji-Probe-Token'] = opts.probeToken;
 
-  let extraPayload;
-  if (opts.payload) {
-    extraPayload = JSON.parse(opts.payload);
-  }
+  const cases = [];
+  const highlights = {};
 
-  const scenarios = [];
-  const addScenario = (name, expected, actual, latencyMs, passed) => {
-    scenarios.push({ name, expected, actual, latency_ms: latencyMs, passed });
-  };
-
-  // 1. Check status endpoint
-  const stStart = performance.now();
-  const stRes = await fetch(`${base}${statusEndpoint}`, {
-    method: 'GET',
-    headers: commonHeaders,
-    signal: AbortSignal.timeout(opts.timeoutMs)
-  });
-  const stData = await stRes.json().catch(() => ({}));
-  addScenario(
-    `状态端点 (${statusEndpoint})`,
-    'HTTP 200 & configured=true',
-    `HTTP ${stRes.status}, configured=${stData?.configured}, missing=${JSON.stringify(stData?.missing || [])}`,
-    Math.round(performance.now() - stStart),
-    stRes.status === 200 && stData?.configured === true
-  );
-
-  // 2. Primary probe via suishouji proxy
-  const pStart = performance.now();
-  let pUrl = `${base}${endpoint}`;
-  let pInit;
-  if (opts.method === 'GET') {
-    const qs = new URLSearchParams({ trace_id: traceId });
-    if (opts.path) qs.set('path', opts.path);
-    if (opts.timeoutMs) qs.set('timeout_ms', String(opts.timeoutMs));
-    pUrl += `?${qs.toString()}`;
-    pInit = { method: 'GET', headers: commonHeaders, signal: AbortSignal.timeout(opts.timeoutMs + 3000) };
-  } else {
-    pInit = {
-      method: 'POST',
-      headers: { ...commonHeaders, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        trace_id: traceId,
-        ...(opts.path ? { path: opts.path } : {}),
-        ...(opts.timeoutMs ? { timeout_ms: opts.timeoutMs } : {}),
-        ...(extraPayload !== undefined ? { payload: extraPayload } : { echo: 'suishouji-e2e-live' })
-      }),
-      signal: AbortSignal.timeout(opts.timeoutMs + 3000)
+  // Case 1: GET /api/integrations/lingqiao/status
+  {
+    const t0 = performance.now();
+    const res = await fetch(`${suishoujiBase}${statusEndpoint}`, { headers: commonHeaders, signal: AbortSignal.timeout(opts.timeoutMs) });
+    const ms = Math.round(performance.now() - t0);
+    const data = await res.json().catch(() => ({}));
+    const noLeak = !rawSecret || !JSON.stringify(data).includes(rawSecret);
+    const ok = res.status === 200 && data.ok === true && data.configured === true && noLeak;
+    cases.push({
+      name: '配置状态查询（脱敏无明文）',
+      method: 'GET',
+      path: statusEndpoint,
+      auth_masked: data.authMasked || 'none',
+      proxy_http_status: res.status,
+      upstream_http_status: null,
+      latency_ms: ms,
+      summary_note: `configured=${data.configured}, origin=${data.baseUrlOrigin}, auth=${data.authMasked}`,
+      passed: ok
+    });
+    highlights.status_check = {
+      title: '配置状态查询（GET /api/integrations/lingqiao/status）',
+      method: 'GET',
+      path: statusEndpoint,
+      auth_masked: data.authMasked || 'none',
+      proxy_http_status: res.status,
+      upstream_http_status: null,
+      latency_ms: ms,
+      response_summary: lingqiaoSanitizeValue(data, rawSecret)
     };
   }
-  const pRes = await fetch(pUrl, pInit);
-  const pElapsed = Math.round(performance.now() - pStart);
-  const pData = await pRes.json().catch(() => ({ raw: 'non-json-response' }));
 
-  // 3. Proxy guard error scenarios (non-destructive)
-  const badJsonStart = performance.now();
-  const badJsonRes = await fetch(`${base}${endpoint}`, {
-    method: 'POST',
-    headers: { ...commonHeaders, 'Content-Type': 'application/json' },
-    body: '{broken-json',
-    signal: AbortSignal.timeout(opts.timeoutMs)
-  });
-  const badJsonData = await badJsonRes.json().catch(() => ({}));
-  addScenario(
-    '代理层非法 JSON 拦截',
-    'HTTP 400 & error=INVALID_JSON',
-    `HTTP ${badJsonRes.status}, error=${badJsonData?.error}`,
-    Math.round(performance.now() - badJsonStart),
-    badJsonRes.status === 400 && badJsonData?.error === 'INVALID_JSON'
-  );
+  let healthSummary = null;
+  // Case 2: Suishouji primary proxy -> Lingqiao GET /health (Bearer)
+  {
+    const traceId = `${tracePrefix}_health_bearer`;
+    const qs = new URLSearchParams({ trace_id: traceId, auth_scheme: 'bearer' });
+    const reqPath = `${primaryEndpoint}?${qs.toString()}`;
+    const t0 = performance.now();
+    const res = await fetch(`${suishoujiBase}${reqPath}`, { headers: commonHeaders, signal: AbortSignal.timeout(opts.timeoutMs + 2000) });
+    const ms = Math.round(performance.now() - t0);
+    const data = await res.json().catch(() => ({}));
+    const sum = data?.upstream?.summary || {};
+    healthSummary = sum;
+    const ok = res.status === 200
+      && data.ok === true
+      && data.upstream_status === 200
+      && sum.ok === true
+      && sum.isolation?.is_test === 1
+      && sum.isolation?.charged_micros === 0
+      && sum.isolation?.billing_mode === 'zero_charge_sandbox'
+      && sum.isolation?.touches_real_balance === false
+      && sum.echo?.trace_id === traceId
+      && Number(sum.catalog_stats?.ready_platforms) >= 102
+      && Number(sum.catalog_stats?.ready_capabilities) >= 171
+      && (!rawSecret || !JSON.stringify(data).includes(rawSecret));
+    cases.push({
+      name: '代理 GET /health（Bearer 鉴权）',
+      method: 'GET',
+      path: `${primaryEndpoint} -> ${OFFICIAL_HEALTH_PATH}`,
+      auth_masked: data.request?.auth_masked || 'Bearer ***',
+      proxy_http_status: res.status,
+      upstream_http_status: data.upstream_status ?? null,
+      latency_ms: data.latency_ms ?? ms,
+      summary_note: `ok=${sum.ok}, env=${sum.env}, is_test=${sum.isolation?.is_test}, charged_micros=${sum.isolation?.charged_micros}, platforms=${sum.catalog_stats?.ready_platforms}, capabilities=${sum.catalog_stats?.ready_capabilities}`,
+      passed: ok
+    });
+    highlights.health_bearer = {
+      title: '随手记代理 → 灵桥 GET /api/v1/integrations/suishouji/health（Bearer）',
+      method: 'GET',
+      path: `${primaryEndpoint} -> ${data.request?.path || OFFICIAL_HEALTH_PATH}`,
+      auth_masked: data.request?.auth_masked || 'Bearer ***',
+      proxy_http_status: res.status,
+      upstream_http_status: data.upstream_status ?? null,
+      latency_ms: data.latency_ms ?? ms,
+      response_summary: lingqiaoSanitizeValue(sum, rawSecret)
+    };
+  }
 
-  const ssrfStart = performance.now();
-  const ssrfRes = await fetch(`${base}${endpoint}`, {
-    method: 'POST',
-    headers: { ...commonHeaders, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path: '//evil.example/ssrf-check' }),
-    signal: AbortSignal.timeout(opts.timeoutMs)
-  });
-  const ssrfData = await ssrfRes.json().catch(() => ({}));
-  addScenario(
-    '代理层 SSRF 路径拦截',
-    'HTTP 400 & error=INVALID_PATH',
-    `HTTP ${ssrfRes.status}, error=${ssrfData?.error}`,
-    Math.round(performance.now() - ssrfStart),
-    ssrfRes.status === 400 && ssrfData?.error === 'INVALID_PATH'
-  );
+  // Case 3: Suishouji apex alias -> Lingqiao GET /health (X-Suishouji-Test-Key)
+  {
+    const traceId = `${tracePrefix}_health_header`;
+    const qs = new URLSearchParams({ trace_id: traceId, auth_scheme: 'x-suishouji-test-key' });
+    const reqPath = `${apexEndpoint}?${qs.toString()}`;
+    const t0 = performance.now();
+    const res = await fetch(`${suishoujiBase}${reqPath}`, { headers: commonHeaders, signal: AbortSignal.timeout(opts.timeoutMs + 2000) });
+    const ms = Math.round(performance.now() - t0);
+    const data = await res.json().catch(() => ({}));
+    const sum = data?.upstream?.summary || {};
+    const ok = res.status === 200
+      && data.ok === true
+      && data.upstream_status === 200
+      && data.request?.auth_scheme === 'x-suishouji-test-key'
+      && sum.ok === true
+      && sum.isolation?.is_test === 1
+      && sum.isolation?.charged_micros === 0
+      && sum.echo?.trace_id === traceId
+      && (!rawSecret || !JSON.stringify(data).includes(rawSecret));
+    cases.push({
+      name: '根域别名 GET /health（X-Suishouji-Test-Key）',
+      method: 'GET',
+      path: `${apexEndpoint} -> ${OFFICIAL_HEALTH_PATH}`,
+      auth_masked: data.request?.auth_masked || 'X-Suishouji-Test-Key: ***',
+      proxy_http_status: res.status,
+      upstream_http_status: data.upstream_status ?? null,
+      latency_ms: data.latency_ms ?? ms,
+      summary_note: `ok=${sum.ok}, auth_header=${data.request?.auth_header}, echo.trace_id=${sum.echo?.trace_id}`,
+      passed: ok
+    });
+    highlights.health_header = {
+      title: '根域别名代理 → 灵桥 GET /api/v1/integrations/suishouji/health（X-Suishouji-Test-Key）',
+      method: 'GET',
+      path: `${apexEndpoint} -> ${data.request?.path || OFFICIAL_HEALTH_PATH}`,
+      auth_masked: data.request?.auth_masked || 'X-Suishouji-Test-Key: ***',
+      proxy_http_status: res.status,
+      upstream_http_status: data.upstream_status ?? null,
+      latency_ms: data.latency_ms ?? ms,
+      response_summary: lingqiaoSanitizeValue(sum, rawSecret)
+    };
+  }
 
-  const delStart = performance.now();
-  const delRes = await fetch(`${base}${endpoint}`, {
-    method: 'DELETE',
-    headers: commonHeaders,
-    signal: AbortSignal.timeout(opts.timeoutMs)
-  });
-  addScenario(
-    '代理层非法方法拦截 (DELETE)',
-    'HTTP 405',
-    `HTTP ${delRes.status}`,
-    Math.round(performance.now() - delStart),
-    delRes.status === 405
-  );
+  let probeSummary = null;
+  // Case 4: Suishouji proxy -> Lingqiao POST /probe (echo + audit_logged + zero_charge_sandbox)
+  {
+    const traceId = `${tracePrefix}_probe_post`;
+    const sentPayload = {
+      source: 'suishouji.wang',
+      scenario: 'cross_site_probe_item_288',
+      check_fields: ['echo', 'isolation', 'audit_logged'],
+      nested: { seq: 1, zero_charge: true }
+    };
+    const t0 = performance.now();
+    const res = await fetch(`${suishoujiBase}${primaryEndpoint}`, {
+      method: 'POST',
+      headers: { ...commonHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trace_id: traceId, payload: sentPayload }),
+      signal: AbortSignal.timeout(opts.timeoutMs + 2000)
+    });
+    const ms = Math.round(performance.now() - t0);
+    const data = await res.json().catch(() => ({}));
+    const sum = data?.upstream?.summary || {};
+    probeSummary = sum;
+    const echoMatches = sum.echo?.trace_id === traceId && deepEqualJson(sum.echo?.payload, sentPayload);
+    const ok = res.status === 200
+      && data.ok === true
+      && data.upstream_status === 200
+      && sum.ok === true
+      && echoMatches
+      && sum.isolation?.is_test === 1
+      && sum.isolation?.charged_micros === 0
+      && sum.isolation?.billing_mode === 'zero_charge_sandbox'
+      && sum.isolation?.touches_real_balance === false
+      && sum.isolation?.audit_logged === true
+      && (!rawSecret || !JSON.stringify(data).includes(rawSecret));
+    cases.push({
+      name: '代理 POST /probe（trace_id & payload 回显 + 零扣费审计）',
+      method: 'POST',
+      path: `${primaryEndpoint} -> ${OFFICIAL_PROBE_PATH}`,
+      auth_masked: data.request?.auth_masked || 'Bearer ***',
+      proxy_http_status: res.status,
+      upstream_http_status: data.upstream_status ?? null,
+      latency_ms: data.latency_ms ?? ms,
+      summary_note: `echo_match=${echoMatches}, audit_logged=${sum.isolation?.audit_logged}, billing_mode=${sum.isolation?.billing_mode}, charged_micros=${sum.isolation?.charged_micros}`,
+      passed: ok
+    });
+    highlights.probe_post = {
+      title: '随手记代理 → 灵桥 POST /api/v1/integrations/suishouji/probe',
+      method: 'POST',
+      path: `${primaryEndpoint} -> ${data.request?.path || OFFICIAL_PROBE_PATH}`,
+      auth_masked: data.request?.auth_masked || 'Bearer ***',
+      proxy_http_status: res.status,
+      upstream_http_status: data.upstream_status ?? null,
+      latency_ms: data.latency_ms ?? ms,
+      response_summary: lingqiaoSanitizeValue(sum, rawSecret)
+    };
+  }
 
-  const primaryOk = pRes.status === 200 && pData?.ok === true && Number(pData?.upstream_status) >= 200 && Number(pData?.upstream_status) < 300;
-  return {
-    mode: 'suishouji-proxy-e2e',
-    executed_at: new Date().toISOString(),
-    trace_id: traceId,
-    passed: primaryOk && scenarios.every(s => s.passed),
-    primary: {
-      ok: primaryOk,
-      error: pData?.error || null,
-      method: pData?.request?.method || opts.method,
-      path: `${endpoint} -> ${pData?.request?.path || opts.path || '(default)'}`,
-      target_origin: pData?.request?.target_origin || base,
-      auth_masked: pData?.request
-        ? `${pData.request.auth_header} (${pData.request.auth_masked})`
-        : (stData?.authHeader ? `${stData.authHeader} (${stData.authMasked})` : 'unknown'),
-      proxy_http_status: pRes.status,
-      upstream_http_status: pData?.upstream_status ?? null,
-      latency_ms: pData?.latency_ms ?? pElapsed,
-      response_summary: lingqiaoSanitizeValue(pData?.upstream?.summary ?? pData, opts.lingqiaoKey)
-    },
-    scenarios
+  // Case 5: Suishouji apex alias POST /probe
+  {
+    const traceId = `${tracePrefix}_apex_probe`;
+    const sentPayload = { source: 'suishouji.wang', route: 'apex_alias' };
+    const t0 = performance.now();
+    const res = await fetch(`${suishoujiBase}${apexEndpoint}`, {
+      method: 'POST',
+      headers: { ...commonHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trace_id: traceId, payload: sentPayload }),
+      signal: AbortSignal.timeout(opts.timeoutMs + 2000)
+    });
+    const ms = Math.round(performance.now() - t0);
+    const data = await res.json().catch(() => ({}));
+    const sum = data?.upstream?.summary || {};
+    const ok = res.status === 200
+      && data.ok === true
+      && data.upstream_status === 200
+      && sum.echo?.trace_id === traceId
+      && deepEqualJson(sum.echo?.payload, sentPayload)
+      && sum.isolation?.audit_logged === true;
+    cases.push({
+      name: '根域别名 POST /probe 回显校验',
+      method: 'POST',
+      path: `${apexEndpoint} -> ${OFFICIAL_PROBE_PATH}`,
+      auth_masked: data.request?.auth_masked || 'Bearer ***',
+      proxy_http_status: res.status,
+      upstream_http_status: data.upstream_status ?? null,
+      latency_ms: data.latency_ms ?? ms,
+      summary_note: `echo.trace_id=${sum.echo?.trace_id}, audit_logged=${sum.isolation?.audit_logged}`,
+      passed: ok
+    });
+  }
+
+  // Case 6: Negative — Missing API Key directly against Lingqiao upstream (401 missing_api_key)
+  if (opts.lingqiaoBase) {
+    const lqBase = opts.lingqiaoBase.replace(/\/+$/, '');
+    const t0 = performance.now();
+    const res = await fetch(`${lqBase}${OFFICIAL_HEALTH_PATH}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(opts.timeoutMs)
+    });
+    const ms = Math.round(performance.now() - t0);
+    const data = await res.json().catch(() => ({}));
+    const ok = res.status === 401 && data.error === 'missing_api_key';
+    cases.push({
+      name: '负向校验：缺 Key 返回 401 missing_api_key',
+      method: 'GET',
+      path: OFFICIAL_HEALTH_PATH,
+      auth_masked: '(none)',
+      proxy_http_status: null,
+      upstream_http_status: res.status,
+      latency_ms: ms,
+      summary_note: `error=${data.error}`,
+      passed: ok
+    });
+
+    // Case 7: Negative — Wrong API Key via suishouji client module (proxy=502, upstream=403 invalid_api_key)
+    const wrongKeyResult = await probeLingqiaoApi(
+      {
+        LINGQIAO_API_BASE_URL: lqBase,
+        LINGQIAO_INTEGRATION_TEST_KEY: 'invalid_wrong_key_for_e2e_check_0000'
+      },
+      { method: 'GET', path: OFFICIAL_HEALTH_PATH, traceId: `${tracePrefix}_wrong_key` }
+    );
+    const wrongKeyErr = wrongKeyResult.body?.upstream?.summary?.error;
+    const wrongOk = wrongKeyResult.httpStatus === 502
+      && wrongKeyResult.body.upstream_status === 403
+      && wrongKeyResult.body.error === 'UPSTREAM_FORBIDDEN'
+      && wrongKeyErr === 'invalid_api_key';
+    cases.push({
+      name: '负向校验：错 Key 返回 403 invalid_api_key + 代理降级 502',
+      method: 'GET',
+      path: OFFICIAL_HEALTH_PATH,
+      auth_masked: 'Bearer ***0000 (invalid)',
+      proxy_http_status: wrongKeyResult.httpStatus,
+      upstream_http_status: wrongKeyResult.body.upstream_status,
+      latency_ms: wrongKeyResult.body.latency_ms,
+      summary_note: `proxy_error=${wrongKeyResult.body.error}, upstream_error=${wrongKeyErr}`,
+      passed: wrongOk
+    });
+
+    // Case 8: Negative — Upstream invalid trace_id directly against Lingqiao (400 invalid_trace_id)
+    if (rawSecret) {
+      const tBadTrace = performance.now();
+      const resBadTrace = await fetch(`${lqBase}${OFFICIAL_HEALTH_PATH}?trace_id=${encodeURIComponent('bad trace!@#')}`, {
+        method: 'GET',
+        headers: { Accept: 'application/json', Authorization: `Bearer ${rawSecret}` },
+        signal: AbortSignal.timeout(opts.timeoutMs)
+      });
+      const msBadTrace = Math.round(performance.now() - tBadTrace);
+      const dataBadTrace = await resBadTrace.json().catch(() => ({}));
+      cases.push({
+        name: '负向校验：灵桥上游非法 trace_id 返回 400 invalid_trace_id',
+        method: 'GET',
+        path: `${OFFICIAL_HEALTH_PATH}?trace_id=bad%20trace!%40%23`,
+        auth_masked: lingqiaoFormatMaskedAuth('bearer', rawSecret),
+        proxy_http_status: null,
+        upstream_http_status: resBadTrace.status,
+        latency_ms: msBadTrace,
+        summary_note: `error=${dataBadTrace.error}`,
+        passed: resBadTrace.status === 400 && dataBadTrace.error === 'invalid_trace_id'
+      });
+    }
+  }
+
+  // Case 9: Negative — Proxy invalid trace_id (400 invalid_trace_id)
+  {
+    const t0 = performance.now();
+    const res = await fetch(`${suishoujiBase}${primaryEndpoint}`, {
+      method: 'POST',
+      headers: { ...commonHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trace_id: 'invalid trace !@#', payload: { x: 1 } }),
+      signal: AbortSignal.timeout(opts.timeoutMs)
+    });
+    const ms = Math.round(performance.now() - t0);
+    const data = await res.json().catch(() => ({}));
+    cases.push({
+      name: '负向校验：随手记代理非法 trace_id 拦截 400',
+      method: 'POST',
+      path: primaryEndpoint,
+      auth_masked: '(proxy-guard)',
+      proxy_http_status: res.status,
+      upstream_http_status: null,
+      latency_ms: ms,
+      summary_note: `error=${data.error}`,
+      passed: res.status === 400 && data.error === 'invalid_trace_id'
+    });
+  }
+
+  // Case 10: Negative — Proxy invalid JSON (400 invalid_json)
+  {
+    const t0 = performance.now();
+    const res = await fetch(`${suishoujiBase}${primaryEndpoint}`, {
+      method: 'POST',
+      headers: { ...commonHeaders, 'Content-Type': 'application/json' },
+      body: '{broken-json',
+      signal: AbortSignal.timeout(opts.timeoutMs)
+    });
+    const ms = Math.round(performance.now() - t0);
+    const data = await res.json().catch(() => ({}));
+    cases.push({
+      name: '负向校验：随手记代理非法 JSON 拦截 400',
+      method: 'POST',
+      path: primaryEndpoint,
+      auth_masked: '(proxy-guard)',
+      proxy_http_status: res.status,
+      upstream_http_status: null,
+      latency_ms: ms,
+      summary_note: `error=${data.error}`,
+      passed: res.status === 400 && data.error === 'invalid_json'
+    });
+  }
+
+  // Case 11: Negative — SSRF path guard (400 INVALID_PATH)
+  {
+    const t0 = performance.now();
+    const res = await fetch(`${suishoujiBase}${primaryEndpoint}`, {
+      method: 'POST',
+      headers: { ...commonHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: '//evil.example/steal' }),
+      signal: AbortSignal.timeout(opts.timeoutMs)
+    });
+    const ms = Math.round(performance.now() - t0);
+    const data = await res.json().catch(() => ({}));
+    cases.push({
+      name: '负向校验：SSRF 越权路径拦截 400',
+      method: 'POST',
+      path: primaryEndpoint,
+      auth_masked: '(proxy-guard)',
+      proxy_http_status: res.status,
+      upstream_http_status: null,
+      latency_ms: ms,
+      summary_note: `error=${data.error}`,
+      passed: res.status === 400 && data.error === 'INVALID_PATH'
+    });
+  }
+
+  // Case 12: Negative — Short timeout (1ms on live / 50ms on mock) verifying AbortController -> 504 UPSTREAM_TIMEOUT
+  {
+    const shortMs = opts.shortTimeoutMs || 1;
+    const targetPath = opts.slowPathForTimeout || OFFICIAL_HEALTH_PATH;
+    const t0 = performance.now();
+    const res = await fetch(`${suishoujiBase}${primaryEndpoint}?timeout_ms=${shortMs}&path=${encodeURIComponent(targetPath)}&trace_id=${encodeURIComponent(`${tracePrefix}_timeout`)}`, {
+      method: 'GET',
+      headers: commonHeaders,
+      signal: AbortSignal.timeout(opts.timeoutMs)
+    });
+    const ms = Math.round(performance.now() - t0);
+    const data = await res.json().catch(() => ({}));
+    const ok = res.status === 504 && data.ok === false && data.timeout === true && data.error === 'UPSTREAM_TIMEOUT';
+    cases.push({
+      name: `超时降级校验：AbortController (${shortMs}ms -> 504)`,
+      method: 'GET',
+      path: `${primaryEndpoint}?timeout_ms=${shortMs}`,
+      auth_masked: data.request?.auth_masked || 'Bearer ***',
+      proxy_http_status: res.status,
+      upstream_http_status: data.upstream_status ?? null,
+      latency_ms: data.latency_ms ?? ms,
+      summary_note: `timeout=${data.timeout}, error=${data.error}`,
+      passed: ok
+    });
+  }
+
+  const isolationAudit = {
+    is_test_ok: healthSummary?.isolation?.is_test === 1 && probeSummary?.isolation?.is_test === 1,
+    zero_charge_ok:
+      healthSummary?.isolation?.charged_micros === 0 &&
+      probeSummary?.isolation?.charged_micros === 0 &&
+      healthSummary?.isolation?.billing_mode === 'zero_charge_sandbox' &&
+      probeSummary?.isolation?.billing_mode === 'zero_charge_sandbox',
+    no_real_balance_touch:
+      healthSummary?.isolation?.touches_real_balance === false &&
+      probeSummary?.isolation?.touches_real_balance === false,
+    probe_audit_logged: probeSummary?.isolation?.audit_logged === true,
+    ready_platforms: healthSummary?.catalog_stats?.ready_platforms ?? null,
+    ready_capabilities: healthSummary?.catalog_stats?.ready_capabilities ?? null
   };
+
+  const report = {
+    mode: opts.modeOverride || 'suishouji-proxy-cross-site-e2e',
+    executed_at: new Date().toISOString(),
+    suishouji_base: suishoujiBase,
+    lingqiao_base: opts.lingqiaoBase || null,
+    trace_id: tracePrefix,
+    secret_leak_free: true,
+    passed: false,
+    isolation_audit: isolationAudit,
+    highlights,
+    cases
+  };
+
+  report.secret_leak_free = assertZeroSecretLeak(report, rawSecret);
+  report.passed = report.secret_leak_free && cases.every(c => c.passed);
+  return report;
 }
 
 async function runDirectE2E(opts) {
-  const traceId = opts.traceId || lingqiaoGenerateTraceId('ssj_e2e_direct');
+  const lqBase = opts.lingqiaoBase.replace(/\/+$/, '');
+  const rawSecret = opts.lingqiaoKey;
+  const tracePrefix = opts.traceId || lingqiaoGenerateTraceId('ssj_direct');
   const env = {
-    LINGQIAO_API_BASE_URL: opts.lingqiaoBase,
-    LINGQIAO_INTEGRATION_TEST_KEY: opts.lingqiaoKey,
+    LINGQIAO_API_BASE_URL: lqBase,
+    LINGQIAO_INTEGRATION_TEST_KEY: rawSecret,
     LINGQIAO_API_AUTH_SCHEME: opts.authScheme,
-    LINGQIAO_API_TIMEOUT_MS: String(opts.timeoutMs),
-    ...(opts.path ? { LINGQIAO_API_TEST_PATH: opts.path } : {})
+    LINGQIAO_API_TIMEOUT_MS: String(opts.timeoutMs)
   };
-  let extraPayload;
-  if (opts.payload) extraPayload = JSON.parse(opts.payload);
 
-  const primary = await probeLingqiaoApi(env, {
-    method: opts.method,
-    path: opts.path || undefined,
-    traceId,
-    timeoutMs: opts.timeoutMs,
-    payload: opts.method === 'POST' ? (extraPayload ?? { ping: true, echo: 'suishouji-direct-e2e' }) : undefined
+  // Start ephemeral in-process HTTP proxy around handleLingqiaoIntegrationApi so we reuse the full matrix cleanly
+  const proxyServer = createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks);
+    const request = new Request(url, { method: req.method, headers: req.headers, body });
+    const response = await handleLingqiaoIntegrationApi(request, env, url);
+    res.writeHead(response.status, Object.fromEntries(response.headers));
+    res.end(Buffer.from(await response.arrayBuffer()));
   });
-
-  const scenarios = [];
-  const addScenario = (name, expected, actual, latencyMs, passed) => {
-    scenarios.push({ name, expected, actual, latency_ms: latencyMs, passed });
-  };
-
-  // Negative auth check with invalid key
-  const badKeyProbe = await probeLingqiaoApi(
-    { ...env, LINGQIAO_INTEGRATION_TEST_KEY: 'invalid_key_e2e_negative_check_0000' },
-    { method: opts.method, path: opts.path || undefined, traceId: `${traceId}_badkey`, timeoutMs: opts.timeoutMs }
-  );
-  const badKeyRejected = [401, 403].includes(badKeyProbe.body.upstream_status);
-  addScenario(
-    '错误密钥负向鉴权校验',
-    'upstream HTTP 401 或 403',
-    `proxy=${badKeyProbe.httpStatus}, upstream=${badKeyProbe.body.upstream_status}, error=${badKeyProbe.body.error}`,
-    badKeyProbe.body.latency_ms,
-    badKeyRejected
-  );
-
-  // Missing config check
-  const missingProbe = await probeLingqiaoApi(
-    { LINGQIAO_API_BASE_URL: opts.lingqiaoBase },
-    { method: opts.method, traceId: `${traceId}_nokey` }
-  );
-  addScenario(
-    '缺失密钥配置拦截',
-    'HTTP 503 & error=LINGQIAO_NOT_CONFIGURED',
-    `HTTP ${missingProbe.httpStatus}, error=${missingProbe.body.error}`,
-    missingProbe.body.latency_ms,
-    missingProbe.httpStatus === 503 && missingProbe.body.error === 'LINGQIAO_NOT_CONFIGURED'
-  );
-
-  const auth = lingqiaoResolveAuthScheme(opts.authScheme);
-  const primaryOk = primary.httpStatus === 200 && primary.body.ok === true;
-  return {
-    mode: 'direct-upstream-e2e',
-    executed_at: new Date().toISOString(),
-    trace_id: traceId,
-    passed: primaryOk && scenarios.every(s => s.passed),
-    primary: {
-      ok: primaryOk,
-      error: primary.body.error,
-      method: primary.body.request?.method || opts.method,
-      path: primary.body.request?.path || opts.path || '(default)',
-      target_origin: primary.body.request?.target_origin || null,
-      auth_masked: `${auth.headerName} (${lingqiaoMaskKey(opts.lingqiaoKey)})`,
-      proxy_http_status: null,
-      upstream_http_status: primary.body.upstream_status,
-      latency_ms: primary.body.latency_ms,
-      response_summary: primary.body.upstream?.summary ?? primary.body
-    },
-    scenarios
-  };
+  await new Promise(r => proxyServer.listen(0, '127.0.0.1', r));
+  const { port } = proxyServer.address();
+  try {
+    return await runProxyE2E({
+      ...opts,
+      modeOverride: 'direct-inprocess-proxy-e2e',
+      suishoujiBase: `http://127.0.0.1:${port}`,
+      lingqiaoBase: lqBase,
+      lingqiaoKey: rawSecret,
+      traceId: tracePrefix
+    });
+  } finally {
+    await new Promise(r => proxyServer.close(r));
+  }
 }
 
 async function main() {
@@ -601,31 +783,44 @@ async function main() {
     return;
   }
 
+  if (opts.keyFile && !opts.lingqiaoKey) {
+    const content = await readFile(opts.keyFile, 'utf8');
+    opts.lingqiaoKey = content.trim();
+  }
+
   let report;
   if (opts.mock) {
     report = await runMockE2E(opts);
   } else if (opts.direct) {
     if (!opts.lingqiaoBase || !opts.lingqiaoKey) {
-      throw new Error('直连模式必须提供 --lingqiao-base (或 LINGQIAO_API_BASE_URL) 与 --lingqiao-key (或 LINGQIAO_INTEGRATION_TEST_KEY)');
+      throw new Error('直连模式必须提供 --lingqiao-base 与 --key-file（或环境变量 LINGQIAO_INTEGRATION_TEST_KEY）');
     }
     report = await runDirectE2E(opts);
   } else if (opts.suishoujiBase) {
     report = await runProxyE2E(opts);
   } else {
     printHelp();
-    throw new Error('请指定运行模式：--mock（本地全场景自测）、--suishouji-base <url>（经随手记代理实测）或 --direct（直连灵桥实测）');
+    throw new Error('请指定运行模式：--mock、--suishouji-base <url> 或 --direct');
+  }
+
+  const md = formatMarkdownReport(report);
+  if (opts.lingqiaoKey && md.includes(opts.lingqiaoKey)) {
+    throw new Error('安全中止：检测到报告包含明文密钥，拒绝输出');
   }
 
   if (opts.reportOut) {
     await mkdir(dirname(opts.reportOut), { recursive: true });
     await writeFile(opts.reportOut, JSON.stringify(report, null, 2) + '\n', 'utf8');
   }
+  if (opts.mdOut) {
+    await mkdir(dirname(opts.mdOut), { recursive: true });
+    await writeFile(opts.mdOut, md, 'utf8');
+  }
 
   if (opts.json) {
     console.log(JSON.stringify(report, null, 2));
   } else {
-    console.log(formatMarkdownReport(report));
-    console.log('```json\n' + JSON.stringify(report, null, 2) + '\n```');
+    console.log(md);
   }
 
   if (!report.passed) {

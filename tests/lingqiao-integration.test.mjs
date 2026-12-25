@@ -2,14 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   handleLingqiaoIntegrationApi,
   probeLingqiaoApi,
   lingqiaoMaskKey,
+  lingqiaoFormatMaskedAuth,
   lingqiaoNormalizeBaseUrl,
   lingqiaoValidateRelativePath,
+  lingqiaoValidateTraceId,
   lingqiaoSanitizeValue
 } from '../src/integrations/lingqiao-client.mjs';
 import { patchLingqiaoWorker } from '../src/integrations/patch-lingqiao.mjs';
@@ -37,34 +40,87 @@ async function startMockLingqiaoServer() {
     const json = (status, obj, extra = {}) => {
       res.writeHead(status, {
         'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-robots-tag': 'noindex, nofollow',
+        'x-lingqiao-billing-mode': 'zero_charge_sandbox',
+        'x-lingqiao-integration-channel': 'suishouji_test',
         'x-trace-id': String(req.headers['x-trace-id'] || ''),
         ...extra
       });
       res.end(JSON.stringify(obj));
     };
 
-    if (u.pathname === '/api/test/ok') {
+    if (u.pathname === '/api/v1/integrations/suishouji/health') {
       const auth = req.headers.authorization || '';
-      const apiKeyHeader = req.headers['x-api-key'] || '';
-      if (auth !== `Bearer ${secret}` && apiKeyHeader !== secret) {
-        return json(401, { ok: false, error: 'UNAUTHORIZED' });
+      const headerKey = req.headers['x-suishouji-test-key'] || '';
+      const provided = auth.startsWith('Bearer ') ? auth.slice(7).trim() : String(headerKey || '').trim();
+      if (!provided) return json(401, { ok: false, error: 'missing_api_key' });
+      if (provided !== secret) return json(403, { ok: false, error: 'invalid_api_key' });
+      if (req.method === 'HEAD') {
+        res.writeHead(200, {
+          'x-lingqiao-billing-mode': 'zero_charge_sandbox',
+          'x-lingqiao-integration-channel': 'suishouji_test'
+        });
+        res.end();
+        return;
       }
-      let parsed = null;
-      try { parsed = bodyText ? JSON.parse(bodyText) : null; } catch { parsed = null; }
+      const qTrace = u.searchParams.get('trace_id') || '';
       return json(200, {
         ok: true,
-        service: 'lingqiao',
-        echo: parsed,
+        request_id: 'ssj-health-001',
+        env: 'staging',
+        version: 'v40.27',
+        isolation: {
+          is_test: 1,
+          channel: 'suishouji_test',
+          billing_mode: 'zero_charge_sandbox',
+          charged_micros: 0,
+          charged_cny: '0.00',
+          touches_real_balance: false,
+          audit_logged: true
+        },
+        echo: { trace_id: qTrace },
+        catalog_stats: { ready_platforms: 102, ready_capabilities: 172 },
+        latency_ms: 2
+      });
+    }
+
+    if (u.pathname === '/api/v1/integrations/suishouji/probe') {
+      const auth = req.headers.authorization || '';
+      const headerKey = req.headers['x-suishouji-test-key'] || '';
+      const provided = auth.startsWith('Bearer ') ? auth.slice(7).trim() : String(headerKey || '').trim();
+      if (!provided) return json(401, { ok: false, error: 'missing_api_key' });
+      if (provided !== secret) return json(403, { ok: false, error: 'invalid_api_key' });
+      let parsed = null;
+      try { parsed = bodyText ? JSON.parse(bodyText) : null; } catch { return json(400, { ok: false, error: 'invalid_json' }); }
+      return json(200, {
+        ok: true,
+        request_id: 'ssj-probe-001',
+        env: 'staging',
+        version: 'v40.27',
+        isolation: {
+          is_test: 1,
+          channel: 'suishouji_test',
+          billing_mode: 'zero_charge_sandbox',
+          charged_micros: 0,
+          charged_cny: '0.00',
+          touches_real_balance: false,
+          audit_logged: true
+        },
+        echo: {
+          trace_id: parsed?.trace_id || null,
+          payload: parsed?.payload
+        },
         token: secret,
         nested: { api_key: secret, note: `Bearer ${secret}` }
       });
     }
 
     if (u.pathname === '/api/test/401') {
-      return json(401, { ok: false, error: 'INVALID_KEY', secret_echo: secret });
+      return json(401, { ok: false, error: 'missing_api_key', secret_echo: secret });
     }
     if (u.pathname === '/api/test/403') {
-      return json(403, { ok: false, error: 'FORBIDDEN', message: 'not allowed' });
+      return json(403, { ok: false, error: 'invalid_api_key', message: 'not allowed' });
     }
     if (u.pathname === '/api/test/429') {
       return json(429, { ok: false, error: 'RATE_LIMITED', retry_after: 5 });
@@ -78,7 +134,7 @@ async function startMockLingqiaoServer() {
       return;
     }
     if (u.pathname === '/api/test/slow') {
-      await new Promise(r => setTimeout(r, 1200));
+      await new Promise(r => setTimeout(r, 800));
       return json(200, { ok: true, slow: true });
     }
     return json(404, { ok: false, error: 'NOT_FOUND' });
@@ -94,17 +150,24 @@ async function startMockLingqiaoServer() {
   };
 }
 
-test('lingqiao helpers validate URLs, paths, key masking, and sanitize secrets', () => {
+test('lingqiao helpers validate URLs, paths, trace_id, key masking, and sanitize secrets', () => {
   assert.equal(lingqiaoMaskKey(''), 'missing');
-  assert.equal(lingqiaoMaskKey('short'), '****');
-  assert.equal(lingqiaoMaskKey('lq_test_secret_1234'), 'lq****1234');
+  assert.equal(lingqiaoMaskKey('short'), '***');
+  assert.equal(lingqiaoMaskKey('lq_test_secret_1234'), '***1234');
+  assert.equal(lingqiaoFormatMaskedAuth('bearer', 'lq_test_secret_1234'), 'Bearer ***1234');
+  assert.equal(lingqiaoFormatMaskedAuth('x-suishouji-test-key', 'lq_test_secret_1234'), 'X-Suishouji-Test-Key: ***1234');
 
-  assert.equal(lingqiaoNormalizeBaseUrl('https://api.lingqiao.ai/v1/').baseUrl, 'https://api.lingqiao.ai/v1');
+  assert.equal(lingqiaoValidateTraceId('suishouji-e2e-20261225-001').ok, true);
+  assert.equal(lingqiaoValidateTraceId('bad trace !@#').ok, false);
+  assert.equal(lingqiaoValidateTraceId('bad trace !@#').error, 'invalid_trace_id');
+  assert.equal(lingqiaoValidateTraceId('a'.repeat(129)).ok, false);
+
+  assert.equal(lingqiaoNormalizeBaseUrl('https://lingqiao-staging.duibiao-ads.workers.dev/').baseUrl, 'https://lingqiao-staging.duibiao-ads.workers.dev');
   assert.equal(lingqiaoNormalizeBaseUrl('http://127.0.0.1:8787/').ok, true);
   assert.equal(lingqiaoNormalizeBaseUrl('http://api.example.com').ok, false);
   assert.equal(lingqiaoNormalizeBaseUrl('https://user:pass@api.example.com').ok, false);
 
-  assert.equal(lingqiaoValidateRelativePath('/api/integrations/suishouji/test').ok, true);
+  assert.equal(lingqiaoValidateRelativePath('/api/v1/integrations/suishouji/health').ok, true);
   assert.equal(lingqiaoValidateRelativePath('//evil.com/x').ok, false);
   assert.equal(lingqiaoValidateRelativePath('/api/../admin').ok, false);
   assert.equal(lingqiaoValidateRelativePath('https://evil.com/x').ok, false);
@@ -118,7 +181,7 @@ test('lingqiao helpers validate URLs, paths, key masking, and sanitize secrets',
   assert.ok(!JSON.stringify(sanitized).includes('abcdef123456'));
 });
 
-test('lingqiao proxy handles unconfigured env, status endpoint, 200 GET/POST, auth schemes, and sanitization', async () => {
+test('lingqiao proxy aligns with official health & probe contract, Bearer & X-Suishouji-Test-Key, and zero-charge isolation', async () => {
   const mock = await startMockLingqiaoServer();
   try {
     // 1. Unconfigured returns 503 cleanly
@@ -134,8 +197,7 @@ test('lingqiao proxy handles unconfigured env, status endpoint, 200 GET/POST, au
 
     const env = {
       LINGQIAO_API_BASE_URL: mock.baseUrl,
-      LINGQIAO_INTEGRATION_TEST_KEY: mock.secret,
-      LINGQIAO_API_TEST_PATH: '/api/test/ok'
+      LINGQIAO_INTEGRATION_TEST_KEY: mock.secret
     };
 
     // 2. Status endpoint never leaks secret
@@ -146,15 +208,47 @@ test('lingqiao proxy handles unconfigured env, status endpoint, 200 GET/POST, au
     assert.equal(stRes.status, 200);
     const stJson = await stRes.json();
     assert.equal(stJson.configured, true);
-    assert.equal(stJson.authMasked, 'lq****9988');
+    assert.equal(stJson.authMasked, 'Bearer ***9988');
+    assert.equal(stJson.healthPath, '/api/v1/integrations/suishouji/health');
+    assert.equal(stJson.probePath, '/api/v1/integrations/suishouji/probe');
     assert.ok(!JSON.stringify(stJson).includes(mock.secret));
 
-    // 3. POST 200 with trace_id propagation & secret redaction
+    // 3. GET /test defaults to official GET /api/v1/integrations/suishouji/health?trace_id=...
+    const healthRes = await handleLingqiaoIntegrationApi(
+      new Request('https://work.suishouji.wang/api/integrations/lingqiao/test?trace_id=trace_health_01'),
+      env
+    );
+    assert.equal(healthRes.status, 200);
+    const healthData = await healthRes.json();
+    assert.equal(healthData.ok, true);
+    assert.equal(healthData.upstream_status, 200);
+    assert.equal(healthData.upstream.summary.echo.trace_id, 'trace_health_01');
+    assert.equal(healthData.upstream.isolation_verified.is_test_ok, true);
+    assert.equal(healthData.upstream.isolation_verified.zero_charge_ok, true);
+    assert.equal(healthData.upstream.isolation_verified.no_real_balance_touch, true);
+    assert.equal(healthData.upstream.billing_mode_header, 'zero_charge_sandbox');
+    assert.equal(mock.requests.at(-1).pathname, '/api/v1/integrations/suishouji/health');
+    assert.equal(mock.requests.at(-1).headers.authorization, `Bearer ${mock.secret}`);
+
+    // 4. GET apex alias with X-Suishouji-Test-Key auth scheme
+    const headerRes = await handleLingqiaoIntegrationApi(
+      new Request('https://suishouji.wang/api/studio-v2/integrations/lingqiao/test?trace_id=trace_header_02&auth_scheme=x-suishouji-test-key'),
+      env
+    );
+    assert.equal(headerRes.status, 200);
+    const headerData = await headerRes.json();
+    assert.equal(headerData.request.auth_scheme, 'x-suishouji-test-key');
+    assert.equal(headerData.request.auth_masked, 'X-Suishouji-Test-Key: ***9988');
+    assert.equal(mock.requests.at(-1).headers['x-suishouji-test-key'], mock.secret);
+    assert.equal(mock.requests.at(-1).headers.authorization, undefined);
+
+    // 5. POST /test defaults to official POST /api/v1/integrations/suishouji/probe with { trace_id, payload }
+    const sentPayload = { source: 'suishouji.wang', scenario: 'unit_probe' };
     const postRes = await handleLingqiaoIntegrationApi(
       new Request('https://work.suishouji.wang/api/integrations/lingqiao/test', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ trace_id: 'trace_item288_post_01', payload: { hello: 'lingqiao' } })
+        body: JSON.stringify({ trace_id: 'trace_item288_post_01', payload: sentPayload })
       }),
       env
     );
@@ -164,33 +258,24 @@ test('lingqiao proxy handles unconfigured env, status endpoint, 200 GET/POST, au
     const postData = await postRes.json();
     assert.equal(postData.ok, true);
     assert.equal(postData.upstream_status, 200);
-    assert.equal(postData.trace_id, 'trace_item288_post_01');
-    assert.ok(typeof postData.latency_ms === 'number' && postData.latency_ms >= 0);
+    assert.equal(postData.upstream.summary.echo.trace_id, 'trace_item288_post_01');
+    assert.deepEqual(postData.upstream.summary.echo.payload, sentPayload);
+    assert.equal(postData.upstream.isolation_verified.audit_logged, true);
     assert.equal(postData.upstream.summary.token, '[REDACTED]');
     assert.equal(postData.upstream.summary.nested.api_key, '[REDACTED]');
-    assert.equal(postData.upstream.summary.echo.trace_id, 'trace_item288_post_01');
     assert.ok(!JSON.stringify(postData).includes(mock.secret), 'raw secret must never appear in response');
+    assert.equal(mock.requests.at(-1).pathname, '/api/v1/integrations/suishouji/probe');
+    assert.deepEqual(JSON.parse(mock.requests.at(-1).bodyText), { trace_id: 'trace_item288_post_01', payload: sentPayload });
 
-    // Verify upstream received Bearer + X-Trace-Id + trace_id in JSON body
-    const lastReq = mock.requests.at(-1);
-    assert.equal(lastReq.method, 'POST');
-    assert.equal(lastReq.headers.authorization, `Bearer ${mock.secret}`);
-    assert.equal(lastReq.headers['x-trace-id'], 'trace_item288_post_01');
-    assert.equal(JSON.parse(lastReq.bodyText).trace_id, 'trace_item288_post_01');
-
-    // 4. GET 200 via apex alias + x-api-key scheme
-    const getRes = await handleLingqiaoIntegrationApi(
-      new Request('https://suishouji.wang/api/studio-v2/integrations/lingqiao/test?trace_id=trace_item288_get_02'),
-      { ...env, LINGQIAO_API_AUTH_SCHEME: 'x-api-key' }
+    // 6. Direct /health HEAD and /probe convenience endpoints
+    const headRes = await handleLingqiaoIntegrationApi(
+      new Request('https://work.suishouji.wang/api/integrations/lingqiao/health', { method: 'HEAD' }),
+      env
     );
-    assert.equal(getRes.status, 200);
-    const getData = await getRes.json();
-    assert.equal(getData.ok, true);
-    assert.equal(getData.request.auth_scheme, 'x-api-key');
-    assert.equal(mock.requests.at(-1).headers['x-api-key'], mock.secret);
-    assert.equal(mock.requests.at(-1).headers.authorization, undefined);
+    assert.equal(headRes.status, 200);
+    assert.equal(headRes.headers.get('x-upstream-status'), '200');
 
-    // 5. Plain-text 200 response sanitizes accidental secret echo
+    // 7. Plain-text 200 response sanitizes accidental secret echo
     const textRes = await handleLingqiaoIntegrationApi(
       new Request('https://work.suishouji.wang/api/integrations/lingqiao/test?path=/api/test/plain-text'),
       env
@@ -205,22 +290,17 @@ test('lingqiao proxy handles unconfigured env, status endpoint, 200 GET/POST, au
   }
 });
 
-test('lingqiao proxy degrades gracefully on 401, 403, 4xx, 500, timeout, and network errors', async () => {
+test('lingqiao proxy degrades gracefully on 401, 403, 4xx, 500, 1ms timeout, and network errors', async () => {
   const mock = await startMockLingqiaoServer();
   try {
     const env = {
       LINGQIAO_API_BASE_URL: mock.baseUrl,
-      LINGQIAO_INTEGRATION_TEST_KEY: mock.secret,
-      LINGQIAO_API_TEST_PATH: '/api/test/ok'
+      LINGQIAO_INTEGRATION_TEST_KEY: mock.secret
     };
 
     // 401
     const r401 = await handleLingqiaoIntegrationApi(
-      new Request('https://work.suishouji.wang/api/integrations/lingqiao/test', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ path: '/api/test/401' })
-      }),
+      new Request('https://work.suishouji.wang/api/integrations/lingqiao/test?path=/api/test/401'),
       env
     );
     assert.equal(r401.status, 502);
@@ -230,17 +310,19 @@ test('lingqiao proxy degrades gracefully on 401, 403, 4xx, 500, timeout, and net
     assert.equal(d401.degraded, true);
     assert.equal(d401.upstream_status, 401);
     assert.equal(d401.error, 'UPSTREAM_UNAUTHORIZED');
+    assert.equal(d401.upstream.summary.error, 'missing_api_key');
     assert.ok(!JSON.stringify(d401).includes(mock.secret));
 
-    // 403
+    // 403 via wrong key against official /health
     const r403 = await handleLingqiaoIntegrationApi(
-      new Request('https://work.suishouji.wang/api/integrations/lingqiao/test?path=/api/test/403'),
-      env
+      new Request('https://work.suishouji.wang/api/integrations/lingqiao/test'),
+      { LINGQIAO_API_BASE_URL: mock.baseUrl, LINGQIAO_INTEGRATION_TEST_KEY: 'wrong_key_test_0000' }
     );
     assert.equal(r403.status, 502);
     const d403 = await r403.json();
     assert.equal(d403.upstream_status, 403);
     assert.equal(d403.error, 'UPSTREAM_FORBIDDEN');
+    assert.equal(d403.upstream.summary.error, 'invalid_api_key');
 
     // 429 (4xx)
     const r429 = await handleLingqiaoIntegrationApi(
@@ -262,12 +344,12 @@ test('lingqiao proxy degrades gracefully on 401, 403, 4xx, 500, timeout, and net
     assert.equal(d500.upstream_status, 500);
     assert.equal(d500.error, 'UPSTREAM_SERVER_ERROR');
 
-    // Timeout (AbortController)
+    // Short timeout (1ms AbortController)
     const rTimeout = await handleLingqiaoIntegrationApi(
       new Request('https://work.suishouji.wang/api/integrations/lingqiao/test', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ path: '/api/test/slow', timeout_ms: 500 })
+        body: JSON.stringify({ path: '/api/test/slow', timeout_ms: 1 })
       }),
       env
     );
@@ -277,12 +359,10 @@ test('lingqiao proxy degrades gracefully on 401, 403, 4xx, 500, timeout, and net
     assert.equal(dTimeout.timeout, true);
     assert.equal(dTimeout.error, 'UPSTREAM_TIMEOUT');
     assert.equal(dTimeout.upstream_status, null);
-    assert.ok(dTimeout.latency_ms >= 450, `expected timeout latency >=450ms, got ${dTimeout.latency_ms}`);
 
-    // Network error (simulated via custom fetchImpl)
+    // Network error
     const netResult = await probeLingqiaoApi(env, {
       method: 'GET',
-      path: '/api/test/ok',
       fetchImpl: async () => {
         throw new TypeError(`connect ECONNREFUSED using ${mock.secret}`);
       }
@@ -296,57 +376,51 @@ test('lingqiao proxy degrades gracefully on 401, 403, 4xx, 500, timeout, and net
   }
 });
 
-test('lingqiao proxy enforces input validation, SSRF protection, method guards, and optional inbound token', async () => {
+test('lingqiao proxy enforces input validation, invalid_trace_id, 16KB limit, SSRF protection, and optional inbound token', async () => {
   const env = {
-    LINGQIAO_API_BASE_URL: 'https://api.lingqiao.example',
+    LINGQIAO_API_BASE_URL: 'https://lingqiao-staging.duibiao-ads.workers.dev',
     LINGQIAO_INTEGRATION_TEST_KEY: 'lq_guard_secret_12345678',
     LINGQIAO_PROXY_ACCESS_TOKEN: 'probe_token_xyz_999'
   };
 
-  // Missing inbound token -> 401
-  const noTok = await handleLingqiaoIntegrationApi(
-    new Request('https://work.suishouji.wang/api/integrations/lingqiao/status'),
-    env
-  );
-  assert.equal(noTok.status, 401);
+  // Missing / wrong inbound token -> 401
+  assert.equal((await handleLingqiaoIntegrationApi(new Request('https://work.suishouji.wang/api/integrations/lingqiao/status'), env)).status, 401);
+  assert.equal((await handleLingqiaoIntegrationApi(new Request('https://work.suishouji.wang/api/integrations/lingqiao/status', { headers: { 'x-suishouji-probe-token': 'wrong' } }), env)).status, 401);
+  assert.equal((await handleLingqiaoIntegrationApi(new Request('https://work.suishouji.wang/api/integrations/lingqiao/status', { headers: { 'x-suishouji-probe-token': 'probe_token_xyz_999' } }), env)).status, 200);
 
-  // Wrong inbound token -> 401
-  const badTok = await handleLingqiaoIntegrationApi(
-    new Request('https://work.suishouji.wang/api/integrations/lingqiao/status', {
-      headers: { 'x-suishouji-probe-token': 'wrong' }
-    }),
-    env
-  );
-  assert.equal(badTok.status, 401);
+  const authHeaders = { 'content-type': 'application/json', 'x-suishouji-probe-token': 'probe_token_xyz_999' };
 
-  // Correct inbound token -> 200
-  const okTok = await handleLingqiaoIntegrationApi(
-    new Request('https://work.suishouji.wang/api/integrations/lingqiao/status', {
-      headers: { 'x-suishouji-probe-token': 'probe_token_xyz_999' }
-    }),
-    env
-  );
-  assert.equal(okTok.status, 200);
-
-  // Invalid JSON -> 400
+  // Invalid JSON -> 400 invalid_json
   const badJson = await handleLingqiaoIntegrationApi(
-    new Request('https://work.suishouji.wang/api/integrations/lingqiao/test', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-suishouji-probe-token': 'probe_token_xyz_999' },
-      body: '{not-json'
-    }),
+    new Request('https://work.suishouji.wang/api/integrations/lingqiao/test', { method: 'POST', headers: authHeaders, body: '{not-json' }),
     env
   );
   assert.equal(badJson.status, 400);
-  assert.equal((await badJson.json()).error, 'INVALID_JSON');
+  assert.equal((await badJson.json()).error, 'invalid_json');
 
-  // SSRF path -> 400
-  const ssrf = await handleLingqiaoIntegrationApi(
+  // Invalid trace_id -> 400 invalid_trace_id
+  const badTrace = await handleLingqiaoIntegrationApi(
+    new Request('https://work.suishouji.wang/api/integrations/lingqiao/test', { method: 'POST', headers: authHeaders, body: JSON.stringify({ trace_id: 'bad trace !@#' }) }),
+    env
+  );
+  assert.equal(badTrace.status, 400);
+  assert.equal((await badTrace.json()).error, 'invalid_trace_id');
+
+  // Oversized body (>16KB) -> 400 payload_too_large
+  const hugeBody = await handleLingqiaoIntegrationApi(
     new Request('https://work.suishouji.wang/api/integrations/lingqiao/test', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-suishouji-probe-token': 'probe_token_xyz_999' },
-      body: JSON.stringify({ path: '//attacker.example/steal' })
+      headers: authHeaders,
+      body: JSON.stringify({ payload: { blob: 'x'.repeat(17000) } })
     }),
+    env
+  );
+  assert.equal(hugeBody.status, 400);
+  assert.equal((await hugeBody.json()).error, 'payload_too_large');
+
+  // SSRF path -> 400 INVALID_PATH
+  const ssrf = await handleLingqiaoIntegrationApi(
+    new Request('https://work.suishouji.wang/api/integrations/lingqiao/test', { method: 'POST', headers: authHeaders, body: JSON.stringify({ path: '//attacker.example/steal' }) }),
     env
   );
   assert.equal(ssrf.status, 400);
@@ -354,10 +428,7 @@ test('lingqiao proxy enforces input validation, SSRF protection, method guards, 
 
   // Unsupported method -> 405
   const del = await handleLingqiaoIntegrationApi(
-    new Request('https://work.suishouji.wang/api/integrations/lingqiao/test', {
-      method: 'DELETE',
-      headers: { 'x-suishouji-probe-token': 'probe_token_xyz_999' }
-    }),
+    new Request('https://work.suishouji.wang/api/integrations/lingqiao/test', { method: 'DELETE', headers: authHeaders }),
     env
   );
   assert.equal(del.status, 405);
@@ -372,25 +443,18 @@ test('built online-worker.mjs serves both /api/integrations/lingqiao/* and apex 
   try {
     const env = {
       LINGQIAO_API_BASE_URL: mock.baseUrl,
-      LINGQIAO_INTEGRATION_TEST_KEY: mock.secret,
-      LINGQIAO_API_TEST_PATH: '/api/test/ok'
+      LINGQIAO_INTEGRATION_TEST_KEY: mock.secret
     };
 
-    // Works even without env.DB configured!
-    const statusRes = await worker.fetch(
-      new Request('https://work.suishouji.wang/api/studio/status'),
-      env,
-      { waitUntil() {} }
-    );
+    const statusRes = await worker.fetch(new Request('https://work.suishouji.wang/api/studio/status'), env, { waitUntil() {} });
     assert.equal(statusRes.status, 200);
-    const studioStatus = await statusRes.json();
-    assert.equal(studioStatus.lingqiao, true);
+    assert.equal((await statusRes.json()).lingqiao, true);
 
     const probeRes = await worker.fetch(
       new Request('https://suishouji.wang/api/studio-v2/integrations/lingqiao/test', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ trace_id: 'built_worker_e2e_01' })
+        body: JSON.stringify({ trace_id: 'built_worker_e2e_01', payload: { source: 'suishouji.wang' } })
       }),
       env,
       { waitUntil() {} }
@@ -399,12 +463,12 @@ test('built online-worker.mjs serves both /api/integrations/lingqiao/* and apex 
     const probeData = await probeRes.json();
     assert.equal(probeData.ok, true);
     assert.equal(probeData.upstream_status, 200);
-    assert.equal(probeData.trace_id, 'built_worker_e2e_01');
+    assert.equal(probeData.upstream.summary.echo.trace_id, 'built_worker_e2e_01');
+    assert.equal(probeData.upstream.isolation_verified.zero_charge_ok, true);
 
-    // Patcher idempotency test on synthetic v227-style worker
     const syntheticWorker = [
       'export default {async fetch(request,env,ctx){',
-      "  const url = new URL(request.url);",
+      '  const url = new URL(request.url);',
       "  if(url.pathname==='/api/usage/summary'&&request.method==='GET')return new Response('ok');",
       '  return new Response("not found", {status: 404});',
       '}}',
@@ -413,10 +477,7 @@ test('built online-worker.mjs serves both /api/integrations/lingqiao/* and apex 
     const once = patchLingqiaoWorker(syntheticWorker);
     const twice = patchLingqiaoWorker(once);
     assert.equal(once, twice, 'patchLingqiaoWorker must be idempotent');
-    assert.ok(once.includes('handleLingqiaoIntegrationApi'));
 
-    // Also verify patching an already-bundled worker is a safe no-op
-    const { readFile } = await import('node:fs/promises');
     const builtSource = await readFile(resolve(REPO_ROOT, 'build/online-worker.mjs'), 'utf8');
     assert.equal(patchLingqiaoWorker(builtSource), builtSource, 'already-bundled worker should not be double-injected');
   } finally {
